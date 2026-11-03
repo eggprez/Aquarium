@@ -1078,7 +1078,7 @@ private struct QualityTab: View {
                         let current = player.currentBitrate == choice.maxBitrate
                         PanelRow(title: Self.title(choice),
                                  detail: PlayerMetrics.television ? nil
-                                    : current && player.isTranscoding ? "Playing now · transcoding" : current ? "Playing now" : nil,
+                                    : current && player.isTranscoding ? "Playing now · \(player.deliveryWords)" : current ? "Playing now" : nil,
                                  isSelected: current && !(auto && PlayerMetrics.television),
                                  disabledReason: player.qualityUnavailableReason == nil ? nil : "Not for this stream",
                                  height: PlayerMetrics.television ? 96 : nil) {

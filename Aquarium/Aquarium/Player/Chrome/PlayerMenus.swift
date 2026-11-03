@@ -347,9 +347,7 @@ private struct QualityMenu: View {
         ForEach(Quality.choices) { choice in
             let playing = !local && player.currentBitrate == choice.maxBitrate
             PanelRow(title: choice.maxBitrate == nil ? "Direct (original)" : choice.label,
-                     detail: local ? nil : playing ? (player.isTranscoding
-                                        ? (choice.maxBitrate == nil ? "Playing now · converted by the server" : "Playing now · transcoding")
-                                        : "Playing now")
+                     detail: local ? nil : playing ? (player.isTranscoding ? "Playing now · \(player.deliveryWords)" : "Playing now")
                         : choice.maxBitrate == nil ? "The file as it is, no transcode" : nil,
                      isSelected: !auto && playing,
                      disabledReason: streamable ? nil : "Not for this stream") {
@@ -367,9 +365,7 @@ private struct QualityMenu: View {
     private var playingNow: String {
         // "Direct" only when it is: an original the server has to repackage
         // or re-encode for this device is still the original, not direct.
-        player.currentBitrate == nil
-            ? (player.isTranscoding ? "Original, converted by the server" : "Direct")
-            : Quality.shortLabel(for: player.currentBitrate)
+        player.currentBitrate == nil ? player.deliveryWords : Quality.shortLabel(for: player.currentBitrate)
     }
 
     private func pick(_ selection: PlayerModel.QualitySelection) {

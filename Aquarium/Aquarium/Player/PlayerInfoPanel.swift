@@ -100,10 +100,7 @@ struct PlayerStreamRows {
     private var delivery: String {
         if player.isLocal { return "Playing from this device" }
         if player.isExternal { return "Straight from the playlist" }
-        if player.isTranscoding {
-            return "Transcoding · " + Quality.shortLabel(for: player.currentBitrate)
-        }
-        return "Direct play"
+        return player.isTranscoding ? player.deliveryWords : "Direct play"
     }
 
     // MARK: Where playback is
