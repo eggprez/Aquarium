@@ -66,9 +66,26 @@ struct LoginView: View {
     private enum Field: Hashable { case address, username, password, modeSwitch }
     @FocusState private var focused: Field?
 
+    /// What the sign-in page says on coming back to an account the server put out.
+    static func endedSignInMessage(_ account: SavedSession) -> String {
+        account.userName.isEmpty
+            ? "Your sign-in at \(account.serverLabel) has ended. Sign in again to carry on."
+            : "\(account.userName)'s sign-in at \(account.serverLabel) has ended. Sign in again to carry on."
+    }
+
     var body: some View {
         platformBody
             .task {
+                // Put out by the server (another sign-in at another address
+                // ends the last): straight back to that form, saying why.
+                if let expired = client.expiredAccount {
+                    client.expiredAccount = nil
+                    address = expired.server
+                    username = expired.userName
+                    await connect()
+                    error = Self.endedSignInMessage(expired)
+                    return
+                }
                 // Someone else in the house, on the same server, is what adding
                 // an account nearly always is: start from the address in use.
                 if addingAccount, address.isEmpty, probe == nil, let server = client.session?.server {
@@ -97,6 +114,7 @@ struct LoginView: View {
         // Centred rather than pinned to the top: on a phone the card is about a
         // third of the screen and everything under it was air.
         GeometryReader { proxy in
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 22) {
                     header
@@ -124,6 +142,24 @@ struct LoginView: View {
                 // Centres what fits and scrolls what doesn't — which is what
                 // happens the moment a keyboard takes half the screen.
                 .frame(minHeight: proxy.size.height)
+            }
+            // The system only moves a field clear of the keyboard when the
+            // field gets the keyboard by a tap; on a small phone the one given
+            // focus by the server's answer was left under it.
+            .onChange(of: focused) { _, field in
+                guard let field else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(field, anchor: .center) }
+                }
+            }
+            }
+            // Scrolled, the page passed behind the clock with nothing between.
+            .overlay(alignment: .top) {
+                Theme.background
+                    .frame(height: proxy.safeAreaInsets.top)
+                    .offset(y: -proxy.safeAreaInsets.top)
+                    .allowsHitTesting(false)
             }
         }
         .background(Theme.background)
@@ -682,6 +718,7 @@ struct LoginView: View {
             field("Server address", text: $address, placeholder: "jellyfin.example.com", isSecure: false, id: TestID.Login.serverField)
                 .disabled(probe != nil)
                 .focused($focused, equals: .address)
+                .id(Field.address)
                 .submitLabel(.go)
                 .onSubmit { Task { await connect() } }
                 #if !os(macOS)
@@ -707,6 +744,7 @@ struct LoginView: View {
                 case .password:
                     field("Username", text: $username, placeholder: "", isSecure: false, id: TestID.Login.username)
                         .focused($focused, equals: .username)
+                        .id(Field.username)
                         .submitLabel(.next)
                         .onSubmit { focused = .password }
                         #if !os(macOS)
@@ -718,6 +756,7 @@ struct LoginView: View {
                         .textContentType(.username)
                     field("Password", text: $password, placeholder: "", isSecure: true, id: TestID.Login.password)
                         .focused($focused, equals: .password)
+                        .id(Field.password)
                         .submitLabel(.go)
                         .onSubmit { Task { await signIn() } }
                         .textContentType(.password)
@@ -1130,6 +1169,10 @@ struct LoginView: View {
         .foregroundStyle(Theme.accent)
         .focused($focused, equals: .modeSwitch)
         .accessibilityIdentifier(TestID.Login.modeSwitch)
+        #if os(tvOS)
+        // A focused button grows; it was growing over the help text above.
+        .padding(.top, 24)
+        #endif
     }
 
     #endif
@@ -1332,8 +1375,13 @@ struct LoginView: View {
         error = nil
         isProbing = true
         defer { isProbing = false }
+        let asked = address
         do {
             let found = try await client.probe(server: address)
+            // Back in the field and typing while it looked: this is an answer
+            // to an address they have moved on from, and adopting it would take
+            // the keyboard to Username mid-word.
+            guard address == asked else { return }
             // https was tried and didn't answer. At home that is simply a
             // server without TLS; anywhere else it is also what blocking port
             // 443 looks like, and the password is about to follow.

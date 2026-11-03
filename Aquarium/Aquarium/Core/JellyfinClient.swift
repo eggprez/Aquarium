@@ -1137,11 +1137,16 @@ final class JellyfinClient {
         return revoked
     }
 
+    /// The account whose sign-in the server just refused, for the sign-in page
+    /// to pick up: its row is gone, and it should say whose and where.
+    var expiredAccount: SavedSession?
+
     /// Drop a session the server has stopped honouring: same teardown as a
     /// sign-out minus the Logout call, since the token it would authenticate
     /// with is exactly the one that just failed.
     private func expireSession() {
         guard let s = prefs.session else { return }
+        expiredAccount = s
         Keychain.delete(server: s.server, userId: s.userId)
         // The Seerr session was signed in with this Jellyfin one; it goes too.
         SeerrClient.forget(s)

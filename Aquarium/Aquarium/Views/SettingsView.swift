@@ -1322,25 +1322,27 @@ private struct AccountSettingsPage: View {
                     }
                     .accessibilityIdentifier(TestID.Settings.signOut)
                     .disabled(isSigningOut)
+                    // On the button, so that where the system draws it as a
+                    // popover it points at what was pressed, not the page's top.
+                    .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
+                                        isPresented: $confirmSignOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) {
+                            Task {
+                                isSigningOut = true
+                                await app.signOut()
+                                isSigningOut = false
+                            }
+                        }
+                        .accessibilityIdentifier(TestID.Settings.signOutConfirm)
+                        Button("Cancel", role: .cancel) {}
+                            .accessibilityIdentifier(TestID.Settings.signOutCancel)
+                    }
                 } footer: {
                     SettingsFooter(Copy.signOut)
                 }
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
-                            isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                Task {
-                    isSigningOut = true
-                    await app.signOut()
-                    isSigningOut = false
-                }
-            }
-            .accessibilityIdentifier(TestID.Settings.signOutConfirm)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(TestID.Settings.signOutCancel)
-        }
         .testAnchor(TestID.Settings.pageRoot("account"))
     }
 }
@@ -2931,3 +2933,4 @@ enum SettingsSummary {
         return Languages.all.first { $0.code == code }?.name ?? Languages.name(for: code)
     }
 }
+
