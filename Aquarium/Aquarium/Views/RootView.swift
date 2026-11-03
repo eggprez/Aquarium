@@ -680,7 +680,16 @@ struct RootView: View {
                 tabShell
             }
         }
-        .onChange(of: sidebar, initial: true) { _, now in app.shellChanged(toSidebar: now) }
+        .onChange(of: sidebar, initial: true) { _, now in
+            app.shellChanged(toSidebar: now)
+            // A split view rebuilt after a phone-width window takes its column
+            // as it left it, collapsed, with the page's toggle not told. A
+            // shell that comes back comes back with its sidebar.
+            if now {
+                sidebarVisibility = .all
+                sidebarHidden = false
+            }
+        }
     }
 
     /// Two tabs or fewer — Downloads and More, offline — on a system whose
