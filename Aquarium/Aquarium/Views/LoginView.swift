@@ -83,6 +83,8 @@ struct LoginView: View {
                     address = expired.server
                     username = expired.userName
                     await connect()
+                    // No keyboard yet: it would cover the words.
+                    focused = nil
                     error = Self.endedSignInMessage(expired)
                     return
                 }
