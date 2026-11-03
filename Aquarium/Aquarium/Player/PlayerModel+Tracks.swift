@@ -144,6 +144,8 @@ extension PlayerModel {
     }
 
     func onChapters(_ list: [EngineChapter]) {
+        // An engine with nothing to say doesn't clear the server's list.
+        guard !list.isEmpty else { return }
         setChapters(list.map { Chapter(id: $0.id, start: $0.start, title: $0.title) })
     }
 

@@ -483,6 +483,19 @@ private struct MoreMenu: View {
             }
         }
 
+        if !player.chapters.isEmpty, !player.isLive {
+            PanelHeading(text: "Chapters")
+            ForEach(player.chapters) { chapter in
+                PanelRow(title: chapter.title,
+                         detail: PlayerTime.format(chapter.start),
+                         isSelected: chapter.id == player.chapters.last { $0.start <= player.position }?.id) {
+                    onInteract()
+                    player.seek(to: chapter.start)
+                    close()
+                }
+            }
+        }
+
         PanelHeading(text: "Sleep timer")
         if let left = player.sleepMinutesRemaining {
             PanelRow(title: "Stopping in \(left) min", detail: "Tap to cancel the sleep timer", isSelected: true) {

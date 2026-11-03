@@ -1170,7 +1170,7 @@ final class JellyfinClient {
     /// `Trickplay` too, so the player can take the scrubbing thumbnails'
     /// description from the item it already fetched instead of asking for the
     /// whole item a second time. See `trickplayInfo(for:)`.
-    private static let detailFields = itemFields + ",People,Studios,Taglines,Trickplay,RemoteTrailers,LocalTrailerCount,ProductionLocations,ProviderIds"
+    private static let detailFields = itemFields + ",People,Studios,Taglines,Trickplay,RemoteTrailers,LocalTrailerCount,ProductionLocations,ProviderIds,Chapters"
 
     /// `itemFields` without `MediaSources`, for queries that only fill grids
     /// and shelves.

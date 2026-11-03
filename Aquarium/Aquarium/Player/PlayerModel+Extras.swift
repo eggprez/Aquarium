@@ -18,6 +18,7 @@ extension PlayerModel {
         let needsDetail = item.Overview?.isEmpty != false
             || item.People?.isEmpty != false
             || item.MediaSources?.isEmpty != false
+            || item.Chapters == nil
         async let segmentsTask = client.mediaSegments(itemId: itemId)
         async let detailTask = needsDetail ? try? client.item(itemId) : nil
         let loadedSegments = (try? await segmentsTask) ?? []
@@ -26,6 +27,13 @@ extension PlayerModel {
         segments = loadedSegments
         trickplay = JellyfinClient.trickplayInfo(for: loadedDetail ?? item)
         fullItem = loadedDetail
+        // AVPlayer reads chapters only out of a whole local file, and a stream
+        // doesn't carry them: the server's list is what there is.
+        if chapters.isEmpty, let listed = (loadedDetail ?? item).Chapters, listed.count > 1 {
+            setChapters(listed.enumerated().map { index, chapter in
+                Chapter(id: index, start: chapter.startSeconds, title: chapter.Name ?? "Chapter \(index + 1)")
+            })
+        }
         await refreshUpNext()
     }
 
