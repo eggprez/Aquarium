@@ -177,6 +177,18 @@ enum DownloadQualities {
         .init(label: "480p · 2 Mbps (transcoded)", videoBitrate: 2_000_000, maxWidth: 854, maxHeight: 480),
     ]
 
+    /// What an "original" of a source that can't be stream-copied is encoded
+    /// to, or nil when it can be. The size is the source's own; the bitrate
+    /// is the lowest rung that holds that size.
+    static func encodeOfOriginal(source: MediaSource?) -> DownloadQuality? {
+        guard let video = source?.streams.first(where: { $0.type == "Video" }),
+              let codec = video.Codec?.lowercased(), !["h264", "hevc"].contains(codec),
+              let width = video.Width, let height = video.Height, width > 0, height > 0 else { return nil }
+        let rungs = all.filter { !$0.original }.sorted { ($0.maxHeight ?? 0) < ($1.maxHeight ?? 0) }
+        let rung = rungs.first { ($0.maxHeight ?? 0) >= height && ($0.maxWidth ?? 0) >= width } ?? rungs.last
+        return DownloadQuality(label: "Original quality", videoBitrate: rung?.videoBitrate, maxWidth: width, maxHeight: height)
+    }
+
     /// The rung a stored label names.
     ///
     /// Three passes, and the order matters. An exact match first. Then the
