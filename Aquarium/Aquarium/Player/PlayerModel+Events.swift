@@ -77,6 +77,7 @@ extension PlayerModel {
     /// do the timing — a stalled stream's clock stops, and the position
     /// ticks `AdaptiveQuality.sample` rides on stop with it.
     func noteBuffering(_ waiting: Bool) {
+        noteStarvation(waiting)
         guard waiting else { endStall(); return }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
@@ -151,6 +152,32 @@ extension PlayerModel {
                     return
                 }
             }
+        }
+    }
+
+    /// A stream the connection can't carry: one wait of eight seconds, or
+    /// three in a minute. Said once, with the way out, rather than left as a
+    /// spinner: Auto may be off, or at the bottom of what it can try.
+    private func noteStarvation(_ waiting: Bool) {
+        starveWatch?.cancel()
+        guard !isOpening, !isPaused, !isLive, !isLocal, !isExternal, isActive else { return }
+        let mine = generation
+        guard waiting else {
+            // Running clean for a while, the notice has said its piece.
+            starveWatch = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled, let self, self.generation == mine else { return }
+                self.streamIsStarved = false
+            }
+            return
+        }
+        let now = Date()
+        recentWaits = recentWaits.filter { now.timeIntervalSince($0) < 60 } + [now]
+        if recentWaits.count >= 3 { streamIsStarved = true }
+        starveWatch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self, self.generation == mine, self.isBuffering else { return }
+            self.streamIsStarved = true
         }
     }
 

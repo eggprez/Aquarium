@@ -403,6 +403,10 @@ final class PlayerModel {
     /// The start still waiting on the server for its stream, so a reopen
     /// for an audio offset doesn't put the old stream back under a new title.
     var resolvingGeneration: Int?
+    /// The connection isn't keeping up with this stream.
+    var streamIsStarved = false
+    var recentWaits: [Date] = []
+    @ObservationIgnored var starveWatch: Task<Void, Never>?
     /// Whether subtitles are lifted clear of a transport bar.
     var subtitlesRaised = false
     #if !os(tvOS)
@@ -827,6 +831,8 @@ final class PlayerModel {
         decoder = nil
         droppedFrames = 0
         endStall()
+        streamIsStarved = false
+        recentWaits = []
         softwareDecodeHandled = false
         syncTest = nil
         seekWatch?.cancel(); seekWatch = nil
