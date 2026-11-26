@@ -11,6 +11,13 @@ export default defineConfig({
     setupFiles: ["tests/setup.ts"],
     css: false,
     testTimeout: 15000,
+    // Node 25+ has a built-in Web Storage `localStorage` global. Without
+    // --localstorage-file it is undefined, and it shadows jsdom's, so every
+    // module that reads localStorage at import time throws. Turn it off.
+    poolOptions: {
+      forks: { execArgv: ["--no-experimental-webstorage"] },
+      threads: { execArgv: ["--no-experimental-webstorage"] },
+    },
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

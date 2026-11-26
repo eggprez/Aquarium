@@ -10,6 +10,7 @@ Every path here is relative to `Linux/`. Four layers:
 | Rust, platform-neutral modules | in-module `#[cfg(test)]` | any Unix | `cargo test --manifest-path src-tauri/portable-tests/Cargo.toml` |
 | Rust, whole crate | in-module `#[cfg(test)]` | Linux only (GTK, WebKitGTK, libmpv, D-Bus) | `npm run build && cd src-tauri && cargo test` |
 | End-to-end smoke | `.github/workflows/linux-tests.yml` job `smoke` | ubuntu CI under Xvfb | CI only |
+| End-to-end playback | `tests/e2e/playback.py` | a real desktop session, the release binary, ffmpeg | `python3 -I tests/e2e/playback.py` |
 | Manual | the checklist below | a real GNOME/Wayland desktop | by hand |
 
 `npm test` runs all three TypeScript layers; `npm run coverage` adds a v8 coverage report in
@@ -52,6 +53,28 @@ best-effort smoke run.
   downloads, jellyfin, prefs, progress, seerr, server and test_support from the app's own source files
   (by `#[path]`), so their tests run on a Mac. On macOS `secret` and `idle` are in-memory doubles
   (`portable-tests/stubs.rs`); the real ones are tested on Linux.
+
+## End-to-end playback
+
+`tests/e2e/playback.py` is the only layer that presses the player bar's real buttons against the
+real libmpv. It makes a 60 s clip with ffmpeg (two audio tracks, a subtitle track, three chapters),
+starts `src-tauri/target/release/aquarium` with `AQUARIUM_TEST_PLAY` on it and a muted copy of
+`mpv-config`, and runs its checks in the page through `AQUARIUM_TEST_EVAL`. Each check clicks a
+control and reads the answer back from the backend (`player_status`, `player_get_properties`):
+play/pause and Space, skip both ways, the scrubber, chapter marks, the Audio, Subtitles, Info and
+More cards (track switching, subtitles on and off, speed), mute, volume, fullscreen and Esc,
+picture in picture, Stop, and no page errors or error toasts. Results come back as image beacons
+to a receiver on 127.0.0.1:8765; the report is `tests/e2e/latest-report.md` (not committed), and
+the exit code is non-zero on any failure.
+
+Build first with `npx tauri build --no-bundle`. It opens a window for about a minute and plays a
+local file only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
+server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting), and how the
+picture looks (see the manual checklist).
+
+Node 25 and later define a built-in `localStorage` that is undefined without `--localstorage-file`
+and hides jsdom's; `vitest.config.ts` runs the workers with `--no-experimental-webstorage` for that
+reason. Without it nearly every TypeScript test fails on `getItem` of undefined.
 
 ## Expected failures (known bugs)
 
@@ -120,7 +143,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 |---|---|---|
 | config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 267 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 167 | CI only |
+| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 168 | CI only |
 
 Rust line coverage is not measured yet. The GTK/libmpv modules' pure logic was extracted into small
 functions (geometry, argument building, status mapping, test-hook parsing) that the tests drive; the

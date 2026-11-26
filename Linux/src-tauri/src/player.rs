@@ -685,6 +685,12 @@ impl Player {
                                     emit_status(&app, &status);
                                     report_progress(&ctx, &status).await;
                                     last_report = std::time::Instant::now();
+                                } else if answers_a_button(&msg) {
+                                    // Mute and speed are flipped from the bar,
+                                    // which decides the next click from the
+                                    // last status it saw: on the 1 s tick a
+                                    // second press of Mute sent "mute" again.
+                                    emit_status(&app, &status);
                                 }
                             }
                             None => break,
@@ -809,6 +815,14 @@ fn wake_ui_for(msg: &Value, session: &mpv::Session, app: &AppHandle) {
     if bar_hidden && session.ensure_ui() && name == "pause" {
         let _ = session.command(json!(["script-binding", "uosc/flash-pause-indicator"]));
     }
+}
+
+/// A property the player bar toggles and reads back to decide the next
+/// press (mute, speed): its change goes to the page at once rather than on
+/// the next status tick.
+fn answers_a_button(msg: &Value) -> bool {
+    msg.get("event").and_then(|v| v.as_str()) == Some("property-change")
+        && matches!(msg.get("name").and_then(|v| v.as_str()), Some("mute" | "speed"))
 }
 
 /// Update a private status copy from a property-change message. Used by a
@@ -1382,6 +1396,18 @@ mod tests {
         assert_eq!(status.lock().unwrap().buffered, 300.0);
         apply_event(&change("demuxer-cache-time", json!(330.0)), &status, app.handle(), false);
         assert_eq!(status.lock().unwrap().buffered, 330.0);
+    }
+
+    #[test]
+    fn mute_and_speed_changes_are_sent_at_once_not_on_the_tick() {
+        // Regression: Mute pressed twice within a second stayed muted, because
+        // the page only heard about the first press on the next tick.
+        let ev = |name: &str, data: Value| json!({"event": "property-change", "name": name, "data": data});
+        assert!(answers_a_button(&ev("mute", json!(true))));
+        assert!(answers_a_button(&ev("speed", json!(1.5))));
+        assert!(!answers_a_button(&ev("time-pos", json!(3.0))));
+        assert!(!answers_a_button(&ev("volume", json!(50.0))));
+        assert!(!answers_a_button(&json!({"event": "end-file", "name": "mute"})));
     }
 
     /// A mark at 0:00 is the start of the file, not a division in it.
