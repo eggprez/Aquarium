@@ -62,7 +62,8 @@ starts `src-tauri/target/release/aquarium` with `AQUARIUM_TEST_PLAY` on it and a
 `mpv-config`, and runs its checks in the page through `AQUARIUM_TEST_EVAL`. Each check clicks a
 control and reads the answer back from the backend (`player_status`, `player_get_properties`):
 play/pause and Space, skip both ways, the scrubber, chapter marks, the Audio, Subtitles, Info and
-More cards (track switching, subtitles on and off, speed), mute, volume, fullscreen and Esc,
+More cards (track switching, subtitles on and off, speed), mute, volume (also by a real GTK click through `test_pointer_click`, on a film and with the bar as
+it is on a live channel with a guide), fullscreen and Esc,
 picture in picture, Stop, and no page errors or error toasts. Results come back as image beacons
 to a receiver on 127.0.0.1:8765; the report is `tests/e2e/latest-report.md` (not committed), and
 the exit code is non-zero on any failure.

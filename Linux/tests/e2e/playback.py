@@ -274,6 +274,44 @@ CHECKS_JS = r"""
     return { ok: !!s, detail: `volume ${before} -> ${(s || await status()).volume} (want 42)` };
   });
 
+  // A real press and release from GTK (test_pointer_click), not a script
+  // event: a slider the pointer can't reach passed the check above.
+  const realClick = async (el, frac) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width * frac, y = r.top + r.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    await inv("test_pointer_click", { x, y });
+    return { r, hit: hit ? (hit.id || hit.className || hit.tagName) : "nothing" };
+  };
+
+  await check("a real click on the seek bar seeks (proves the click hook)", async () => {
+    const { hit } = await realClick($("pb-range"), 0.75);
+    const s = await until(async () => { const s = await status(); return Math.abs(s.position - 45) < 4 && s; }, 3000);
+    return { ok: !!s, detail: `hit=${hit} position=${(s || await status()).position.toFixed(1)} (want ~45)` };
+  });
+
+  const clickVolume = async (label) => {
+    const v = $("pb-volume");
+    const before = (await status()).volume;
+    const { r, hit } = await realClick(v, 0.25);
+    const want = 0.25 * Number(v.max);
+    const s = await until(async () => { const s = await status(); return Math.abs(s.volume - want) < 12 && s; }, 3000);
+    const after = (s || await status()).volume;
+    return { ok: !!s, detail: `${label}: slider ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}, hit=${hit}, pointer-events=${getComputedStyle(v).pointerEvents}, volume ${before} -> ${after} (want ~${Math.round(want)})` };
+  };
+
+  await check("a real click on the volume slider sets the volume", () => clickVolume("film"));
+
+  // The bar as it is for a Live TV channel with a programme guide.
+  await check("a real click on the volume slider works on a live channel with a guide", async () => {
+    await inv("player_mpv_command", { cmd: ["set_property", "volume", 100] });
+    await sleep(1200);
+    const bar = $("player-bar");
+    const had = bar.className;
+    bar.classList.add("live", "live-prog");
+    try { return await clickVolume("live-prog"); } finally { bar.className = had; }
+  });
+
   await check("Fullscreen button enters and Esc leaves", async () => {
     const h0 = window.innerHeight;
     click("pb-fullscreen");
@@ -412,6 +450,7 @@ def main() -> int:
         "AQUARIUM_MPV_CONFIG": str(cfg),
         "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)),
         "AQUARIUM_SURFACE_TEST": "1",
+        "AQUARIUM_TEST_POINTER": "1",
     })
     log_path = tmp / "app-stderr.log"
     print(f"starting {binary}", flush=True)
