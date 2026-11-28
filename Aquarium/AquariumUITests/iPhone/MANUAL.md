@@ -376,3 +376,20 @@ debug builds) pretends a two-minute sleep. On hardware:
 - [ ] Pause, turn Wi-Fi off for a minute, turn it back on, play: the
       paused picture stays (no "Can't reach"), and play reopens there.
 - [ ] A pause of over ten minutes on a direct-play film reopens on play.
+
+## QA fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
+
+- [ ] A stream the line can't carry (8098 throttle, a fixed high rung): after
+      one wait of 8 s, or three in a minute, a notice says the connection
+      can't carry it and how to pick a smaller stream; it goes about 20 s
+      after playback runs clean.
+- [ ] Try again on the error card plays, it doesn't come back paused.
+- [ ] mpv (Apple TV): drop the server mid-film until the buffer runs out;
+      the film reopens at the same place or shows the error card, and is not
+      marked watched or followed by the next episode.
+- [ ] A failed open of the next episode shows no length from the last one,
+      and Try again starts it at its own resume point.
+- [ ] Phone/iPad: tap the picture to bring the controls up, then at once tap
+      where a control is: the control acts, the picture doesn't skip.

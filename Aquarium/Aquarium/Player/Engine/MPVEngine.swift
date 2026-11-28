@@ -260,6 +260,9 @@ final class MPVEngine: @unchecked Sendable {
     private var fileIsOpen = false
     private var sawFirstFrame = false
     private var loadedLive = false
+    private var loadedFromNetwork = false
+    /// The stream's length as mpv last gave it, to tell an end from a drop.
+    private var lastDuration: Double = 0
     /// The layer mpv draws into, kept so a load can wait for it to have a
     /// size — see `load`.
     private let layer: MPVMetalLayer
@@ -548,6 +551,7 @@ final class MPVEngine: @unchecked Sendable {
             fileIsOpen = false
             sawFirstFrame = false
             loadedLive = request.live
+            loadedFromNetwork = !request.url.isFileURL
         }
         // Per-file options go after the index (-1: not placed in a playlist)
         // and lapse with the file.
@@ -1108,6 +1112,7 @@ final class MPVEngine: @unchecked Sendable {
         case ("time-pos", MPV_FORMAT_DOUBLE):
             deliverPosition(double(p))
         case ("duration", MPV_FORMAT_DOUBLE):
+            lastDuration = double(p)
             deliver(.duration(double(p)))
         case ("pause", MPV_FORMAT_FLAG):
             #if os(iOS)
@@ -1166,14 +1171,30 @@ final class MPVEngine: @unchecked Sendable {
 
     private func endFile(_ end: mpv_event_end_file) {
         let error = end.error < 0 ? String(cString: mpv_error_string(end.error)) : nil
+        let reachedPosition = lastPosition.value
+        let reachedDuration = lastDuration
         lastPosition = (-1, 0)
+        lastDuration = 0
         let wasOpen = fileIsOpen
         let hadFrame = sawFirstFrame
         fileIsOpen = false
         sawFirstFrame = false
         switch end.reason {
         case MPV_END_FILE_REASON_EOF:
-            deliver(.ended(.finished))
+            // mpv reports a connection lost mid-read as the end of the file,
+            // once what it had buffered has played. A stream that stops well
+            // short of its own length has not finished, and moving on from it
+            // would mark it watched and start the next episode.
+            if !loadedLive, loadedFromNetwork, hadFrame,
+               StreamEnd.stoppedShort(at: reachedPosition, of: reachedDuration) {
+                Self.log.notice("stream ended at \(reachedPosition, format: .fixed(precision: 1)) of \(reachedDuration, format: .fixed(precision: 1)); treating it as a lost connection")
+                deliver(.failed(EngineFailure(
+                    message: "The connection to the server dropped before the end of this stream.",
+                    duringPlayback: true, isSessionLoss: true
+                )))
+            } else {
+                deliver(.ended(.finished))
+            }
         case MPV_END_FILE_REASON_ERROR:
             // A channel that fails to open is reopened as it always was on
             // the Apple TV, where there is no reading of the stream to

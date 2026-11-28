@@ -199,6 +199,8 @@ extension PlayerModel {
         MusicPlayer.shared.yield()
         shuffleSeries = nil
         errorMessage = nil
+        streamIsStarved = false
+        recentWaits = []
         noVideoTrack = false
         noVideoDetail = nil
         bitrateNoticeDismissal?.cancel()
@@ -240,6 +242,13 @@ extension PlayerModel {
                 ?? item.MediaSources?.first?.Id
                 ?? (self.item?.Id == item.Id && !isLocal && !isExternal ? source?.mediaSourceId : nil)
 
+        // The last title's clock belongs to the last title. Left in place,
+        // a failed open shows it over this one, and Try again starts this one
+        // at the last one's end.
+        if self.item?.Id != item.Id {
+            position = 0
+            duration = 0
+        }
         self.item = item
         self.options = opts
         self.isLocal = false

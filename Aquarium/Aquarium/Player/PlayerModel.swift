@@ -1028,6 +1028,9 @@ final class PlayerModel {
     func retry() async {
         resetLiveRecovery()
         errorMessage = nil
+        // Try again plays. Left paused, the reopen below would read as the
+        // same sitting paused (`staysPaused`) and come back paused.
+        isPaused = false
         noVideoTrack = false
         noVideoDetail = nil
         if let channel = externalChannel {

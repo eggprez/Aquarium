@@ -64,6 +64,8 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `AdaptiveQuality` | AdaptiveQualityTests (shared) | unit | pass |
 | `SpeedCheck` | SpeedCheckTests (shared) | unit | pass |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
+| Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | `StreamPlan` / direct play decisions | StreamPlanTests (shared) | unit | pass |
 | `StreamSeams`, `DownloadRepair` | StreamSeamsTests (shared) | unit | pass |
 | `SubtitleCues.parse/text` | SubtitleCuesTests (shared) | unit | pass |

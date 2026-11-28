@@ -412,3 +412,15 @@ extension PlaybackEngine {
         return true
     }
 }
+
+/// Telling the end of a stream from a stream that stopped.
+enum StreamEnd {
+    /// Whether an end of file at `position` of `duration` is short of the
+    /// end: containers overstate their length by a little, more on a long
+    /// film, so the slack is 15 s or 1 %, whichever is more. An unknown
+    /// position or length is never short.
+    nonisolated static func stoppedShort(at position: Double, of duration: Double) -> Bool {
+        guard position >= 0, duration > 0 else { return false }
+        return duration - position > max(15, duration * 0.01)
+    }
+}
