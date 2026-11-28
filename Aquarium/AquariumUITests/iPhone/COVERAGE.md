@@ -91,6 +91,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `LibraryIndex`: sync, paging, search ranking, grids, favourites, per-account, wipe | LibraryIndexMergeTests, LibraryIndexTests (shared) | unit | pass; reading back after a relaunch is manual |
 | `StreamResolver`, `StreamDiagnosis` | StreamResolverTests, TransportStreamTests, StreamDiagnosisTests (shared) | unit | pass |
 | `IPTVSource`, `LiveTVStore` | IPTVSourceTests, LiveTVStoreTests (shared) | unit | pass |
+| `IPTVSource.channelName`: a guide's names read past the channel number (Tunarr's "1 Family Guy Channel") | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 | `Holidays`, `ArtworkProbe`, `NowPlaying` card | HolidaysTests, ArtworkProbeTests, NowPlayingTests (shared) | unit | pass |
 | `FollowFeed`, Follow and Now Playing widget data, widget buttons | FollowSnapshotTests, FollowFeedTests, NowPlayingSnapshotTests, WidgetButtonTests (shared, iOS) | unit | pass; the drawing is manual |
 | App Intents: entities, queries, and every intent up to where a stream would start | MediaItemEntityTests, MediaItemQueryTests, LibraryIntentsTests, PlayerIntentsIdleTests, MusicIntentsTests (shared) | unit | pass |

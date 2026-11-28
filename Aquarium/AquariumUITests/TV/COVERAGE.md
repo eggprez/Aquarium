@@ -200,6 +200,7 @@ the tab strip rather than to Cancel Request.
 | A custom playlist source with no playlist: "No channels" in place of a guide, focus not trapped | `TVLiveTVMoreTests.testACustomSourceWithNoPlaylistSaysThereAreNoChannels` | UI | pass 2026-11-22 |
 | Guide error banner and Retry | not automated: needs the guide request to fail while the channel list loads; no hook for it; `MANUAL.md` §6 | manual |
 | Live TV source choice in Settings | `TVSettingsTests.testLiveTVSourceChoices` | UI | pass |
+| Playlist channels named once: the guide's names read past the channel number (Tunarr) | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 
 ## Settings
 

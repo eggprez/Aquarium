@@ -114,6 +114,10 @@ struct XMLTVProgramme: Sendable {
 final class XMLTVParser: NSObject, XMLParserDelegate {
     private(set) var channelIcons: [String: String] = [:]
     private(set) var channelNames: [String: String] = [:]
+    /// Every `display-name` a channel is given, in the feed's order. XMLTV
+    /// lists several: Tunarr writes "1 Family Guy Channel", "1", then
+    /// "Family Guy Channel", and a playlist may display any one of them.
+    private(set) var channelNameList: [String: [String]] = [:]
     private(set) var programmes: [XMLTVProgramme] = []
 
     private var currentChannelId: String?
@@ -203,7 +207,10 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         currentText = ""
         switch element {
         case "display-name":
-            if let id = currentChannelId, channelNames[id] == nil, !text.isEmpty { channelNames[id] = text }
+            if let id = currentChannelId, !text.isEmpty {
+                if channelNames[id] == nil { channelNames[id] = text }
+                channelNameList[id, default: []].append(text)
+            }
         case "title":
             if pendingTitle == nil { pendingTitle = text }
         case "sub-title":
