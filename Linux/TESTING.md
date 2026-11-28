@@ -128,6 +128,8 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
+- [ ] (2026-11-28) Pause a transcoded film, suspend the laptop for two minutes, wake it and press play: the film reopens at the paused position (no "End of file", no next episode). A pause of over ten minutes reopens the same way.
+
 Run the release binary (`./build-deb.sh`, or `npx tauri build`) by absolute path, with
 `AQUARIUM_MPV_CONFIG=<copy of src-tauri/mpv-config with mute=yes added>`. A test instance takes the
 MPRIS name `org.mpris.MediaPlayer2.aquarium.instance<pid>`, so the user's own instance is left
@@ -482,6 +484,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | showEpisodeMenu | src/playback.ts:2107 | tests/unit/playback-next.test.ts | unit | tested |
 | handlePlayerMessage | src/playback.ts:2128 | tests/unit/playback-next.test.ts | unit | tested via registerPlayerBridge (player-message) |
 | registerPlayerBridge | src/playback.ts:2194 | tests/unit/playback-start.test.ts, tests/unit/playback-next.test.ts | unit | tested |
+| shouldReopenAfterPause | src/playback.ts | tests/unit/playback-pause.test.ts | unit | tested |
+| heartbeat, notePause | src/playback.ts | tests/unit/playback-pause.test.ts | unit | tested via registerPlayerBridge (player-status) and a clock jump |
 | SPEEDS | src/playback.ts:2246 | tests/unit/playback-prefs.test.ts | unit | tested |
 | SUB_DELAY_STEP | src/playback.ts:2250 | tests/unit/playback-prefs.test.ts | unit | tested |
 | playerCtl.pauseToggle | src/playback.ts:2253 | tests/unit/playback-prefs.test.ts | unit | tested |

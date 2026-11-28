@@ -2235,12 +2235,67 @@ async function handlePlayerMessage(args: any[]): Promise<void> {
   }
 }
 
+// ---------- Coming back from a long pause ----------
+// The backend keeps reporting progress every ten seconds while paused, which
+// is what keeps the server's encode alive — but only while the machine is
+// awake. Jellyfin stops an encode about a minute after its last report, so a
+// laptop that slept on a paused transcode wakes to an encode that is gone,
+// and mpv resuming finds the segments missing. Play then reopens the stream
+// at the paused position instead, as it does after any very long pause.
+
+/** The longest pause resumed in place; past it the stream is reopened. */
+export const LONGEST_PLAIN_RESUME = 10 * 60_000;
+/** A gap this long between heartbeats is the machine having slept: longer
+ *  than the encode survives without a report. */
+export const SLEEP_GAP = 45_000;
+const HEARTBEAT = 5_000;
+
+let pausedSince = 0;
+let lastBeat = Date.now();
+let sleptAt = 0;
+
+/** Whether play after a pause should reopen the stream rather than let mpv
+ *  carry on: after a pause of ten minutes or more, or one the machine slept
+ *  through. */
+export function shouldReopenAfterPause(pausedMs: number, slept: boolean): boolean {
+  return slept || pausedMs >= LONGEST_PLAIN_RESUME;
+}
+
+function heartbeat(): void {
+  const t = Date.now();
+  if (t - lastBeat > SLEEP_GAP) sleptAt = t;
+  lastBeat = t;
+}
+
+function notePause(st: any): void {
+  const t = Date.now();
+  if (!st.active) {
+    pausedSince = 0;
+    return;
+  }
+  if (st.paused) {
+    if (!pausedSince) pausedSince = t;
+    return;
+  }
+  if (!pausedSince) return;
+  const since = pausedSince;
+  pausedSince = 0;
+  const np = nowPlaying;
+  if (!np || np.isLocal || np.opts.live) return;
+  const slept = sleptAt >= since;
+  if (!shouldReopenAfterPause(t - since, slept)) return;
+  invoke("ui_log", { msg: `resume after ${Math.round((t - since) / 1000)} s paused${slept ? " (slept)" : ""}: reopening at ${lastPosition}` }).catch(() => {});
+  void switchQuality(np.opts.maxBitrate, { inherited: true, quiet: true });
+}
+
 /** Wire up player events; called once at boot. */
 export async function registerPlayerBridge(): Promise<void> {
+  setInterval(heartbeat, HEARTBEAT);
   await listen("player-status", (ev) => {
     const st = ev.payload as any;
     playerRunning = !!st.active;
     if (st.active && typeof st.position === "number") lastPosition = st.position;
+    notePause(st);
     if (st.active) void maybePrefetch(st);
     if (!st.active) {
       prefetchTriedFor = null;

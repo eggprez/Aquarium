@@ -168,6 +168,7 @@ the tab strip rather than to Cancel Request.
 | Auto at the top of Settings' list and first in the panel, ticked on a new TV | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Auto picked in the panel goes back to the original and is ticked | `TVPlayerTests.testChoosingAutoInThePlayerGoesBackToTheOriginal` | UI | pass 2026-11-26 |
 | Auto stepping down on a slow line and climbing back | not automated: needs the 8098 throttle, which can hang below 2.6 Mbps; the policy is `AdaptiveQualityTests` (unit, shared); `MANUAL.md` §2 | manual |
+| Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 
 ## Sync code and audio delay
 

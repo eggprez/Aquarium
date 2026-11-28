@@ -175,7 +175,22 @@ final class PlayerModel {
     // MARK: - Published state
 
     var isActive = false { didSet { holdScreenAwake() } }
-    var isPaused = false { didSet { holdScreenAwake() } }
+    var isPaused = false {
+        didSet {
+            holdScreenAwake()
+            pausedStateChanged(from: oldValue)
+        }
+    }
+    /// When the stream was paused, and when the server last answered for
+    /// it while paused — see `PlayerModel+Pause`.
+    @ObservationIgnored var pausedAt: Date?
+    /// The system's uptime at the pause, which stops while the device
+    /// sleeps — see `sleptSincePause`.
+    @ObservationIgnored var pausedUptime: TimeInterval = 0
+    @ObservationIgnored var lastKeepAliveAt = Date.distantPast
+    @ObservationIgnored var pausedKeepAlive: Task<Void, Never>?
+    /// The stream failed while paused and is waiting for play to reopen it.
+    @ObservationIgnored var failedWhilePaused = false
     /// The outgoing stream has been stopped for a reopen and nothing is
     /// loaded yet: `isPaused` is true because of that, not because anyone
     /// paused. See `play(item:options:meta:)`.
@@ -863,6 +878,9 @@ final class PlayerModel {
 
     func resumeNow() {
         reactivateAudioSession()
+        // Paused long enough that the encode, or the connection, may be gone:
+        // reopen where it stopped instead of asking the engine to carry on.
+        if isPaused, reopenAfterLongPause() { return }
         engine?.play()
         isPaused = false
         postNowPlayingRate()
