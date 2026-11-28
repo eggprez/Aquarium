@@ -77,6 +77,7 @@ extension PlayerModel {
     /// do the timing — a stalled stream's clock stops, and the position
     /// ticks `AdaptiveQuality.sample` rides on stop with it.
     func noteBuffering(_ waiting: Bool) {
+        noteStarvation(waiting)
         guard waiting else { endStall(); return }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
@@ -154,6 +155,32 @@ extension PlayerModel {
         }
     }
 
+    /// A stream the connection can't carry: one wait of eight seconds, or
+    /// three in a minute. Said once, with the way out, rather than left as a
+    /// spinner: Auto may be off, or at the bottom of what it can try.
+    private func noteStarvation(_ waiting: Bool) {
+        starveWatch?.cancel()
+        guard !isOpening, !isPaused, !isLive, !isLocal, !isExternal, isActive else { return }
+        let mine = generation
+        guard waiting else {
+            // Running clean for a while, the notice has said its piece.
+            starveWatch = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled, let self, self.generation == mine else { return }
+                self.streamIsStarved = false
+            }
+            return
+        }
+        let now = Date()
+        recentWaits = recentWaits.filter { now.timeIntervalSince($0) < 60 } + [now]
+        if recentWaits.count >= 3 { streamIsStarved = true }
+        starveWatch = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled, let self, self.generation == mine, self.isBuffering else { return }
+            self.streamIsStarved = true
+        }
+    }
+
     func endStall() {
         stallCounted = false
         stallWatch?.cancel()
@@ -188,6 +215,13 @@ extension PlayerModel {
         }
         Self.log.error(
             "stream failure live=\(self.isLive) external=\(self.isExternal) duringPlayback=\(failure.duringPlayback): \(failure.message ?? "no error", privacy: .public)")
+        // Failed while paused — the engine reading ahead into a network the
+        // screensaver or a sleep took away, or an encode the server stopped.
+        // Recovering now would only fail too (it did: "Can't reach" with the
+        // network still down, leaving an error where the paused picture was,
+        // and nothing for play to resume). Stay paused, and reopen at this
+        // position when play is pressed.
+        if isPaused, deferFailureToResume() { return }
         // The last segment of a server encode, listed and never made.
         if recoverFromMissingTail(failure) { return }
         // A session that went bad rather than unplayable media — ask again.
@@ -226,6 +260,17 @@ extension PlayerModel {
             Self.log.notice("live stream reported its end; reopening")
             reopenCurrentLive()
             return
+        }
+        // A stream that "ends" well short of its length didn't: the engine ran
+        // out of segments — an encode the server stopped while the picture was
+        // paused, then a resume past what it had made. Ending here closed the
+        // player, or started the next episode, in the middle of a film. Reopen
+        // at the playhead instead, within the usual recovery budget. (A tail
+        // inside `missingTailSlack` ends through `recoverFromMissingTail`,
+        // well inside this margin, so the two don't chase each other.)
+        if !isLocal, !isExternal, duration > 0, position < duration - Self.earlyEndMargin {
+            Self.log.notice("stream ended at \(self.position, format: .fixed(precision: 1)) of \(self.duration, format: .fixed(precision: 1)); reopening there")
+            if recoverFromStreamFailure() { return }
         }
         position = duration
         Task {

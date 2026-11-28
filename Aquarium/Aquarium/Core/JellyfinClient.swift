@@ -2605,6 +2605,18 @@ final class JellyfinClient {
                 URLQueryItem(name: "AllowAudioStreamCopy", value: "true"),
                 URLQueryItem(name: "EnableAutoStreamCopy", value: "true"),
             ]
+            // A picture that can't be copied (VP9, MPEG-4, AV1) is encoded
+            // after all, and with no size or bitrate asked for the server makes
+            // it 416 pixels wide. So: the source's own size, at the bitrate the
+            // ladder gives that size.
+            if let encode = DownloadQualities.encodeOfOriginal(source: source) {
+                q += [
+                    URLQueryItem(name: "VideoBitrate", value: String(encode.videoBitrate ?? 4_000_000)),
+                    URLQueryItem(name: "AudioBitrate", value: "192000"),
+                    URLQueryItem(name: "MaxWidth", value: String(encode.maxWidth ?? 1280)),
+                    URLQueryItem(name: "MaxHeight", value: String(encode.maxHeight ?? 720)),
+                ]
+            }
         } else {
             q += [
                 URLQueryItem(name: "VideoCodec", value: "h264"),

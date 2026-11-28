@@ -360,3 +360,36 @@ willing to lose.
 - [ ] On an account that may not delete on Jellyfin and has no Seerr rights,
       the menu has no Delete from Server at all.
 - [ ] A copy downloaded to the device still plays after either way.
+
+## Coming back from a long pause (2026-11-28)
+
+Simulators share the Mac's clocks and can't sleep on their own; the rule is
+`PauseRulesTests`, and `notifyutil -p aquarium.debug.slept` (iPhone/iPad
+debug builds) pretends a two-minute sleep. On hardware:
+
+- [ ] Pause a transcoded film (a fixed rung below Original) for three
+      minutes with the screen on: play carries on at once, without a
+      reopen. The server's dashboard keeps the encode the whole time.
+- [ ] Pause it, lock the device for two minutes, unlock and play: it
+      reopens at the paused position within a few seconds (no error card,
+      no jump to the start, no next episode).
+- [ ] Pause, turn Wi-Fi off for a minute, turn it back on, play: the
+      paused picture stays (no "Can't reach"), and play reopens there.
+- [ ] A pause of over ten minutes on a direct-play film reopens on play.
+
+## QA fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
+
+- [ ] A stream the line can't carry (8098 throttle, a fixed high rung): after
+      one wait of 8 s, or three in a minute, a notice says the connection
+      can't carry it and how to pick a smaller stream; it goes about 20 s
+      after playback runs clean.
+- [ ] Try again on the error card plays, it doesn't come back paused.
+- [ ] mpv (Apple TV): drop the server mid-film until the buffer runs out;
+      the film reopens at the same place or shows the error card, and is not
+      marked watched or followed by the next episode.
+- [ ] A failed open of the next episode shows no length from the last one,
+      and Try again starts it at its own resume point.
+- [ ] Phone/iPad: tap the picture to bring the controls up, then at once tap
+      where a control is: the control acts, the picture doesn't skip.

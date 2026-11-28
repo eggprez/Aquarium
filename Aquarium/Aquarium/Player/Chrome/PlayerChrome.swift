@@ -579,6 +579,11 @@ struct PlayerChrome: View {
             }
         }
 
+        if player.streamIsStarved, player.errorMessage == nil, player.currentBitrate != Quality.choices.last?.maxBitrate {
+            PlayerSlowStreamNotice()
+                .zIndex(1)
+        }
+
         if let error = player.errorMessage {
             PlayerErrorCard(message: error)
                 .zIndex(2)

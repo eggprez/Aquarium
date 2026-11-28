@@ -168,6 +168,9 @@ the tab strip rather than to Cancel Request.
 | Auto at the top of Settings' list and first in the panel, ticked on a new TV | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Auto picked in the panel goes back to the original and is ticked | `TVPlayerTests.testChoosingAutoInThePlayerGoesBackToTheOriginal` | UI | pass 2026-11-26 |
 | Auto stepping down on a slow line and climbing back | not automated: needs the 8098 throttle, which can hang below 2.6 Mbps; the policy is `AdaptiveQualityTests` (unit, shared); `MANUAL.md` §2 | manual |
+| Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
+| Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 
 ## Sync code and audio delay
 
@@ -197,6 +200,7 @@ the tab strip rather than to Cancel Request.
 | A custom playlist source with no playlist: "No channels" in place of a guide, focus not trapped | `TVLiveTVMoreTests.testACustomSourceWithNoPlaylistSaysThereAreNoChannels` | UI | pass 2026-11-22 |
 | Guide error banner and Retry | not automated: needs the guide request to fail while the channel list loads; no hook for it; `MANUAL.md` §6 | manual |
 | Live TV source choice in Settings | `TVSettingsTests.testLiveTVSourceChoices` | UI | pass |
+| Playlist channels named once: the guide's names read past the channel number (Tunarr) | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 
 ## Settings
 

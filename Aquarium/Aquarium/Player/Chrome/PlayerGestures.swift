@@ -59,6 +59,13 @@ struct PlayerGestureLayer: View {
                     PlayerMacState.shared.toggleFullScreen()
                     #else
                     guard !player.isLive else { return }
+                    // Where the controls live, a second quick tap is someone
+                    // reaching for one that isn't up yet, not a seek.
+                    let band: CGFloat = compact ? 80 : 110
+                    guard location.y > band, location.y < geo.size.height - band else {
+                        onTap()
+                        return
+                    }
                     onSkip(location.x > geo.size.width / 2)
                     #endif
                 }

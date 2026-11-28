@@ -275,6 +275,37 @@ struct PlayerUpNextCard: View {
     }
 }
 
+/// The connection can't carry what is playing, and what to do about it.
+struct PlayerSlowStreamNotice: View {
+    @Environment(PlayerModel.self) private var player
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("The connection can't keep up with this quality")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            if PlayerMetrics.television {
+                Text("Swipe down, then pick a smaller stream under Quality.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+            } else {
+                Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
+                    Task { await player.switchQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accentStrong)
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .overlayBackdrop(RoundedRectangle(cornerRadius: PlayerOverlayText.corner, style: .continuous), opacity: 0.75)
+        .playerOverlayScheme()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, PlayerMetrics.television ? 120 : 80)
+    }
+}
+
 struct PlayerSkipSegmentButton: View {
     let isOutro: Bool
     let action: () -> Void

@@ -263,6 +263,9 @@ final class WatchPlayer: NSObject {
         guard let entry = currentEntry else { return stop() }
         generation &+= 1
         let mine = generation
+        // The first of the minute's notes a minute from now, not at the first
+        // tick, when there is nothing yet to say.
+        lastEventAt = Date()
         player.pause()
         player.replaceCurrentItem(with: nil)
         teardownItemObservers()
@@ -470,7 +473,10 @@ final class WatchPlayer: NSObject {
             }
             if now.timeIntervalSince(lastEventAt) >= 60 {
                 lastEventAt = now
-                note(finished: false, periodic: true)
+                // A stream has its live session telling the server as it goes.
+                // Sent as well, this goes through as a stopped report, which
+                // ends that session and looks like one stop after another.
+                if stream == nil { note(finished: false, periodic: true) }
             }
         }
     }

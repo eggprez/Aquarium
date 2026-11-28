@@ -507,3 +507,49 @@ final class LiveTVStoreTests: XCTestCase {
         XCTAssertNotNil(store.programsProvider)
     }
 }
+
+/// Tunarr's guide names each channel three ways — "1 Family Guy Channel",
+/// "1", "Family Guy Channel" — and the first, taken as the name, put the
+/// number on screen twice ("1 · 1 Family Guy Channel"). 2026-11-28.
+final class IPTVChannelNameTests: XCTestCase {
+    private let tunarr = ["1 Family Guy Channel", "1", "Family Guy Channel"]
+
+    func testTunarrsNamesGiveTheNameWithoutTheNumber() {
+        XCTAssertEqual(IPTVSource.channelName(guideNames: tunarr, playlistName: "Family Guy Channel", number: "1"),
+                       "Family Guy Channel")
+        XCTAssertEqual(IPTVSource.channelName(guideNames: ["10 Harry Potter Channel", "10", "Harry Potter Channel"],
+                                              playlistName: "Harry Potter Channel", number: "10"),
+                       "Harry Potter Channel")
+    }
+
+    func testAGuidesBetterNameStillWins() {
+        XCTAssertEqual(IPTVSource.channelName(guideNames: ["CNN International"], playlistName: "CNN", number: "1"),
+                       "CNN International")
+    }
+
+    func testANameThatIsOnlyTheNumberIsPassedOver() {
+        XCTAssertEqual(IPTVSource.channelName(guideNames: ["7", "Animation Comfort"], playlistName: "x", number: "7"),
+                       "Animation Comfort")
+        XCTAssertEqual(IPTVSource.channelName(guideNames: ["7"], playlistName: "7 Animation Comfort", number: "7"),
+                       "Animation Comfort", "with nothing better in the guide, the playlist's name, read the same way")
+    }
+
+    func testANumberThatStartsALongerOneIsKept() {
+        XCTAssertEqual(IPTVSource.withoutLeadingNumber("101 Dalmatians", number: "1"), "101 Dalmatians")
+        XCTAssertEqual(IPTVSource.withoutLeadingNumber("1", number: "1"), "1")
+        XCTAssertEqual(IPTVSource.withoutLeadingNumber("1. BBC One", number: "1"), "BBC One")
+        XCTAssertEqual(IPTVSource.withoutLeadingNumber("12 - Sky News", number: "12"), "Sky News")
+        XCTAssertEqual(IPTVSource.withoutLeadingNumber("BBC One", number: ""), "BBC One")
+    }
+
+    func testTheParserKeepsEveryNameInOrder() {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?><tv>
+        <channel id="C1.49.tunarr.com"><display-name>1 Family Guy Channel</display-name><display-name>1</display-name><display-name>Family Guy Channel</display-name></channel>
+        </tv>
+        """
+        let parsed = XMLTVParser.parse(Data(xml.utf8))
+        XCTAssertEqual(parsed.channelNameList["C1.49.tunarr.com"], tunarr)
+        XCTAssertEqual(parsed.channelNames["C1.49.tunarr.com"], "1 Family Guy Channel", "the first, as before")
+    }
+}

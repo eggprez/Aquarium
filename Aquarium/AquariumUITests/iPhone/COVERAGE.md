@@ -63,6 +63,9 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `EnginePolicy.choose` | EnginePolicyTests (shared) | unit | pass |
 | `AdaptiveQuality` | AdaptiveQualityTests (shared) | unit | pass |
 | `SpeedCheck` | SpeedCheckTests (shared) | unit | pass |
+| Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
+| Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | `StreamPlan` / direct play decisions | StreamPlanTests (shared) | unit | pass |
 | `StreamSeams`, `DownloadRepair` | StreamSeamsTests (shared) | unit | pass |
 | `SubtitleCues.parse/text` | SubtitleCuesTests (shared) | unit | pass |
@@ -70,6 +73,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `ServerDiscovery.accepts` | ServerDiscoveryTests (shared) | unit | pass |
 | `MusicPlayer`: queue, shuffle, repeat, Play Next/Later, end of queue, sleep timer, books (chapters, resume, speed), reports to the server | MusicPlayerQueueTests, MusicPlayerBookTests, MusicPlayerPlaybackTests (shared) | unit | pass (2026-11-14) |
 | `StationEngine`, `Stations`: genre keys, mix points, ranker, deal, leanings, what the server is asked per seed, fallbacks | StationEngineTests, StationSessionTests, StationBuilderTests, MusicMixesTests (shared) | unit | pass |
+| Stations: an album with no server mix is mixed from its first song; a station from downloads leaves out another account's songs | StationBuilderTests (shared) | unit | pass 2026-11-28 |
 | Rediscover from downloads leaves out songs heard lately | MusicOfflineLibraryTests.testRediscoverHereIsStarredAndMostPlayedSongsNotHeardLately | unit | pass (fixed 2026-11-14: downloaded songs carry their last-played date) |
 | `PlaylistStore`, smart playlist rules and store | PlaylistStoreTests, MusicSmartPlaylistTests (shared) | unit | pass |
 | `OfflineMusic`, `OfflineMusicIndex` | MusicOfflineLibraryTests, MusicOfflineIndexTests (shared) | unit | pass |
@@ -87,6 +91,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `LibraryIndex`: sync, paging, search ranking, grids, favourites, per-account, wipe | LibraryIndexMergeTests, LibraryIndexTests (shared) | unit | pass; reading back after a relaunch is manual |
 | `StreamResolver`, `StreamDiagnosis` | StreamResolverTests, TransportStreamTests, StreamDiagnosisTests (shared) | unit | pass |
 | `IPTVSource`, `LiveTVStore` | IPTVSourceTests, LiveTVStoreTests (shared) | unit | pass |
+| `IPTVSource.channelName`: a guide's names read past the channel number (Tunarr's "1 Family Guy Channel") | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 | `Holidays`, `ArtworkProbe`, `NowPlaying` card | HolidaysTests, ArtworkProbeTests, NowPlayingTests (shared) | unit | pass |
 | `FollowFeed`, Follow and Now Playing widget data, widget buttons | FollowSnapshotTests, FollowFeedTests, NowPlayingSnapshotTests, WidgetButtonTests (shared, iOS) | unit | pass; the drawing is manual |
 | App Intents: entities, queries, and every intent up to where a stream would start | MediaItemEntityTests, MediaItemQueryTests, LibraryIntentsTests, PlayerIntentsIdleTests, MusicIntentsTests (shared) | unit | pass |

@@ -175,7 +175,22 @@ final class PlayerModel {
     // MARK: - Published state
 
     var isActive = false { didSet { holdScreenAwake() } }
-    var isPaused = false { didSet { holdScreenAwake() } }
+    var isPaused = false {
+        didSet {
+            holdScreenAwake()
+            pausedStateChanged(from: oldValue)
+        }
+    }
+    /// When the stream was paused, and when the server last answered for
+    /// it while paused — see `PlayerModel+Pause`.
+    @ObservationIgnored var pausedAt: Date?
+    /// The system's uptime at the pause, which stops while the device
+    /// sleeps — see `sleptSincePause`.
+    @ObservationIgnored var pausedUptime: TimeInterval = 0
+    @ObservationIgnored var lastKeepAliveAt = Date.distantPast
+    @ObservationIgnored var pausedKeepAlive: Task<Void, Never>?
+    /// The stream failed while paused and is waiting for play to reopen it.
+    @ObservationIgnored var failedWhilePaused = false
     /// The outgoing stream has been stopped for a reopen and nothing is
     /// loaded yet: `isPaused` is true because of that, not because anyone
     /// paused. See `play(item:options:meta:)`.
@@ -388,6 +403,10 @@ final class PlayerModel {
     /// The start still waiting on the server for its stream, so a reopen
     /// for an audio offset doesn't put the old stream back under a new title.
     var resolvingGeneration: Int?
+    /// The connection isn't keeping up with this stream.
+    var streamIsStarved = false
+    var recentWaits: [Date] = []
+    @ObservationIgnored var starveWatch: Task<Void, Never>?
     /// Whether subtitles are lifted clear of a transport bar.
     var subtitlesRaised = false
     #if !os(tvOS)
@@ -812,6 +831,8 @@ final class PlayerModel {
         decoder = nil
         droppedFrames = 0
         endStall()
+        streamIsStarved = false
+        recentWaits = []
         softwareDecodeHandled = false
         syncTest = nil
         seekWatch?.cancel(); seekWatch = nil
@@ -863,6 +884,9 @@ final class PlayerModel {
 
     func resumeNow() {
         reactivateAudioSession()
+        // Paused long enough that the encode, or the connection, may be gone:
+        // reopen where it stopped instead of asking the engine to carry on.
+        if isPaused, reopenAfterLongPause() { return }
         engine?.play()
         isPaused = false
         postNowPlayingRate()
@@ -1004,6 +1028,9 @@ final class PlayerModel {
     func retry() async {
         resetLiveRecovery()
         errorMessage = nil
+        // Try again plays. Left paused, the reopen below would read as the
+        // same sitting paused (`staysPaused`) and come back paused.
+        isPaused = false
         noVideoTrack = false
         noVideoDetail = nil
         if let channel = externalChannel {
