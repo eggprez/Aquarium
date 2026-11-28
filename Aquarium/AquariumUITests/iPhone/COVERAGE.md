@@ -73,6 +73,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `ServerDiscovery.accepts` | ServerDiscoveryTests (shared) | unit | pass |
 | `MusicPlayer`: queue, shuffle, repeat, Play Next/Later, end of queue, sleep timer, books (chapters, resume, speed), reports to the server | MusicPlayerQueueTests, MusicPlayerBookTests, MusicPlayerPlaybackTests (shared) | unit | pass (2026-11-14) |
 | `StationEngine`, `Stations`: genre keys, mix points, ranker, deal, leanings, what the server is asked per seed, fallbacks | StationEngineTests, StationSessionTests, StationBuilderTests, MusicMixesTests (shared) | unit | pass |
+| Stations: an album with no server mix is mixed from its first song; a station from downloads leaves out another account's songs | StationBuilderTests (shared) | unit | pass 2026-11-28 |
 | Rediscover from downloads leaves out songs heard lately | MusicOfflineLibraryTests.testRediscoverHereIsStarredAndMostPlayedSongsNotHeardLately | unit | pass (fixed 2026-11-14: downloaded songs carry their last-played date) |
 | `PlaylistStore`, smart playlist rules and store | PlaylistStoreTests, MusicSmartPlaylistTests (shared) | unit | pass |
 | `OfflineMusic`, `OfflineMusicIndex` | MusicOfflineLibraryTests, MusicOfflineIndexTests (shared) | unit | pass |

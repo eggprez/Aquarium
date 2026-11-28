@@ -24,6 +24,7 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
 | `AquariumWatchApp.init` | 30 | runs at every host launch (unit and UI) | unit | covered |
+| `WatchDownloads.pump` takeback waits a minute after launch | — | WatchDownloadsTests.testTheLaunchMomentNeverTakesBackFromThePhone | unit | pass 2026-11-28 |
 | `WatchDelegate.handle` | 78 | WKRefreshBackgroundTask can't be made in a test; MANUAL.md §7 (background wakes) | manual | manual |
 | `WatchDelegate.scheduleRefresh` | 122 | WKApplication.scheduleBackgroundRefresh has no observable result in a test; MANUAL.md §6, §7 | manual | manual |
 | `WatchActions.handle` | 138 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testOtherLinksAreIgnored`, `WatchLinkTests.testDeleteMessagesGoByGroup` (+6 more) | unit | pass |

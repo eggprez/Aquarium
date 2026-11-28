@@ -178,6 +178,8 @@ final class WatchLink: NSObject {
     /// A command on its way, or an ask for the state: the phone takes a
     /// moment to answer, and the buttons shouldn't look dead meanwhile.
     private(set) var remoteBusy = false
+    /// Counts each ask that sets `remoteBusy`, so a timeout only ends its own.
+    @ObservationIgnored private var busyAsk = 0
     private(set) var remoteError: String?
     /// The item whose cover has been asked for once already: an item with
     /// no cover at all would otherwise be asked for without end.
@@ -322,6 +324,7 @@ final class WatchLink: NSObject {
             return
         }
         remoteBusy = true
+        endRemoteBusyIfUnanswered()
         WCSession.default.sendMessage(WatchSync.pack(WatchMessage.requestPlayback), replyHandler: { reply in
             let answer = WatchSync.unpack(WatchReply.self, from: reply)
             Task { @MainActor in
@@ -338,6 +341,19 @@ final class WatchLink: NSObject {
         })
     }
 
+    /// WatchConnectivity may neither reply nor fail. Check Again doesn't wait
+    /// on it past this.
+    private func endRemoteBusyIfUnanswered() {
+        busyAsk &+= 1
+        let ask = busyAsk
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(15))
+            guard remoteBusy, busyAsk == ask else { return }
+            remoteBusy = false
+            remoteError = "The iPhone didn't answer"
+        }
+    }
+
     /// Tell the phone's player to do something. Only ever a live message: a
     /// pause that arrived an hour late would be a surprise.
     func remote(_ command: RemoteCommand) {
@@ -346,6 +362,7 @@ final class WatchLink: NSObject {
             return
         }
         remoteBusy = true
+        busyAsk &+= 1
         remoteError = nil
         // What the phone will do, drawn now rather than when it says so.
         if var guess = phonePlayback {
