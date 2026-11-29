@@ -643,3 +643,28 @@ refuses, nothing is deleted).
 - After Seerr's way, Jellyfin keeps listing the title until its next library
   scan; the app only hides it from its own copy of the library.
 - Music, collections and playlists are not covered.
+
+## Player
+
+### Sound drifts out of step after a subtitle change (reported 2026-11-29)
+
+**Wanted:** when subtitles are turned on or switched mid-title, the picture and
+the sound stay in step. On the iPad (maybe elsewhere too), adding subtitles and
+then switching between tracks left the audio's timing off from the picture.
+
+**Today:** choosing a subtitle the player can't show on its own reopens the
+server's stream at the same spot (`PlayerModel+Tracks.swift`, `StartMeta.forTracks`),
+and with HLS subtitles on an H.264 stream it asks Jellyfin for TS segments
+instead of fMP4 (`JellyfinClient.subtitleTimedSegments`) to stop cues landing
+10 s late. Either of those (a new encode starting off a keyframe, or the switch
+of segment type) could shift the sound against the picture; not yet looked at.
+
+**To do:**
+
+- Reproduce on the iPad sim against the QA server (the forced-subs test item
+  and a long title), noting the engine (AVFoundation or mpv), whether the title
+  was streamed or downloaded, direct play or transcode, and which track change
+  set it off.
+- Measure the offset with the click-track rig in `AquariumQA/av-sync`.
+- Fix, and add a test that would have caught it; check iPhone, Mac and Apple TV
+  as well.
