@@ -45,12 +45,15 @@ extension PadUITestCase {
 
     // MARK: Launching
 
-    /// Clean, signed in as this suite, Home on screen.
+    /// Clean, signed in as this suite, Home on screen. The iPad starts with
+    /// the sidebar put away (2026-11-29); unless `collapsed`, it is brought
+    /// out by the page's toggle, as a person would, for the tests about it.
     @discardableResult
-    func launchHome(engine: String? = nil, arguments: [String] = [],
+    func launchHome(engine: String? = nil, arguments: [String] = [], collapsed: Bool = false,
                     file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         launch(engine: engine, arguments: arguments)
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
+        if !collapsed { revealSidebar() }
         return app
     }
 
@@ -70,9 +73,13 @@ extension PadUITestCase {
     /// Brings a collapsed sidebar back, by the toggle the page draws.
     func revealSidebar() {
         guard !sidebar.exists || !app.button(TestID.Sidebar.collapse).isHittable else { return }
-        for id in [TestID.Sidebar.show, TestID.Detail.showSidebar] {
-            let toggle = app.button(id)
-            if toggle.exists, toggle.isHittable { toggle.padTap(); break }
+        // The page's toggle is drawn a moment after the page itself: right
+        // after launch it isn't there yet (the iPad starts collapsed).
+        let toggles = [TestID.Sidebar.show, TestID.Detail.showSidebar].map { app.button($0) }
+        _ = eventually(10) { toggles.contains { $0.exists && $0.isHittable }
+                             || self.app.navigationBars.buttons["Show Sidebar"].exists }
+        for toggle in toggles where toggle.exists && toggle.isHittable {
+            toggle.padTap(); break
         }
         // The system's own toggle, on pages with a navigation bar.
         let system = app.navigationBars.buttons["Show Sidebar"]

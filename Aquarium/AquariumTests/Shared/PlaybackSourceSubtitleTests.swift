@@ -29,6 +29,23 @@ final class PlaybackSourceSubtitleTests: XCTestCase {
         XCTAssertEqual(anyCase.burnedInSubtitle, 3)
     }
 
+    /// A subtitle file picked on and off quickly could be added to mpv twice.
+    /// The menu took the first copy as the track while mpv showed the
+    /// second, and ticked nothing over a subtitle on the screen (stress run,
+    /// 2026-11-29). The copy on screen is the track; failing that, the latest.
+    func testTheSubtitleFileOnScreenIsTheTrackWhenItWentInTwice() {
+        let url = "http://h/Videos/i/src/Subtitles/3/0/Stream.ass"
+        func file(_ id: Int, selected: Bool) -> EngineTrack {
+            EngineTrack(id: id, kind: .subtitle, isExternal: true, isSelected: selected, externalURL: url)
+        }
+        let inFile = EngineTrack(id: 1, kind: .subtitle, isSelected: false, fileIndex: 3)
+        XCTAssertEqual(PlayerModel.addedSubtitle(in: [inFile, file(2, selected: false), file(3, selected: true)], url: url), 3)
+        XCTAssertEqual(PlayerModel.addedSubtitle(in: [inFile, file(2, selected: true), file(3, selected: false)], url: url), 2)
+        XCTAssertEqual(PlayerModel.addedSubtitle(in: [file(2, selected: false), file(3, selected: false)], url: url), 3,
+                       "none showing: the latest")
+        XCTAssertNil(PlayerModel.addedSubtitle(in: [inFile], url: url))
+    }
+
     /// Only a subtitle in the picture counts: one in the manifest, one sent
     /// as a file, or none at all is the player's to switch.
     func testASubtitleThePlayerCanSwitchIsNotBurnt() {

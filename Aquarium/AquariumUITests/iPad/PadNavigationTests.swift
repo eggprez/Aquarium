@@ -19,6 +19,19 @@ final class PadSidebarTests: PadUITestCase {
         attachScreenshot("sidebar")
     }
 
+    /// The iPad opens with the sidebar put away and the page across the
+    /// screen; Home's own bar brings it out (asked for 2026-11-29).
+    func testSidebarStartsCollapsed() {
+        launchHome(collapsed: true)
+        let show = app.button(TestID.Sidebar.show)
+        XCTAssertTrue(show.waitForExistence(timeout: 20), "Home's bar offers the sidebar")
+        XCTAssertFalse(app.button(TestID.Sidebar.collapse).exists && app.button(TestID.Sidebar.collapse).isHittable,
+                       "the sidebar is out at launch")
+        attachScreenshot("launch, sidebar put away")
+        show.padTap()
+        XCTAssertTrue(eventually(10) { self.isOnScreen(self.app.button(TestID.Sidebar.collapse)) }, "the toggle brings it out")
+    }
+
     func testHeaderNamesTheAccountAndServer() {
         launchHome()
         let account = app.element(TestID.Sidebar.account)

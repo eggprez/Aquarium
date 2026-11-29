@@ -320,9 +320,14 @@ extension PlayerModel {
     /// were added from.
     private func engineTrack(for stream: MediaStream, kind: EngineTrack.Kind) -> Int? {
         if kind == .subtitle, stream.isSidecar {
+            // The one on screen if the file went in more than once, else the
+            // latest. Picked on and off quickly, the same file could be added
+            // twice; the first copy was taken as the track, mpv showed the
+            // second, and the menu ticked nothing over a subtitle on the
+            // screen (stress run, 2026-11-29).
             if let url = externalSubtitleURL(for: stream)?.absoluteString,
-               let added = tracks.first(where: { $0.kind == .subtitle && $0.isExternal && $0.externalURL == url }) {
-                return added.id
+               let id = Self.addedSubtitle(in: tracks, url: url) {
+                return id
             }
             // AVPlayer takes no file by URL: a sidecar reaches it in the HLS
             // manifest, the server having been asked to put it there, as a
@@ -334,6 +339,13 @@ extension PlayerModel {
         }
         guard fileIndexIsTheFiles, let index = stream.Index else { return nil }
         return tracks.first { $0.kind == kind && !$0.isExternal && $0.fileIndex == index }?.id
+    }
+
+    /// The engine's track for a subtitle file added by `url`: the one
+    /// showing if the file went in more than once, else the latest.
+    nonisolated static func addedSubtitle(in tracks: [EngineTrack], url: String) -> Int? {
+        let added = tracks.filter { $0.kind == .subtitle && $0.isExternal && $0.externalURL == url }
+        return (added.first(where: \.isSelected) ?? added.last)?.id
     }
 
     var audioOptions: [TrackOption] {

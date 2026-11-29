@@ -697,8 +697,28 @@ the menu said Off over a visible subtitle, and Off did nothing because it was
 choice, so the menu ticks it and Off reopens the stream without it. Checked on
 the sim; `PlaybackSourceSubtitleTests`.
 
+**Stress runs, 2026-11-29** (a scripted XCUITest driver on the iPad Pro 13
+sim, each check reading the menu's tick, the words on the screen by OCR at a
+cue, and the server's ffmpeg command): fixed sequences of fast on/off,
+subtitle-to-subtitle, audio and quality changes on Spring and Big Buck Bunny
+(29 checks, all pass after the fixes below), then randomised runs of six
+changes 0.1–0.5 s apart. Found and fixed:
+
+- **Crash.** Changing subtitles and the sound track back to back swaps the
+  engine (mpv ↔ AVPlayer) each time; the Picture in Picture controller made
+  on mpv's sample layer was dropped without being let go, and AVKit's own
+  notification about that layer crashed the app
+  (`avkit_sampleBufferDisplayLayerPlayerController`). The old controller is
+  now emptied before another replaces it (`PictureInPicture.retire`).
+- **Menu ticks nothing over a showing subtitle.** Picked on and off quickly on
+  mpv, the same subtitle file could be added twice; the menu matched the first
+  copy while mpv showed the second. The copy on screen is now the one matched
+  (`PlayerModel.addedSubtitle`).
+
 **Also seen, not changed:** on AVFoundation a subtitle turned on while paused
-shows only once playback moves (at once on mpv).
+shows only once playback moves (at once on mpv). The server remembers the last
+sound track picked for a title (the account's "Remember audio selections") and
+the app follows it on the next play.
 
 **To do:**
 
@@ -712,27 +732,39 @@ shows only once playback moves (at once on mpv).
 ### Music player leaves a blur behind when it collapses
 
 **Wanted:** collapsing the full music player into the bar at the bottom
-leaves nothing behind. **Today:** for about a second a blur stays where the
-player was. **To do:** reproduce on the iPad sim, find the view that outlives
-the collapse, fix, add a UI test.
+leaves nothing behind. **Today:** reproduced on the iPad Air 11 sim
+(2026-11-29, light mode, sidebar put away): after Now Playing's cover slides
+away, a dark, see-through gradient lies over the bottom third of the page and
+the music bar for 0.4–0.8 s, then goes at once. The text under it stays sharp,
+so it is a dark layer, not a blur; its colour is Now Playing's own near-black
+(#0E0E14) at about half strength. Ruled out: iOS 26's bottom scroll-edge blur
+(hidden, no change), `preferredColorScheme(.dark)` on the cover (scoped to the
+view instead, no change). Taking the cover's `presentationBackground` away
+shortened it to about 0.4 s but did not remove it. **To do:** find the layer
+(view debugger on the dismissal), fix, add a check.
 
 ### Leaving the app and coming back blurs the hero and posters away
 
-**Wanted:** after switching away and back, Home looks as it did. **Today:** the
-hero and the posters blur out and disappear. **To do:** reproduce (background
-with Settings, return), check whether images are dropped on background or the
-scene phase change rebuilds Home, fix, add a UI test.
+Hero: **fixed 2026-11-29.** Coming back to the app after a minute or more drew
+a new set of hero titles, each arriving as a blur. The return now brings the
+shelves up to date and keeps the hero's set (`HomeView.reload(keepHero:)`);
+Refresh and a new launch still draw again. `PadHomeTests.testComingBackToTheAppKeepsTheHero`.
+Posters: not seen on the sim. **To do:** watch for it on the device.
+
 
 ### The sidebar should start collapsed
 
-**Wanted:** on the iPad the sidebar is collapsed by default; the toggle brings
-it out. **Today:** it opens shown (`sidebarVisibility` starts `.all` in
-`RootView`). **To do:** change the default (keeping a person's own choice if one
-is remembered), update the sidebar UI tests.
+**Done 2026-11-29.** The iPad starts with the sidebar put away
+(`RootView.sidebarVisibility`); the toggle in the page's bar brings it out, and
+a window that passes through phone width comes back with the sidebar as the
+person last left it. The Mac is unchanged. `PadSidebarTests.testSidebarStartsCollapsed`;
+the iPad UI helper `launchHome` brings it out for the other tests.
 
 ### Bringing the sidebar out changes the hero
 
-**Wanted:** showing or hiding the sidebar leaves the hero on the same title.
-**Today:** the hero switches to other artwork when the sidebar comes out.
-**To do:** find what restarts the hero (likely its view identity or the pager
-resetting on a width change), keep its page across the resize, add a UI test.
+**Fixed 2026-11-29.** The music bar's modifier (`withShellMusic`) was two
+different views for "sidebar out" and "sidebar away", so each toggle built the
+whole page column again and Home came back with a new hero draw. It is one
+view now. The hero also holds its page through the width change
+(`HeroCarousel`). Checked on the iPad Air 11 sim: 10 toggles on the third page,
+same title every time. `PadHomeTests.testTheSidebarLeavesTheHeroAlone`.

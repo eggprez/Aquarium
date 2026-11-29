@@ -198,10 +198,13 @@ extension View {
         #if os(iOS)
         // The prompts are on the split view itself there — see
         // `sidebarShell` — so this is only the bar.
-        if sidebarShowing {
-            self
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
+        //
+        // One inset either way, with the bar inside it or not. Two branches
+        // here were two different views, so bringing the sidebar out or
+        // putting it away built the whole page column again: Home started
+        // over, with a new draw in its hero (2026-11-29).
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if !sidebarShowing { MiniPlayerBar() }
         }
         #else
         if sidebarShowing {
