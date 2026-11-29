@@ -668,3 +668,71 @@ of segment type) could shift the sound against the picture; not yet looked at.
 - Measure the offset with the click-track rig in `AquariumQA/av-sync`.
 - Fix, and add a test that would have caught it; check iPhone, Mac and Apple TV
   as well.
+
+### Subtitles on and off: the menu and the picture disagree (reported 2026-11-29)
+
+**Wanted:** whatever the subtitle menu ticks is what is on the screen, and Off
+always takes the subtitle away, on every mix of transcoding, audio track and
+subtitle kind. Reported on the iPad: subtitles turned off, the menu still said
+on, and none were showing.
+
+**Sweep on the iPad Pro 13 sim, QA server, 2026-11-29** (cues every 10 s, so
+each step was checked against a line that should or shouldn't be there):
+
+| Title, route | On | Switch | Audio change | Quality change | Off |
+|---|---|---|---|---|---|
+| Big Buck Bunny, download, sidecar SRTs drawn by the app | ok | ok | — | — | ok |
+| Big Buck Bunny, stream at 5 Mbps (AVFoundation, subtitles in the manifest) | ok | — | — | — | ok |
+| Sherlock episode, remux (AVFoundation, SRT in the manifest) | ok | — | — | ok, kept on | ok |
+| Spring, transcode, embedded ASS (moves to mpv) | ok | — | ok, kept on | — | ok |
+| Spring, transcode, opened with nothing chosen | **failed** | | | | **failed** |
+
+**Found and fixed:** asked for no subtitle, the app leaves the choice to
+Jellyfin, which uses the account's subtitle mode or the track it remembers was
+last picked for that title ("Remember subtitle selections"). On a transcode
+an ASS track then comes burnt into the picture. The app never read that back:
+the menu said Off over a visible subtitle, and Off did nothing because it was
+"already off". The player now reads the stream's address
+(`PlaybackSource.burnedInSubtitle`) and takes the server's burn-in as the
+choice, so the menu ticks it and Off reopens the stream without it. Checked on
+the sim; `PlaybackSourceSubtitleTests`.
+
+**Also seen, not changed:** on AVFoundation a subtitle turned on while paused
+shows only once playback moves (at once on mpv).
+
+**To do:**
+
+- The exact report (menu on, nothing showing) was not reproduced on the sim.
+  Try the user's own server and account, whose subtitle mode and remembered
+  picks may differ, and a title AVFoundation plays as the original file.
+- iPhone, Mac and Apple TV share this code but were not driven by hand.
+
+## Reported on the iPad, 2026-11-29
+
+### Music player leaves a blur behind when it collapses
+
+**Wanted:** collapsing the full music player into the bar at the bottom
+leaves nothing behind. **Today:** for about a second a blur stays where the
+player was. **To do:** reproduce on the iPad sim, find the view that outlives
+the collapse, fix, add a UI test.
+
+### Leaving the app and coming back blurs the hero and posters away
+
+**Wanted:** after switching away and back, Home looks as it did. **Today:** the
+hero and the posters blur out and disappear. **To do:** reproduce (background
+with Settings, return), check whether images are dropped on background or the
+scene phase change rebuilds Home, fix, add a UI test.
+
+### The sidebar should start collapsed
+
+**Wanted:** on the iPad the sidebar is collapsed by default; the toggle brings
+it out. **Today:** it opens shown (`sidebarVisibility` starts `.all` in
+`RootView`). **To do:** change the default (keeping a person's own choice if one
+is remembered), update the sidebar UI tests.
+
+### Bringing the sidebar out changes the hero
+
+**Wanted:** showing or hiding the sidebar leaves the hero on the same title.
+**Today:** the hero switches to other artwork when the sidebar comes out.
+**To do:** find what restarts the hero (likely its view identity or the pager
+resetting on a width change), keep its page across the resize, add a UI test.

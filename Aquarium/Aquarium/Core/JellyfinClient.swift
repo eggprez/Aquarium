@@ -101,6 +101,21 @@ struct PlaybackSource: Sendable {
     /// The source the server picked, so the player can list its tracks and the
     /// detail line can describe what is actually being sent.
     var mediaSource: MediaSource
+
+    /// The subtitle the server is painting into the picture, if its address
+    /// says it is. Asked for none, Jellyfin falls back on its own default —
+    /// the account's subtitle mode, or the track it remembers this person
+    /// last chose for the title — and on a transcode that lands burnt in,
+    /// with nothing in the stream for the player to switch off.
+    var burnedInSubtitle: Int? {
+        guard let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        func value(_ name: String) -> String? {
+            query.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+        }
+        guard value("SubtitleMethod")?.lowercased() == "encode",
+              let index = value("SubtitleStreamIndex").flatMap(Int.init), index >= 0 else { return nil }
+        return index
+    }
 }
 
 @MainActor

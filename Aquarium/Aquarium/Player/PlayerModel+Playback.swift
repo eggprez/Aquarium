@@ -385,6 +385,15 @@ extension PlayerModel {
             self.isBuffering = true
             self.source = src
             self.isTranscoding = src.isTranscode
+            // Asked for no subtitle, the server may have painted its own
+            // choice in all the same. Taken as the choice, so the menu ticks
+            // what is on the screen and Off asks for a stream without it;
+            // left alone, the menu said Off over a subtitle Off couldn't
+            // remove (2026-11-29).
+            if opts.subtitleStreamIndex == nil, let burned = src.burnedInSubtitle {
+                self.options.subtitleStreamIndex = burned
+                Self.log.info("the server painted subtitle \(burned) in unasked; taking it as the choice")
+            }
             Self.log.info("opening \(item.Id, privacy: .public) on \(kind.title, privacy: .public): \(src.isTranscode ? "transcode" : "original", privacy: .public), container \(src.mediaSource.Container ?? "none", privacy: .public)")
             #if DEBUG
             let sent = URLComponents(url: src.url, resolvingAgainstBaseURL: false)?.queryItems?

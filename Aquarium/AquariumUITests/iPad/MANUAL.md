@@ -79,6 +79,7 @@ policy, by a file AVPlayer cannot play.
 |---|---|---|
 | Play `film.dts_mkv` and `film.truehd_mkv` (QA server) | Info's Engine row reads "mpv · hardware decoding (videotoolbox)"; sound plays | ipad-qa-driving.md |
 | An ASS subtitle (`film.long_multitrack`, French ASS) on a server transcode | Shows on first pick, at the foot of the picture | QA 2026-11-11 N3 |
+| Spring at 5 Mbps after English was picked on it before (server remembers it), started fresh: the server burns English in | Menu ticks English; Off reopens the stream and the line is gone at the next cue | 2026-11-29, iPad Pro 13 sim, AVFoundation |
 | Picture in Picture on mpv with Fill on | A 16:9 window with the subtitle in it; Fill comes back when PiP closes | QA 2026-11-11 N2 |
 | Connection drop on mpv (turn Wi-Fi off past the buffer) | "Can't reach" card over the right episode; Try again resumes where it stopped; the episode is not marked watched | master-fix-list "Dropout as end of episode" (TV); iPad not run |
 
