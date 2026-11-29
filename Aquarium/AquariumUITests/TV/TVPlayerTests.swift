@@ -324,11 +324,14 @@ final class TVPlayerTests: TVPlayerTestCase {
                           "subtitle \(index) (\(codec)) missing")
         }
         attachScreenshot("subtitle rows")
-        let claims = subs.filter { app.element(TestID.Player.subtitleOption(String($0))).label.contains("Drawn by the server") }
-        if !claims.isEmpty {
-            XCTExpectFailure("bug: on mpv direct play the subtitle rows say 'Drawn by the server · reopens the stream' (Player/Chrome/PlayerPanel.swift:1117), though mpv draws them from the file")
+        // Fixed 2026-11-28: no row says it; a pick that needs a new stream is
+        // said once, under the rows.
+        let claims = subs.filter {
+            let label = app.element(TestID.Player.subtitleOption(String($0))).label
+            return label.contains("Drawn by the server") || label.contains("reopens")
         }
-        XCTAssertEqual(claims, [], "rows claiming a server burn-in on direct play")
+        XCTAssertEqual(claims, [], "rows claiming a server burn-in or a reopen")
+        XCTAssertLessThanOrEqual(app.descendants(matching: .any).matching(identifier: TestID.Player.subtitlesReopenNote).count, 1)
     }
 
     func testAPictureSubtitleStaysDirectPlayOnMPV() throws {

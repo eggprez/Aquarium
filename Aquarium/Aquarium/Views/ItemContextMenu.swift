@@ -637,7 +637,7 @@ struct ItemMenu: View {
                         get: { nil },
                         set: { if let quality = $0 { download(quality) } }
                     )) {
-                        ForEach(DownloadQualities.all) { quality in
+                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                             DownloadChoiceLabel(quality.label, size: sizeText(quality))
                                 .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
                                 .tag(Optional(quality))
@@ -650,7 +650,7 @@ struct ItemMenu: View {
                     // narrow width, and "1080p · 9 Mbps (transcoded)" wrapped
                     // every row onto two lines — six rows became twelve, taller
                     // than a small phone has room for under the row being held.
-                    ForEach(DownloadQualities.all) { quality in
+                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button { download(quality) } label: {
                             DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
                         }

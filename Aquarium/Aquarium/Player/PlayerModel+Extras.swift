@@ -7,6 +7,16 @@ import Foundation
 import OSLog
 
 extension PlayerModel {
+    /// The server's chapter list as the player's, or nil when it has fewer
+    /// than two: one chapter is the whole film and draws no tick.
+    nonisolated static func chapters(fromServer listed: [ChapterInfo]?) -> [Chapter]? {
+        guard let listed, listed.count > 1 else { return nil }
+        return listed.enumerated().map { index, chapter in
+            let name = chapter.Name?.trimmingCharacters(in: .whitespaces) ?? ""
+            return Chapter(id: index, start: chapter.startSeconds, title: name.isEmpty ? "Chapter \(index + 1)" : name)
+        }
+    }
+
     // MARK: - Per-item extras
 
     func loadExtras(for item: BaseItem) async {
@@ -29,10 +39,8 @@ extension PlayerModel {
         fullItem = loadedDetail
         // AVPlayer reads chapters only out of a whole local file, and a stream
         // doesn't carry them: the server's list is what there is.
-        if chapters.isEmpty, let listed = (loadedDetail ?? item).Chapters, listed.count > 1 {
-            setChapters(listed.enumerated().map { index, chapter in
-                Chapter(id: index, start: chapter.startSeconds, title: chapter.Name ?? "Chapter \(index + 1)")
-            })
+        if chapters.isEmpty, let listed = Self.chapters(fromServer: (loadedDetail ?? item).Chapters) {
+            setChapters(listed)
         }
         await refreshUpNext()
     }

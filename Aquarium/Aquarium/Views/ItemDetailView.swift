@@ -1562,7 +1562,7 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private func qualityMenu(_ playable: BaseItem) -> some View {
-        ForEach(Quality.choices) { choice in
+        ForEach(Quality.choices(for: playable.MediaSources?.first)) { choice in
             Button(choice.label) {
                 Task {
                     await player.play(
@@ -1925,7 +1925,7 @@ struct ItemDetailView: View {
                     }
                     .accessibilityIdentifier(TestID.Detail.downloadDelete)
                 } else {
-                    ForEach(DownloadQualities.all) { quality in
+                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button {
                             Task { await requestDownload([item], quality: quality) }
                         } label: {

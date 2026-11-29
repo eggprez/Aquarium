@@ -281,3 +281,20 @@ From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
       marked watched or followed by the next episode.
 - [ ] A failed open of the next episode shows no length from the last one,
       and Try again starts it at its own resume point.
+
+## Player and sign-in fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
+
+- [ ] A streamed film with chapters shows ticks on the bar and a Chapters
+      list in the More card; picking one goes there.
+- [ ] Subtitle rows read "English · Hearing Impaired", with no codec or
+      "External", and "reopens the stream" appears once under the rows, only
+      when a pick really needs a new stream. A download shows no such note.
+- [ ] The quality card and Info agree on how the stream arrives (Direct,
+      "Original, rewrapped", "Original, transcoding", "720p, transcoding").
+- [ ] A 720p episode's quality card and Download menu offer no 1080p, 1440p
+      or 4K row.
+- [ ] Sign-in: the focused mode-switch button doesn't grow over the help text.
+- [ ] Revoke the session on the server: the app comes back to that account's
+      sign-in form saying the sign-in has ended.

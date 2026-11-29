@@ -991,9 +991,7 @@ private struct SubtitlesTab: View {
                 .accessibilityIdentifier(TestID.Player.subtitlesOff)
                 ForEach(options) { option in
                     PanelRow(title: option.label,
-                             detail: [option.isForced ? "Forced" : nil,
-                                      option.needsNewStream ? "Drawn by the server · reopens the stream" : nil]
-                                .compactMap { $0 }.joined(separator: " · "),
+                             detail: option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : "",
                              isSelected: option.id == selected) {
                         player.selectSubtitles(option)
                     }
@@ -1003,6 +1001,9 @@ private struct SubtitlesTab: View {
             if options.isEmpty {
                 PanelNote(text: "This stream has no subtitle tracks.")
                     .accessibilityIdentifier(TestID.Player.subtitlesEmpty)
+            } else if let note = PlayerModel.subtitleReopenNote(options, isLocal: player.isLocal) {
+                PanelNote(text: note)
+                    .accessibilityIdentifier(TestID.Player.subtitlesReopenNote)
             }
 
             #if !os(tvOS)
@@ -1074,7 +1075,7 @@ private struct QualityTab: View {
                         }
                         .accessibilityIdentifier(TestID.Player.qualityAuto)
                     }
-                    ForEach(Quality.choices) { choice in
+                    ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
                         let current = player.currentBitrate == choice.maxBitrate
                         PanelRow(title: Self.title(choice),
                                  detail: PlayerMetrics.television ? nil

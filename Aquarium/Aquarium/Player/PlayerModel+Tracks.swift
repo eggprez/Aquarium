@@ -361,12 +361,23 @@ extension PlayerModel {
                 TrackOption(serverIndex: nil, avIndex: $0.id, label: $0.label, language: $0.language, isForced: $0.isForced)
             }
         }
+        let takesFiles = engine?.capabilities.contains(.externalSubtitles) == true
         return streams.map { stream in
             TrackOption(
                 serverIndex: stream.Index,
                 avIndex: engineTrack(for: stream, kind: .subtitle),
-                label: stream.menuLabel, language: stream.Language, isForced: stream.isForced)
+                label: MediaStream.subtitleName(stream.menuLabel), language: stream.Language, isForced: stream.isForced,
+                addedAsFile: stream.isSidecar && takesFiles)
         }
+    }
+
+    /// The one line a Subtitles card shows under its rows when some pick asks
+    /// the server for a new stream. Said once: on every row it made the card
+    /// very tall, and it said "Drawn by the server" of tracks that weren't.
+    /// Not on a download, where picking one asks before it streams.
+    nonisolated static func subtitleReopenNote(_ options: [TrackOption], isLocal: Bool) -> String? {
+        guard !isLocal, options.contains(where: \.reopensStream) else { return nil }
+        return "Some of these reopen the stream at this spot."
     }
 
     /// What an Audio menu says under a track that isn't in what is playing.
@@ -728,7 +739,7 @@ extension PlayerModel {
             }) { continue }
             out.append(TrackOption(
                 serverIndex: entry.index, avIndex: engineTrack(forSidecar: entry),
-                label: entry.title, language: entry.language, isForced: entry.isForced))
+                label: MediaStream.subtitleName(entry.title), language: entry.language, isForced: entry.isForced))
         }
         // Then the ones with no file to save: picture subtitles, which only
         // the server can draw, into a stream. Listed while there is a server

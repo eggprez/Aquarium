@@ -272,11 +272,7 @@ private struct SubtitlesMenu: View {
         ForEach(options) { option in
             PanelRow(title: option.label,
                      // Many forced tracks are named so already.
-                     detail: [option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : nil,
-                              // A download's own subtitle files are drawn
-                              // here, with no server and no reopen.
-                              option.needsNewStream && !player.isLocal ? "Drawn by the server · reopens the stream" : nil]
-                        .compactMap { $0 }.joined(separator: " · "),
+                     detail: option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : "",
                      isSelected: option.id == selected) {
                 onInteract()
                 player.selectSubtitles(option)
@@ -287,6 +283,10 @@ private struct SubtitlesMenu: View {
         if options.isEmpty {
             PanelNote(text: "This stream has no subtitle tracks.")
                 .accessibilityIdentifier(TestID.Player.subtitlesEmpty)
+        } else if let note = PlayerModel.subtitleReopenNote(options, isLocal: player.isLocal) {
+            // Once, rather than on every row: it made the card very tall.
+            PanelNote(text: note)
+                .accessibilityIdentifier(TestID.Player.subtitlesReopenNote)
         }
     }
 }
@@ -344,7 +344,7 @@ private struct QualityMenu: View {
             .accessibilityIdentifier(TestID.Player.qualityDownloaded)
         }
         #endif
-        ForEach(Quality.choices) { choice in
+        ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
             let playing = !local && player.currentBitrate == choice.maxBitrate
             PanelRow(title: choice.maxBitrate == nil ? "Direct (original)" : choice.label,
                      detail: local ? nil : playing ? (player.isTranscoding ? "Playing now · \(player.deliveryWords)" : "Playing now")
