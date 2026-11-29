@@ -100,6 +100,19 @@ struct MediaStream: Codable, Hashable, Sendable {
     /// shows — "English - Dolby Digital - 5.1 - Default" — and is far more use
     /// than anything reassembled from the parts. The rest is for the servers
     /// and the files that leave it empty.
+    /// A subtitle's name without the parts that mean nothing to someone
+    /// choosing one: the server's "English - Hearing Impaired - SUBRIP - External"
+    /// is "English · Hearing Impaired".
+    static func subtitleName(_ title: String) -> String {
+        let noise: Set<String> = [
+            "external", "default", "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "pgs", "pgssub",
+            "dvdsub", "dvbsub", "ttml", "smi",
+        ]
+        let parts = title.components(separatedBy: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
+        let kept = parts.filter { !noise.contains($0.lowercased()) }
+        return kept.isEmpty ? title : kept.joined(separator: " · ")
+    }
+
     var menuLabel: String {
         if let title = DisplayTitle, !title.isEmpty { return title }
         var parts: [String] = []

@@ -64,6 +64,18 @@ enum Quality {
         choices.first { $0.maxBitrate == bitrate }?.label ?? "Custom"
     }
 
+    /// The rungs worth offering for a file: Direct, and nothing bigger than
+    /// the file is — a 4K row on a 720p episode only spends bandwidth. The
+    /// smallest rung stays whatever the file, for a connection that can't
+    /// carry even that. Every rung when the file's size isn't known.
+    static func choices(for source: MediaSource?) -> [QualityChoice] {
+        guard let size = Upscale.size(of: source) else { return choices }
+        let smallest = choices.last
+        return choices.filter {
+            $0.maxBitrate == nil || $0 == smallest || Upscale.fits(width: $0.maxWidth, height: $0.maxHeight, in: size)
+        }
+    }
+
     static func shortLabel(for bitrate: Int?) -> String {
         choices.first { $0.maxBitrate == bitrate }?.short ?? "Custom"
     }
@@ -162,6 +174,22 @@ struct DownloadQuality: Hashable, Sendable, Identifiable {
     }
 }
 
+/// Whether a quality rung would make a file bigger than it is.
+enum Upscale {
+    /// The file's picture size, when the server knows it.
+    static func size(of source: MediaSource?) -> (width: Int, height: Int)? {
+        guard let video = source?.streams.first(where: { $0.type == "Video" }),
+              let width = video.Width, let height = video.Height, width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
+
+    /// A rung fits when the file fills it either way: a 1920×800 film is a
+    /// 1080p film, though shorter than 1080.
+    static func fits(width: Int?, height: Int?, in size: (width: Int, height: Int)) -> Bool {
+        (width ?? .max) <= size.width || (height ?? .max) <= size.height
+    }
+}
+
 enum DownloadQualities {
     /// The same ladder as `Quality.choices`, less the audio: this bitrate is
     /// sent as `VideoBitrate` and the 192 kbps stereo AAC alongside it is
@@ -176,6 +204,15 @@ enum DownloadQualities {
         .init(label: "720p · 4.5 Mbps (transcoded)", videoBitrate: 4_500_000, maxWidth: 1280, maxHeight: 720),
         .init(label: "480p · 2 Mbps (transcoded)", videoBitrate: 2_000_000, maxWidth: 854, maxHeight: 480),
     ]
+
+    /// The rungs worth offering for a file: Original, and nothing bigger than
+    /// the file is, keeping the smallest for a phone short of space. Every
+    /// rung when the file's size isn't known.
+    static func choices(for source: MediaSource?) -> [DownloadQuality] {
+        guard let size = Upscale.size(of: source) else { return all }
+        let smallest = all.last
+        return all.filter { $0.original || $0 == smallest || Upscale.fits(width: $0.maxWidth, height: $0.maxHeight, in: size) }
+    }
 
     /// What an "original" of a source that can't be stream-copied is encoded
     /// to, or nil when it can be. The size is the source's own; the bitrate

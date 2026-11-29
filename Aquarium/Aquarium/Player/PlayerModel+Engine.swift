@@ -104,6 +104,36 @@ extension PlayerModel {
     }
     #endif
 
+    /// The server is sending the file's own picture in a new wrapper: a
+    /// transcode by its name, but nothing is being re-encoded. The server says
+    /// why it isn't sending the file in the stream's address; any reason to do
+    /// with the picture means it is being encoded.
+    var isRewrapping: Bool {
+        Self.isRewrapping(transcoding: isTranscoding, bitrate: currentBitrate,
+                          forceFullEncode: options.forceFullEncode, streamURL: source?.url)
+    }
+
+    nonisolated static func isRewrapping(transcoding: Bool, bitrate: Int?, forceFullEncode: Bool, streamURL: URL?) -> Bool {
+        guard transcoding, bitrate == nil, !forceFullEncode, let url = streamURL,
+              let reasons = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first(where: { $0.name.caseInsensitiveCompare("TranscodeReasons") == .orderedSame })?.value
+        else { return false }
+        let encoding = ["Video", "RefFrames", "Anamorphic", "Interlaced", "Subtitle", "ContainerBitrate"]
+        return !reasons.split(separator: ",").contains { reason in encoding.contains { reason.hasPrefix($0) } }
+    }
+
+    /// How the stream is reaching the player, in the words the quality card
+    /// and the Info panel share.
+    var deliveryWords: String {
+        Self.deliveryWords(transcoding: isTranscoding, bitrate: currentBitrate, rewrapping: isRewrapping)
+    }
+
+    nonisolated static func deliveryWords(transcoding: Bool, bitrate: Int?, rewrapping: Bool) -> String {
+        guard transcoding else { return "Direct" }
+        if rewrapping { return "Original, rewrapped" }
+        return bitrate == nil ? "Original, transcoding" : "\(Quality.shortLabel(for: bitrate)), transcoding"
+    }
+
     /// Which engine is playing, for the About row and the Info tab.
     var engineKind: PlaybackEngineKind? { isActive ? engine?.kind : nil }
 

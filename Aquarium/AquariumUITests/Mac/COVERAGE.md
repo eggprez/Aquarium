@@ -255,3 +255,8 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 | When Seerr's way is offered (rights, Radarr/Sonarr set up, title on one, 4K), what removing asks of Seerr, Jellyfin's delete call, the menu entry's rule, the dialog's choices and wording | `ServerDeleteTests` (AquariumTests/Shared) | unit | pass 2026-11-26 (iPhone, Apple TV, Mac) |
 | Not offered in a card's menu to an account that may not delete | `MacBrowseUITests.testPosterContextMenuMarksWatchedAndFavorite` | UI | assertion added 2026-11-26, not run (the Mac screen suite is switched off) |
 | Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's button and a card's menu both offer Delete from Server, the question has Jellyfin, Seerr and Both, leaving it deletes nothing; Both takes a show off Sonarr and out of Jellyfin | `MacServerDeleteLiveTests` (3 tests; skip when the stack is down) | UI, live | pass 2026-11-26 |
+| Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |

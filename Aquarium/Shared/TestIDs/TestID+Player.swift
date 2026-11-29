@@ -109,6 +109,7 @@ extension TestID {
         static let subtitlesOffKey = "off"
         static let subtitlesOff = subtitleOption(subtitlesOffKey)
         static let subtitlesEmpty = "player.subtitles.empty"
+        static let subtitlesReopenNote = "player.subtitles.reopenNote"
         static let subtitleLanguagePicker = "player.subtitles.preferredLanguage"
         /// A download's subtitle file drawn by the app over the picture.
         /// Present only while one is being drawn; its text is not readable.

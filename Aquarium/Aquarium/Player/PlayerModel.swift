@@ -122,8 +122,13 @@ struct TrackOption: Identifiable, Hashable, Sendable {
     /// On a download: a track the copy on this device doesn't hold in any
     /// form, to be had only by leaving it for the server's stream.
     var streamOnly = false
+    /// A subtitle file the engine fetches and adds with the stream left
+    /// playing (mpv), so picking it, though not in the stream, reopens nothing.
+    var addedAsFile = false
 
     var needsNewStream: Bool { avIndex == nil }
+    /// Picking it asks the server for a new stream.
+    var reopensStream: Bool { needsNewStream && !addedAsFile }
     var id: Int { serverIndex ?? -(( avIndex ?? 0) + 1) }
 }
 

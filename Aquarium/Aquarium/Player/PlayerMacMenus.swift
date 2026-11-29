@@ -219,7 +219,7 @@ struct PlayerMenuItems: View {
                             .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityDownloadedKey))
                     }
                     if streams {
-                        ForEach(Quality.choices) { choice in
+                        ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
                             Text(choice.maxBitrate == nil ? "Direct (original)" : choice.label)
                                 .tag(PlayerModel.QualitySelection.stream(choice.maxBitrate))
                                 .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
@@ -380,7 +380,7 @@ struct PlayerMenuItems: View {
     static func trackTitle(_ option: TrackOption, isLocal: Bool) -> String {
         var title = option.isForced ? "\(option.label) (Forced)" : option.label
         // Not on a download, where picking one asks before it streams.
-        if option.needsNewStream, !isLocal { title += " (reopens the stream)" }
+        if option.reopensStream, !isLocal { title += " (reopens the stream)" }
         return title
     }
 

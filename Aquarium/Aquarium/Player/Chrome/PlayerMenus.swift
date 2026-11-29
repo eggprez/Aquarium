@@ -272,11 +272,7 @@ private struct SubtitlesMenu: View {
         ForEach(options) { option in
             PanelRow(title: option.label,
                      // Many forced tracks are named so already.
-                     detail: [option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : nil,
-                              // A download's own subtitle files are drawn
-                              // here, with no server and no reopen.
-                              option.needsNewStream && !player.isLocal ? "Drawn by the server · reopens the stream" : nil]
-                        .compactMap { $0 }.joined(separator: " · "),
+                     detail: option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : "",
                      isSelected: option.id == selected) {
                 onInteract()
                 player.selectSubtitles(option)
@@ -287,6 +283,10 @@ private struct SubtitlesMenu: View {
         if options.isEmpty {
             PanelNote(text: "This stream has no subtitle tracks.")
                 .accessibilityIdentifier(TestID.Player.subtitlesEmpty)
+        } else if let note = PlayerModel.subtitleReopenNote(options, isLocal: player.isLocal) {
+            // Once, rather than on every row: it made the card very tall.
+            PanelNote(text: note)
+                .accessibilityIdentifier(TestID.Player.subtitlesReopenNote)
         }
     }
 }
@@ -344,12 +344,10 @@ private struct QualityMenu: View {
             .accessibilityIdentifier(TestID.Player.qualityDownloaded)
         }
         #endif
-        ForEach(Quality.choices) { choice in
+        ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
             let playing = !local && player.currentBitrate == choice.maxBitrate
             PanelRow(title: choice.maxBitrate == nil ? "Direct (original)" : choice.label,
-                     detail: local ? nil : playing ? (player.isTranscoding
-                                        ? (choice.maxBitrate == nil ? "Playing now · converted by the server" : "Playing now · transcoding")
-                                        : "Playing now")
+                     detail: local ? nil : playing ? (player.isTranscoding ? "Playing now · \(player.deliveryWords)" : "Playing now")
                         : choice.maxBitrate == nil ? "The file as it is, no transcode" : nil,
                      isSelected: !auto && playing,
                      disabledReason: streamable ? nil : "Not for this stream") {
@@ -367,9 +365,7 @@ private struct QualityMenu: View {
     private var playingNow: String {
         // "Direct" only when it is: an original the server has to repackage
         // or re-encode for this device is still the original, not direct.
-        player.currentBitrate == nil
-            ? (player.isTranscoding ? "Original, converted by the server" : "Direct")
-            : Quality.shortLabel(for: player.currentBitrate)
+        player.currentBitrate == nil ? player.deliveryWords : Quality.shortLabel(for: player.currentBitrate)
     }
 
     private func pick(_ selection: PlayerModel.QualitySelection) {
@@ -479,6 +475,19 @@ private struct MoreMenu: View {
                     }
                     .accessibilityLabel("Speed \(PlayerModel.speedName(rate))")
                     .accessibilityIdentifier(TestID.Player.speedOption(TestID.Player.speedKey(rate)))
+                }
+            }
+        }
+
+        if !player.chapters.isEmpty, !player.isLive {
+            PanelHeading(text: "Chapters")
+            ForEach(player.chapters) { chapter in
+                PanelRow(title: chapter.title,
+                         detail: PlayerTime.format(chapter.start),
+                         isSelected: chapter.id == player.chapters.last { $0.start <= player.position }?.id) {
+                    onInteract()
+                    player.seek(to: chapter.start)
+                    close()
                 }
             }
         }

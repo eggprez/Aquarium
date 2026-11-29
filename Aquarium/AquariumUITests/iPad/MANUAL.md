@@ -263,3 +263,24 @@ From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
       sidebar comes back.
 - [ ] Phone/iPad: tap the picture to bring the controls up, then at once tap
       where a control is: the control acts, the picture doesn't skip.
+
+## Player and sign-in fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
+
+- [ ] A streamed film with chapters shows ticks on the bar and a Chapters
+      list in the More card; picking one goes there.
+- [ ] Subtitle rows read "English · Hearing Impaired", with no codec or
+      "External", and "reopens the stream" appears once under the rows, only
+      when a pick really needs a new stream. A download shows no such note.
+- [ ] The quality card and Info agree on how the stream arrives (Direct,
+      "Original, rewrapped", "Original, transcoding", "720p, transcoding").
+- [ ] A 720p episode's quality card and Download menu offer no 1080p, 1440p
+      or 4K row.
+- [ ] Small phone (SE): the field the server's answer focuses scrolls clear
+      of the keyboard, and scrolled, the page doesn't run behind the clock.
+- [ ] "Use a different server" forgets the name picked on the last one; an
+      answer to an address since edited doesn't move focus mid-word.
+- [ ] Revoke the session on the server: the app comes back to that account's
+      sign-in form with "…'s sign-in at … has ended", the keyboard not up.
+- [ ] Settings → Account → Sign out: on iPad the question points at the button.
