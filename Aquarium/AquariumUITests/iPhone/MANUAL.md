@@ -14,14 +14,11 @@ accessibility identifiers and have no simulator driver in XCUITest.
 2. Open Aquarium: the Music and Audiobooks tabs appear, and CarPlay is not
    blank. The build holds the `carplay-audio` entitlement only — Apple's
    guide forbids combining it with `carplay-video`, and a build signed with
-   both (1.6 build 6) did not appear on HomeView. The Video tab
-   (`FJCarPlayVideo`) rides on the audio entitlement.
+   both (1.6 build 6) did not appear on HomeView.
    The tabs are on screen at once, with no spinner first: the root template
    is set inside the connect call (`CarPlaySceneDelegate`, 2026-11-20).
-   - Car without video (most cars): no Video tab; music is as before.
-   - Apple HomeView, or a car that shows video when parked: a Video tab
-     with Continue Watching, Next Up, Libraries and On This iPhone; a row
-     plays on the screen, and a library opens its films and shows.
+   - No Video tab anywhere — not in a car that shows video when parked,
+     and not on Apple HomeView (taken out 2026-11-30).
 3. Play an album, a station and an audiobook; Now Playing shows the title,
    art and a running clock; the clock stops while buffering
    [R-f72bd13c: `nowPlayingRate` 0 while buffering].

@@ -22,9 +22,9 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/trackLabel/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
-| CarPlay: only the audio entitlement is held (never combined with video); the bundle carries `FJCarPlayVideo`; none on the Mac | PhoneCarPlayConfigTests | unit | pass |
+| CarPlay: only the audio entitlement is held (never combined with video); no `FJCarPlayVideo` switch, so no Video tab; none on the Mac | PhoneCarPlayConfigTests | unit | pass |
 | App Store export is signed by hand, with a named profile for the app, Live Activities, watch app and watch widgets | PhoneCarPlayConfigTests.testAppStoreExportNamesAProfileForEveryBundle | unit | pass |
-| CarPlay Video tab on HomeView or a video car; the app appears on HomeView at all | — | manual | MANUAL.md (CarPlay, step 2) |
+| CarPlay shows no Video tab on HomeView or a video car; the app appears on HomeView at all | — | manual | MANUAL.md (CarPlay, step 2) |
 | The floating bar's wordmark fades and its buttons take glass discs as the page leaves its top (2026-11-22; no blur under it); the bar floats on every phone, foldable included; for the blur still under Search's and Live TV's bar: it uses the untinted variable-blur filter (not the fallback); the blur's mask leaves the bar's row clear over artwork; a blur with nothing above its clear part hides; the blur over artwork is never shorter than its least, so a foldable's front screen and an iPhone SE have one before the page scrolls; the blur is the thin one only at the top of the page and grows to the whole bar over the first 96 points of scrolling, eased, and never faster than half a second on a flick (one blur, its reach and strength blended); the system's glass lies over the blur and fades with it, so the bar follows the Liquid Glass setting (what it looks like at each setting: MANUAL); the bar's layout height follows the fold | PhoneHeroBarUnitTests | unit | pass |
 | `PlayerTime.format/spoken` | PhoneFormattingTests.testPlayerTime | unit | pass |
 | `Quality.choices/label/shortLabel/snapped/rungIndex/cap/smallerStream/untouchedRung` | PhoneFormattingTests (quality group) | unit | pass |
@@ -61,7 +61,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `HomeRows.*` (next up target, last watched, first episode, new starts first, expired, played date) | NextUpTargetTests, NextUpRemovalTests (shared) | unit | pass |
 | `DevicePose.resolve`, `usesFrontDisplay` | DevicePoseTests (shared) | unit | pass |
 | `EnginePolicy.choose` | EnginePolicyTests (shared) | unit | pass |
-| `AdaptiveQuality` | AdaptiveQualityTests (shared) | unit | pass |
+| `AdaptiveQuality` (incl. a skip's refill not read as a slow line, 2026-11-30) | AdaptiveQualityTests (shared) | unit | pass |
 | `SpeedCheck` | SpeedCheckTests (shared) | unit | pass |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |

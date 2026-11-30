@@ -360,10 +360,9 @@ it exists on the Linux build.
   system's Now Playing screen. The scene is declared but needs Apple's
   `com.apple.developer.carplay-audio` entitlement on the App ID and in the
   provisioning profile before a car will show it.
-  With `FJCarPlayVideo` set in Info.plist a Video tab joins them where the
-  screen can show video: a car that allows it when parked, and Apple
-  HomeView, which shows an iPhone's CarPlay audio and video apps. The video
-  entitlement is not used: Apple does not allow it beside the audio one.
+  CarPlay is audio only: there is no Video tab (taken out 2026-11-30), and
+  the video entitlement is not used, since Apple does not allow it beside the
+  audio one.
 
 With both libraries the tab bar becomes Home, Music, Audiobooks, Search, More;
 the video Library, Live TV and Downloads move into More. With one of the two
