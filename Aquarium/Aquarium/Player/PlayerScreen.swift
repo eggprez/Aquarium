@@ -70,14 +70,13 @@ struct PlayerScreen: View {
             if player.pictureIsStale {
                 Color.black.ignoresSafeArea()
             }
-            #if !os(tvOS)
-            // A download's subtitle file, where the engine can't take one.
+            // Subtitles the app draws itself: a text subtitle over Apple's
+            // player, a download's subtitle file.
             if !player.pictureIsStale {
                 SubtitleFileOverlay()
                     .ignoresSafeArea()
                     .testAnchor(TestID.Player.subtitleOverlay)
             }
-            #endif
             #if os(tvOS)
             // The code the iPhone app reads during a sync clip: which rate
             // this is and the delay in force. See `SyncCodeOverlay`.

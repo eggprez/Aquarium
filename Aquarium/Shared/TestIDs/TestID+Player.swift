@@ -111,9 +111,13 @@ extension TestID {
         static let subtitlesEmpty = "player.subtitles.empty"
         static let subtitlesReopenNote = "player.subtitles.reopenNote"
         static let subtitleLanguagePicker = "player.subtitles.preferredLanguage"
-        /// A download's subtitle file drawn by the app over the picture.
-        /// Present only while one is being drawn; its text is not readable.
+        /// Subtitles drawn by the app over the picture: a text subtitle over
+        /// Apple's player, a download's subtitle file. Present only while
+        /// one is being drawn; its text is read from `subtitleLine`.
         static let subtitleOverlay = "player.subtitles.overlay"
+        /// UI tests only: the line the app is drawing (its label) and the
+        /// player's clock in seconds at that moment (its value).
+        static let subtitleLine = "player.subtitles.line"
 
         // MARK: Quality
 

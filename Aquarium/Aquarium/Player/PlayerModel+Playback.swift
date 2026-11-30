@@ -229,6 +229,8 @@ extension PlayerModel {
             setSelectedSubtitleTrack(nil)
             pendingTrackChoice = nil
             transcodingForSubtitle = meta.carriesSubtitleTranscode && opts.forceTranscode
+            endDrawnSubtitle()
+            undrawableSubtitles = []
         }
 
         let outgoingReport = source != nil && !isLocal && !isExternal ? report(paused: true) : nil
@@ -322,7 +324,10 @@ extension PlayerModel {
                     itemId: item.Id, maxBitrate: opts.maxBitrate,
                     forceTranscode: opts.forceTranscode || opts.forceFullEncode || opts.maxBitrate != nil,
                     live: opts.live, startTicks: requestedTicks, fullEncode: opts.forceFullEncode,
-                    audioStreamIndex: opts.audioStreamIndex, subtitleStreamIndex: opts.subtitleStreamIndex,
+                    audioStreamIndex: opts.audioStreamIndex,
+                    // A subtitle the app draws is left out of the stream.
+                    subtitleStreamIndex: subtitleForStream(
+                        opts.subtitleStreamIndex, item: item, sourceId: opts.mediaSourceId, engine: kind, live: opts.live),
                     mediaSourceId: trackSourceId,
                     engine: kind
                 )
@@ -539,6 +544,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = false
@@ -637,6 +643,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = true
@@ -747,6 +754,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = true

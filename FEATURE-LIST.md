@@ -791,6 +791,44 @@ as still on, so turning subtitles off right after a sound-track change left
 the menu on English over a picture with none (the reported "says on, isn't").
 A reading overtaken by a switch is now dropped (`AVEngine.trackSwitches`).
 
+### Subtitles very late on Apple's player, and upset by other changes (reported 2026-11-29, iOS at least)
+
+**Wanted:** a subtitle line is on screen when it is spoken, and a subtitle
+stays right while the quality or the sound track changes around it.
+
+**Cause, measured on the QA server:** on AVPlayer a subtitle was a track of
+the server's HLS stream. Jellyfin maps the WebVTT it serves beside the stream
+ten seconds on (`X-TIMESTAMP-MAP=MPEGTS:900000`), which only MPEG-TS segments
+match (they start at 10 s); its fMP4 segments start at 0, so every line came
+up 10 s late. The app asked for TS only where TS can carry the stream (H.264
+picture with AAC, AC-3 or MP3 sound), so every HEVC title, and any other
+sound, was late. And every pick of a subtitle was a new stream, which is what
+a quality or sound change made beside it tripped over.
+
+**Today (fixed 2026-11-29):** on Apple's player a text subtitle of the
+server's is fetched as a file (the server hands any text track over as
+SubRip, embedded ones too) and its lines are drawn by the app off the
+player's clock (`PlayerModel+DrawnSubtitles`, `SubtitleFileOverlay`, the
+view that already drew a download's subtitle files). The stream is asked for
+with no subtitle in it. So lines are on time whatever the segments are,
+picking or changing a subtitle reopens nothing, and a quality or sound change
+reopens a stream the subtitle is no part of. Not drawn by the app: picture
+subtitles and ASS (painted in by the server, or mpv), a track inside a file
+played as it is (the player's own, timed off the file), live channels, and
+anything while the sound is on an AirPlay route, where the subtitle goes back
+into the stream so it reaches the television. A file the server won't hand
+over (closed captions) falls back to the stream as well.
+
+**Not done / to check on a device:**
+
+- A subtitle the app draws does not follow the picture into Picture in
+  Picture (the window shows the player's layer only).
+- Over AirPlay the subtitle is still the stream's own track, so the 10 s
+  delay remains there for streams that can't use TS segments.
+- "Sound drifts out of step after a subtitle change" above: a text subtitle
+  no longer reopens the stream or changes its segment type, which were the
+  two suspects; not measured.
+
 ### Download → stream starts again from the beginning (reported 2026-11-29)
 
 **Today:** not reproduced on the sim against the QA server: from a download of

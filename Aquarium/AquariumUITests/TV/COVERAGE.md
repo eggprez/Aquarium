@@ -172,6 +172,7 @@ the tab strip rather than to Cancel Request.
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |
 | Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |

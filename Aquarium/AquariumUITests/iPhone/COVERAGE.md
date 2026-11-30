@@ -69,6 +69,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A subtitle the server burnt in unasked (its default or remembered pick on a transcode) is ticked, and Off reopens without it | PlaybackSourceSubtitleTests (shared) | unit | pass 2026-11-29 |
+| Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
@@ -246,6 +247,7 @@ the other four on the standard phone).
 | Audio card, choice reaches the server | testAudioCardListsEveryTrack, testChosenAudioTrackReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-ca154f3) |
 | Subtitles: every kind, choice reaches the server, Off | testSubtitlesCardListsEveryKind, testChosenSubtitleReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
 | Forced subtitles | testForcedSubtitleOnForeignAudio | UI | pass (17) |
+| Subtitle lines on screen in their own three seconds (were 10 s late); a subtitle, a quality and another subtitle picked together all hold | testSubtitleLinesComeUpOnTime, testSubtitleAndQualityChangedTogetherBothHold | UI | pass 2026-11-29 (17) |
 | Sidecar and image subtitles | testSidecarSubtitlesAreOffered, testImageSubtitlesAreOffered | UI | pass (17) |
 | No phantom CC row | testNoPhantomCaptionRow | UI | pass (17) (R-5a0e2d7-cc) |
 | Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRung, testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |

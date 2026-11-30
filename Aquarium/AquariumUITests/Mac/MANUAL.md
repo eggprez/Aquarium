@@ -207,3 +207,11 @@ From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
       or 4K row.
 - [ ] Revoke the session on the server: the app comes back to that account's
       sign-in form saying the sign-in has ended.
+
+## Subtitles drawn by the app (2026-11-29)
+
+Shared with the iPhone and iPad (`PlayerModel+DrawnSubtitles`); not driven here.
+
+- [ ] A title playing on Apple's player (Info names the engine) with a text
+      subtitle: lines come up as they are spoken, and changing the quality
+      or the sound track leaves them right.

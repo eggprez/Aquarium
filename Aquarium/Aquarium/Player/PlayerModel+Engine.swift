@@ -315,6 +315,7 @@ extension PlayerModel {
     func refreshAirPlayHold(rebuilding: Bool = true) -> Bool {
         #if os(iOS)
         let route = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        pictureMoved(toAirPlay: route)
         let holds = Self.airPlayHoldsDelay(pickerOpen: airPlayPickerOpen, routeIsAirPlay: route)
         guard holds != airPlayHoldsDelay else { return false }
         airPlayHoldsDelay = holds

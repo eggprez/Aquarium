@@ -21,11 +21,16 @@ enum SubtitleCues {
     /// when it can't be read as one.
     static func load(_ url: URL) -> [SubtitleCue] {
         guard let data = try? Data(contentsOf: url) else { return [] }
+        let ext = url.pathExtension.lowercased()
+        return read(data, isASS: ext == "ass" || ext == "ssa")
+    }
+
+    /// The same from the file's bytes, as the server hands them over.
+    static func read(_ data: Data, isASS: Bool) -> [SubtitleCue] {
         let text = String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: .utf16)
             ?? String(decoding: data, as: UTF8.self)
-        let ext = url.pathExtension.lowercased()
-        return parse(text, isASS: ext == "ass" || ext == "ssa")
+        return parse(text, isASS: isASS)
     }
 
     static func parse(_ text: String, isASS: Bool) -> [SubtitleCue] {

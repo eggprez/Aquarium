@@ -433,7 +433,9 @@ extension PlayerModel {
         guard let src = try? await client.resolvePlayback(
             itemId: next.Id, maxBitrate: opts.maxBitrate, forceTranscode: forced, live: false,
             startTicks: startTicks, fullEncode: opts.forceFullEncode,
-            audioStreamIndex: opts.audioStreamIndex, subtitleStreamIndex: opts.subtitleStreamIndex,
+            audioStreamIndex: opts.audioStreamIndex,
+            subtitleStreamIndex: subtitleForStream(
+                opts.subtitleStreamIndex, item: next, sourceId: nil, engine: kind, live: false),
             mediaSourceId: next.MediaSources?.first?.Id,
             engine: kind
         ) else { return }

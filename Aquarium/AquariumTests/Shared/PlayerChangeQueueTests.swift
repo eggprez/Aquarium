@@ -10,7 +10,10 @@ final class PlayerChangeQueueTests: XCTestCase {
     private var player: PlayerModel { .shared }
 
     override func setUp() async throws {
-        player.isActive = true
+        // Not marked active: on the iPhone that puts the player screen up in
+        // the host app, which closes again and stops the player mid-test,
+        // and the queue needs no open title to keep its order.
+        player.isActive = false
         player.isOpening = false
         player.errorMessage = nil
         player.awaitingLoad = false

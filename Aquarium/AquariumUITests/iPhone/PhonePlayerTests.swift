@@ -292,6 +292,47 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         XCTAssertTrue(eventually(timeout: 60) { ((self.playState(api, film.id)["SubtitleStreamIndex"] as? Int) ?? -1) < 0 })
     }
 
+    /// Subtitles came up ten seconds late and every pick reopened the stream
+    /// (2026-11-29). A text subtitle is now drawn by the app off the
+    /// player's clock: each line is on screen in its own three seconds.
+    func testSubtitleLinesComeUpOnTime() throws {
+        try standardOnly()
+        let (api, film) = try play("film.sidecar_subs", resumeAt: 0)
+        waitUntilPlaying()
+        openPill("subtitles")
+        app.button(TestID.Player.subtitleOption("4")).tapNow(10)
+        assertOnTime(app.drawnSubtitleLines(containing: "Espanol", count: 3, timeout: 60), atLeast: 3, "Spanish")
+        XCTAssertTrue(eventually(timeout: 30) { (self.playState(api, film.id)["SubtitleStreamIndex"] as? Int) == 4 },
+                      "server reports subtitle \(String(describing: playState(api, film.id)["SubtitleStreamIndex"]))")
+        attachScreenshot("drawn subtitle (\(device.rawValue))")
+    }
+
+    /// A subtitle picked, a quality picked and another subtitle picked, one
+    /// straight after the other: the last subtitle is the one on screen, on
+    /// time, over the stream at the quality asked for. Changes made together
+    /// used to lose one another (2026-11-29).
+    func testSubtitleAndQualityChangedTogetherBothHold() throws {
+        try standardOnly()
+        let (api, film) = try play("film.sidecar_subs", resumeAt: 0)
+        waitUntilPlaying()
+        openPill("subtitles")
+        app.button(TestID.Player.subtitleOption("4")).tapNow(10)
+        openPill("quality")
+        app.button(TestID.Player.qualityOption("2500000")).tapNow(10)
+        openPill("subtitles")
+        app.button(TestID.Player.subtitleOption("0")).tapNow(10)
+        assertOnTime(app.drawnSubtitleLines(containing: "Deutsch", count: 2, timeout: 75), atLeast: 2, "German after a quality change")
+        XCTAssertTrue(eventually(timeout: 30) { (self.playState(api, film.id)["SubtitleStreamIndex"] as? Int) == 0 },
+                      "server reports subtitle \(String(describing: playState(api, film.id)["SubtitleStreamIndex"]))")
+        // While it plays the controls can hide between being shown and the
+        // pill being tapped; pause first so they stay.
+        pause()
+        openPill("subtitles")
+        XCTAssertTrue(app.button(TestID.Player.subtitleOption("0")).isSelected, "the last subtitle picked is not the one ticked")
+        openPill("quality")
+        XCTAssertTrue(app.button(TestID.Player.qualityOption("2500000")).isSelected, "the quality picked is not the one ticked")
+    }
+
     /// The forced English track on a Japanese-audio film is the default
     /// choice of the server, and the card shows it chosen.
     func testForcedSubtitleOnForeignAudio() throws {

@@ -414,3 +414,19 @@ From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
 - [ ] Revoke the session on the server: the app comes back to that account's
       sign-in form with "…'s sign-in at … has ended", the keyboard not up.
 - [ ] Settings → Account → Sign out: on iPad the question points at the button.
+
+## Subtitles drawn by the app (2026-11-29)
+
+Text subtitles over Apple's player are the app's own drawing now
+(`PlayerModel+DrawnSubtitles`); the simulator tests cover timing and changes
+made together. Not automatable:
+
+- [ ] On a real device, an HEVC title with an embedded text subtitle: lines
+      come up as they are spoken (they were 10 s late), and picking another
+      language changes them at once with no reload of the picture.
+- [ ] AirPlay to a television with a subtitle on: the picture reloads once
+      and the subtitle is on the television.
+- [ ] Picture in Picture with a subtitle on: the small window has no
+      subtitle (known gap); it is back when the window closes.
+- [ ] A title whose only subtitle is ASS or a picture subtitle (PGS) still
+      shows it as before.

@@ -114,7 +114,9 @@ final class MacPlayerTests: MacUnitTestCase {
 
     /// The C key end to end on the model, with tracks an engine would have
     /// reported (F:film.long_multitrack's English forced and English full).
-    func testCKeyTogglesOffAndBackToTheSameTrack() throws {
+    /// Each pick runs in turn (`PlayerModel+ChangeQueue`), so the test waits
+    /// for the line of changes to empty before reading what is on.
+    func testCKeyTogglesOffAndBackToTheSameTrack() async throws {
         guard !player.isActive, !player.isLocal else { throw XCTSkip("something is playing in the host") }
         let savedTracks = player.subtitleTracks
         let savedSelected = player.selectedSubtitleTrack
@@ -129,12 +131,16 @@ final class MacPlayerTests: MacUnitTestCase {
         ])
         player.setSelectedSubtitleTrack(nil)
         state.cycleSubtitles(player)
+        await player.changeChain?.value
         XCTAssertEqual(player.selectedSubtitleTrack, 1, "first time: the first track that isn't forced")
         player.selectSubtitles(player.subtitleOptions.first { $0.avIndex == 2 })
+        await player.changeChain?.value
         XCTAssertEqual(player.selectedSubtitleTrack, 2)
         state.cycleSubtitles(player)
+        await player.changeChain?.value
         XCTAssertNil(player.selectedSubtitleTrack, "C with subtitles on turns them off")
         state.cycleSubtitles(player)
+        await player.changeChain?.value
         XCTAssertEqual(player.selectedSubtitleTrack, 2, "and C again brings back the one that was on")
     }
 

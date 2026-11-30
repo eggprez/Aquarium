@@ -126,9 +126,14 @@ struct TrackOption: Identifiable, Hashable, Sendable {
     /// playing (mpv), so picking it, though not in the stream, reopens nothing.
     var addedAsFile = false
 
+    /// A text subtitle the app fetches as a file and draws over Apple's
+    /// player itself, the stream left playing. See
+    /// `PlayerModel+DrawnSubtitles`.
+    var drawnByApp = false
+
     var needsNewStream: Bool { avIndex == nil }
     /// Picking it asks the server for a new stream.
-    var reopensStream: Bool { needsNewStream && !addedAsFile }
+    var reopensStream: Bool { needsNewStream && !addedAsFile && !drawnByApp }
     var id: Int { serverIndex ?? -(( avIndex ?? 0) + 1) }
 }
 
@@ -414,6 +419,15 @@ final class PlayerModel {
     @ObservationIgnored var starveWatch: Task<Void, Never>?
     /// Whether subtitles are lifted clear of a transport bar.
     var subtitlesRaised = false
+    /// A text subtitle of the server's title that the app is drawing over
+    /// Apple's player itself. See `PlayerModel+DrawnSubtitles`.
+    var drawnSubtitle: DrawnSubtitle?
+    /// Subtitles whose file the server wouldn't hand over, as "item|index":
+    /// those go back to being part of the stream.
+    var undrawableSubtitles: Set<String> = []
+    @ObservationIgnored var drawnSubtitleFetch: Task<Void, Never>?
+    /// The picture is on an AirPlay screen, where the app can draw nothing.
+    var pictureIsOnAirPlay = false
     #if !os(tvOS)
     /// A download's subtitle file being drawn by the app itself, over an
     /// engine that can't take a file in. See `SubtitleFileOverlay`.
@@ -1024,6 +1038,8 @@ final class PlayerModel {
         isTranscoding = false
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
+        undrawableSubtitles = []
         position = 0
         duration = 0
 
