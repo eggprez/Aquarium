@@ -96,7 +96,7 @@ struct PlayerErrorCard: View {
                 // Only for a stream the server is choosing a bitrate for.
                 if player.item != nil {
                     Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
-                        Task { await player.switchQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                        Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
                     }
                     .appButtonStyle(prominent: !player.canRetry)
                     .focused($focused, equals: .smaller)
@@ -291,7 +291,7 @@ struct PlayerSlowStreamNotice: View {
                     .foregroundStyle(.white.opacity(0.8))
             } else {
                 Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
-                    Task { await player.switchQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                    Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accentStrong)

@@ -76,9 +76,12 @@ extension PadUITestCase {
         // The page's toggle is drawn a moment after the page itself: right
         // after launch it isn't there yet (the iPad starts collapsed).
         let toggles = [TestID.Sidebar.show, TestID.Detail.showSidebar].map { app.button($0) }
-        _ = eventually(10) { toggles.contains { $0.exists && $0.isHittable }
+        // Exists, not hittable: XCUITest calls the toggle over Home's hero
+        // unhittable while the collapsed column is in the tree, though a tap
+        // there works — `padTap` falls back to tapping its centre.
+        _ = eventually(10) { toggles.contains { $0.exists }
                              || self.app.navigationBars.buttons["Show Sidebar"].exists }
-        for toggle in toggles where toggle.exists && toggle.isHittable {
+        for toggle in toggles where toggle.exists {
             toggle.padTap(); break
         }
         // The system's own toggle, on pages with a navigation bar.
@@ -236,7 +239,11 @@ extension PadUITestCase {
     /// The controls over the picture, brought up if they had hidden.
     func showControls(file: StaticString = #filePath, line: UInt = #line) {
         let controls = app.element(TestID.Player.controls)
-        if controls.exists, app.button(TestID.Player.playPause).isHittable { return }
+        let playPause = app.button(TestID.Player.playPause)
+        // Asked of a button with no frame yet — the controls coming back while
+        // a stream reopens after a pick — `isHittable` raises rather than
+        // answering no, and fails the test.
+        if controls.exists, playPause.exists, !playPause.frame.isEmpty, playPause.isHittable { return }
         app.element(TestID.Player.video).waitToExist(20, file: file, line: line)
         app.element(TestID.Player.video).padTap()
         controls.waitToExist(10, file: file, line: line)

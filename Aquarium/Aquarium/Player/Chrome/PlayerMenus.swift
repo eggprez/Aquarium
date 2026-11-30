@@ -236,7 +236,7 @@ private struct AudioMenu: View {
 
     var body: some View {
         let options = player.audioOptions
-        let selected = player.selectedAudioOption
+        let selected = player.shownAudioOption
         if options.isEmpty {
             PanelNote(text: player.isOpening ? "The stream is still opening." : "This stream lists no audio tracks.")
                 .accessibilityIdentifier(TestID.Player.audioEmpty)
@@ -262,7 +262,7 @@ private struct SubtitlesMenu: View {
 
     var body: some View {
         let options = player.subtitleOptions
-        let selected = player.selectedSubtitleOption
+        let selected = player.shownSubtitleOption
         PanelRow(title: "Off", isSelected: selected == nil) {
             onInteract()
             player.selectSubtitles(nil)

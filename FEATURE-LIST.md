@@ -768,3 +768,37 @@ whole page column again and Home came back with a new hero draw. It is one
 view now. The hero also holds its page through the width change
 (`HeroCarousel`). Checked on the iPad Air 11 sim: 10 toggles on the third page,
 same title every time. `PadHomeTests.testTheSidebarLeavesTheHeroAlone`.
+
+### Changing subtitles, sound and quality at once (reported 2026-11-29, every iOS device)
+
+**Wanted:** subtitle, sound track and quality changes made in quick succession
+all land, in the order made, with the menus showing what is playing.
+
+**Today (fixed 2026-11-29):** each of these can mean a new stream, and they ran
+side by side: the second was put on the stream the first was replacing, its
+choice was lost when the new stream opened, or the menu disagreed with the
+picture. They now run one at a time (`PlayerModel+ChangeQueue`): a change waits
+until the stream before it has opened and its tracks are on, then decides what
+to do — so a pick already made by the change before it does nothing. Menus,
+the leave-the-download prompt, Siri, the Mac menus and Auto's own quality
+steps all go through it; the player's own choices while a stream opens do not.
+A failed stream holds nothing up. `PlayerChangeQueueTests`; stress runs fire
+three to five changes in the same instant through the debug hooks.
+
+Also found by the runs and fixed: on AVFoundation, a reading of the tracks that
+began before a subtitle switch could finish after it and report the old track
+as still on, so turning subtitles off right after a sound-track change left
+the menu on English over a picture with none (the reported "says on, isn't").
+A reading overtaken by a switch is now dropped (`AVEngine.trackSwitches`).
+
+### Download → stream starts again from the beginning (reported 2026-11-29)
+
+**Today:** not reproduced on the sim against the QA server: from a download of
+QA Show S01E01 at 1:28, 5 Mbps, Direct, back to the download and Auto all kept
+the position, and so did the server's saved position. Where it can still
+happen is a stream asked to start part-way that doesn't (a seek a slow server
+drops). Guarded 2026-11-29: a stream opened part-way that comes up more than
+8 s short of where it was asked to start is moved there, once, just after its
+first frame (`PlayerModel.holdStartingPoint`). **To do:** confirm on the
+device; if it still happens, note the title, its route (direct, remux,
+transcode) and the engine.

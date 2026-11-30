@@ -406,6 +406,7 @@ extension PlayerModel {
             #endif
 
             let resumeAt = canHandOver ? max(startSeconds, position) : startSeconds
+            expectedStart = !opts.live && resumeAt > 5 ? resumeAt : nil
             sameTitleReopenedAt = sameSitting ? Date() : nil
             engineLoad(
                 url: src.url, startAt: opts.live ? 0 : resumeAt,
@@ -922,7 +923,9 @@ extension PlayerModel {
             isUp: !decision.isDrop,
             headline: decision.bitrate == nil ? "Original quality" : Quality.label(for: decision.bitrate),
             detail: decision.reason)
-        Task { await switchQuality(to: decision.bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
+        // In turn with any change the viewer is making — see
+        // `PlayerModel+ChangeQueue`.
+        Task { await changeQuality(to: decision.bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
     }
 
     // MARK: - Choosing a quality
@@ -971,6 +974,11 @@ extension PlayerModel {
     /// download is about this title only — Auto would have picked it anyway,
     /// and a pinned rung still gives way to a download when a title opens.
     func chooseQuality(_ selection: QualitySelection) async {
+        await runChange("quality choice") { await $0.applyQualityChoice(selection) }
+    }
+
+    /// The choice itself, now — in turn, from `chooseQuality`.
+    func applyQualityChoice(_ selection: QualitySelection) async {
         // A choice made here is the preference from now on, as it always
         // was; whatever the title page pinned gives way to it.
         qualityPinned = false

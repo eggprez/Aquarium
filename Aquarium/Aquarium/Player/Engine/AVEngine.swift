@@ -53,6 +53,13 @@ final class AVEngine: PlaybackEngine {
     /// The tracks the composition in the player was built around, by engine
     /// id; nil when the item is not a composition.
     private var composed: (audio: Int?, subtitle: Int?)?
+    /// Counts the track switches asked for. A reading of the tracks that
+    /// began before the latest switch is not sent on: it can finish after
+    /// the switch and say the old track is still on. Turning subtitles off
+    /// while another read was on its way ticked English in the menu over a
+    /// picture with no subtitle (stress run, 2026-11-29). The switch's own
+    /// reading, made once it has taken, is the one that counts.
+    private var trackSwitches = 0
 
     /// Where the current stream has to be taken to once its asset is ready to
     /// be seeked; nil once that's done, or when it started from the top.
@@ -683,6 +690,7 @@ final class AVEngine: PlaybackEngine {
 
     func selectAudio(trackID: Int?) {
         guard let avItem = playerItem, composed == nil, let trackID else { return }
+        trackSwitches += 1
         Task {
             guard let group = try? await avItem.asset.loadMediaSelectionGroup(for: .audible),
                   group.options.indices.contains(trackID), playerItem === avItem else { return }
@@ -693,6 +701,7 @@ final class AVEngine: PlaybackEngine {
 
     func selectSubtitle(trackID: Int?) {
         guard let avItem = playerItem, composed == nil else { return }
+        trackSwitches += 1
         Task {
             guard let group = try? await avItem.asset.loadMediaSelectionGroup(for: .legible),
                   playerItem === avItem else { return }
@@ -714,6 +723,7 @@ final class AVEngine: PlaybackEngine {
     func addExternalSubtitle(url: URL, language: String?, title: String?) {}
 
     private func readTracks(on avItem: AVPlayerItem) async {
+        let switchesAtStart = trackSwitches
         // The original rather than the item's own asset: with an audio offset
         // in force the item is a composition, and a composition lists no
         // selectable tracks at all.
@@ -758,6 +768,8 @@ final class AVEngine: PlaybackEngine {
                 ))
             }
         }
+        // A switch asked for while this was reading makes it out of date.
+        guard trackSwitches == switchesAtStart else { return }
         tracks = Self.numbered(list, by: hints)
         deliver(.tracks(tracks))
     }

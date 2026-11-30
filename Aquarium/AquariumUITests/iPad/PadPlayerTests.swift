@@ -363,7 +363,7 @@ final class PadPlayerTracksTests: PadPlayerTestCase {
         let pill = app.button(TestID.Player.pillQuality)
         XCTAssertTrue(waitUntil(20, "the pill to hold the rung") { !pill.label.contains("Auto") },
                       "\(key): pill reads \(pill.label)")
-        XCTAssertTrue(infoFact("delivery").contains("Transcoding"), "Info: \(infoFact("delivery"))")
+        XCTAssertTrue(infoFact("delivery").localizedCaseInsensitiveContains("transcoding"), "Info: \(infoFact("delivery"))")
         closePanel()
     }
 

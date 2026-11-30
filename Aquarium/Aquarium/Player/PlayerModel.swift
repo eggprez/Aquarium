@@ -568,6 +568,17 @@ final class PlayerModel {
     /// The opening or the seek being watched for a stalled audio output —
     /// see `watchOpening` and `watchSeek`.
     var seekWatch: Task<Void, Never>?
+    /// Where the stream now opening was asked to start, for the check at
+    /// its first frame — see `holdStartingPoint`.
+    @ObservationIgnored var expectedStart: Double?
+    /// The last subtitle, sound track or quality change asked for; the next
+    /// waits for it — see `PlayerModel+ChangeQueue`.
+    @ObservationIgnored var changeChain: Task<Void, Never>?
+    /// The latest subtitle pick still waiting its turn (`.some(nil)` is
+    /// Off), and the latest sound track: what the menus tick meanwhile, so
+    /// the tick follows the finger while the work follows in order.
+    var queuedSubtitle: TrackOption.ID??
+    var queuedAudio: TrackOption.ID?
     #if os(tvOS)
     /// Whether the display has been asked to match this stream's frame rate.
     var displayRequested = false
@@ -811,6 +822,27 @@ final class PlayerModel {
         pictureIsStale = false
         seekWatch?.cancel(); seekWatch = nil
         holdScreenAwake(reassert: true)
+        holdStartingPoint()
+    }
+
+    /// A stream opened part-way through — the same title in another quality
+    /// or with other tracks, or a download handed over to the server — has
+    /// to be where it was asked to be. Reported on a phone and an iPad: going
+    /// from a download to the server's stream started the title again from
+    /// the beginning (2026-11-29). Looked at once, a moment after the first
+    /// frame, so a seek the viewer makes afterwards is theirs.
+    private func holdStartingPoint() {
+        guard let want = expectedStart else { return }
+        expectedStart = nil
+        let opened = generation
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard let self, self.generation == opened, let engine = self.engine,
+                  let clock = engine.clock, clock.isFinite else { return }
+            guard clock < want - 8 else { return }
+            Self.log.notice("opened at \(Int(clock))s, asked for \(Int(want))s: moving there")
+            engine.seek(to: want)
+        }
     }
 
     // MARK: - Starting and stopping state

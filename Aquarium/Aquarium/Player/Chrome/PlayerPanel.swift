@@ -930,7 +930,7 @@ private struct AudioTab: View {
     var body: some View {
         @Bindable var prefs = prefs
         let options = player.audioOptions
-        let selected = player.selectedAudioOption
+        let selected = player.shownAudioOption
         VStack(alignment: .leading, spacing: 6) {
             if options.isEmpty {
                 PanelNote(text: player.isOpening ? "The stream is still opening." : "This stream lists no audio tracks.")
@@ -982,7 +982,7 @@ private struct SubtitlesTab: View {
     var body: some View {
         @Bindable var prefs = prefs
         let options = player.subtitleOptions
-        let selected = player.selectedSubtitleOption
+        let selected = player.shownSubtitleOption
         VStack(alignment: .leading, spacing: 6) {
             PanelRows {
                 PanelRow(title: "Off", isSelected: selected == nil, width: 200) {
@@ -1088,7 +1088,7 @@ private struct QualityTab: View {
                                 Task { await player.chooseQuality(.stream(choice.maxBitrate)) }
                             } else {
                                 guard !current else { return }
-                                Task { await player.switchQuality(to: choice.maxBitrate) }
+                                Task { await player.changeQuality(to: choice.maxBitrate) }
                             }
                         }
                         .accessibilityIdentifier(TestID.Player.qualityOption(TestID.Player.qualityKey(choice.maxBitrate)))

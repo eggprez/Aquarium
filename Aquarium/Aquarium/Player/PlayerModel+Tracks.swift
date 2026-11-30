@@ -435,7 +435,31 @@ extension PlayerModel {
         return asked
     }
 
+    /// Pick a sound track, in turn with any other change under way — see
+    /// `PlayerModel+ChangeQueue`.
     func selectAudio(_ option: TrackOption) {
+        queuedAudio = option.id
+        let title = item?.Id
+        queueChange("audio \(option.label)") { player in
+            // Picked for a title that has since given way to another.
+            if player.item?.Id == title { player.applyAudio(option) }
+            if player.queuedAudio == option.id { player.queuedAudio = nil }
+        }
+    }
+
+    /// What the sound menu ticks: the pick waiting its turn, else what plays.
+    var shownAudioOption: TrackOption.ID? { queuedAudio ?? selectedAudioOption }
+
+    /// What the subtitle menu ticks: the pick waiting its turn, else what
+    /// is on.
+    var shownSubtitleOption: TrackOption.ID? {
+        if case .some(let queued) = queuedSubtitle { return queued }
+        return selectedSubtitleOption
+    }
+
+    /// The pick itself, now: for what is already running a change, and for
+    /// the player's own choices while a stream opens.
+    func applyAudio(_ option: TrackOption) {
         guard option.id != selectedAudioOption else { return }
         if let av = option.avIndex {
             selectAudioTrack(av)
@@ -453,14 +477,27 @@ extension PlayerModel {
             return
         }
         #endif
-        Task { await reopen(audio: index, subtitle: subtitleRequest) }
+        startReopen(audio: index, subtitle: subtitleRequest)
     }
 
+    /// Pick a subtitle, or none, in turn with any other change under way —
+    /// see `PlayerModel+ChangeQueue`.
     func selectSubtitles(_ option: TrackOption?) {
+        let id = option?.id
+        queuedSubtitle = .some(id)
+        let title = item?.Id
+        queueChange("subtitle \(option?.label ?? "off")") { player in
+            if player.item?.Id == title { player.applySubtitles(option) }
+            if case .some(let queued) = player.queuedSubtitle, queued == id { player.queuedSubtitle = nil }
+        }
+    }
+
+    /// The pick itself, now — see `applyAudio`.
+    func applySubtitles(_ option: TrackOption?) {
         guard option?.id != selectedSubtitleOption else { return }
         guard let option else {
             if burnedInSubtitle != nil {
-                Task { await reopen(audio: audioRequest, subtitle: -1) }
+                startReopen(audio: audioRequest, subtitle: -1)
             } else {
                 selectSubtitleTrack(nil)
                 if options.subtitleStreamIndex != nil {
@@ -501,7 +538,7 @@ extension PlayerModel {
             rememberTrackChoice(subtitleLanguage: option.language ?? "und")
             return
         }
-        Task { await reopen(audio: audioRequest, subtitle: index, forSubtitleTheServerMustRender: true) }
+        startReopen(audio: audioRequest, subtitle: index, forSubtitleTheServerMustRender: true)
     }
 
     private var audioRequest: Int? {
@@ -519,9 +556,20 @@ extension PlayerModel {
         return options.subtitleStreamIndex == nil ? nil : -1
     }
 
+    /// `reopen`, marked as under way at once: a change that waits for the
+    /// stream to settle sees it before the task has run — see
+    /// `PlayerModel+ChangeQueue`.
+    private func startReopen(audio: Int?, subtitle: Int?, forSubtitleTheServerMustRender: Bool = false) {
+        pendingTrackChoice = (audio: audio, subtitle: subtitle)
+        Task { await reopen(audio: audio, subtitle: subtitle, forSubtitleTheServerMustRender: forSubtitleTheServerMustRender) }
+    }
+
     /// Ask for this stream again, carrying different tracks.
     private func reopen(audio: Int?, subtitle: Int?, forSubtitleTheServerMustRender: Bool = false) async {
-        guard let item, isActive, !isLocal, !isExternal else { return }
+        guard let item, isActive, !isLocal, !isExternal else {
+            pendingTrackChoice = nil
+            return
+        }
         var opts = options
         opts.audioStreamIndex = audio
         opts.subtitleStreamIndex = subtitle
@@ -661,6 +709,11 @@ extension PlayerModel {
     /// same title, with that soundtrack, from the same moment.
     func confirmStreamSwitch(_ request: StreamSwitch) async {
         streamSwitchRequest = nil
+        await runChange("leave the download") { await $0.applyStreamSwitch(request) }
+    }
+
+    /// The switch itself — in turn, from `confirmStreamSwitch`.
+    private func applyStreamSwitch(_ request: StreamSwitch) async {
         switch request {
         case .quality(let bitrate):
             // A quality somebody picked is kept, as it is on a stream; left
@@ -846,7 +899,7 @@ extension PlayerModel {
         if let pending = Self.pendingSidecar, pending.recordId == recordId {
             Self.pendingSidecar = nil
             if let option = choices.first(where: { $0.serverIndex == pending.index }) {
-                selectSubtitles(option)
+                applySubtitles(option)
                 return
             }
         }
@@ -870,7 +923,7 @@ extension PlayerModel {
                 if let pick = TrackPreference.forcedPick(
                     choices, audioLanguage: audio?.language, language: \.language, isForced: \.isForced
                 ) {
-                    selectSubtitles(pick)
+                    applySubtitles(pick)
                 } else {
                     selectSubtitleTrack(nil)
                 }
@@ -879,14 +932,14 @@ extension PlayerModel {
             let candidates = choices.filter { Languages.matches(preference: want, tag: $0.language) }
             if fromSettings, prefs.forcedSubtitlesOnly, audioMatches {
                 if let forced = candidates.first(where: \.isForced) {
-                    selectSubtitles(forced)
+                    applySubtitles(forced)
                 } else {
                     selectSubtitleTrack(nil)
                 }
                 return
             }
             if let pick = candidates.first(where: { !$0.isForced }) ?? candidates.first {
-                selectSubtitles(pick)
+                applySubtitles(pick)
                 return
             }
         }
@@ -898,7 +951,7 @@ extension PlayerModel {
               let index = DownloadSubtitles.index(in: folder)?.defaultIndex, index >= 0,
               let option = choices.first(where: { $0.serverIndex == index })
         else { return }
-        selectSubtitles(option)
+        applySubtitles(option)
     }
     #endif
 
