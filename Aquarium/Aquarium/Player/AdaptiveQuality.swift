@@ -51,7 +51,17 @@ final class AdaptiveQuality {
     /// adapting to the connection, it is overruling the person watching.
     private let manualGrace: TimeInterval = 90
     /// A seek empties the buffer, so the stall that follows is our own doing.
+    /// Counted from the seek, and again from the moment the picture comes back
+    /// after it: the buffer is still thin for a while once it does.
     private let seekGrace: TimeInterval = 12
+    /// The refill a seek causes is not judged as a long stall unless it goes
+    /// on this long. Skipping faster than the stream can buffer is ordinary
+    /// use, and on a transcode every jump outside the buffer waits for the
+    /// server to restart the encode at the new spot. The grace above only
+    /// covered when such a stall *began*; it was then timed from its start,
+    /// and as the grace ran out the same refill was read as an eight-second
+    /// stall and the quality dropped.
+    private let seekRefillLimit: TimeInterval = 30
     /// Position running this far ahead of the clock between two samples is a
     /// jump. Measured against elapsed time rather than as a bare delta: a
     /// stalled stream stands still while the clock moves, and that must not read
@@ -105,6 +115,22 @@ final class AdaptiveQuality {
 
     private var isPaused = false
     private var isBuffering = false
+    /// When the stall the player last reported began, until it ends.
+    private var stallStartedAt: Date?
+
+    /// The time, for tests to move along.
+    var clock: () -> Date = { Date() }
+
+    /// A stall that began this soon after a seek — or was under way when one
+    /// came — is the seek's refill rather than the connection.
+    private func isSeekRefill(startedAt start: Date) -> Bool {
+        start < lastSeekAt.addingTimeInterval(seekGrace)
+    }
+
+    /// How long a stall that began at `start` has to run to count on its own.
+    private func longStallLimit(startedAt start: Date) -> TimeInterval {
+        isSeekRefill(startedAt: start) ? seekRefillLimit : longStall
+    }
 
     // MARK: - Lifecycle
 
@@ -125,7 +151,7 @@ final class AdaptiveQuality {
         powerCap = capBitrate.map(rungIndex)
         self.untouched = untouched
         resetStream()
-        streamStartedAt = Date()
+        streamStartedAt = clock()
         lastSwitchAt = inherited ? streamStartedAt : .distantPast
         // A rung nobody chose is watched from the off; one that was chosen gets
         // long enough to prove itself first.
@@ -187,7 +213,7 @@ final class AdaptiveQuality {
     /// to tens of seconds, and none of it says anything about whether this rung
     /// can be sustained, so the startup grace is measured from here.
     func noteOpened() {
-        streamStartedAt = Date()
+        streamStartedAt = clock()
         stallTimes = []
         stallSince = nil
         dropSample = nil
@@ -199,6 +225,7 @@ final class AdaptiveQuality {
     private func resetStream() {
         stallTimes = []
         stallSince = nil
+        stallStartedAt = nil
         healthySince = nil
         dropSample = nil
         lastPosition = 0
@@ -227,7 +254,7 @@ final class AdaptiveQuality {
 
     /// True while anything recent would make a stall someone else's fault.
     private var settling: Bool {
-        let now = Date()
+        let now = clock()
         return now < manualUntil
             || now.timeIntervalSince(streamStartedAt) < startupGrace
             || now.timeIntervalSince(lastSwitchAt) < switchCooldown
@@ -238,8 +265,9 @@ final class AdaptiveQuality {
 
     /// The player stopped the picture to refill its buffer.
     func noteStall() {
+        let now = clock()
+        stallStartedAt = now
         guard !settling else { return }
-        let now = Date()
         stallTimes = stallTimes.filter { now.timeIntervalSince($0) < stallWindow }
         stallTimes.append(now)
         if stallTimes.count >= stallsToDrop {
@@ -249,7 +277,15 @@ final class AdaptiveQuality {
     }
 
     func noteSeek() {
-        lastSeekAt = Date()
+        lastSeekAt = clock()
+    }
+
+    /// The stall reported by `noteStall` is over. One a seek caused starts the
+    /// seek's grace again from here, so the thin buffer just after it isn't
+    /// held against the stream either.
+    func noteStallEnded() {
+        if let start = stallStartedAt, isSeekRefill(startedAt: start) { lastSeekAt = clock() }
+        stallStartedAt = nil
     }
 
     /// A stall counted by `noteStall` is still going, `seconds` into it. Called
@@ -258,7 +294,8 @@ final class AdaptiveQuality {
     /// for the stall that needed it most. Returns whether a step down is now
     /// queued for `decide`.
     func noteStillStalled(for seconds: TimeInterval) -> Bool {
-        guard seconds >= longStall, !settling else { return false }
+        let start = clock().addingTimeInterval(-seconds)
+        guard seconds >= longStallLimit(startedAt: start), !settling else { return false }
         stallSince = nil
         stallTimes = []
         queueStepDown(reason: .stall)
@@ -283,7 +320,7 @@ final class AdaptiveQuality {
     /// the engine waiting on the network; `droppedFrames` is the running
     /// total the engine reports, or nil where it can't measure it.
     func sample(position: Double, buffered: Double, paused: Bool, buffering: Bool, droppedFrames: Int?) {
-        let now = Date()
+        let now = clock()
         isPaused = paused
         isBuffering = buffering
 
@@ -303,7 +340,7 @@ final class AdaptiveQuality {
         if isBuffering, !isPaused {
             if stallSince == nil {
                 stallSince = now
-            } else if let since = stallSince, now.timeIntervalSince(since) >= longStall, !settling {
+            } else if let since = stallSince, now.timeIntervalSince(since) >= longStallLimit(startedAt: since), !settling {
                 stallSince = nil
                 stallTimes = []
                 queueStepDown(reason: .stall)
@@ -379,7 +416,7 @@ final class AdaptiveQuality {
         if wantPowerDrop {
             wantPowerDrop = false
             if let cap = powerCap, index < cap {
-                lastSwitchAt = Date()
+                lastSwitchAt = clock()
                 lastUpshiftAt = nil
                 let label = Quality.choices[cap].label
                 return Decision(
@@ -421,11 +458,11 @@ final class AdaptiveQuality {
             // A stall straight after climbing means that rung is beyond this
             // connection. Pin the ceiling here so the policy doesn't spend the
             // evening rediscovering it every five minutes.
-            if let up = lastUpshiftAt, Date().timeIntervalSince(up) < upshiftProbation {
+            if let up = lastUpshiftAt, clock().timeIntervalSince(up) < upshiftProbation {
                 ceiling = next
             }
             lastUpshiftAt = nil
-            lastSwitchAt = Date()
+            lastSwitchAt = clock()
             let label = Quality.choices[next].label
             return Decision(
                 bitrate: Quality.choices[next].maxBitrate,
@@ -447,8 +484,8 @@ final class AdaptiveQuality {
             // the best of them the line allows rather than one at a time.
             if next <= untouched { next = max(ceiling, powerCap ?? 0) }
             guard next < index, next >= ceiling, next >= (powerCap ?? 0), next >= 0, !settling else { return nil }
-            lastUpshiftAt = Date()
-            lastSwitchAt = Date()
+            lastUpshiftAt = clock()
+            lastSwitchAt = clock()
             return Decision(
                 bitrate: Quality.choices[next].maxBitrate,
                 message: "Connection looks steady — back to \(Quality.choices[next].label)",

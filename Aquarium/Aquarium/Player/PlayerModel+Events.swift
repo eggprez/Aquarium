@@ -182,6 +182,7 @@ extension PlayerModel {
     }
 
     func endStall() {
+        adaptive.noteStallEnded()
         stallCounted = false
         stallWatch?.cancel()
         stallWatch = nil

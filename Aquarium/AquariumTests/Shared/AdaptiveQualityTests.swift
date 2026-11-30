@@ -84,4 +84,78 @@ final class AdaptiveQualityTests: XCTestCase {
         _ = policy.decide(currentBitrate: 10_000_000)
         XCTAssertFalse(policy.noteSlowOpening(for: 60))
     }
+
+    // MARK: Skipping ahead or back
+
+    /// A policy on a clock the test moves, past the startup grace.
+    private func settledPolicy() -> (AdaptiveQuality, (TimeInterval) -> Void) {
+        let policy = AdaptiveQuality()
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        policy.clock = { now }
+        policy.begin(inherited: false, ceiling: nil, powerCap: nil)
+        now += 120
+        return (policy, { now += $0 })
+    }
+
+    func testTheRefillAfterASkipIsNotReadAsASlowConnection() {
+        let (policy, advance) = settledPolicy()
+        policy.noteSeek()
+        advance(1)
+        policy.noteStall()
+        // Timed on, past the seek's grace: it used to drop here, at 13 s.
+        for second in 1...20 {
+            advance(1)
+            XCTAssertFalse(policy.noteStillStalled(for: TimeInterval(second)), "stepped down \(second) s into a skip's refill")
+        }
+        XCTAssertNil(policy.decide(currentBitrate: 10_000_000))
+    }
+
+    func testSkippingAgainWhileStillBufferingIsNotReadAsASlowConnection() {
+        let (policy, advance) = settledPolicy()
+        policy.noteSeek()
+        advance(1)
+        policy.noteStall()
+        for second in 1...20 {
+            advance(1)
+            if second % 5 == 0 { policy.noteSeek() }
+            XCTAssertFalse(policy.noteStillStalled(for: TimeInterval(second)))
+        }
+    }
+
+    func testTheThinBufferJustAfterASkipsRefillIsNotHeldAgainstIt() {
+        let (policy, advance) = settledPolicy()
+        policy.noteSeek()
+        advance(1)
+        policy.noteStall()
+        advance(15)
+        policy.noteStallEnded()
+        // Two short waits soon after the picture came back.
+        advance(3)
+        policy.noteStall()
+        advance(1)
+        policy.noteStallEnded()
+        advance(3)
+        policy.noteStall()
+        XCTAssertNil(policy.decide(currentBitrate: 10_000_000))
+    }
+
+    func testARefillThatNeverEndsStillStepsDown() {
+        let (policy, advance) = settledPolicy()
+        policy.noteSeek()
+        advance(1)
+        policy.noteStall()
+        advance(30)
+        XCTAssertTrue(policy.noteStillStalled(for: 30))
+        XCTAssertEqual(policy.decide(currentBitrate: 10_000_000)?.isDrop, true)
+    }
+
+    func testALongStallWithNoSkipStillStepsDownAtEightSeconds() {
+        let (policy, advance) = settledPolicy()
+        policy.noteStall()
+        advance(7)
+        XCTAssertFalse(policy.noteStillStalled(for: 7))
+        advance(1)
+        XCTAssertTrue(policy.noteStillStalled(for: 8))
+        XCTAssertEqual(policy.decide(currentBitrate: 10_000_000)?.isDrop, true)
+    }
 }
