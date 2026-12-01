@@ -16,3 +16,8 @@ Aquarium/Tools/TestRunner/.build/
 
 # Stray coverage data from test runs
 *.profraw
+
+# App preview videos and their source recordings: too large for git,
+# kept on disk only
+Aquarium/AppStore/App Previews/**/*.mp4
+Aquarium/Tools/ScreenshotPanorama/captures/video/**/*.mp4
