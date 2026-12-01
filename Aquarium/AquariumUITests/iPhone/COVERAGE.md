@@ -180,6 +180,7 @@ the other four on the standard phone).
 | Floating bar stays put and tappable while Home scrolls | PhoneHeroBarTests.testHomeBarStaysWhileThePageScrolls | UI | pass (17) |
 | How the floating bar looks: bare on the artwork, the wordmark's fade, the glass discs, the clock over the page; the blur under Search's and Live TV's bars | — | manual | MANUAL.md (The floating top bar) |
 | Hero Details, hero paging | testHeroDetailsOpensTheTitle, testHeroSwipesToTheNextPage | UI | pass (17) |
+| A picture on screen is kept when the same picture is asked for at another width, and nothing is dropped or fetched behind another app (the hero came back from the background as blurs, 2026-11-30); the trip itself: MANUAL | ImageLoaderTests (Shared) | unit | pass |
 | Refresh | testRefreshKeepsHome | UI | pass (17) |
 | Continue Watching card → title with progress | testContinueWatchingCardOpensTheTitle | UI | pass (17) |
 | See all → library; library tile; On Now → Live TV | testSeeAllOpensTheLibrary, testLibraryTileOpensTheLibrary, testOnNowRowOpensLiveTV | UI | pass (17) |

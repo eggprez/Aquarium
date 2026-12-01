@@ -432,3 +432,22 @@ made together. Not automatable:
       subtitle (known gap); it is back when the window closes.
 - [ ] A title whose only subtitle is ASS or a picture subtitle (PGS) still
       shows it as before.
+
+## Home's hero after switching away (2026-11-30)
+
+Going to the background lays the app out on its side for the app switcher,
+and a hero asked for its backdrop wider and dropped the one on screen: the
+app came back to blurs. `ImageLoaderTests` covers the rule
+(`RemoteImage.step`); the trip itself is not automatable, because a phone
+simulator paired with a watch kills the app the moment it is suspended
+(WatchConnectivity and the simulator's file coordination), so it comes back
+as a new launch.
+
+- [ ] On a real iPhone, Home open on a hero with a picture: go to another
+      app for a few seconds and come back, several times, by the home
+      gesture and by the app switcher. The hero is sharp the instant the app
+      is back, never a blur resolving. The app's card in the switcher is
+      sharp too.
+- [ ] The same on an iPad and on a Duo in each pose.
+- [ ] Turn the phone on its side on Home: the picture stays while a sharper
+      one arrives, with no blur in between.

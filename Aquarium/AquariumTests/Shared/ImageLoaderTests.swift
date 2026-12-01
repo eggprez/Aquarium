@@ -62,6 +62,48 @@ final class ImageLoaderTests: XCTestCase {
         XCTAssertEqual(ImageLoader.requestWidth(points: 301, displayScale: 2), ImageLoader.requestWidth(points: 318, displayScale: 2))
     }
 
+    // MARK: The same picture at another width
+
+    func testAWiderCopyOfTheSamePictureCoversANarrowerRequest() {
+        XCTAssertTrue(ImageLoader.covers(artwork(1600), artwork(1600)))
+        XCTAssertTrue(ImageLoader.covers(artwork(2640), artwork(1600)))
+        XCTAssertFalse(ImageLoader.covers(artwork(1600), artwork(2640)), "a narrower copy is not enough")
+        XCTAssertFalse(ImageLoader.covers(artwork(2640, tag: "tag2"), artwork(1600)), "a new tag is a new picture")
+        XCTAssertFalse(ImageLoader.covers(artwork(2640, type: "Backdrop"), artwork(1600)))
+        XCTAssertFalse(ImageLoader.covers(artwork(2640, item: itemId + "b"), artwork(1600)))
+        let logo = URL(string: "https://example.com/logo.png")!
+        XCTAssertTrue(ImageLoader.covers(logo, logo), "any address covers itself")
+        XCTAssertFalse(ImageLoader.covers(logo, URL(string: "https://example.com/other.png")!))
+    }
+
+    func testTheSamePictureIsToldByItemTypeAndTagNotWidth() {
+        XCTAssertTrue(ImageLoader.isSamePicture(artwork(1600), artwork(2640)))
+        XCTAssertFalse(ImageLoader.isSamePicture(artwork(1600), artwork(1600, tag: "tag2")))
+        XCTAssertFalse(ImageLoader.isSamePicture(artwork(1600), artwork(1600, type: "Backdrop")))
+        XCTAssertFalse(ImageLoader.isSamePicture(artwork(1600), artwork(1600, item: itemId + "b")))
+    }
+
+    /// Going to the background lays the app out on its side for the app
+    /// switcher, and a hero then asks for its backdrop wider. That used to
+    /// drop the picture on screen, so the app came back to blurs.
+    func testAPictureOnScreenIsNotDroppedForAnotherWidthOfItself() {
+        let portrait = artwork(1600, type: "Backdrop"), sideways = artwork(2640, type: "Backdrop")
+        XCTAssertEqual(RemoteImage.step(shown: portrait, asked: sideways, inBackground: true), .keep,
+                       "behind another app nothing is dropped and nothing is fetched")
+        XCTAssertEqual(RemoteImage.step(shown: portrait, asked: portrait, inBackground: false), .keep,
+                       "and back in front, at the first width, it is still there")
+        XCTAssertEqual(RemoteImage.step(shown: portrait, asked: sideways, inBackground: false), .sharpen,
+                       "a real turn fetches the wider copy over the one drawn")
+        XCTAssertEqual(RemoteImage.step(shown: sideways, asked: portrait, inBackground: false), .keep)
+    }
+
+    func testAnotherPictureOrNoneStartsFromThePlaceholder() {
+        XCTAssertEqual(RemoteImage.step(shown: nil, asked: artwork(1600), inBackground: false), .replace)
+        XCTAssertEqual(RemoteImage.step(shown: nil, asked: artwork(1600), inBackground: true), .replace)
+        XCTAssertEqual(RemoteImage.step(shown: artwork(1600), asked: artwork(1600, item: itemId + "b"), inBackground: false), .replace)
+        XCTAssertEqual(RemoteImage.step(shown: artwork(1600), asked: artwork(1600, tag: "tag2"), inBackground: true), .replace)
+    }
+
     func testImageRequestsLookLikeABrowsers() {
         let request = ImageLoader.imageRequest(URL(string: "http://logos.invalid/a.png")!)
         XCTAssertEqual(request.url?.absoluteString, "http://logos.invalid/a.png")
