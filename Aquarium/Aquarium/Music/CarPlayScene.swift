@@ -762,14 +762,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private static let maximumDepth = 5
 
     @MainActor
-    private func push(_ template: CPTemplate) {
+    private func push(_ template: CPTemplate, then: (@MainActor () -> Void)? = nil) {
         guard let interfaceController else { return }
+        let done: (Bool, Error?) -> Void = { _, _ in
+            Task { @MainActor in then?() }
+        }
         if interfaceController.templates.count >= Self.maximumDepth {
             interfaceController.popToRootTemplate(animated: false) { [weak self] _, _ in
-                self?.interfaceController?.pushTemplate(template, animated: true, completion: nil)
+                self?.interfaceController?.pushTemplate(template, animated: true, completion: done)
             }
         } else {
-            interfaceController.pushTemplate(template, animated: true, completion: nil)
+            interfaceController.pushTemplate(template, animated: true, completion: done)
         }
     }
 
@@ -853,16 +856,56 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         template.isAlbumArtistButtonEnabled = current.isSong && current.AlbumId != nil
     }
 
-    /// The player's Instant Mix, from the car. Offline the mix is Aquarium's,
-    /// from downloads, and the car says so once — there is no toast here.
+    /// What the car does once Instant Mix has answered. A car has no toast
+    /// and the Now Playing screen looks the same with a mix behind it as
+    /// without, so a mix that was made is shown: the queue it made opens.
+    /// One that wasn't says why. Offline the mix is Aquarium's, from
+    /// downloads, and the car says so over the queue.
+    struct MixFeedback: Equatable {
+        var showsQueue: Bool
+        var alert: Alert?
+
+        struct Alert: Equatable {
+            var title: String
+            var detail: String
+        }
+
+        init(started: Bool, isLocal: Bool, offlineFallback: Bool, hasUpNext: Bool) {
+            if !started {
+                showsQueue = false
+                alert = Alert(
+                    title: "Couldn't build a mix",
+                    detail: isLocal ? "Nothing on this device goes with this song." : "The server didn't send a mix for this song."
+                )
+            } else {
+                showsQueue = hasUpNext
+                alert = offlineFallback
+                    ? Alert(title: "Offline", detail: "Mixed from your downloads. Back online, press Instant Mix again for a fresh mix.")
+                    : nil
+            }
+        }
+    }
+
+    /// The player's Instant Mix, from the car.
     @MainActor
     private func instantMix() async {
         guard let song = MusicPlayer.shared.current, song.isSong else { return }
         let result = await MusicMixes.instantMix(from: song)
-        if !result.started {
-            alert("Couldn't build a mix", result.isLocal ? "Nothing on this device goes with this song." : "The server didn't send a mix for this song.")
-        } else if MusicPlayer.shared.mixIsOfflineFallback {
-            alert("Offline", "Mixed from your downloads. Back online, press Instant Mix again for a fresh mix.")
+        let player = MusicPlayer.shared
+        let feedback = MixFeedback(
+            started: result.started, isLocal: result.isLocal,
+            offlineFallback: player.mixIsOfflineFallback, hasUpNext: player.hasUpNext
+        )
+        let say: @MainActor () -> Void = { [weak self] in
+            if let alert = feedback.alert { self?.alert(alert.title, alert.detail) }
+        }
+        // Only from Now Playing, where the button is: someone who has
+        // already gone elsewhere while the mix was built is left there.
+        if feedback.showsQueue, interfaceController?.topTemplate === CPNowPlayingTemplate.shared,
+           interfaceController?.presentedTemplate == nil {
+            showUpNext(then: say)
+        } else {
+            say()
         }
     }
 
@@ -909,25 +952,30 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        Task { @MainActor [weak self] in
-            let entries = Array(MusicPlayer.shared.upNext.prefix(CPListTemplate.maximumItemCount))
-            let rows = entries.map { entry in
-                let row = CPListItem(text: entry.item.title, detailText: entry.item.artistLine,
-                                     image: self?.symbolTile("music.note", tint: Self.placeholderTint))
-                self?.loadArt(entry.item, into: row)
-                row.handler = { [weak self] _, done in
-                    Task { @MainActor in
-                        MusicPlayer.shared.skip(to: entry)
-                        self?.showNowPlaying()
-                        done()
-                    }
+        Task { @MainActor [weak self] in self?.showUpNext() }
+    }
+
+    /// The queue as a list: what Up Next opens, and what a finished Instant
+    /// Mix opens by itself.
+    @MainActor
+    private func showUpNext(then: (@MainActor () -> Void)? = nil) {
+        let entries = Array(MusicPlayer.shared.upNext.prefix(CPListTemplate.maximumItemCount))
+        let rows = entries.map { entry in
+            let row = CPListItem(text: entry.item.title, detailText: entry.item.artistLine,
+                                 image: symbolTile("music.note", tint: Self.placeholderTint))
+            loadArt(entry.item, into: row)
+            row.handler = { [weak self] _, done in
+                Task { @MainActor in
+                    MusicPlayer.shared.skip(to: entry)
+                    self?.showNowPlaying()
+                    done()
                 }
-                return row
             }
-            let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [CPListSection(items: rows)])
-            list.emptyViewTitleVariants = ["Nothing queued"]
-            self?.push(list)
+            return row
         }
+        let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [CPListSection(items: rows)])
+        list.emptyViewTitleVariants = ["Nothing queued"]
+        push(list, then: then)
     }
 
     func nowPlayingTemplateAlbumArtistButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {

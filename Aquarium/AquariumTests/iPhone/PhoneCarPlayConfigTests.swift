@@ -60,6 +60,40 @@ final class PhoneCarPlayConfigTests: PhoneUnitTestCase {
         XCTAssertFalse(profiles.values.contains { $0.isEmpty })
     }
 
+    // MARK: Instant Mix in the car
+
+    /// A mix that was made opens the queue it made: the Now Playing screen
+    /// looks no different with a mix behind it, and the car has no toast.
+    func testInstantMixThatWorkedOpensTheQueue() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: false, offlineFallback: false, hasUpNext: true)
+        XCTAssertTrue(feedback.showsQueue)
+        XCTAssertNil(feedback.alert)
+    }
+
+    /// Offline the queue still opens, and the car says where the mix came from.
+    func testOfflineInstantMixOpensTheQueueAndSaysSo() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: true, offlineFallback: true, hasUpNext: true)
+        XCTAssertTrue(feedback.showsQueue)
+        XCTAssertEqual(feedback.alert?.title, "Offline")
+    }
+
+    /// No mix, no queue: an alert says why, by where the mix was asked for.
+    func testInstantMixThatFailedSaysWhyAndOpensNothing() {
+        let server = CarPlaySceneDelegate.MixFeedback(started: false, isLocal: false, offlineFallback: false, hasUpNext: true)
+        XCTAssertFalse(server.showsQueue)
+        XCTAssertEqual(server.alert?.title, "Couldn't build a mix")
+        XCTAssertEqual(server.alert?.detail, "The server didn't send a mix for this song.")
+        let local = CarPlaySceneDelegate.MixFeedback(started: false, isLocal: true, offlineFallback: false, hasUpNext: false)
+        XCTAssertFalse(local.showsQueue)
+        XCTAssertEqual(local.alert?.detail, "Nothing on this device goes with this song.")
+    }
+
+    /// Nothing after the song playing: an empty list is not opened.
+    func testInstantMixWithNothingQueuedOpensNoList() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: false, offlineFallback: false, hasUpNext: false)
+        XCTAssertFalse(feedback.showsQueue)
+    }
+
     /// The Mac's entitlements stay free of CarPlay: App Store Connect refuses
     /// a Mac upload that carries those keys.
     func testMacEntitlementsCarryNoCarPlay() throws {

@@ -24,6 +24,11 @@ accessibility identifiers and have no simulator driver in XCUITest.
    [R-f72bd13c: `nowPlayingRate` 0 while buffering].
 4. Next on the last song of an album stops or moves to the mix, never
    repeats the last song [R-f72bd13a].
+5. On Now Playing for a song, press Instant Mix (the wand): when the mix is
+   ready its queue opens by itself, titled for the mix, with the songs to
+   come; picking one plays it and returns to Now Playing. Offline, the
+   queue opens with the "Offline" alert over it. A song with no mix gets
+   the "Couldn't build a mix" alert and no list (2026-11-30).
 
 ## The real iPhone Duo
 
