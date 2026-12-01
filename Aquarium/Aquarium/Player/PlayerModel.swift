@@ -441,6 +441,15 @@ final class PlayerModel {
     var prefs: Preferences { .shared }
 
     let adaptive = AdaptiveQuality()
+    /// What the line carries, from what the stream itself shows. See
+    /// `ThroughputEstimator`.
+    let throughput = ThroughputEstimator()
+    /// A speed check is timing the line mid-stream — see `maybeCheckSpeed`.
+    @ObservationIgnored var speedCheckRunning = false
+    /// When a wanted check started waiting for the engine to stop fetching.
+    @ObservationIgnored var speedCheckWaitingSince: Date?
+    /// When the engine was last asked what the line carried.
+    @ObservationIgnored var lastLinkReadingAt = Date.distantPast
     /// A stall has been counted for adaptive quality and the engine hasn't
     /// said it is over yet — see `noteBuffering`.
     @ObservationIgnored var stallCounted = false
@@ -621,6 +630,7 @@ final class PlayerModel {
         #endif
         observeForeground()
         observePower()
+        observeNetwork()
         NowPlaying.shared.attach(to: self)
         Launch.afterFirstFrame { [self] in
             if !audioSessionConfigured { configureAudioSession(activate: false) }
@@ -688,7 +698,6 @@ final class PlayerModel {
         refreshSubtitleStyling()
         applyFraming()
         applyPicture()
-        applyNightMode()
         refreshPowerProfile()
         NowPlaying.shared.attach(to: self)
     }

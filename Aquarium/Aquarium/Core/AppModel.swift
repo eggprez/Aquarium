@@ -344,7 +344,7 @@ final class AppModel {
 
     /// Which section the shell is showing. Always Home at launch.
     ///
-    /// It used to be restored from `lastRoute` once the libraries came back,
+    /// It used to be restored from the saved last route once the libraries came back,
     /// so opening the app dropped you wherever you happened to have closed it
     /// — including straight into a tab you were only passing through. Launching
     /// is its own moment and Home is what it should show; getting anywhere else
@@ -1069,7 +1069,7 @@ final class AppModel {
     }
 
     /// Everything the shell can land on, whether or not this platform's chrome
-    /// lists it — what `lastRoute` is resolved against.
+    /// lists it.
     ///
     /// On tvOS that is exactly the four sections above and nothing else: the
     /// selection is a `TabView`'s tag there, and restoring one the tab strip no

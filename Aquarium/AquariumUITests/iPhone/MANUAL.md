@@ -150,6 +150,37 @@ iOS cancels every background download when the app is swiped away; a
 - Low Power Mode on: an original over the cap is stepped to it
   (`AdaptiveQualityTests.testLowPowerStepsAnOriginalOverTheCapStraightToIt`).
 
+## Auto quality on a changing line (1.7)
+
+The policy is unit-tested (`AdaptiveQualityTests`, `ThroughputEstimatorTests`,
+`SpeedCheckTests`); what the engines actually report, and the switch itself,
+need a real stream. Use an iPad simulator or a Duo (watch-paired iPhone
+simulators kill the app when it is suspended), the QA server through the 8098
+throttle proxy, never under 2.6 Mbps.
+
+1. Early step down: Auto, an original 1080p title unthrottled, then throttle
+   to about 4 Mbps. Within about 20 seconds, before any spinner, the notice
+   reads "Connection slowed" and the picture carries on through the switch.
+2. Checked climb, setting on (Settings → Video → Check the connection
+   first): lift the throttle after the step down. About a minute and a half
+   later the stream climbs, several rungs at once if the line allows; the
+   log (`player` category) says "speed check mid-stream".
+3. Setting off: the same climb waits about five minutes and goes one rung.
+4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
+   to mobile data. With the setting on, a line that can't carry the stream
+   steps down at once with "Network changed".
+5. Unsteady lines, scripted (done on simulators 2026-12-01; repeat on
+   hardware when the policy changes): a private copy of `rproxy.py` on its
+   own port (with its token bucket floored at 32 KB, so it can't hang at low
+   rates), the app launched in test mode signed in through it
+   (`AQUARIUM_TEST_SERVER`/`_USER`/`_PASSWORD`, plus `-speed_check YES
+   -AquariumSpeedCheckAway YES -debug_url aquarium://play/<id>` and
+   `notifyutil -p aquarium.debug.openurl`), and the proxy's `rate.txt`
+   stepped every 15–60 s. Wobbling 10 ±25% and 14 ±25%: Auto stays at 720p
+   with no switches. Lurching 3–40 Mbps: no mid-play stall; a climb that
+   lands as the line falls logs "climb not lined up in time" and stays put.
+   The player logs "stall at"/"stall over" for counting stalls.
+
 ## Lock screen, Live Activities, widgets
 
 The suite unit-tests the snapshot and state the extensions read

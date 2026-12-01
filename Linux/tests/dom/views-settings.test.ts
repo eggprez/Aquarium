@@ -219,7 +219,9 @@ describe("page", () => {
     await renderSettings(root, vi.fn());
     expect(root.querySelector(".about-version")!.textContent).toBe("");
     expect(rowNamed("mpv").textContent).toContain("Running libmpv2");
-    expect(rowNamed("Output").textContent).toContain("couldn't be asked for the list of outputs");
+    // libmpv runs in the app now; there is no "mpv binary" to blame.
+    expect(rowNamed("Output").textContent).toContain("couldn't list this computer's sound outputs");
+    expect(rowNamed("Output").textContent).not.toContain("binary");
     expect([...selectIn("Output").options].map((o) => o.textContent)).toEqual(["Automatic"]);
   });
 });
@@ -1015,7 +1017,10 @@ describe("languages, subtitles, audio and music", () => {
     expect(rowNamed("Size").querySelector(".settings-value")!.textContent).toBe("100%");
     size.value = "150";
     size.dispatchEvent(new Event("input"));
-    expect(pb.setLiveSetting).toHaveBeenLastCalledWith("sub_font_size", "sub-font-size", 57);
+    // Saved as the font size prefs.rs reads; sent live as sub-scale, the one
+    // mpv applies to styled ASS/SSA subtitles too (regression: sub-font-size
+    // left those at their script's size).
+    expect(pb.setLiveSetting).toHaveBeenLastCalledWith("sub_font_size", "sub-scale", 57, 1.5);
     expect(size.style.getPropertyValue("--fill")).toBe("75%");
     expect(rowNamed("Size").querySelector(".settings-value")!.textContent).toBe("150%");
     expect(size.getAttribute("aria-valuetext")).toBe("150%");
@@ -1087,9 +1092,56 @@ describe("languages, subtitles, audio and music", () => {
     expect(rowNamed("Output").textContent).toContain("headphones rather than the television");
     expect(block("Output", "audio").contains(out)).toBe(true);
     expect(switchIn("Downmix to stereo").checked).toBe(false);
-    // Night mode sits with the picture settings, under Video.
+    // Night mode is an audio filter, so it sits with the audio settings
+    // (regression: it was in Video › Picture, and Audio pointed there).
     expect(switchIn("Night mode").checked).toBe(false);
-    expect(block("Picture", "video").contains(switchIn("Night mode"))).toBe(true);
+    expect(block("Output", "audio").contains(switchIn("Night mode"))).toBe(true);
+    expect(pane("video").textContent).not.toContain("Night mode");
+    expect(pane("audio").textContent).not.toContain("under Video");
+    flip(switchIn("Night mode"), true);
+    await settle();
+    expect(saved().at(-1)).toEqual({ night_mode: true });
+  });
+
+  it("shows a saved output that isn't connected rather than a blank choice", async () => {
+    await mount({ devices: [{ name: "pulse/hdmi", description: "HDMI" }], config: { audio_device: "pulse/usb-dac" } });
+    const out = selectIn("Output");
+    expect(out.value).toBe("pulse/usb-dac");
+    expect(out.selectedOptions[0]!.textContent).toBe("pulse/usb-dac (not connected)");
+    expect([...out.options].map((o) => o.value)).toEqual(["", "pulse/hdmi", "pulse/usb-dac"]);
+    // With no list at all, it is still there, as what was saved.
+    await mount({ devices: [], config: { audio_device: "pulse/usb-dac" } });
+    expect(selectIn("Output").value).toBe("pulse/usb-dac");
+    expect(selectIn("Output").selectedOptions[0]!.textContent).toBe("pulse/usb-dac (saved)");
+    // Nothing extra for Automatic, for mpv's own "auto", or for a listed one.
+    for (const audio_device of ["", "auto", "pulse/hdmi"]) {
+      await mount({ devices: [{ name: "pulse/hdmi", description: "HDMI" }], config: { audio_device } });
+      expect(selectIn("Output").options.length).toBe(2);
+    }
+  });
+
+  it("turns Forced subtitles off where the Subtitles choice leaves it nothing to do", async () => {
+    await mount({ config: { sub_lang: "off", subs_forced_only: true } });
+    const forced = switchIn("Forced subtitles");
+    expect(forced.disabled).toBe(true);
+    expect(rowNamed("Forced subtitles").textContent).toContain("Not used with “Never” or “Forced only”");
+    pick(selectIn("Subtitles"), "eng");
+    await settle();
+    expect(forced.disabled).toBe(false);
+    // It applies with no language chosen too (prefs.rs), so the text no longer
+    // says a language is needed.
+    expect(rowNamed("Forced subtitles").textContent).toContain("the file's own choice");
+    expect(rowNamed("Forced subtitles").textContent).not.toContain("With a subtitle language chosen");
+    pick(selectIn("Subtitles"), "forced");
+    await settle();
+    expect(forced.disabled).toBe(true);
+    pick(selectIn("Subtitles"), "");
+    await settle();
+    expect(forced.disabled).toBe(false);
+    await mount({ config: { sub_lang: "forced" } });
+    expect(switchIn("Forced subtitles").disabled).toBe(true);
+    await mount();
+    expect(switchIn("Forced subtitles").disabled).toBe(false);
   });
 
   it("picks who builds a music mix", async () => {
@@ -1140,6 +1192,37 @@ describe("picture", () => {
     expect(zoom.value).toBe("0");
     expect(saved().at(-1)).toEqual({ video_aspect: "" });
     expect(toasts().at(-1)).toBe("Picture reset");
+  });
+
+  it("applies the aspect ratio to the running player as it is picked", async () => {
+    await mount();
+    const setProp = vi.mocked(pb.playerCtl.setProp);
+    setProp.mockClear();
+    pick(selectIn("Aspect ratio"), "2.35:1");
+    await settle();
+    expect(saved().at(-1)).toEqual({ video_aspect: "2.35:1" });
+    expect(setProp).toHaveBeenLastCalledWith("video-aspect-override", "2.35:1");
+    // "As the file says" is mpv's -1; its "no" would mean square pixels.
+    pick(selectIn("Aspect ratio"), "");
+    await settle();
+    expect(setProp).toHaveBeenLastCalledWith("video-aspect-override", "-1");
+  });
+
+  it("resets the running player's aspect and framing too, not only the saved values", async () => {
+    localStorage.setItem("aquarium.fill", "1");
+    await mount({ config: { video_aspect: "4:3" } });
+    expect(segments("Framing").fill!.checked).toBe(true);
+    const setProp = vi.mocked(pb.playerCtl.setProp);
+    setProp.mockClear();
+    button("Reset picture").click();
+    await settle();
+    expect(setProp).toHaveBeenCalledWith("video-aspect-override", "-1");
+    expect(setProp).toHaveBeenCalledWith("panscan", 0);
+    expect(localStorage.getItem("aquarium.fill")).toBe("0");
+    expect(segments("Framing").fit!.checked).toBe(true);
+    expect(segments("Framing").fill!.checked).toBe(false);
+    expect(selectIn("Aspect ratio").value).toBe("");
+    localStorage.removeItem("aquarium.fill");
   });
 });
 

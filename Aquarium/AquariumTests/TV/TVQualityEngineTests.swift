@@ -73,6 +73,26 @@ final class TVQualityEngineTests: TVUnitTestCase {
         XCTAssertNil(opening, "nothing timed: a kept rung opens where it was set")
     }
 
+    func testTheClimbsChecksAreOnWithNoRowForThemEither() {
+        // The same `checksSpeed` decides the climb's checks mid-stream.
+        prefs.speedCheck = false
+        prefs.adaptiveQuality = true
+        XCTAssertTrue(PlayerModel.shared.checksSpeed)
+    }
+
+    func testAnIdleMPVReadsNoLineAndIsNotFetching() throws {
+        #if canImport(Libmpv)
+        let engine = try XCTUnwrap(MPVEngine(layer: MPVMetalLayer()), "libmpv started")
+        defer { engine.shutdown() }
+        // Nothing loaded: no cache, so nothing to read the line from, and a
+        // speed check would have the line to itself.
+        XCTAssertNil(engine.takeLinkReading())
+        XCTAssertFalse(engine.isFetching)
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
     func testChoosingInThePlayerIsKeptAndDecidesWhoSteers() async {
         prefs.adaptiveQuality = false
         prefs.defaultBitrate = 5_000_000
@@ -235,6 +255,16 @@ final class TVQualityEngineTests: TVUnitTestCase {
         XCTAssertTrue(hls(surround).allSatisfy { $0["BreakOnNonKeyFrames"] as? Bool == false },
                       "mpv stays black after a seek into a mid-GOP segment")
         XCTAssertTrue(hls(surround).allSatisfy { $0["Protocol"] as? String == "hls" })
+    }
+
+    /// Regression: Downmix surround to stereo only capped the server's
+    /// transcodes. A file the Apple TV played as it was (most of them, on
+    /// mpv) still went out in 5.1 or 7.1, so the switch did nothing.
+    func testDownmixFoldsChannelsInTheEngineToo() {
+        XCTAssertEqual(MPVEngine.audioChannels(stereoOnly: true), "stereo")
+        XCTAssertEqual(MPVEngine.audioChannels(stereoOnly: false), "auto")
+        XCTAssertFalse(EngineLoadRequest(url: URL(string: "https://example.invalid/a")!).stereoOnly,
+                       "surround unless asked")
     }
 }
 #endif

@@ -42,7 +42,7 @@ struct EngineCapabilities: OptionSet, Sendable, Hashable {
     static let pictureAdjust = EngineCapabilities(rawValue: 1 << 4)
     static let zoom = EngineCapabilities(rawValue: 1 << 5)
     static let externalSubtitles = EngineCapabilities(rawValue: 1 << 6)
-    static let nightMode = EngineCapabilities(rawValue: 1 << 7)
+    // 1 << 7 was `nightMode`, removed with the setting; left unused.
     /// The sound carries on when the app leaves the foreground.
     static let backgroundAudio = EngineCapabilities(rawValue: 1 << 8)
     /// `handOver(to:at:)` can swap a stream for its replacement without the
@@ -201,6 +201,9 @@ struct EngineLoadRequest {
     /// reads; nil leaves it to the engine. Set when the far end of a stream
     /// is known to be unreadable, so playback gets as near to it as it can.
     var readAhead: Double?
+    /// Settings' Downmix surround to stereo: the engine folds every track to
+    /// two channels itself, rather than only a stream the server transcodes.
+    var stereoOnly = false
 }
 
 /// Why a stream stopped.
@@ -367,11 +370,6 @@ protocol PlaybackEngine: AnyObject {
     var subtitleStyle: SubtitleStyle { get set }
     var framing: Framing { get set }
     var picture: PictureAdjustment { get set }
-    /// Dynamic range compression on the sound, on an engine with `.nightMode`.
-    /// `nightModeUnavailableReason` says why it is not in force: the engine
-    /// has no such filter, or the build of it turned out not to.
-    var nightMode: Bool { get set }
-    var nightModeUnavailableReason: String? { get }
     var powerProfile: PowerProfile { get set }
     /// Off, the picture is neither decoded nor drawn and the sound carries
     /// on — the background-audio case.
@@ -381,6 +379,15 @@ protocol PlaybackEngine: AnyObject {
     func setDisplayRefreshRate(_ hertz: Double?)
 
     var streamFacts: EngineStreamFacts { get }
+
+    /// What the line carried since the last call, in bits per second, or
+    /// nil when the engine wasn't reading it flat out: a full buffer reads at
+    /// the stream's own pace, which says nothing about the link. Stateful —
+    /// only the player's position tick calls it. See `ThroughputEstimator`.
+    func takeLinkReading() -> Double?
+    /// Whether the engine is fetching the stream right now. A speed check
+    /// waits for this to be false, so it has the line to itself.
+    var isFetching: Bool { get }
 
     /// Let go of everything. Safe to call twice.
     func shutdown()

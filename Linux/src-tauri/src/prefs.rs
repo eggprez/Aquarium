@@ -171,9 +171,15 @@ impl Prefs {
         }
 
         // ---- Subtitle appearance ----
-        let size = self.number("sub_font_size", 38.0).clamp(10.0, 120.0);
-        if (size - 38.0).abs() > 0.5 {
-            push("sub-font-size", format!("{:.0}", size));
+        // Stored as a font size against mpv's default of 38, but sent as
+        // sub-scale, the ratio: sub-font-size only reaches plain-text tracks
+        // (SRT, WebVTT) and leaves styled ASS/SSA at the size their script
+        // asks for, while sub-scale multiplies both — mpv applies it to ASS
+        // under its default --sub-ass-override (anything but "no"). For plain
+        // text the two are the same picture: 38 × 1.5 is 57.
+        let size = self.number("sub_font_size", SUB_FONT_DEFAULT).clamp(10.0, 120.0);
+        if (size - SUB_FONT_DEFAULT).abs() > 0.5 {
+            push("sub-scale", format!("{:.3}", size / SUB_FONT_DEFAULT));
         }
         let pos = self.number("sub_pos", 100.0).clamp(0.0, 150.0);
         if (pos - 100.0).abs() > 0.5 {
@@ -197,12 +203,8 @@ impl Prefs {
         }
 
         // ---- Audio ----
-        let device = self.text("audio_device");
-        if !device.is_empty() && device != "auto" {
-            push("audio-device", device);
-        }
-        if self.flag("stereo_downmix") {
-            push("audio-channels", "stereo".into());
+        for (option, value) in self.audio_output() {
+            push(option, value);
         }
         // Saved from the tune panel: a headset that runs behind the picture
         // runs behind it on every file.
@@ -241,6 +243,42 @@ impl Prefs {
 
         out
     }
+
+    /// Which sound card, and whether to fold surround down to two channels:
+    /// the only settings that mean anything to music and audiobooks.
+    fn audio_output(&self) -> Vec<(&'static str, String)> {
+        let mut out = Vec::new();
+        let device = self.text("audio_device");
+        if !device.is_empty() && device != "auto" {
+            out.push(("audio-device", device));
+        }
+        if self.flag("stereo_downmix") {
+            out.push(("audio-channels", "stereo".to_string()));
+        }
+        out
+    }
+
+    /// The options the music and audiobook player starts with. Only the
+    /// audio output: night mode, the saved audio delay (a headset's lag
+    /// behind the *picture*), track languages, decoding, subtitles and the
+    /// picture are all settings for video, and a song or a chapter of a book
+    /// should play the way it was mastered.
+    pub fn music_args(&self) -> Vec<String> {
+        self.audio_output()
+            .into_iter()
+            .map(|(option, value)| format!("--{option}={value}"))
+            .collect()
+    }
+}
+
+/// mpv's own default `sub-font-size`, which `sub_font_size` is measured
+/// against (Settings' subtitle Size slider says 100% at this value).
+pub const SUB_FONT_DEFAULT: f64 = 38.0;
+
+#[cfg(test)]
+#[allow(dead_code)] // used by audio.rs's tests, which portable-tests doesn't build
+pub(crate) fn prefs_for_tests(cfg: Value) -> Prefs {
+    Prefs { cfg }
 }
 
 #[cfg(test)]
@@ -439,16 +477,31 @@ mod tests {
 
     #[test]
     fn subtitle_size_and_position_are_clamped_and_only_sent_when_moved() {
-        assert_eq!(one(json!({ "sub_font_size": 38 }), "sub-font-size"), None);
-        assert_eq!(one(json!({ "sub_font_size": 38.4 }), "sub-font-size"), None);
-        assert_eq!(one(json!({ "sub_font_size": 50 }), "sub-font-size").as_deref(), Some("50"));
-        assert_eq!(one(json!({ "sub_font_size": 500 }), "sub-font-size").as_deref(), Some("120"));
-        assert_eq!(one(json!({ "sub_font_size": 1 }), "sub-font-size").as_deref(), Some("10"));
-        assert_eq!(one(json!({ "sub_font_size": "big" }), "sub-font-size"), None);
+        assert_eq!(one(json!({ "sub_font_size": 38 }), "sub-scale"), None);
+        assert_eq!(one(json!({ "sub_font_size": 38.4 }), "sub-scale"), None);
+        assert_eq!(one(json!({ "sub_font_size": 57 }), "sub-scale").as_deref(), Some("1.500"));
+        assert_eq!(one(json!({ "sub_font_size": 500 }), "sub-scale").as_deref(), Some("3.158"));
+        assert_eq!(one(json!({ "sub_font_size": 1 }), "sub-scale").as_deref(), Some("0.263"));
+        assert_eq!(one(json!({ "sub_font_size": "big" }), "sub-scale"), None);
         assert_eq!(one(json!({ "sub_pos": 100 }), "sub-pos"), None);
         assert_eq!(one(json!({ "sub_pos": 90 }), "sub-pos").as_deref(), Some("90"));
         assert_eq!(one(json!({ "sub_pos": -20 }), "sub-pos").as_deref(), Some("0"));
         assert_eq!(one(json!({ "sub_pos": 999 }), "sub-pos").as_deref(), Some("150"));
+    }
+
+    /// Regression: the size went out as sub-font-size, which styled ASS/SSA
+    /// tracks ignore (it is a plain-text style option), so the Size slider
+    /// did nothing to most anime and fansubbed releases. sub-scale reaches
+    /// both, and must never be sent alongside a sub-font-size that would
+    /// multiply with it.
+    #[test]
+    fn subtitle_size_is_a_scale_so_styled_subtitles_follow_it() {
+        let args = prefs(json!({ "sub_font_size": 45.6 })).args();
+        assert_eq!(opt(&args, "sub-scale").as_deref(), Some("1.200"));
+        assert_eq!(opt(&args, "sub-font-size"), None);
+        // An old config's 50 keeps meaning "50 against a default of 38".
+        let old = opt(&prefs(json!({ "sub_font_size": 50 })).args(), "sub-scale").unwrap();
+        assert!((old.parse::<f64>().unwrap() * SUB_FONT_DEFAULT - 50.0).abs() < 0.05, "{old}");
     }
 
     #[test]
@@ -480,6 +533,33 @@ mod tests {
             Some("lavfi=[dynaudnorm=f=250:g=15:p=0.9:m=6]")
         );
         assert_eq!(one(json!({}), "af"), None);
+    }
+
+    /// Regression: the music player started with every video preference,
+    /// so night mode compressed albums, a headset's audio delay shifted
+    /// songs, and hwdec, languages, subtitle and picture options were set on
+    /// a player with no picture. Music gets the audio output and nothing else.
+    #[test]
+    fn music_gets_only_the_audio_output() {
+        let everything = json!({
+            "hwdec": "vaapi", "audio_lang": "eng", "sub_lang": "eng", "subs_forced_only": true,
+            "smooth_motion": true, "battery_render": true, "sub_font_size": 50, "sub_pos": 90,
+            "sub_bg": "box", "audio_device": "pipewire/usb", "stereo_downmix": true,
+            "audio_delay": 0.3, "night_mode": true, "pic_brightness": 5,
+            "video_aspect": "4:3", "video_zoom": 1,
+        });
+        assert_eq!(
+            prefs(everything.clone()).music_args(),
+            vec!["--audio-device=pipewire/usb".to_string(), "--audio-channels=stereo".to_string()]
+        );
+        // The same two the video player gets, spelled the same way.
+        let video = prefs(everything).args();
+        for a in prefs(json!({ "audio_device": "pipewire/usb", "stereo_downmix": true })).music_args() {
+            assert!(video.contains(&a), "{a} missing from the video options");
+        }
+        assert!(prefs(json!({ "audio_device": "auto", "night_mode": true, "audio_delay": 1 }))
+            .music_args()
+            .is_empty());
     }
 
     #[test]

@@ -104,15 +104,15 @@ final class PadEngineTests: PadUnitTestCase {
                                                  lowPower: false, thermal: .serious), .battery, "heat wins")
     }
 
-    /// An iPad's Settings has no engine, skip-interval, hide-after, hold-2×,
-    /// edge-gesture, subtitle-look or picture rows, so those keys are pinned
+    /// An iPad's Settings has no engine, skip-interval, hide-after,
+    /// subtitle-look or picture rows, so those keys are pinned
     /// to their defaults at launch and whenever another device's choices
     /// arrive through iCloud.
     func testTheKeysWithNoRowOnAnIPad() {
         let keys = Preferences.keysNotOfferedHere
         for key in ["player_engine", "player_battery_saver", "player_skip_interval", "player_hide_after",
-                    "player_hold_2x", "player_edge_gestures", "sub_font_size", "sub_bg", "subs_forced_only",
-                    "picture_brightness", "picture_zoom", "picture_aspect", "player_night_mode", "stereo_downmix"] {
+                    "sub_font_size", "sub_bg", "subs_forced_only",
+                    "picture_brightness", "picture_zoom", "picture_aspect", "stereo_downmix"] {
             XCTAssertTrue(keys.contains(key), "\(key) is pinned")
         }
         for key in ["autoplay_next", "resume_playback", "player_show_remaining"] {
@@ -127,8 +127,6 @@ final class PadEngineTests: PadUnitTestCase {
         XCTAssertEqual(prefs.playbackEngine, .automatic)
         XCTAssertEqual(prefs.skipInterval, 10)
         XCTAssertEqual(prefs.hideControlsAfter, Preferences.defaultHideControlsAfter)
-        XCTAssertTrue(prefs.holdForDoubleSpeed)
-        XCTAssertFalse(prefs.edgeGestures)
         XCTAssertFalse(prefs.forcedSubtitlesOnly)
     }
 

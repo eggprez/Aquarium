@@ -360,11 +360,115 @@ extension PlayerModel {
     /// is on: it costs nothing, and without it a stall on a 5 Mbps line
     /// stepped a 15 Mbps file down one rung, to a stream twice what the line
     /// carries, and sat frozen there. It only ever sizes a step down.
+    ///
+    /// What arrives is the estimator's reading of the engine where it has
+    /// one, and the engine's own figure where it hasn't yet.
     var knownThroughput: Double? {
         guard let item else { return nil }
         let remembered = checksSpeed && speedMemory?.itemId == item.Id ? speedMemory?.bitsPerSecond : nil
-        let observed = engine?.streamFacts.observedBitrate
+        let observed = throughput.estimate ?? engine?.streamFacts.observedBitrate
         return [remembered, observed].compactMap { $0 }.filter { $0 > 0 }.min()
+    }
+
+    /// What the stream playing takes, in bits per second, for the early step
+    /// down: what the engine says the stream declares, else the file's own
+    /// rate, else the rung's ceiling. None for live TV, whose read-ahead is
+    /// short by nature.
+    var neededBitrate: Double? {
+        guard !isLive, !isLocal, !isExternal else { return nil }
+        if let declared = engine?.streamFacts.indicatedBitrate, declared > 0 { return declared }
+        if !isTranscoding, let file = source?.mediaSource.Bitrate, file > 0 { return Double(file) }
+        return currentBitrate.map(Double.init)
+    }
+
+    /// Ask the engine what the line carried since last time — once a second,
+    /// whatever the tick rate. See `ThroughputEstimator`.
+    func collectLinkReading() {
+        guard !isLocal, !isExternal, let engine else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastLinkReadingAt) >= 1 else { return }
+        lastLinkReadingAt = now
+        if let reading = engine.takeLinkReading() { throughput.add(reading) }
+    }
+
+    // MARK: - Speed checks mid-stream
+
+    /// The climb's speed check, when the policy wants one. A fresh enough
+    /// reading of the stream's own that already shows room saves the check;
+    /// otherwise it waits for the engine to stop fetching, so the check has
+    /// the line to itself — or 20 seconds, on a line that never goes quiet.
+    func maybeCheckSpeed() {
+        guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive, !speedCheckRunning,
+              adaptive.wantsSpeedCheck(currentBitrate: currentBitrate) else {
+            speedCheckWaitingSince = nil
+            return
+        }
+        if throughput.isFresh(within: 120), let estimate = throughput.estimate,
+           case let free = throughput.climbable(estimate),
+           adaptive.noteCheck(free, currentBitrate: currentBitrate, free: true) {
+            Self.log.info("speed check: the stream's own \(Int(free / 1000)) kbps has room; climbing")
+            speedCheckWaitingSince = nil
+            maybeAdapt()
+            return
+        }
+        let now = Date()
+        let waiting = speedCheckWaitingSince ?? now
+        speedCheckWaitingSince = waiting
+        guard engine?.isFetching != true || now.timeIntervalSince(waiting) >= 20 else { return }
+        speedCheckWaitingSince = nil
+        runSpeedCheck(afterNetworkChange: false)
+    }
+
+    /// Time the line now, mid-stream, and hand what it found to the policy.
+    func runSpeedCheck(afterNetworkChange: Bool) {
+        speedCheckRunning = true
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let measured = await self.client.measureThroughput()
+            self.speedCheckRunning = false
+            guard self.generation == mine, self.isActive, self.adaptsQuality else { return }
+            guard let measured else {
+                Self.log.info("speed check mid-stream: no answer")
+                if !afterNetworkChange { self.adaptive.noteCheckUnavailable() }
+                return
+            }
+            self.throughput.addCheck(measured)
+            if let item = self.item {
+                self.speedMemory = SpeedMemory(item: item, bitsPerSecond: measured, interface: self.client.lastInterface)
+            }
+            // A climb goes by what the line can be counted on for; a step
+            // down after a network change by what it carries now.
+            let figure = afterNetworkChange ? measured : self.throughput.climbable(measured)
+            let moved = self.adaptive.noteCheck(
+                figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange)
+            Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, \(moved ? "moving" : "staying", privacy: .public)")
+            if moved { self.maybeAdapt() }
+        }
+    }
+
+    /// Wi-Fi to cellular and back, or one network for another, while a
+    /// stream plays.
+    func observeNetwork() {
+        routeObservers.append(NotificationCenter.default.addObserver(
+            forName: JellyfinClient.interfaceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.networkChanged() }
+        })
+    }
+
+    /// Nothing measured on the old network holds. Under Auto, mid-stream,
+    /// the checks start over, and where the speed check is on the new line
+    /// is timed at once: a stream it can't carry steps straight down to one
+    /// it can, while there is still picture in hand to do it over.
+    func networkChanged() {
+        throughput.reset()
+        speedMemory = nil
+        guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive else { return }
+        adaptive.noteNetworkChanged()
+        Self.log.info("network changed mid-stream")
+        guard checksSpeed, !speedCheckRunning, buffered - position >= 8 else { return }
+        runSpeedCheck(afterNetworkChange: true)
     }
 
     /// The rung a stream may open at right now, given the device's state.

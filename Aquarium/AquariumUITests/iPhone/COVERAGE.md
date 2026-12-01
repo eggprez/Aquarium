@@ -55,6 +55,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `AppModel.push/pop`, `AppSection.id` | PhoneNavigationTests | unit | pass |
 | `PlayerModel.secondsRemaining/upNextIsDue` | PhonePlayerArithmeticTests | unit | pass |
 | `CloudSync.syncedKeys`, `Preferences.keysNotOfferedHere`, picture clamps, `SavedSession` | PhoneSettingsRulesTests | unit | pass |
+| Mix source and Romanize names travel through iCloud; power-aware quality stays on the device | PhoneSettingsRulesTests.testStationSettingsTravelThroughICloud, testDeviceSettingsStayOnTheDevice | unit | new, not yet run |
 | `M3UParser.parse` | PhoneM3UTests | unit | pass |
 | `IPTVModels.parseEpisodeNumber` | XMLTVEpisodeNumberTests (shared) | unit | pass |
 | `GuideSchedule.resolved` | GuideScheduleTests (shared) | unit | pass |
@@ -63,8 +64,13 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `HomeRows.*` (next up target, last watched, first episode, new starts first, expired, played date) | NextUpTargetTests, NextUpRemovalTests (shared) | unit | pass |
 | `DevicePose.resolve`, `usesFrontDisplay` | DevicePoseTests (shared) | unit | pass |
 | `EnginePolicy.choose` | EnginePolicyTests (shared) | unit | pass |
-| `AdaptiveQuality` (incl. a skip's refill not read as a slow line, 2026-11-30) | AdaptiveQualityTests (shared) | unit | pass |
-| `SpeedCheck` | SpeedCheckTests (shared) | unit | pass |
+| `AdaptiveQuality` (incl. a skip's refill not read as a slow line, 2026-11-30; early step down incl. a cliff and a read-ahead stuck low, checked climb and its waits, a failed climb held off for minutes not for good, network change, 1.7) | AdaptiveQualityTests (shared) | unit | pass 2026-12-01 |
+| `SpeedCheck` (incl. the slice median of the test download, 1.7) | SpeedCheckTests (shared) | unit | pass 2026-12-01 |
+| `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings | ThroughputEstimatorTests (shared) | unit | pass 2026-12-01 |
+| Auto on unsteady lines, simulated half an hour each on both engines' read-aheads: wobbling around 10 and 14 Mbps (no flapping), lurching 2–40 Mbps and drifting (no stalls), short holes ridden out, a 1080p·10 stream held or stepped down once | AutoQualityScenarioTests (shared, `AutoQualitySimulation`) | unit | pass 2026-12-01 |
+| Mid-stream checks follow "Check the connection first" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
+| Engines' line readings, the hand-over on an early step down, Wi-Fi → mobile data | `MANUAL.md`, "Auto quality on a changing line" | manual | manual |
+| A climb whose hand-over gives up stays on the stream playing and is held off | `AdaptiveQualityTests.testAClimbThatCouldNotBeLinedUpIsHeldOffToo` (policy); the player's back-out by scripted run | unit + scripted | pass 2026-12-01 (iPhone 18 Pro Max sim, 3–40 Mbps lurch: "climb not lined up in time; staying at 720p", no stall) |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
@@ -106,7 +112,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | App Intents: entities, queries, and every intent up to where a stream would start | MediaItemEntityTests, MediaItemQueryTests, LibraryIntentsTests, PlayerIntentsIdleTests, MusicIntentsTests (shared) | unit | pass |
 | Siri phrases, spoken replies, intents that start playback, Spotlight | — | manual | no headless driver for Siri/Shortcuts on the simulator |
 | Jellyfin models: permissive decoding, `ItemsResponse` totals, episode labels, a guide programme's episode line and airtime, progress fraction, kinds (audio, not-video, folder-like, opens as container), artist line, picture subtitles, a track's menu label, a source's tracks, chapters and segments, lyrics, people, a song's slot in a playlist, track order, albums from songs; `HomeSection` names, case and fallback | CoreModelsTests, CoreHomeSectionTests (shared) | unit | new, not yet run |
-| `PlayerChromeState`: when the controls hide (paused, loading, VoiceOver, an error, a card, the panel, a scrub, hold, toggle), one card or the panel at a time, a new stream starts clean, a run of skips, the double-tap ripple, an edge drag's level; `PlayerTab` names and symbols | PlayChromeStateTests (shared) | unit | new, not yet run |
+| `PlayerChromeState`: when the controls hide (paused, loading, VoiceOver, an error, a card, the panel, a scrub, hold, toggle), one card or the panel at a time, a new stream starts clean, a run of skips, the double-tap ripple; `PlayerTab` names and symbols | PlayChromeStateTests (shared) | unit | new, not yet run |
 | A foldable's player chrome keeps the frame it had with the status bar up, while the bar is hidden and for half a second after it is asked back (`PlayerScreen.HeldFrame.insets`); dropped on a turn or another screen | PhonePlayerHeldFrameTests | unit | pass (17, 2026-11-27); seen on the Duo's inner screen by hand: MANUAL, The real iPhone Duo |
 | Engine values and wording: `EngineTrack.label`, resolutions, `PictureAdjustment.isNeutral`, `AVEngine.isRecoverableStreamFailure` (wrapped errors too), `EnginePolicy.videoDecodesInHardware/fileContainer`, `AdaptiveQuality.powerRung`, Mbps, frame-rate, speed and audio-offset names, the player's and Up Next's titles, "forced only" subtitles, SyncPlay id and ticks | PlayEngineValuesTests (shared) | unit | new, not yet run |
 | Measure Apple TV sync, the sums: median and weighted median, pairing flashes with beeps (reach, nearest, once each), band averaging and the rolling-shutter slope, the advice and the Sync tab's number; `SyncBeepDetector` and `SyncFlashDetector` on made-up microphone and camera signals (onset, sample rates, two beats, silence, a click, warm-up, a partly-lit frame, a light left on, a faint flicker) | PlaySyncMeasurementTests, PlaySyncDetectorTests (shared) | unit | new, not yet run; the camera page itself is manual |

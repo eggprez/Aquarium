@@ -105,7 +105,7 @@ final class TVSettingsTests: TVTestCase {
         // in Settings but the mpv build can't do it"; fix-status.md: "TV Video
         // settings: row gone" — on claude/qa-fix-list-cb0b58, not merged here.
         // MPVKit's LGPL FFmpeg has no audio compressor (PLAYER-OVERHAUL-PLAN
-        // phase 6), so the row can only ever lie.
+        // phase 6), so the setting itself was removed on 2026-12-01.
         openSettings()
         openPage("video")
         XCTAssertFalse(app.element(TestID.Settings.videoNightMode).exists, "Night mode row offered")

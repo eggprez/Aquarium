@@ -108,8 +108,17 @@ final class PhoneSettingsRulesTests: PhoneUnitTestCase {
         }
     }
 
+    /// Regression: Mix source and Romanize artist names were published to
+    /// iCloud and adopted from it, but were not on the synced list, so
+    /// `CloudSync.set` dropped them and they never travelled.
+    func testStationSettingsTravelThroughICloud() {
+        for key in ["music_mix_source", "music_romanize", "music_mix_points"] {
+            XCTAssertTrue(CloudSync.syncedKeys.contains(key), key)
+        }
+    }
+
     func testDeviceSettingsStayOnTheDevice() {
-        for key in ["device_id", "volume", "last_route", "recent_searches", "audio_delay", "default_bitrate", "adaptive", "download_concurrency"] {
+        for key in ["device_id", "volume", "recent_searches", "power_aware_quality", "audio_delay", "default_bitrate", "adaptive", "download_concurrency"] {
             XCTAssertFalse(CloudSync.syncedKeys.contains(key), key)
         }
     }
