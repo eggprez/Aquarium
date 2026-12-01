@@ -8,7 +8,6 @@ import SwiftUI
 
 struct LibrariesView: View {
     @Environment(AppModel.self) private var app
-    @Environment(JellyfinClient.self) private var client
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass

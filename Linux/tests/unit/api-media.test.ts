@@ -675,9 +675,4 @@ describe("formatting helpers", () => {
     expect(api.bytesToText(1.5 * (1 << 20))).toBe("1.5 MiB");
     expect(api.bytesToText(1 << 30)).toBe("1.00 GiB");
   });
-
-  it("CLIENT_VERSION is a semantic version", async () => {
-    const api = await signIn();
-    expect(api.CLIENT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-  });
 });

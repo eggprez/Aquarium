@@ -163,8 +163,6 @@ final class FollowFeedTests: XCTestCase {
         return FollowSnapshot.read()?.entries ?? []
     }
 
-    private let minute: Int64 = 600_000_000
-
     /// Ids of this run's own for anything with a poster. The image loader
     /// answers a request from a copy it already holds of the same item, image
     /// and tag, whatever address it came from — so a second run of a test in

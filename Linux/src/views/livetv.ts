@@ -3,7 +3,7 @@ import * as iptv from "../iptv";
 import { getNowPlaying } from "../playback";
 import { loadLineup, lineupKey, nowNextSync, onNow as lineupOnNow, playChannel, refreshNow } from "../lineup";
 import { el, clear, art, attachContextMenu, emptyState, icon, openDialog, skeletonRows, toast, type MenuAction } from "../ui";
-import { getCached, setCached } from "../cache";
+import { getCached } from "../cache";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 

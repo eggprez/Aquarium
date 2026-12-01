@@ -19,7 +19,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/trackLabel/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
+| `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
 | CarPlay: only the audio entitlement is held (never combined with video); no `FJCarPlayVideo` switch, so no Video tab; none on the Mac | PhoneCarPlayConfigTests | unit | pass |

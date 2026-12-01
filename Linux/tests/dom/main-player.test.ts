@@ -35,18 +35,6 @@ const text = (id: string): string => $(id).textContent ?? "";
 
 const boot = bootPlayer;
 const playing = startPlaying;
-const tracks = sendTracks;
-
-const SUBS = [
-  { id: 1, type: "audio", lang: "eng", selected: true },
-  { id: 2, type: "audio", lang: "jpn", title: "Japanese 5.1" },
-  { id: 3, type: "sub", lang: "eng", selected: false },
-  { id: 4, type: "sub", lang: "und" },
-];
-
-function pick(label: string): void {
-  click(buttonNamed(label, panel()!));
-}
 
 describe("bar lifecycle", () => {
   it("comes up on the first active status with the show and its number above the episode's name, and goes on stop", async () => {

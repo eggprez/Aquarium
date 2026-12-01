@@ -31,7 +31,6 @@
      ground. In the dark theme they are the text colours; the light theme is
      where the two part (see there). */
   --accent-mark: var(--accent);
-  --danger-mark: var(--danger);
   --ok-mark: var(--ok);
   --warn-mark: var(--warn);
 
@@ -121,7 +120,6 @@
      pressed button still reads as pressed. Apple's values are used where the
      colour is a mark and not a word. */
   --accent-mark: #8b5cf6;
-  --danger-mark: #ef4444;
   --ok-mark: #34d399;
   --warn-mark: #fbbf24;
 
@@ -2501,7 +2499,7 @@ kbd {
    slot and wraps to a column of single words. */
 .card-grid > .state { grid-column: 1 / -1; }
 /* Compact variant for a state inside a pane or tab rather than a whole page. */
-.dl-pane .state, .season-body .state { margin-top: 4vh; }
+.dl-pane .state { margin-top: 4vh; }
 
 /* ---------- Misc ---------- */
 .empty {
@@ -2604,10 +2602,6 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 .qc-outcome.bad { color: var(--danger); }
 
 /* ---------- Player bar: stream info, chapters, time remaining ---------- */
-/* Label over value, cells running along the bar; the panel scrolls sideways
-   when the window is too narrow for all of them. */
-.pb-panel.pb-info { gap: 18px; }
-.pb-info-cell { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; max-width: 260px; }
 .pb-info-label {
   font-size: var(--fs-eyebrow); text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim);
 }
@@ -2796,25 +2790,6 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 .request-posters-off-title { font-weight: 600; margin-bottom: 2px; }
 .request-mine-card .request-row-status { font-weight: 600; color: var(--text-body); }
 
-.request-row {
-  display: flex; gap: 14px;
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  align-items: center;
-  cursor: pointer;
-  transition: background 0.12s;
-}
-.request-row:hover { background: var(--bg-raised); }
-.request-row:focus-visible { border-radius: inherit; }
-.request-row > .ico { color: var(--text-dim); flex-shrink: 0; }
-.request-thumb {
-  position: relative; width: 52px; aspect-ratio: 2/3; flex-shrink: 0;
-  border-radius: 7px; overflow: hidden; background: var(--bg-hover);
-  display: grid; place-items: center;
-}
-.request-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.request-thumb .noart { font-size: var(--fs-lg); font-weight: 700; color: var(--text-dim); }
-.request-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .request-row-title { font-size: var(--fs-base); font-weight: 600; }
 .request-row-detail { font-size: var(--fs-xs); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .request-row-status { font-size: var(--fs-xs); font-weight: 600; color: var(--text-body); }

@@ -30,7 +30,6 @@ struct SeerrPermissions: OptionSet, Sendable, Hashable, Codable {
     static let admin = SeerrPermissions(rawValue: 2)
     static let manageRequests = SeerrPermissions(rawValue: 16)
     static let request = SeerrPermissions(rawValue: 32)
-    static let autoApprove = SeerrPermissions(rawValue: 128)
     static let request4K = SeerrPermissions(rawValue: 1024)
     static let request4KMovie = SeerrPermissions(rawValue: 2048)
     static let request4KTV = SeerrPermissions(rawValue: 4096)

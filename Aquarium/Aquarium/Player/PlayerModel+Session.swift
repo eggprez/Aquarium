@@ -305,8 +305,8 @@ extension PlayerModel {
     }
 
     /// Whether a fresh stream is timed before it opens. The Apple TV has no
-    /// row for it: under Auto it always is, as AUTO-QUALITY-PLAN.md has it
-    /// for every device, and a server on the home network is skipped anyway.
+    /// row for it: under Auto it always is, and a server on the home network
+    /// is skipped anyway.
     var checksSpeed: Bool {
         #if os(tvOS)
         true

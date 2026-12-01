@@ -203,7 +203,7 @@ final class StationBuilderTests: XCTestCase {
         MusicOnDevice.add(mine)
         var theirs = MusicOnDevice.add(rock("x1"))
         theirs.ownerUserId = "another-account"
-        DownloadManager.shared.installForTesting(theirs)
+        DownloadManager.shared.seedForTests(theirs)
         OfflineMusicIndex.shared.note(mine + [rock("x1")])
         let answer = await StationBuilder.build(from: rock("seed"), title: "Mix")
         let station = try XCTUnwrap(answer)

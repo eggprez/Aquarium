@@ -70,13 +70,6 @@ class PadMusicMoreTestCase: PadUITestCase {
         app.button(TestID.NowPlaying.playPause).waitToExist(10, file: file, line: line)
     }
 
-    func closeNowPlaying(file: StaticString = #filePath, line: UInt = #line) {
-        let root = app.element(TestID.NowPlaying.root)
-        guard root.exists else { return }
-        app.button(TestID.NowPlaying.close).padTap(file: file, line: line)
-        XCTAssertTrue(root.waitToVanish(10), "Now Playing closed", file: file, line: line)
-    }
-
     /// What Now Playing says it is playing from.
     var playingFrom: String { app.element(TestID.NowPlaying.source).label }
 
@@ -88,14 +81,6 @@ class PadMusicMoreTestCase: PadUITestCase {
         let elapsed = app.element(TestID.NowPlaying.elapsed)
         guard elapsed.exists else { return nil }
         return Self.seconds(in: text(elapsed))
-    }
-
-    /// Pauses from Now Playing and waits for the button to say Play.
-    func pauseInNowPlaying(file: StaticString = #filePath, line: UInt = #line) {
-        let button = app.button(TestID.NowPlaying.playPause)
-        waitUntil(30, "the song to be playing", file: file, line: line) { button.label == "Pause" }
-        button.padTap(file: file, line: line)
-        waitUntil(10, "the song to pause", file: file, line: line) { button.label == "Play" }
     }
 
     // MARK: Menus

@@ -262,7 +262,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 
 | Function | Source | Test file | Kind | Status |
 |---|---|---|---|---|
-| CLIENT_VERSION | src/api.ts:11 | tests/unit/api-media.test.ts | unit | tested |
 | getSession | src/api.ts:35 | tests/unit/api-session.test.ts; tests/integration/smoke.test.ts | unit, integration (QA server) | tested |
 | splitError | src/api.ts:47 | tests/unit/api-session.test.ts | unit | tested via api, probeServer, login |
 | announceIdentityChange | src/api.ts:63 | tests/unit/api-session.test.ts | unit | tested via api, checkOnline |
@@ -773,7 +772,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | buildNav | src/main.ts:502 | tests/dom/main-shell.test.ts | dom | tested (cached paint, failure, refresh) |
 | paintNav | src/main.ts:531 | tests/dom/main-shell.test.ts | dom | tested (libraries, music, books, Collections, Live TV) |
 | updateSidebarFooter | src/main.ts:602 | tests/dom/main-shell.test.ts | dom | tested |
-| updateOfflinePill | src/main.ts:637 | tests/dom/main-shell.test.ts | dom | tested via aquarium-connectivity |
 | cacheOwner | src/main.ts:643 | tests/dom/main-shell.test.ts | dom | tested via showShell/boot |
 | showShell | src/main.ts:648 | tests/dom/main-boot.test.ts | dom | tested (boot; first sign-in in main-shell.test.ts) |
 | showLogin | src/main.ts:682 | tests/dom/main-boot.test.ts | dom | tested (boot, Settings sign-out, auth expired, identity change) |
@@ -797,7 +795,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | togglePicturePanel | src/main.ts:1132 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleEpisodePanel | src/main.ts:1232 | tests/dom/main-panels.test.ts | dom | tested (its .catch at 1330 is unreachable: getEpisodeQueue never rejects) |
 | toggleChannelsPanel | src/main.ts:1353 | tests/dom/main-panels.test.ts | dom | tested |
-| toggleSleepPanel | src/main.ts:1357 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleChapterPanel | src/main.ts:1417 | tests/dom/main-panels.test.ts | dom | tested |
 | mbps | src/main.ts:1459 | tests/dom/main-panels.test.ts | dom | tested via stream info Bitrate |
 | deliveryLabel | src/main.ts:1465 | tests/dom/main-panels.test.ts | dom | tested (server-stream, local and live branches) |
@@ -1131,8 +1128,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | writeMeta | src/views/musicDownloads.ts:40 | tests/dom/views-musicDownloads.test.ts | dom | tested via downloadMusic |
 | originalQuality | src/views/musicDownloads.ts:48 | tests/dom/views-musicDownloads.test.ts | dom | tested via downloadMusic |
 | downloadMusic | src/views/musicDownloads.ts:53 | tests/dom/views-musicDownloads.test.ts | dom | tested |
-| downloadMusicAction | src/views/musicDownloads.ts:80 | tests/dom/views-musicDownloads.test.ts | dom | tested |
-| downloadBookAction | src/views/musicDownloads.ts:89 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | downloadedItems | src/views/musicDownloads.ts:93 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | renderDownloaded | src/views/musicDownloads.ts:112 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | report | src/views/musicPlayer.ts:18 | tests/dom/views-musicPlayer.test.ts | dom | tested via wireMusicPlayer/openNowPlaying |
@@ -1641,7 +1636,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | EglDisplay::describe | src-tauri/src/egl.rs:171 | — | needs real Linux | untested: needs an EGL display |
 | EglContext::new | src-tauri/src/egl.rs:196 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::make_current | src-tauri/src/egl.rs:239 | — | needs real Linux | untested: needs a Wayland display and EGL |
-| EglContext::release | src-tauri/src/egl.rs:244 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::set_swap_interval | src-tauri/src/egl.rs:259 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::swap | src-tauri/src/egl.rs:265 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::drop | src-tauri/src/egl.rs:271 | — | needs real Linux | untested: needs EGL |
@@ -1670,7 +1664,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Globals::flush | src-tauri/src/wl.rs:679 | — | needs real Linux | untested: needs a compositor |
 | Subsurface::new | src-tauri/src/wl.rs:722 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::ids | src-tauri/src/wl.rs:794 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
-| Subsurface::has_viewport | src-tauri/src/wl.rs:798 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::region | src-tauri/src/wl.rs:802 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::destroy_region | src-tauri/src/wl.rs:819 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::surface_request | src-tauri/src/wl.rs:828 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
@@ -1770,11 +1763,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | restore_window_size | src-tauri/src/lib.rs:729 | src-tauri/src/lib.rs (mod tests) | needs real Linux | tested via clamp_window_size (GTK half needs a window); manual checklist |
 | clamp_window_size | src-tauri/src/lib.rs:754 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | quit_confirm | src-tauri/src/lib.rs:775 | — | needs real Linux | untested: takes AppHandle<Wry> and a window; manual checklist (quit with downloads) |
-| download_start | src-tauri/src/lib.rs:786 | src-tauri/src/DlManager.rs | unit | tested via DlManager::start (thin Tauri wrapper; that module's own tests) |
+| download_start | src-tauri/src/lib.rs:786 | src-tauri/src/downloads.rs | unit | tested via DlManager::start (thin Tauri wrapper; that module's own tests) |
 | download_cancel | src-tauri/src/lib.rs:795 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (unknown id) |
 | download_retry | src-tauri/src/lib.rs:800 | src-tauri/src/downloads.rs | unit | tested via downloads::restart (thin Tauri wrapper; that module's own tests) |
 | download_pause | src-tauri/src/lib.rs:812 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (unknown id) |
-| downloads_sync_keep_awake | src-tauri/src/lib.rs:818 | src-tauri/src/DlManager.rs | unit | tested via DlManager::sync_keep_awake (thin Tauri wrapper; that module's own tests) |
+| downloads_sync_keep_awake | src-tauri/src/lib.rs:818 | src-tauri/src/downloads.rs | unit | tested via DlManager::sync_keep_awake (thin Tauri wrapper; that module's own tests) |
 | network_metered | src-tauri/src/lib.rs:823 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | download_fetch_subtitles | src-tauri/src/lib.rs:828 | src-tauri/src/download_extras.rs | unit | tested via download_extras::fetch_subtitles (thin Tauri wrapper; that module's own tests) |
 | download_update_details | src-tauri/src/lib.rs:839 | src-tauri/src/download_extras.rs | unit | tested via download_extras::update_details (thin Tauri wrapper; that module's own tests) |
@@ -1880,7 +1873,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | card (inner) | src/views/requests.ts:107 | tests/dom/views-requests.test.ts | dom | tested via renderRequestTitle |
 | nameKey | src/views/requests.ts:122 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | slim | src/views/requests.ts:128 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
-| requestRow | src/views/requests.ts:140 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | open (inner) | src/views/requests.ts:144 | tests/dom/views-requests.test.ts | dom | tested via renderRequestTitle |
 | paintRequests | src/views/requests.ts:175 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | renderRequests | src/views/requests.ts:198 | tests/dom/views-requests.test.ts | dom | tested |

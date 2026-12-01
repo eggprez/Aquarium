@@ -795,10 +795,6 @@ impl Subsurface {
         unsafe { ((self.api.get_id)(self.surface), (self.api.get_id)(self.subsurface)) }
     }
 
-    pub fn has_viewport(&self) -> bool {
-        !self.viewport.is_null()
-    }
-
     fn region(&self, rect: Option<(i32, i32, i32, i32)>) -> *mut wl_proxy {
         unsafe {
             let r = (self.api.marshal_flags)(
@@ -925,8 +921,7 @@ impl Subsurface {
     }
 
     /// Crop to the top `w`×`h` logical pixels of the buffer. No-op without
-    /// `wp_viewporter`; `has_viewport()` says whether the caller must fall
-    /// back to blitting.
+    /// `wp_viewporter`.
     fn set_crop(&self, w: i32, h: i32) {
         if self.viewport.is_null() {
             return;

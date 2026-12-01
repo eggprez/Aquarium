@@ -505,7 +505,7 @@ function episodeRow(ep: any): HTMLElement {
   return row;
 }
 
-function seasonDownloadBar(season: any, eps: any[]): HTMLElement {
+function seasonDownloadBar(eps: any[]): HTMLElement {
   const btn = el("button", { class: "btn small" }, [
     icon("download"),
     `Download season · ${eps.length} ep`,
@@ -731,7 +731,7 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       const watched = eps.filter((ep: any) => ep.UserData?.Played).length;
       epList.append(
         el("div", { class: "ep-count" }, [`${eps.length} episode${eps.length === 1 ? "" : "s"} · ${watched} watched`]),
-        seasonDownloadBar(season, eps)
+        seasonDownloadBar(eps)
       );
       for (const ep of eps) epList.append(episodeRow(ep));
     }

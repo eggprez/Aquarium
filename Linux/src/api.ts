@@ -8,8 +8,6 @@
 // holds no HTTP permission and the CSP forbids it.
 import { invoke } from "@tauri-apps/api/core";
 
-export const CLIENT_VERSION = "0.1.0";
-
 export interface Session {
   server: string;
   userId: string;

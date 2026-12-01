@@ -18,6 +18,11 @@ pad Aquarium.svg "$tmp/icon.svg"
 pad src-tauri/icons/aquarium-small.svg "$tmp/small.svg"
 
 npx tauri icon "$tmp/icon.svg"
+# `tauri icon` also writes Windows, macOS and phone sizes. The .deb bundles
+# four of these files (tauri.conf.json) and nothing uses the rest.
+rm -rf src-tauri/icons/android src-tauri/icons/ios
+rm -f src-tauri/icons/Square*Logo.png src-tauri/icons/StoreLogo.png \
+      src-tauri/icons/64x64.png src-tauri/icons/icon.icns src-tauri/icons/icon.ico
 
 # The small variant replaces the full design at 32 px.
 npx tauri icon "$tmp/small.svg" -o "$tmp/out" -p 32 >/dev/null

@@ -1003,13 +1003,6 @@ impl Surface {
         }
     }
 
-    /// Unconditional teardown, for a caller that owns the surface outright.
-    #[allow(dead_code)]
-    pub fn hide(&self) {
-        self.session.store(0, Ordering::SeqCst);
-        self.hide_now();
-    }
-
     fn hide_now(&self) {
         with_ui(&self.app, |ui| {
             ui.release_gl();

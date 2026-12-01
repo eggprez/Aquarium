@@ -105,17 +105,6 @@ struct BarBlur: View {
     }
 }
 
-/// `BarBlur` for a bar over a page that scrolls. Its own view so that the
-/// first points of a scroll redraw this and not the page around it.
-struct ScrollingBarBlur: View {
-    let scroll: BarScroll
-    let barHeight: CGFloat
-
-    var body: some View {
-        BarBlur(progress: scroll.progress, barHeight: barHeight)
-    }
-}
-
 /// A blur that is strongest at the top and gone by the bottom, with no tint
 /// of its own: what shows through is the page's own colours, smeared.
 struct VariableBlur: UIViewRepresentable {

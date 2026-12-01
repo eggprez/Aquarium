@@ -13,7 +13,6 @@ struct RequestPosterCard: View {
     let result: SeerrResult
     var width: CGFloat? = Metrics.posterWidth
 
-    private var seerr: SeerrClient { .shared }
     private var standing: SeerrStanding { SeerrStanding(media: result.mediaInfo) }
 
     var body: some View {

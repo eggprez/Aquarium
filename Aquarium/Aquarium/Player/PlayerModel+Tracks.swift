@@ -1130,7 +1130,6 @@ extension PlayerModel {
 
         var id: Int { fps }
         var name: String { "\(fps) fps" }
-        var isPreset: Bool { Self.presets.contains(self) }
         var resource: String { "SyncTest-\(fps)" }
 
         var clipRate: Double {
