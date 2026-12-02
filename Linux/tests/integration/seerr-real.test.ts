@@ -6,14 +6,14 @@
 // The deleting test runs only with AQUARIUM_ARR_DELETE=1, since it uses up a
 // title (`up.sh` puts it back).
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { onInvokes } from "../helpers/tauri";
-import { qa } from "../helpers/qa";
+import { qa, qaDir } from "../helpers/qa";
 
 const SEERR = "http://127.0.0.1:8194";
-const ARR = path.join(process.env.AQUARIUM_QA_DIR ?? path.join(os.homedir(), "Library", "Application Support", "AquariumQA"), "arr");
+// The same QA folder qa.ts finds (on Linux, ~/.local/share/AquariumQA).
+const ARR = path.join(qaDir(), "arr");
 
 function readCookie(): string | null {
   try {

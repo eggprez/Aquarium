@@ -57,7 +57,8 @@ const SERVER = (process.env.AQUARIUM_QA_SERVER ?? "http://127.0.0.1:8196").repla
 // (below), so the ids leave no device behind on the server.
 const DEVICE_ID = `aquarium-linux-vitest-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
 
-function qaDir(): string {
+/** The QA folder: AQUARIUM_QA_DIR, the Mac's, or $XDG_DATA_HOME/AquariumQA. */
+export function qaDir(): string {
   if (process.env.AQUARIUM_QA_DIR) return process.env.AQUARIUM_QA_DIR;
   const mac = path.join(os.homedir(), "Library", "Application Support", "AquariumQA");
   if (fs.existsSync(mac)) return mac;
