@@ -16,6 +16,7 @@ Linux Jellyfin client, in the `Linux/` folder of the Aquarium repo (the Apple ap
 - `AQUARIUM_TEST_PLAY=<file|url>` autoplays. It bypasses `resolve_stream`, so to test Live TV, click a channel via TEST_EVAL instead.
 - `AQUARIUM_TEST_SEQUENCE="7:fs,11:bar,15:nobar,18:nofs,22:pip,29:nopip"` drives the player. The steps are `fs nofs bar nobar pip nopip stop play`.
 - `AQUARIUM_TEST_EVAL=<js>` runs JS in the main webview 4 s after start. The app restores its last route, so the script should set `location.hash` itself. It can call `window.__TAURI_INTERNALS__.invoke("jf_request", {path, method, body})` with the real keyring token. To report results, use `new Image().src="http://127.0.0.1:8765/?m=…"` to reach a small Python receiver (CSP allows http images).
+- `AQUARIUM_TEST_POINTER=1` enables the `test_pointer_click {x, y}` command: a real GTK press and release on the page at CSS px, which a script-dispatched click can't stand in for on a range input. `tests/e2e/playback.py` uses it.
 - `AQUARIUM_TEST_INPUT=1` sends a synthetic click and touch, `AQUARIUM_TEST_REPLAY` restarts playback mid-stream, and `AQUARIUM_SURFACE_TEST=1` logs geometry, frame gaps and swap times.
 - `AQUARIUM_MPV_CONFIG=<dir>`: point it at a copy of `src-tauri/mpv-config` with `mute=yes` added so test runs stay silent.
 - `AQUARIUM_MPV_LOG=1` writes mpv's own log to `~/.local/share/aquarium/mpv-logs/`. It's off otherwise, and logs are deleted at launch without it and at sign-out, because they contain the access token. Don't share one without revoking that session.

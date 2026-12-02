@@ -405,3 +405,55 @@ describe("chapters and the scrubber readout", () => {
     expect($("pb-preview").classList.contains("on")).toBe(false);
   });
 });
+
+describe("the volume slider can always be reached by the pointer", () => {
+  // Rules in styles.css that take a control away from the pointer, or hide
+  // its thumb: `pointer-events: none`, or `opacity: 0` on a slider thumb.
+  function blockingSelectors(): string[] {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { resolve } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const out: string[] = [];
+    const rule = /([^{}]+)\{([^{}]*)\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = rule.exec(css))) {
+      const sels = m[1]!.split(",").map((s) => s.trim()).filter(Boolean);
+      const decls = m[2]!;
+      if (/pointer-events\s*:\s*none/.test(decls)) out.push(...sels);
+      // Every slider's thumb starts hidden and fades in on hover
+      // (`.pb-range::-webkit-slider-thumb`); a rule that hides it beyond that
+      // one is what takes it away.
+      if (/(^|;)\s*opacity\s*:\s*0\s*(;|$)/.test(decls)) {
+        out.push(...sels.filter((s) => s.includes("slider-thumb") && s !== ".pb-range::-webkit-slider-thumb"));
+      }
+    }
+    return out;
+  }
+  const matches = (el: Element, sel: string): boolean => {
+    // `::-webkit-slider-thumb` is drawn by the element itself.
+    const base = sel.replace(/::[-\w]+/g, "").trim();
+    try {
+      return base !== "" && el.matches(base);
+    } catch {
+      return false;
+    }
+  };
+
+  it("no rule blocks it in any state the bar can be in (regression: live-prog matched every .pb-range)", async () => {
+    const shell = await boot();
+    await shell.playChannel(CHANNEL);
+    const bar = $("player-bar");
+    const vol = $("pb-volume");
+    const seek = $("pb-range");
+    const states = ["", "live", "live live-prog", "fs", "pip", "upnext", "live live-prog fs"];
+    const blocking = blockingSelectors();
+    for (const st of states) {
+      bar.className = st;
+      const hits = blocking.filter((s) => matches(vol, s));
+      expect({ state: st, hits }).toEqual({ state: st, hits: [] });
+    }
+    // The read-only programme track is still read-only.
+    bar.className = "live live-prog";
+    expect(blocking.some((s) => matches(seek, s))).toBe(true);
+  });
+});

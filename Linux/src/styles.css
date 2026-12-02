@@ -2171,9 +2171,11 @@ body.video-fs #shell { visibility: hidden; }
 #player-bar.live:not(.live-prog) .pb-scrub,
 #player-bar.live:not(.live-prog) #pb-pos,
 #player-bar.live:not(.live-prog) #pb-dur { display: none; }
-/* With one, the track shows how far through it is: read-only, no thumb. */
-#player-bar.live-prog .pb-range { pointer-events: none; }
-#player-bar.live-prog .pb-range::-webkit-slider-thumb { opacity: 0; }
+/* With one, the track shows how far through it is: read-only, no thumb.
+   The seek bar only: `.pb-range` alone also matched the volume slider, which
+   then could not be clicked on any channel with a guide. */
+#player-bar.live-prog #pb-range { pointer-events: none; }
+#player-bar.live-prog #pb-range::-webkit-slider-thumb { opacity: 0; }
 #player-bar.live-prog #pb-dur { cursor: default; }
 
 /* Intro and credits, marked on the track under the chapter ticks. */

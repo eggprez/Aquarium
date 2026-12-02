@@ -10,6 +10,7 @@ Every path here is relative to `Linux/`. Four layers:
 | Rust, platform-neutral modules | in-module `#[cfg(test)]` | any Unix | `cargo test --manifest-path src-tauri/portable-tests/Cargo.toml` |
 | Rust, whole crate | in-module `#[cfg(test)]` | Linux only (GTK, WebKitGTK, libmpv, D-Bus) | `npm run build && cd src-tauri && cargo test` |
 | End-to-end smoke | `.github/workflows/linux-tests.yml` job `smoke` | ubuntu CI under Xvfb | CI only |
+| End-to-end playback | `tests/e2e/playback.py` | a real desktop session, the release binary, ffmpeg | `python3 -I tests/e2e/playback.py` |
 | Manual | the checklist below | a real GNOME/Wayland desktop | by hand |
 
 `npm test` runs all three TypeScript layers; `npm run coverage` adds a v8 coverage report in
@@ -52,6 +53,34 @@ best-effort smoke run.
   downloads, jellyfin, prefs, progress, seerr, server and test_support from the app's own source files
   (by `#[path]`), so their tests run on a Mac. On macOS `secret` and `idle` are in-memory doubles
   (`portable-tests/stubs.rs`); the real ones are tested on Linux.
+
+## End-to-end playback
+
+`tests/e2e/playback.py` is the only layer that presses the player bar's real buttons against the
+real libmpv. It makes a 60 s clip with ffmpeg (two audio tracks, a subtitle track, three chapters),
+starts `src-tauri/target/release/aquarium` with `AQUARIUM_TEST_PLAY` on it and a muted copy of
+`mpv-config`, and runs its checks in the page through `AQUARIUM_TEST_EVAL`. Each check clicks a
+control and reads the answer back from the backend (`player_status`, `player_get_properties`):
+play/pause and Space, skip both ways, the scrubber, chapter marks, the Audio, Subtitles, Info and
+More cards (track switching, subtitles on and off, speed), mute, volume (also by a real GTK click through `test_pointer_click`, on a film and with the bar as
+it is on a live channel with a guide), fullscreen and Esc,
+picture in picture, Stop, and no page errors or error toasts. Results come back as image beacons
+to a receiver on 127.0.0.1:8765; the report is `tests/e2e/latest-report.md` (not committed), and
+the exit code is non-zero on any failure.
+
+Build first with `npx tauri build --no-bundle`. It opens a window for about a minute and plays a
+local file only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
+server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting), and how the
+picture looks (see the manual checklist).
+
+Node 25 and later define a built-in `localStorage` that is undefined without `--localstorage-file`
+and hides jsdom's; `vitest.config.ts` runs the workers with `--no-experimental-webstorage` for that
+reason. Without it nearly every TypeScript test fails on `getItem` of undefined.
+
+Don't pass `AbortSignal.timeout()` to `fetch` in a test or helper: under jsdom it is jsdom's
+`AbortSignal`, which Node 26's own `fetch` refuses with a TypeError. `tests/helpers/qa.ts` did, and
+its catch took that for "server down", so every integration suite skipped even with the QA server
+up. Use `fetchWithin(url, ms)` from that file.
 
 ## Expected failures (known bugs)
 
@@ -2011,7 +2040,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | canManageRequests, removalKind, mightRemove, serviceName | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
 | removal, removableCopies (Seerr's own rule: a default server, and a record that is linked or in the library) | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
 | remove | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
-| removal and remove against a real Seerr 3.5, Radarr and Sonarr (`AquariumQA/arr` on the Mac; the deleting test only with `AQUARIUM_ARR_DELETE=1`) | src/seerr.ts | tests/integration/seerr-real.test.ts | integration | tested 2026-11-26 |
+| removal and remove against a real Seerr 3.5, Radarr and Sonarr (`AquariumQA/arr` in the QA folder: on the Mac, or `~/.local/share/AquariumQA/arr` on Linux; the deleting test only with `AQUARIUM_ARR_DELETE=1`) | src/seerr.ts | tests/integration/seerr-real.test.ts | integration | tested 2026-12-02 (Linux, all 4) |
 | mightDeleteFromServer, askDeleteFromServer, the menu entry in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
 | `aquarium-item-deleted` listener (redraws the page) | src/main.ts | none | DOM | untested: one line calling route(); manual checklist item 30 |
 | allowed: `/service/radarr`, `/service/sonarr`, `DELETE /media/{id}/file`, `DELETE /media/{id}` | src-tauri/src/seerr.rs | seerr.rs tests | Rust unit | written 2026-11-26, not yet run: the Mac it was written on has no Cargo |
