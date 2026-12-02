@@ -366,6 +366,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | effectiveDownloadQuality | src/api.ts:1528 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested |
 | buildDownload | src/api.ts:1544 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested (the transcode download address is built, not fetched: it would start an encode) |
 | ticksToText | src/api.ts:1578 | tests/unit/api-media.test.ts | unit | tested |
+| releaseYear | src/api.ts:1817 | tests/unit/api-media.test.ts; tests/dom/views-item.test.ts; tests/dom/main-panels.test.ts | unit, DOM | tested |
 | remainingText | src/api.ts:1591 | tests/unit/api-media.test.ts; tests/integration/api-state.test.ts | unit, integration (QA server) | tested |
 | secondsToClock | src/api.ts:1597 | tests/unit/api-media.test.ts | unit | tested |
 | bytesToText | src/api.ts:1607 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |

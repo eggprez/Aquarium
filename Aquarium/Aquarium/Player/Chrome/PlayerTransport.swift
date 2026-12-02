@@ -415,7 +415,7 @@ struct PlayerTransport: View {
             }
             return player.subtitle
         }
-        return player.item?.ProductionYear.map(String.init)
+        return player.item?.releaseYear.map(String.init)
     }
 
     private var mainTitle: String {

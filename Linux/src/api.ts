@@ -1807,6 +1807,21 @@ export function ticksToText(ticks?: number): string {
 }
 
 /**
+ * The year an item came out, for every kind of item: its production year, or
+ * — where the server has none, as it often doesn't for an episode, a season
+ * or a song — the year of its premiere date. Read off the date's text rather
+ * than through `Date`: a New Year's Day premiere stored at midnight UTC would
+ * otherwise read as the year before anywhere west of Greenwich. The Apple
+ * app's `BaseItem.releaseYear`.
+ */
+export function releaseYear(item: any): number | null {
+  const produced = Number(item?.ProductionYear);
+  if (Number.isInteger(produced) && produced > 0) return produced;
+  const year = Number(String(item?.PremiereDate ?? "").slice(0, 4));
+  return Number.isInteger(year) && year > 0 ? year : null;
+}
+
+/**
  * Time still to watch ("24m"), or "" when it can't be said: plenty of items
  * (home videos, some live recordings) carry no RunTimeTicks, and the plain
  * subtraction then made "Resume ( left)" out of NaN.

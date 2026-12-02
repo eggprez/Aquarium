@@ -644,6 +644,20 @@ describe("formatting helpers", () => {
     expect(api.ticksToText(44.6 * min)).toBe("45m");
   });
 
+  it("releaseYear: the production year, else the premiere date's year, for every kind of item", async () => {
+    const api = await signIn();
+    expect(api.releaseYear({ ProductionYear: 1999, PremiereDate: "2001-05-04T00:00:00.0000000Z" })).toBe(1999);
+    for (const Type of ["Episode", "Season", "Series", "Audio", "MusicAlbum", "AudioBook", "MusicVideo", "Movie", "BoxSet"]) {
+      expect(api.releaseYear({ Type, PremiereDate: "2008-01-20T00:00:00.0000000Z" }), Type).toBe(2008);
+    }
+    // Midnight UTC on New Year's Day is still that year, whatever the zone.
+    expect(api.releaseYear({ PremiereDate: "2010-01-01T00:00:00.0000000Z" })).toBe(2010);
+    expect(api.releaseYear({})).toBeNull();
+    expect(api.releaseYear({ PremiereDate: "" })).toBeNull();
+    expect(api.releaseYear({ ProductionYear: 0 })).toBeNull();
+    expect(api.releaseYear(undefined)).toBeNull();
+  });
+
   it("remainingText says what is left, or nothing (regression: a963a95 'Resume ( left)')", async () => {
     const api = await signIn();
     const min = 600_000_000;

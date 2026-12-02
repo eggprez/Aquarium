@@ -1285,7 +1285,7 @@ export function itemCard(
   const target = seasonArt && item.SeriesId ? item.SeriesId : item.Id;
 
   let title = item.Name ?? "";
-  let sub = item.ProductionYear ? String(item.ProductionYear) : "";
+  let sub = api.releaseYear(item) ? String(api.releaseYear(item)) : "";
   // A second line under the first, for cards that have two things to say.
   let sub2 = "";
   if (item.Type === "Episode") {
@@ -1304,7 +1304,7 @@ export function itemCard(
     // Year, length and score, as the Apple card has them. A show's episodes
     // left to watch are a badge on its poster (below), not a line of text.
     sub = [
-      item.ProductionYear ? String(item.ProductionYear) : "",
+      api.releaseYear(item) ? String(api.releaseYear(item)) : "",
       item.Type === "Movie" && item.RunTimeTicks ? api.ticksToText(item.RunTimeTicks) : "",
       item.CommunityRating ? `★ ${Number(item.CommunityRating).toFixed(1)}` : "",
     ].filter(Boolean).join(" · ");

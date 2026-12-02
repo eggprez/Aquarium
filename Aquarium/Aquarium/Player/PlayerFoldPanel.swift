@@ -277,7 +277,7 @@ struct PlayerFoldPanel: View {
             }
             return player.subtitle
         }
-        return player.item?.ProductionYear.map(String.init)
+        return player.item?.releaseYear.map(String.init)
     }
 
     // MARK: - Chapters

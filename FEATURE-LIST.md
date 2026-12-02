@@ -884,3 +884,16 @@ drops). Guarded 2026-11-29: a stream opened part-way that comes up more than
 first frame (`PlayerModel.holdStartingPoint`). **To do:** confirm on the
 device; if it still happens, note the title, its route (direct, remux,
 transcode) and the engine.
+
+### Release year on every kind of item (asked 2026-12-02)
+
+**Wanted:** the year a thing came out on the item page and the player's Info
+card, whatever it is: film, show, season, episode, album, song, audiobook,
+music video.
+
+**Today:** every place that shows a year reads `BaseItem.releaseYear` — the
+production year, or the year of the premiere date where the server has none
+(common for episodes, seasons and songs). The Info card no longer leaves an
+episode's year off. Tested in `AquariumTests/Shared/ReleaseYearTests.swift`.
+
+The Linux app does the same through `api.releaseYear` (`Linux/src/api.ts`), tested in `api-media`, `views-item` and `main-panels`. **To do:** nothing known.
