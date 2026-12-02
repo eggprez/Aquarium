@@ -646,6 +646,50 @@ refuses, nothing is deleted).
 
 ## Player
 
+### Auto quality that reacts sooner (1.7, 2026-12-01)
+
+**Wanted:** Auto steps down before the picture stops, climbs back in about
+a minute and a half instead of five, only as far as the line has been shown
+to carry, and reacts at once to a change of network.
+
+**Today (Apple app, 1.7):**
+
+- `Player/ThroughputEstimator.swift`: what the line carries, from the
+  engines' own downloads (`takeLinkReading`: AVPlayer's bytes over transfer
+  time, mpv's cache speed while filling).
+- `Player/AdaptiveQuality.swift`: early step down while the line carries
+  less than the stream needs and the read-ahead has fallen 2 s over at least
+  5 s, once it is under 10 s or will be empty within 20 s; also a read-ahead
+  stuck under 10 s for 20 s on a line with no room to refill it. Checked
+  climb after 75 clean seconds, waits of 2/4/8/10 minutes after a check with
+  no room, started over by a step down or a network change. A climb that
+  stalls within 90 s is held off for 5, then 10, then 20 minutes (it used to
+  be for the whole session), and stalls in the cooldown after the policy's
+  own climb count.
+- `ThroughputEstimator.climbable`: a climb goes by the low end (35th
+  percentile) of the last 90 s of readings, or of the last 15 minutes where
+  mpv, which reads only while filling, has few.
+- `AquariumTests/Shared/AutoQualitySimulation.swift`: a seeded second-by-second
+  model of the line, read-ahead and switches driving the real policy;
+  `AutoQualityScenarioTests` runs half an hour each of lines wobbling around
+  10 and 14 Mbps, lurching between 2 and 40 Mbps, drifting, and with short
+  holes, on AVPlayer's and mpv's read-aheads.
+- `Player/PlayerModel+Session.swift`: the mid-stream check
+  (`maybeCheckSpeed`, `runSpeedCheck`) and `networkChanged`. Checks follow
+  "Check the connection first" on iPhone, iPad and Mac; always on with Auto
+  on the Apple TV.
+- `Core/SpeedCheck.swift` + `JellyfinClient.measureThroughput`: the test
+  download is read as the median of 0.25 s slices after a 0.3 s warm-up, and
+  for up to 3 s on a line under 5 Mbps.
+
+**To do:**
+
+- The Linux app (`adaptive.ts`) runs the old policy; bring it level.
+- Hardware checks in `AquariumUITests/iPhone/MANUAL.md` ("Auto quality on a
+  changing line") and the TV manual.
+- If early step-downs still show a pause, consider a warm standby stream one
+  rung down (two encodes on the server).
+
 ### Sound drifts out of step after a subtitle change (reported 2026-11-29)
 
 **Wanted:** when subtitles are turned on or switched mid-title, the picture and
@@ -840,3 +884,16 @@ drops). Guarded 2026-11-29: a stream opened part-way that comes up more than
 first frame (`PlayerModel.holdStartingPoint`). **To do:** confirm on the
 device; if it still happens, note the title, its route (direct, remux,
 transcode) and the engine.
+
+### Release year on every kind of item (asked 2026-12-02)
+
+**Wanted:** the year a thing came out on the item page and the player's Info
+card, whatever it is: film, show, season, episode, album, song, audiobook,
+music video.
+
+**Today:** every place that shows a year reads `BaseItem.releaseYear` — the
+production year, or the year of the premiere date where the server has none
+(common for episodes, seasons and songs). The Info card no longer leaves an
+episode's year off. Tested in `AquariumTests/Shared/ReleaseYearTests.swift`.
+
+The Linux app does the same through `api.releaseYear` (`Linux/src/api.ts`), tested in `api-media`, `views-item` and `main-panels`. **To do:** nothing known.

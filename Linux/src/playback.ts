@@ -403,10 +403,13 @@ export function saveConfigSoon(patch: Record<string, any>): void {
 /**
  * Push a playback setting to the running player and to config.json at once.
  * The live half fails silently when nothing is playing, which is the common
- * case for a setting changed from the Settings page.
+ * case for a setting changed from the Settings page. `live`, when given, is
+ * what the player is sent instead of the stored value — for a setting kept in
+ * other units than the mpv property takes (the subtitle size is saved as a
+ * font size and applied as `sub-scale`, a ratio).
  */
-export function setLiveSetting(cfgKey: string, prop: string, value: unknown): void {
-  void playerCtl.setProp(prop, value).catch(() => {});
+export function setLiveSetting(cfgKey: string, prop: string, value: unknown, live: unknown = value): void {
+  void playerCtl.setProp(prop, live).catch(() => {});
   saveConfigSoon({ [cfgKey]: value });
 }
 

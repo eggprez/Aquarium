@@ -93,7 +93,7 @@ enum Format {
     /// one.
     static func itemSubtitle(_ item: BaseItem) -> String {
         var parts: [String] = []
-        if let year = item.ProductionYear {
+        if let year = item.releaseYear {
             parts.append(String(year))
         }
         let runtime = ticks(item.RunTimeTicks)

@@ -172,6 +172,13 @@ describe("film page: the hero", () => {
     expect($$(".chip", meta).map((s) => s.textContent)).toEqual(["PG", "Drama", "Comedy", "Crime", "Mystery"]);
   });
 
+  it("takes the year from the premiere date when there is no production year", async () => {
+    const { view, root } = await mount({ item: movie({ ProductionYear: undefined, PremiereDate: "1998-03-01T00:00:00.0000000Z" }) });
+    await view.renderItem(root, "m1");
+    const meta = $(".detail-inner .detail-meta:not(.clickable)", root)!;
+    expect(meta.firstElementChild!.textContent).toBe("1998");
+  });
+
   it("leaves out every meta chip the item has no data for", async () => {
     const bare = { Id: "m1", Type: "Movie", Name: "Bare" };
     const { view, root } = await mount({ item: bare });
@@ -594,6 +601,13 @@ describe("episode page", () => {
       MediaSources: [{ Size: 1_000_000_000 }],
       ...extra,
     });
+
+  it("shows the year the episode first aired", async () => {
+    const { view, root } = await mount({ item: ep({ PremiereDate: "2012-09-30T00:00:00.0000000Z" }) });
+    await view.renderItem(root, "ep1");
+    const meta = $(".detail-inner .detail-meta:not(.clickable)", root)!;
+    expect($$(":scope > span", meta).map((s) => s.textContent)).toContain("2012");
+  });
 
   it("names the series, season and episode under the title", async () => {
     const { view, root } = await mount({ item: ep() });

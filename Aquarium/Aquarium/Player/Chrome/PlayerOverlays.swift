@@ -443,42 +443,6 @@ struct HoldSpeedBadge: View {
     }
 }
 
-/// The brightness or volume an edge drag has reached: a glyph over a short
-/// vertical bar, by the edge being dragged.
-struct EdgeLevelIndicator: View {
-    let level: PlayerChromeState.EdgeLevel
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-            GeometryReader { geo in
-                ZStack(alignment: .bottom) {
-                    Capsule().fill(.white.opacity(0.25))
-                    Capsule().fill(.white)
-                        .frame(height: geo.size.height * level.level)
-                }
-            }
-            .frame(width: 5, height: 110)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .playerMaterial(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(level.kind == .brightness ? "Brightness" : "Volume")
-        .accessibilityValue("\(Int((level.level * 100).rounded())) percent")
-        .accessibilityIdentifier(level.kind == .brightness ? TestID.Player.hudBrightness : TestID.Player.hudVolume)
-    }
-
-    private var symbol: String {
-        switch level.kind {
-        case .brightness: level.level < 0.5 ? "sun.min.fill" : "sun.max.fill"
-        case .volume: level.level == 0 ? "speaker.slash.fill" : level.level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"
-        }
-    }
-}
-
 // MARK: - Shared text and corners
 
 enum PlayerOverlayText {

@@ -167,7 +167,8 @@ the tab strip rather than to Cancel Request.
 | A new Apple TV starts on Auto; one already set up keeps its rung; settled once | `TVQualityEngineTests.testANewAppleTVStartsOnAuto`, `testAnAppleTVAlreadySetUpKeepsItsRung`, `testTheChoiceIsSettledOnceAndAutoPickedLaterSticks` | unit | pass 2026-11-26 |
 | Auto at the top of Settings' list and first in the panel, ticked on a new TV | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Auto picked in the panel goes back to the original and is ticked | `TVPlayerTests.testChoosingAutoInThePlayerGoesBackToTheOriginal` | UI | pass 2026-11-26 |
-| Auto stepping down on a slow line and climbing back | not automated: needs the 8098 throttle, which can hang below 2.6 Mbps; the policy is `AdaptiveQualityTests` (unit, shared); `MANUAL.md` §2 | manual |
+| The climb's checks are on under Auto with no row; an idle mpv reads no line and isn't fetching (1.7) | `TVQualityEngineTests.testTheClimbsChecksAreOnWithNoRowForThemEither`, `testAnIdleMPVReadsNoLineAndIsNotFetching` | unit | pass 2026-12-01 |
+| Auto stepping down on a slow line (and early, 1.7) and climbing back | not automated: needs a throttle proxy; the policy is `AdaptiveQualityTests` and `AutoQualityScenarioTests` (unit, shared, mpv's 20 s read-ahead simulated); `MANUAL.md` §2 | manual; scripted run 2026-12-01 on the Apple TV 4K sim through a private proxy, 10 min each at 10 ±25%, 14 ±25% and 3–40 Mbps lurches: opened at 720p from an accurate check, no switches, no mid-play stalls |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
@@ -216,13 +217,14 @@ the tab strip rather than to Cancel Request.
 | Side panel describes the focused row | `TVSettingsTests.testThePanelDescribesTheFocusedRow` | UI | pass |
 | Default quality list: Auto, then every rung | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice` | UI | pass 2026-11-26 |
 | No engine, battery, adaptive or speed-check rows; picture rows present (c964e31) | `TVSettingsTests.testNoEngineBatteryOrAdaptiveRows` | UI | pass |
-| No Night mode where mpv can't do it (master-fix-list round 2) | `TVSettingsTests.testNightModeIsNotOfferedWhereItCannotWork` | UI | xfail |
+| No Night mode row (the setting was removed 2026-12-01: no compressor in either engine) | `TVSettingsTests.testNightModeIsNotOfferedWhereItCannotWork` | UI | new, not yet run |
 | Picture adjustment and Reset | `TVSettingsTests.testPictureAdjustmentEnablesReset` | UI | pass |
 | Audio: a delay row per clip rate, downmix | `TVSettingsTests.testAudioHasADelayRowPerClipRate` | UI | pass |
 | Subtitles rows and language list | `TVSettingsTests.testSubtitlePageRows` | UI | pass |
 | Account page | `TVSettingsTests.testAccountPageSaysWhoAndWhere` | UI | pass |
 | About says mpv | `TVSettingsTests.testAboutSaysMPV` | UI | pass |
-| No Music, Downloads or Watch pages | `TVSettingsTests.testNoMusicPageOnTheTV` | UI | pass |
+| No Music, Downloads or Watch pages (the TV Music and Station mix pages were deleted 2026-12-01) | `TVSettingsTests.testNoMusicPageOnTheTV` | UI | pass |
+| Downmix to stereo folds channels in mpv too, not only in a server transcode | `TVQualityEngineTests.testDownmixFoldsChannelsInTheEngineToo` | unit | new, not yet run |
 | First page: General switches flip and are kept over a relaunch; Next Up window list; iCloud row a switch or Unavailable; each page's summary in grey | `TVSettingsRowsTests.testGeneralSwitchesFlipAndAreKeptOverARelaunch`, `testNextUpWindowListsItsChoicesAndKeepsOne`, `testTheICloudRowIsASwitchOrSaysUnavailable`, `testTheFirstPageSaysWhereEachPageStands` | UI | pass 2026-11-22 |
 | The summaries as the tvOS build words them (Auto or the rung; the 60 fps delay and Stereo; Never; Custom playlist; the Next Up window in words) | `TVSettingsSummaryTests` (8) | unit | pass 2026-11-22 |
 | Account: connection facts; this account listed and clicking it asks nothing; Add Account opens sign-in and Cancel comes back; SyncPlay… asks which group, Menu leaves it Off | `TVSettingsRowsTests.testAccountPageGivesTheConnectionFacts`, `testTheAccountsListHasThisAccountAndClickingItAsksNothing`, `testAddAccountOpensSignInAndCancelComesBack`, `testSyncPlayInSettingsAsksWhichGroupAndMenuLeavesItOff` | UI | pass 2026-11-22 |

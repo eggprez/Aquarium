@@ -279,8 +279,6 @@ extension TestID {
         static let hudSkip = "player.hud.skip"
         /// The 2× badge while a finger holds the picture.
         static let hudDoubleSpeed = "player.hud.doubleSpeed"
-        static let hudBrightness = "player.hud.brightness"
-        static let hudVolume = "player.hud.volume"
 
         // MARK: Half-folded panel
 

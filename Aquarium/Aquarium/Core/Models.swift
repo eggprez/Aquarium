@@ -338,6 +338,19 @@ struct BaseItem: Codable, Hashable, Sendable, Identifiable {
 
     var id: String { Id }
 
+    /// The year this came out, for every kind of item: the production year,
+    /// or — where the server has none, as it often doesn't for an episode, a
+    /// season or a song — the year of its premiere date. Read straight off
+    /// the date's text rather than through a calendar: a first-of-January
+    /// premiere stored at midnight UTC would otherwise show the year before
+    /// anywhere west of Greenwich.
+    var releaseYear: Int? {
+        if let year = ProductionYear, year > 0 { return year }
+        guard let date = PremiereDate, date.count >= 4,
+              let year = Int(date.prefix(4)), year > 0 else { return nil }
+        return year
+    }
+
     /// When this item is a guide programme, the parsed edges of its airtime.
     var programStart: Date? { ExternalStart ?? Format.parseDate(StartDate) }
     var programEnd: Date? { ExternalEnd ?? Format.parseDate(EndDate) }

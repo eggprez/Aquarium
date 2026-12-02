@@ -30,11 +30,14 @@ extension PlayerModel {
         }
 
         // Adaptive quality, and the lock-screen clock's anchor.
+        collectLinkReading()
         adaptive.sample(
             position: seconds, buffered: buffered, paused: isPaused,
-            buffering: isBuffering, droppedFrames: droppedFrames
+            buffering: isBuffering, droppedFrames: droppedFrames,
+            throughput: throughput.estimate, needed: neededBitrate
         )
         maybeAdapt()
+        maybeCheckSpeed()
         refreshNowPlayingAnchor()
     }
 
@@ -83,6 +86,7 @@ extension PlayerModel {
         // them is a new one.
         guard !stallCounted, !isOpening, !isPaused, adaptsQuality, isActive, !isLocal, !isExternal else { return }
         stallCounted = true
+        Self.log.info("stall at \(Quality.label(for: self.currentBitrate), privacy: .public)")
         adaptive.noteStall()
         maybeAdapt()
         let mine = generation
@@ -95,6 +99,9 @@ extension PlayerModel {
                       self.generation == mine else { return }
                 // Paused by the viewer, the wait isn't the network's.
                 if self.isPaused || self.isOpening { continue }
+                // The clock has stopped, so the position tick that usually
+                // asks the engine what the line carries has too.
+                self.collectLinkReading()
                 stalledFor += 1
                 if self.adaptive.noteStillStalled(for: stalledFor) {
                     self.maybeAdapt()
@@ -182,6 +189,7 @@ extension PlayerModel {
     }
 
     func endStall() {
+        if stallCounted { Self.log.info("stall over") }
         adaptive.noteStallEnded()
         stallCounted = false
         stallWatch?.cancel()

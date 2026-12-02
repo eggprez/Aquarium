@@ -119,7 +119,6 @@ final class PlayChromeStateTests: XCTestCase {
         chrome.returnPoint = 5
         chrome.skipTotal = 30
         chrome.holdingDoubleSpeed = true
-        chrome.edgeLevel = PlayerChromeState.EdgeLevel(kind: .volume, level: 0.4)
         chrome.panel = .info
         chrome.menu = .audio
         chrome.rippleOnce(forward: true)
@@ -129,13 +128,12 @@ final class PlayChromeStateTests: XCTestCase {
         XCTAssertEqual(chrome.skipTotal, 0)
         XCTAssertNil(chrome.ripple)
         XCTAssertFalse(chrome.holdingDoubleSpeed)
-        XCTAssertNil(chrome.edgeLevel)
         XCTAssertNil(chrome.panel)
         XCTAssertNil(chrome.menu)
         XCTAssertTrue(chrome.showsTotalTime, "which time the label shows is the viewer's choice, not the stream's")
     }
 
-    // MARK: Skips, ripples and edge drags
+    // MARK: Skips and ripples
 
     func testSkipsTheSameWayAddUpAndTheOtherWayStartsAgain() async throws {
         let chrome = PlayerChromeState(showsTotalTime: false)
@@ -156,21 +154,6 @@ final class PlayChromeStateTests: XCTestCase {
         XCTAssertEqual(chrome.ripple?.forward, false)
         try await pause(700)
         XCTAssertNil(chrome.ripple)
-    }
-
-    func testAnEdgeLevelStaysWhileDraggedAndFadesOnceLetGo() async throws {
-        let chrome = PlayerChromeState(showsTotalTime: false)
-        chrome.showEdgeLevel(PlayerChromeState.EdgeLevel(kind: .brightness, level: 0.25))
-        try await pause(300)
-        XCTAssertEqual(chrome.edgeLevel, PlayerChromeState.EdgeLevel(kind: .brightness, level: 0.25))
-        chrome.fadeEdgeLevel()
-        // Dragged again before the fade is due: the level stays.
-        chrome.showEdgeLevel(PlayerChromeState.EdgeLevel(kind: .brightness, level: 0.5))
-        try await pause(1000)
-        XCTAssertEqual(chrome.edgeLevel?.level, 0.5)
-        chrome.fadeEdgeLevel()
-        try await pause(1100)
-        XCTAssertNil(chrome.edgeLevel)
     }
 
     // MARK: The panel's pages

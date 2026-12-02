@@ -64,12 +64,6 @@ struct SettingsView: View {
                     SubtitleSettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.subtitles.rawValue))
-                if app.hasAudio {
-                    SettingLink(Self.row(.music), page: .music) {
-                        MusicSettingsPage()
-                    }
-                    .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.music.rawValue))
-                }
                 SettingLink(Self.row(.liveTV), value: SettingsSummary.liveTV(prefs), page: .liveTV) {
                     LiveTVSettingsPage()
                 }
@@ -352,12 +346,9 @@ private struct VideoSettingsPage: View {
                 }
                 .disabled(!prefs.pictureIsAdjusted)
                 .accessibilityIdentifier(TestID.Settings.videoResetPicture)
-                // No Night mode row: AVPlayer has no night mode, and
-                // MPVKit's FFmpeg has no audio compressor (MPVEngine
-                // `nightModeFilter`), so on a television the setting could
-                // only ever say On and change nothing.
+                // No Night mode: neither AVPlayer nor MPVKit's FFmpeg has
+                // an audio compressor, so the setting was removed.
             }
-            .onChange(of: prefs.nightMode) { _, _ in player.applyNightMode() }
             .onChange(of: prefs.fillScreen) { _, _ in player.applyFraming() }
             .onChange(of: prefs.picture) { _, _ in player.applyPicture() }
             .onChange(of: prefs.pictureZoom) { _, _ in player.applyFraming() }
@@ -496,31 +487,6 @@ private struct SubtitleSettingsPage: View {
     }
 }
 
-private struct MusicSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        SettingsColumns(title: "Music", intro: SettingsView.intro(.music)) {
-            SettingGroup(nil, page: .music) {
-                SettingToggle(Copy.musicAutoplay, isOn: $prefs.musicAutoplay, isFirst: true)
-                    .accessibilityIdentifier(TestID.Settings.musicAutoplay)
-                SettingToggle(Copy.normalizeVolume, isOn: $prefs.normalizeVolume)
-                    .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
-            }
-            SettingGroup("Stations", page: .music) {
-                SettingToggle(Copy.musicRomanize, isOn: $prefs.musicRomanizeNames)
-                    .accessibilityIdentifier(TestID.Settings.musicRomanize)
-                SettingLink(Copy.stationMix, value: prefs.mixPoints.presetName) {
-                    StationMixSettingsPage()
-                }
-                .accessibilityIdentifier(TestID.Settings.musicStationMix)
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.music.rawValue))
-    }
-}
-
 private struct LiveTVSettingsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(Preferences.self) private var prefs
@@ -560,56 +526,6 @@ private struct LiveTVSettingsPage: View {
             }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
-    }
-}
-
-/// The points stations are weighed by. Each dial's list stops at what the
-/// budget has left, so spending on one is taking from another.
-private struct StationMixSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-
-    private static let symbol = "slider.horizontal.3"
-
-    var body: some View {
-        let points = prefs.mixPoints
-        let coverage = TagCoverage.recent
-        var presets = MixPoints.presets.map { ($0.name, $0.name) }
-        if points.presetName == MixPoints.customName { presets.append((MixPoints.customName, MixPoints.customName)) }
-        return SettingsColumns(title: Copy.stationMix.name, intro: SettingDescription(
-            title: Copy.stationMix.name ?? "", symbol: Self.symbol, tint: SettingsPage.music.tint, notes: [Copy.stationMix]
-        )) {
-            SettingGroup(nil, symbol: Self.symbol) {
-                SettingChoice(Copy.mixPreset, selection: preset, options: presets, isFirst: true)
-                    .accessibilityIdentifier(TestID.Settings.stationMixPreset)
-                SettingInfo("Points left", value: "\(points.remaining) of \(MixPoints.budget)",
-                            notes: [SettingNote(text: Copy.mixPointsLeft(points)), Copy.stationMix])
-                .accessibilityIdentifier(TestID.Settings.stationMixPointsLeft)
-            }
-            SettingGroup("Points", symbol: Self.symbol) {
-                ForEach(MixPoints.Dial.allCases) { dial in
-                    SettingChoice(
-                        Copy.mixDial(dial), selection: binding(dial),
-                        options: (0...(points[dial] + points.remaining)).map { ($0, "\($0)") },
-                        also: coverage.note(for: dial).map { [SettingNote(text: $0)] } ?? []
-                    )
-                    .accessibilityIdentifier(TestID.Settings.stationMixDial(dial.rawValue))
-                }
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot("stationMix"))
-    }
-
-    private var preset: Binding<String> {
-        Binding(
-            get: { prefs.mixPoints.presetName },
-            set: { name in
-                if let preset = MixPoints.presets.first(where: { $0.name == name }) { prefs.mixPoints = preset.points }
-            }
-        )
-    }
-
-    private func binding(_ dial: MixPoints.Dial) -> Binding<Int> {
-        Binding(get: { prefs.mixPoints[dial] }, set: { prefs.mixPoints[dial] = $0 })
     }
 }
 

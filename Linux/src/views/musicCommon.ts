@@ -388,7 +388,7 @@ export async function showSongInfo(song: any): Promise<void> {
   add("Album", full.Album);
   add("Album artist", full.AlbumArtist);
   add("Genre", (full.Genres ?? []).join(", "), true);
-  add("Year", full.ProductionYear, true);
+  add("Year", api.releaseYear(full), true);
   add("Track", full.IndexNumber != null ? `${full.IndexNumber}${full.ParentIndexNumber ? ` (disc ${full.ParentIndexNumber})` : ""}` : "");
   add("Length", full.RunTimeTicks ? m.clock(m.secondsOf(full.RunTimeTicks)) : "");
   const ud = full.UserData ?? {};

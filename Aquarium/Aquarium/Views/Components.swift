@@ -3114,7 +3114,7 @@ struct FactsLine: View {
 
     private var facts: [String] {
         var out: [String] = []
-        if let year = item.ProductionYear { out.append(String(year)) }
+        if let year = item.releaseYear { out.append(String(year)) }
         let runtime = Format.ticks(item.RunTimeTicks)
         if !runtime.isEmpty { out.append(runtime) }
         if let rating = item.OfficialRating, !rating.isEmpty { out.append(rating) }

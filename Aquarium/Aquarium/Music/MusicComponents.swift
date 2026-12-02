@@ -1222,7 +1222,7 @@ struct SongInfoSheet: View {
                     row("Album artist", song.AlbumArtist ?? Self.joined((song.AlbumArtists ?? []).compactMap(\.Name)))
                     row("Album", song.Album)
                     row("Genre", Self.joined(song.Genres), stationsReadIt: true)
-                    row("Year", song.ProductionYear.map(String.init), stationsReadIt: true)
+                    row("Year", song.releaseYear.map(String.init), stationsReadIt: true)
                     row("Track", song.IndexNumber.map(String.init))
                     row("Disc", song.ParentIndexNumber.map(String.init))
                     row("Length", song.runtimeSeconds > 0 ? Format.clock(song.runtimeSeconds) : nil)

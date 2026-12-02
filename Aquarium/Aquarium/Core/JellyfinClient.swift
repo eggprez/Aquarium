@@ -314,6 +314,16 @@ final class JellyfinClient {
             if let was = lastPathWasSatisfied, was != satisfied || (satisfied && interface != lastInterface) {
                 onNetworkChanged?()
             }
+            // Up on a different kind of network than before: the player's
+            // measure of the line no longer holds.
+            // Counted against the last network it was up on, so a drop on the
+            // way from Wi-Fi to cellular doesn't hide the change.
+            if satisfied, let interface {
+                if let before = lastUpInterface, interface != before {
+                    NotificationCenter.default.post(name: Self.interfaceChanged, object: nil)
+                }
+                lastUpInterface = interface
+            }
             lastPathWasSatisfied = satisfied
             lastInterface = interface
         }
@@ -329,6 +339,14 @@ final class JellyfinClient {
 
     @ObservationIgnored
     private(set) var lastInterface: NWInterface.InterfaceType?
+
+    /// The kind of network the device was last up on.
+    @ObservationIgnored
+    private var lastUpInterface: NWInterface.InterfaceType?
+
+    /// Posted on the main actor when the device comes up on a different
+    /// kind of network than before — Wi-Fi to cellular, cellular to wired.
+    static let interfaceChanged = Notification.Name("aquarium.network.interfaceChanged")
 
     /// The device's network went down, came back, or changed; `AppModel`
     /// probes the server on it.
@@ -716,6 +734,11 @@ final class JellyfinClient {
     /// the bytes one at a time as they arrive topped out at about 1.2 Mbps
     /// whatever the link — so whole chunks are counted, by a delegate. Nil
     /// when the server doesn't answer.
+    ///
+    /// The answer is `SpeedCheck.rate`: the median of short slices once the
+    /// connection has got going, not one average from the first byte, which
+    /// read a far line low. A line that reads under 5 Mbps is given up to
+    /// three seconds, since a slow start weighs most there.
     func measureThroughput() async -> Double? {
         guard identityProblem == nil, let base = prefs.session?.server,
               let url = URL(string: base + "/Playback/BitrateTest?size=8000000") else { return nil }
@@ -734,11 +757,13 @@ final class JellyfinClient {
         while clock.now - started < .seconds(5) {
             try? await Task.sleep(for: .milliseconds(100))
             let reading = counter.reading
-            if reading.done || reading.seconds >= 1.5 { break }
+            if reading.done || reading.seconds >= SpeedCheck.longRead { break }
+            if reading.seconds >= SpeedCheck.shortRead,
+               let rate = SpeedCheck.rate(of: counter.chunks), rate >= SpeedCheck.slowLine { break }
         }
         let reading = counter.reading
         guard reading.bytes >= 65_536, reading.seconds > 0 else { return nil }
-        return Double(reading.bytes) * 8 / reading.seconds
+        return SpeedCheck.rate(of: counter.chunks) ?? Double(reading.bytes) * 8 / reading.seconds
     }
 
     private func perform(_ req: URLRequest, patient: Bool) async throws -> (Data, URLResponse) {
@@ -2068,7 +2093,6 @@ final class JellyfinClient {
                     forceTranscode: forceTranscode,
                     maxBitrate: maxBitrate,
                     stereoOnly: prefs.stereoDownmix,
-                    decodeAudioLocally: prefs.decodeAudioLocally,
                     subtitlesInManifest: (subtitleStreamIndex ?? -1) >= 0
                 )
             }
@@ -2996,6 +3020,10 @@ private final class ThroughputCounter: NSObject, URLSessionDataDelegate, @unchec
     private var firstAt: ContinuousClock.Instant?
     private var lastAt: ContinuousClock.Instant?
     private var done = false
+    private var arrivals: [SpeedCheck.Chunk] = []
+
+    /// Every chunk counted, by when it came after the first.
+    var chunks: [SpeedCheck.Chunk] { lock.withLock { arrivals } }
 
     var reading: (bytes: Int, seconds: Double, done: Bool) {
         lock.withLock {
@@ -3019,7 +3047,12 @@ private final class ThroughputCounter: NSObject, URLSessionDataDelegate, @unchec
         lock.withLock {
             // The first chunk starts the clock rather than counting: it is
             // what arrived while the clock wasn't running.
-            if firstAt == nil { firstAt = now } else { bytes += data.count }
+            if let first = firstAt {
+                bytes += data.count
+                arrivals.append(.init(at: (now - first) / .seconds(1), bytes: data.count))
+            } else {
+                firstAt = now
+            }
             lastAt = now
         }
     }

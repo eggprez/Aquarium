@@ -68,7 +68,7 @@ struct StreamInfoInspector: View {
     private var factsLine: String? {
         guard let item = player.infoItem else { return nil }
         var parts: [String] = []
-        if let year = item.ProductionYear { parts.append(String(year)) }
+        if let year = item.releaseYear { parts.append(String(year)) }
         let runtime = Format.ticks(item.RunTimeTicks)
         if !runtime.isEmpty { parts.append(runtime) }
         if let rating = item.OfficialRating, !rating.isEmpty { parts.append(rating) }

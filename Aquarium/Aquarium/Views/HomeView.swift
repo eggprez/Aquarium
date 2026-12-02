@@ -1699,7 +1699,7 @@ struct HeroHeader: View {
     private var subtitle: String {
         guard !item.isEpisode, style == .home else { return "" }
         var parts: [String] = []
-        if let year = item.ProductionYear { parts.append(String(year)) }
+        if let year = item.releaseYear { parts.append(String(year)) }
         let runtime = Format.ticks(item.RunTimeTicks)
         if !runtime.isEmpty { parts.append(runtime) }
         if let rating = item.OfficialRating, !rating.isEmpty { parts.append(rating) }

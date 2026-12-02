@@ -137,7 +137,7 @@ struct AlbumDetailView: View {
     static func facts(_ album: BaseItem) -> [String] {
         var parts: [String] = []
         if let genre = album.Genres?.first { parts.append(genre) }
-        if let year = album.ProductionYear { parts.append(String(year)) }
+        if let year = album.releaseYear { parts.append(String(year)) }
         return parts
     }
 
@@ -809,7 +809,7 @@ struct AudiobookDetailView: View {
         let length = Format.ticks(book.RunTimeTicks)
         if !length.isEmpty { parts.append(length) }
         if let n = book.Chapters?.count, n > 0 { parts.append("\(n) chapters") }
-        if let year = book.ProductionYear { parts.append(String(year)) }
+        if let year = book.releaseYear { parts.append(String(year)) }
         return parts
     }
 

@@ -867,11 +867,12 @@ struct InfoTab: View {
 
     /// The year, the length, the rating, the score, the genres. Not an
     /// episode's show or which one it is: those go in front, set by
-    /// `EpisodeLine` — see `onDemand`.
+    /// `EpisodeLine` — see `onDemand`. The year is here for every kind of
+    /// item, an episode's included: when it first aired.
     static func facts(_ item: BaseItem?) -> String? {
         guard let item else { return nil }
         var parts: [String] = []
-        if !(item.isEpisode && item.episodeLabel != nil), let year = item.ProductionYear {
+        if let year = item.releaseYear {
             parts.append(String(year))
         }
         if let ticks = item.RunTimeTicks, ticks > 0 {

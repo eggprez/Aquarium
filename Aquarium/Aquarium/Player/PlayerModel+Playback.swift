@@ -54,6 +54,7 @@ extension PlayerModel {
         var request = EngineLoadRequest(url: url, headers: headers, startAt: startAt, paused: paused, live: live)
         request.loop = loop
         request.hints = hints
+        request.stereoOnly = prefs.stereoDownmix
         request.prepared = prepared
         if let retried = tailRetryItemId, retried == item?.Id, !isLocal, !isExternal {
             request.readAhead = Self.missingTailReadAhead
@@ -212,6 +213,8 @@ extension PlayerModel {
         let canHandOver = streamIsPlaying && !meta.forTracks && !meta.atOnce
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
+        // What is playing, for an Auto climb whose new stream can't be lined up.
+        let climbingFrom = (options: self.options, bitrate: self.currentBitrate)
 
         if !canHandOver {
             quiesceOutgoingStream()
@@ -347,6 +350,7 @@ extension PlayerModel {
                 var request = EngineLoadRequest(
                     url: src.url, headers: client.authHeaders(for: src.url), startAt: handoverTarget)
                 request.hints = hints
+                request.stereoOnly = prefs.stereoDownmix
                 if await engine.handOver(to: request, at: handoverTarget) {
                     // Overtaken while the new stream was being lined up: a
                     // later choice is on its way, and taking this one as the
@@ -369,8 +373,23 @@ extension PlayerModel {
                     await reportStreamOpened(item, paused: false, continuesViewing: continuesViewing)
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                        untouched: Quality.untouchedRung(for: src.mediaSource))
+                        untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
                     watchProgress()
+                    return
+                }
+                // An Auto climb the line couldn't line up in time: the stream
+                // playing is the one the line carries, so it stays. Cut over
+                // to the bigger one instead, as a step down rightly is, and a
+                // line that fell as the climb began froze the picture for
+                // most of a minute while a 10 Mbps stream opened over 5.
+                if generation == mine, meta.inherited, meta.notice?.isUp == true,
+                   engine.capabilities.contains(.handOver) {
+                    self.options = climbingFrom.options
+                    self.currentBitrate = climbingFrom.bitrate
+                    bitrateNotice = nil
+                    adaptive.noteClimbFailed(currentBitrate: climbingFrom.bitrate)
+                    Self.log.notice("climb not lined up in time; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
+                    await release(src)
                     return
                 }
             }
@@ -430,7 +449,7 @@ extension PlayerModel {
             await reportStreamOpened(item, paused: staysPaused, continuesViewing: continuesViewing)
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                untouched: Quality.untouchedRung(for: src.mediaSource))
+                untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
             watchProgress()
         } catch {
             guard generation == mine else { return }

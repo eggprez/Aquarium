@@ -92,7 +92,7 @@ function itemDataSignature(d: ItemData): string {
 
 function metaChips(item: any): HTMLElement {
   const bits: (HTMLElement | string)[] = [];
-  if (item.ProductionYear) bits.push(el("span", {}, [String(item.ProductionYear)]));
+  if (api.releaseYear(item)) bits.push(el("span", {}, [String(api.releaseYear(item))]));
   if (item.RunTimeTicks) bits.push(el("span", {}, [api.ticksToText(item.RunTimeTicks)]));
   if (item.OfficialRating) bits.push(el("span", { class: "chip" }, [item.OfficialRating]));
   if (item.CommunityRating) {

@@ -1901,7 +1901,7 @@ function toggleInfoPanel(): void {
     const { line1, line2 } = playerTitleLines(np?.item, lastBarStatus?.title || "Playing");
     const facts: string[] = [];
     const minutes = item.RunTimeTicks ? Math.round(item.RunTimeTicks / 600_000_000) : 0;
-    if (item.ProductionYear) facts.push(String(item.ProductionYear));
+    if (api.releaseYear(item)) facts.push(String(api.releaseYear(item)));
     if (minutes && !live) facts.push(minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`);
     if (item.OfficialRating) facts.push(item.OfficialRating);
     if (item.CommunityRating) facts.push(`★ ${Number(item.CommunityRating).toFixed(1)}`);

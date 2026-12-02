@@ -428,14 +428,6 @@ struct DeviceProfile: Encodable, Sendable {
         return codec == "hevc" ? "hevc" : "h264"
     }
 
-    /// Audio that is decoded here rather than passed through: `directAudio`
-    /// less the two Dolby bitstreams. Named separately so the two lists can be
-    /// read against each other — everything else AVFoundation decodes on its
-    /// own anyway, and only AC-3 and E-AC-3 are ever handed to the receiver
-    /// undecoded.
-    private static let decodedAudio =
-        "aac,mp3,alac,flac,opus,pcm_s16le,pcm_s24le,pcm_s16be,pcm_s24be"
-
     /// The Apple TV's profile, now that it plays through mpv rather than
     /// AVFoundation.
     ///
@@ -518,21 +510,11 @@ struct DeviceProfile: Encodable, Sendable {
 
     static func build(
         forceTranscode: Bool, maxBitrate: Int?, stereoOnly: Bool,
-        decodeAudioLocally: Bool = false,
         subtitlesInManifest: Bool = false
     ) -> DeviceProfile {
         let ceiling = maxBitrate ?? 200_000_000
-        // Soundbar mode (`Preferences.decodeAudioLocally`): no Dolby bitstream
-        // anywhere in the profile, so a file carrying one is re-encoded to AAC
-        // by the server — audio only, the picture is still copied through —
-        // and AVPlayer decodes it here and sends PCM over HDMI instead of
-        // leaving the soundbar to decode and add its own lag. Six channels
-        // rather than eight in that mode: 5.1 PCM is what every receiver
-        // takes, and a 7.1 track re-encoded to AAC for a soundbar that will
-        // fold it anyway is work for nothing.
-        let directAudio = decodeAudioLocally ? decodedAudio : directAudio
-        let transcodeAudio = stereoOnly || decodeAudioLocally ? "aac" : "aac,ac3,eac3"
-        let tsTranscodeAudio = stereoOnly || decodeAudioLocally ? "aac" : "aac,ac3"
+        let transcodeAudio = stereoOnly ? "aac" : "aac,ac3,eac3"
+        let tsTranscodeAudio = stereoOnly ? "aac" : "aac,ac3"
         // Jellyfin reads this as a hard cap on the *stream*, so a direct play of
         // a 40 Mbps remux would be refused if it were pinned to the rung the
         // user picked. Only a forced transcode gets the tight ceiling.
@@ -542,7 +524,7 @@ struct DeviceProfile: Encodable, Sendable {
         // saying "6" made the server re-encode a 7.1 track down to 5.1 for no
         // reason at all — real work, on every stream with one, to lose two
         // channels the receiver on the other end was ready to play.
-        let channels = stereoOnly ? "2" : (decodeAudioLocally ? "6" : "8")
+        let channels = stereoOnly ? "2" : "8"
 
         // The picture size that goes with the rung, as conditions on the output
         // codec. This is the only way to ask Jellyfin for a resolution:

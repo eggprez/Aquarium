@@ -376,7 +376,7 @@ async function renderBook(root: HTMLElement, id: string): Promise<void> {
       title: book.Name ?? "",
       lines: [
         link(author(book), `#/books/author/${encodeURIComponent(author(book))}`),
-        [book.ProductionYear, total ? m.longDuration(total) : "", book.UserData?.Played ? "Finished" : timeLeft(book)].filter(Boolean).join(" · "),
+        [api.releaseYear(book), total ? m.longDuration(total) : "", book.UserData?.Played ? "Finished" : timeLeft(book)].filter(Boolean).join(" · "),
         pct ? el("div", { class: "mu-book-progress" }, [el("div", { style: `width:${pct}%` })]) : null,
       ],
       buttons: [

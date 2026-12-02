@@ -347,7 +347,15 @@ If the connection can't keep up, a card offers **Try a smaller stream**.
 **Settings → Video → Default quality** sets where every stream starts.
 **Check the connection first** (with Auto) times a short download before a
 stream opens away from home, and starts at the quality the connection can
-carry.
+carry. After a step down it checks again once playback is steady, and climbs
+back as far as the connection allows, and it checks straight away when you
+move between Wi-Fi and mobile data. On Apple TV this is always on with Auto.
+
+Auto also steps down *before* the picture stops when it sees less arriving
+than the stream needs, so most changes happen without a pause. On a line
+that keeps swinging, it settles on a quality the line's slower moments can
+carry rather than chasing the fast ones, and if a climb doesn't hold it
+waits a few minutes before trying that quality again.
 
 ### More (…): speed, chapters, sleep timer
 

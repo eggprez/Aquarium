@@ -145,7 +145,8 @@ final class FollowFeedTests: XCTestCase {
     override func tearDown() async throws {
         FollowFixture.end()
         await CoreAccount.signOut()
-        server.stop()
+        // Nil when setUp skipped: an unsigned build has no app group.
+        server?.stop()
     }
 
     private func stubFavorites(_ items: [BaseItem]) {

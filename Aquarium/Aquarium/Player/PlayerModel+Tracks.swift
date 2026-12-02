@@ -1093,6 +1093,7 @@ extension PlayerModel {
         request.hints = serverStreams.map { hints(for: $0) } ?? []
         request.audioTrack = selectedAudioTrack
         request.subtitleTrack = selectedSubtitleTrack
+        request.stereoOnly = prefs.stereoDownmix
         engine.load(request)
     }
 

@@ -389,25 +389,7 @@ impl AudioPlayer {
     }
 
     fn start_core(&self, app: &AppHandle, req: &PlayRequest) -> Result<Core, String> {
-        let mut prefs = crate::prefs::Prefs::load().args();
-        // After the Settings options, so these win: no picture at all (an
-        // album's embedded cover would otherwise open a video track), and the
-        // two options gapless playback rests on.
-        for opt in [
-            "--vo=null",
-            "--video=no",
-            "--audio-display=no",
-            "--gapless-audio=yes",
-            "--prefetch-playlist=yes",
-            "--idle=yes",
-            "--keep-open=no",
-            // A song is a few MiB; a whole one buffered up front lets the
-            // radio sleep for the rest of it.
-            "--demuxer-max-bytes=64MiB",
-            "--demuxer-hysteresis-secs=0",
-        ] {
-            prefs.push(opt.to_string());
-        }
+        let prefs = core_args(&crate::prefs::Prefs::load());
         // The token only goes to the signed-in server's own origin, as for video.
         let auth_header = match (&req.server_url, crate::secret::token()) {
             (Some(server), Some(token))
@@ -592,6 +574,31 @@ fn spawn_supervisor(
     });
 }
 
+/// What the music and audiobook core starts with: the audio-output settings
+/// (`Prefs::music_args`, never the video player's whole list — night mode,
+/// audio delay, languages, subtitle and picture options are for films), then
+/// no picture at all (an album's embedded cover would otherwise open a video
+/// track) and the two options gapless playback rests on.
+fn core_args(prefs: &crate::prefs::Prefs) -> Vec<String> {
+    let mut args = prefs.music_args();
+    for opt in [
+        "--vo=null",
+        "--video=no",
+        "--audio-display=no",
+        "--gapless-audio=yes",
+        "--prefetch-playlist=yes",
+        "--idle=yes",
+        "--keep-open=no",
+        // A song is a few MiB; a whole one buffered up front lets the
+        // radio sleep for the rest of it.
+        "--demuxer-max-bytes=64MiB",
+        "--demuxer-hysteresis-secs=0",
+    ] {
+        args.push(opt.to_string());
+    }
+    args
+}
+
 /// Fold one property change into `status`. True when pause flipped.
 fn apply_property(msg: &Value, status: &Arc<StdMutex<AudioStatus>>) -> bool {
     let name = msg.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -723,6 +730,29 @@ mod tests {
         let body = report_body(&t, 200.0, false);
         assert_eq!(body["PositionTicks"], json!(2_000_000_000u64));
         assert_eq!(body["PlayMethod"], json!("DirectPlay"));
+    }
+
+    /// Regression: start_core passed `Prefs::args()`, every video option,
+    /// so night mode's compressor and a headset's audio delay applied to
+    /// albums and audiobooks.
+    #[test]
+    fn music_core_takes_only_the_audio_output_settings() {
+        let p = crate::prefs::prefs_for_tests(json!({
+            "audio_device": "pipewire/usb", "stereo_downmix": true, "night_mode": true,
+            "audio_delay": 0.5, "audio_lang": "jpn", "sub_lang": "eng", "hwdec": "vaapi",
+            "smooth_motion": true, "sub_font_size": 50, "pic_gamma": 10, "video_aspect": "4:3",
+        }));
+        let args = core_args(&p);
+        assert!(args.contains(&"--audio-device=pipewire/usb".to_string()));
+        assert!(args.contains(&"--audio-channels=stereo".to_string()));
+        for banned in ["--af=", "--audio-delay=", "--alang=", "--slang=", "--sid=", "--hwdec=",
+                       "--video-sync=", "--interpolation=", "--sub-", "--gamma=", "--video-aspect-override="] {
+            assert!(!args.iter().any(|a| a.starts_with(banned)), "{banned} in {args:?}");
+        }
+        // Gapless and no-picture still last, so nothing above can undo them.
+        assert!(args.ends_with(&["--demuxer-hysteresis-secs=0".to_string()]));
+        assert!(args.contains(&"--gapless-audio=yes".to_string()));
+        assert!(args.contains(&"--vo=null".to_string()));
     }
 
     #[test]
