@@ -77,6 +77,11 @@ Node 25 and later define a built-in `localStorage` that is undefined without `--
 and hides jsdom's; `vitest.config.ts` runs the workers with `--no-experimental-webstorage` for that
 reason. Without it nearly every TypeScript test fails on `getItem` of undefined.
 
+Don't pass `AbortSignal.timeout()` to `fetch` in a test or helper: under jsdom it is jsdom's
+`AbortSignal`, which Node 26's own `fetch` refuses with a TypeError. `tests/helpers/qa.ts` did, and
+its catch took that for "server down", so every integration suite skipped even with the QA server
+up. Use `fetchWithin(url, ms)` from that file.
+
 ## Expected failures (known bugs)
 
 Each is a test asserting the correct behaviour, marked `it.fails` or `#[ignore = "bug: ..."]` with a

@@ -15,7 +15,7 @@
 // with real requests. When the stand-in or the QA server is not there,
 // `seerrQa` is null and the suite skips: `describe.skipIf(!seerrQa)`.
 import { onInvokes } from "./tauri";
-import { qa } from "./qa";
+import { fetchWithin, qa } from "./qa";
 
 export interface SeerrQa {
   server: string;
@@ -79,7 +79,7 @@ async function connect(): Promise<SeerrQa | null> {
   if (!qa || process.env.AQUARIUM_QA_SKIP === "1") return null;
   let settings: any;
   try {
-    const res = await fetch(`${SERVER}/api/v1/settings/public`, { signal: AbortSignal.timeout(2500) });
+    const res = await fetchWithin(`${SERVER}/api/v1/settings/public`, 2500);
     if (!res.ok) return null;
     settings = await res.json();
   } catch {

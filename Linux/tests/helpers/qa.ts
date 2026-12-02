@@ -163,11 +163,27 @@ async function raw(
   return { status: res.status, body: parsed };
 }
 
+/**
+ * A GET that gives up after `ms`. Not `AbortSignal.timeout`: under jsdom that
+ * is jsdom's AbortSignal, which Node's own fetch (Node 26) refuses with a
+ * TypeError, and the catch below then took every server for unreachable, so
+ * the integration suites skipped even with the QA server up.
+ */
+export function fetchWithin(url: string, ms: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no answer from ${url} in ${ms} ms`)), ms);
+    fetch(url).then(
+      (r) => (clearTimeout(timer), resolve(r)),
+      (e) => (clearTimeout(timer), reject(e))
+    );
+  });
+}
+
 async function connect(): Promise<Qa | null> {
   if (process.env.AQUARIUM_QA_SKIP === "1") return null;
   let info: any;
   try {
-    const res = await fetch(SERVER + "/System/Info/Public", { signal: AbortSignal.timeout(2500) });
+    const res = await fetchWithin(SERVER + "/System/Info/Public", 2500);
     if (!res.ok) return null;
     info = await res.json();
   } catch {
