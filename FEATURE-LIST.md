@@ -586,8 +586,22 @@ the filter leaves what it does not blur slightly soft, which drew a line
 across the picture where the view stopped. Seen on the Duo simulator; the
 iPad and the Mac were built and unit-tested but not looked at.
 
+**Changed 2026-11-22, iPhone and Duo: bare at the top, glass discs on
+scroll, no blur.** The user first asked for no blur at all (just the logo,
+wordmark and buttons); built, uploaded as 1.6 (14) and rejected on sight,
+because the bare bar was unreadable once rows scrolled under it. Of five
+ideas they picked this one: at the top of the page the bar is bare and white
+on the artwork; as the page moves the wordmark fades out and Search, Refresh
+and Back each take a disc of the system's glass, the tab bar's material. A
+title's name no longer comes into the bar. The system's own scroll-edge blur
+under the clock is switched off on these two pages. The iPad, the Mac, Search
+and Live TV keep the blur bar for now.
+
 **To do:**
 
+- Decide whether the iPad and the Mac (and Search / Live TV) follow the
+  phone's bare-then-discs bar or keep the blur.
+- The clock sits straight on whatever scrolls under it on Home and a title.
 - The untinted blur is the backdrop's `variableBlur` filter, which UIKit
   does not publish (looked up by name, with a paler masked blur if it ever
   stops answering); on the Mac it goes on `NSVisualEffectView`'s backdrop
@@ -595,3 +609,291 @@ iPad and the Mac were built and unit-tested but not looked at.
 - Check dark mode and a real iPhone by eye (iPhone MANUAL.md, "The floating
   top bar"), and the Duo's inside screen held upright on hardware (the
   simulator's hinge was checked closed, half-open and open, sideways).
+
+## Delete from Server (2026-11-26)
+
+**Wanted:** a Delete option in the press-and-hold / context menu that asks
+which way: delete the file through Jellyfin, or remove the title through Seerr
+(Radarr for a film, Sonarr for a show) along with its request. Seerr's way only
+when Seerr really has Radarr/Sonarr set up.
+
+**Today:** "Delete from Server…" on films, shows, seasons and episodes, on
+iPhone, iPad, Mac, Apple TV and Linux (`Views/ServerDelete.swift`, Linux
+`src/ui.ts`). Jellyfin's way follows the server's `CanDelete` for the item.
+Seerr's way needs Manage Requests or Admin, a Radarr/Sonarr server in Seerr for
+that kind of title, and Seerr's record of the title on one; it removes the
+title there (files too), then its requests and Seerr's record. Whole films and
+shows only. Downloaded copies are kept.
+The dialog's buttons are "Delete from Jellyfin", "Delete from Seerr" and, when
+both are open, "Delete from Both" (Seerr's way first, then Jellyfin's; if Seerr
+refuses, nothing is deleted).
+
+**To do:**
+
+- Tried against a real Seerr 3.5.2, Radarr 7 and Sonarr 4 on 2026-11-26
+  (`AquariumQA/arr`; `PhoneServerDeleteLiveTests`, then the iPad, Mac and
+  Apple TV classes and Linux's `tests/integration/seerr-real.test.ts`). That
+  found two faults, both fixed: the title page had no entry at all (only the
+  press-and-hold menu), and Seerr's way was hidden unless Seerr's record
+  linked the title to Radarr/Sonarr, which Seerr itself does not need (it
+  removes by TMDB/TVDB id from its default server). All four Apple
+  platforms pass, both from the title page and the press-and-hold menu.
+  Linux's Seerr code passes against the real Seerr; the Linux app itself
+  (Rust, the window) is still never built or run on the Mac.
+- After Seerr's way, Jellyfin keeps listing the title until its next library
+  scan; the app only hides it from its own copy of the library.
+- Music, collections and playlists are not covered.
+
+## Player
+
+### Auto quality that reacts sooner (1.7, 2026-12-01)
+
+**Wanted:** Auto steps down before the picture stops, climbs back in about
+a minute and a half instead of five, only as far as the line has been shown
+to carry, and reacts at once to a change of network.
+
+**Today (Apple app, 1.7):**
+
+- `Player/ThroughputEstimator.swift`: what the line carries, from the
+  engines' own downloads (`takeLinkReading`: AVPlayer's bytes over transfer
+  time, mpv's cache speed while filling).
+- `Player/AdaptiveQuality.swift`: early step down while the line carries
+  less than the stream needs and the read-ahead has fallen 2 s over at least
+  5 s, once it is under 10 s or will be empty within 20 s; also a read-ahead
+  stuck under 10 s for 20 s on a line with no room to refill it. Checked
+  climb after 75 clean seconds, waits of 2/4/8/10 minutes after a check with
+  no room, started over by a step down or a network change. A climb that
+  stalls within 90 s is held off for 5, then 10, then 20 minutes (it used to
+  be for the whole session), and stalls in the cooldown after the policy's
+  own climb count.
+- `ThroughputEstimator.climbable`: a climb goes by the low end (35th
+  percentile) of the last 90 s of readings, or of the last 15 minutes where
+  mpv, which reads only while filling, has few.
+- `AquariumTests/Shared/AutoQualitySimulation.swift`: a seeded second-by-second
+  model of the line, read-ahead and switches driving the real policy;
+  `AutoQualityScenarioTests` runs half an hour each of lines wobbling around
+  10 and 14 Mbps, lurching between 2 and 40 Mbps, drifting, and with short
+  holes, on AVPlayer's and mpv's read-aheads.
+- `Player/PlayerModel+Session.swift`: the mid-stream check
+  (`maybeCheckSpeed`, `runSpeedCheck`) and `networkChanged`. Checks follow
+  "Check the connection first" on iPhone, iPad and Mac; always on with Auto
+  on the Apple TV.
+- `Core/SpeedCheck.swift` + `JellyfinClient.measureThroughput`: the test
+  download is read as the median of 0.25 s slices after a 0.3 s warm-up, and
+  for up to 3 s on a line under 5 Mbps.
+
+**To do:**
+
+- The Linux app (`adaptive.ts`) runs the old policy; bring it level.
+- Hardware checks in `AquariumUITests/iPhone/MANUAL.md` ("Auto quality on a
+  changing line") and the TV manual.
+- If early step-downs still show a pause, consider a warm standby stream one
+  rung down (two encodes on the server).
+
+### Sound drifts out of step after a subtitle change (reported 2026-11-29)
+
+**Wanted:** when subtitles are turned on or switched mid-title, the picture and
+the sound stay in step. On the iPad (maybe elsewhere too), adding subtitles and
+then switching between tracks left the audio's timing off from the picture.
+
+**Today:** choosing a subtitle the player can't show on its own reopens the
+server's stream at the same spot (`PlayerModel+Tracks.swift`, `StartMeta.forTracks`),
+and with HLS subtitles on an H.264 stream it asks Jellyfin for TS segments
+instead of fMP4 (`JellyfinClient.subtitleTimedSegments`) to stop cues landing
+10 s late. Either of those (a new encode starting off a keyframe, or the switch
+of segment type) could shift the sound against the picture; not yet looked at.
+
+**To do:**
+
+- Reproduce on the iPad sim against the QA server (the forced-subs test item
+  and a long title), noting the engine (AVFoundation or mpv), whether the title
+  was streamed or downloaded, direct play or transcode, and which track change
+  set it off.
+- Measure the offset with the click-track rig in `AquariumQA/av-sync`.
+- Fix, and add a test that would have caught it; check iPhone, Mac and Apple TV
+  as well.
+
+### Subtitles on and off: the menu and the picture disagree (reported 2026-11-29)
+
+**Wanted:** whatever the subtitle menu ticks is what is on the screen, and Off
+always takes the subtitle away, on every mix of transcoding, audio track and
+subtitle kind. Reported on the iPad: subtitles turned off, the menu still said
+on, and none were showing.
+
+**Sweep on the iPad Pro 13 sim, QA server, 2026-11-29** (cues every 10 s, so
+each step was checked against a line that should or shouldn't be there):
+
+| Title, route | On | Switch | Audio change | Quality change | Off |
+|---|---|---|---|---|---|
+| Big Buck Bunny, download, sidecar SRTs drawn by the app | ok | ok | — | — | ok |
+| Big Buck Bunny, stream at 5 Mbps (AVFoundation, subtitles in the manifest) | ok | — | — | — | ok |
+| Sherlock episode, remux (AVFoundation, SRT in the manifest) | ok | — | — | ok, kept on | ok |
+| Spring, transcode, embedded ASS (moves to mpv) | ok | — | ok, kept on | — | ok |
+| Spring, transcode, opened with nothing chosen | **failed** | | | | **failed** |
+
+**Found and fixed:** asked for no subtitle, the app leaves the choice to
+Jellyfin, which uses the account's subtitle mode or the track it remembers was
+last picked for that title ("Remember subtitle selections"). On a transcode
+an ASS track then comes burnt into the picture. The app never read that back:
+the menu said Off over a visible subtitle, and Off did nothing because it was
+"already off". The player now reads the stream's address
+(`PlaybackSource.burnedInSubtitle`) and takes the server's burn-in as the
+choice, so the menu ticks it and Off reopens the stream without it. Checked on
+the sim; `PlaybackSourceSubtitleTests`.
+
+**Stress runs, 2026-11-29** (a scripted XCUITest driver on the iPad Pro 13
+sim, each check reading the menu's tick, the words on the screen by OCR at a
+cue, and the server's ffmpeg command): fixed sequences of fast on/off,
+subtitle-to-subtitle, audio and quality changes on Spring and Big Buck Bunny
+(29 checks, all pass after the fixes below), then randomised runs of six
+changes 0.1–0.5 s apart. Found and fixed:
+
+- **Crash.** Changing subtitles and the sound track back to back swaps the
+  engine (mpv ↔ AVPlayer) each time; the Picture in Picture controller made
+  on mpv's sample layer was dropped without being let go, and AVKit's own
+  notification about that layer crashed the app
+  (`avkit_sampleBufferDisplayLayerPlayerController`). The old controller is
+  now emptied before another replaces it (`PictureInPicture.retire`).
+- **Menu ticks nothing over a showing subtitle.** Picked on and off quickly on
+  mpv, the same subtitle file could be added twice; the menu matched the first
+  copy while mpv showed the second. The copy on screen is now the one matched
+  (`PlayerModel.addedSubtitle`).
+
+**Also seen, not changed:** on AVFoundation a subtitle turned on while paused
+shows only once playback moves (at once on mpv). The server remembers the last
+sound track picked for a title (the account's "Remember audio selections") and
+the app follows it on the next play.
+
+**To do:**
+
+- The exact report (menu on, nothing showing) was not reproduced on the sim.
+  Try the user's own server and account, whose subtitle mode and remembered
+  picks may differ, and a title AVFoundation plays as the original file.
+- iPhone, Mac and Apple TV share this code but were not driven by hand.
+
+## Reported on the iPad, 2026-11-29
+
+### Music player leaves a blur behind when it collapses
+
+**Wanted:** collapsing the full music player into the bar at the bottom
+leaves nothing behind. **Today:** reproduced on the iPad Air 11 sim
+(2026-11-29, light mode, sidebar put away): after Now Playing's cover slides
+away, a dark, see-through gradient lies over the bottom third of the page and
+the music bar for 0.4–0.8 s, then goes at once. The text under it stays sharp,
+so it is a dark layer, not a blur; its colour is Now Playing's own near-black
+(#0E0E14) at about half strength. Ruled out: iOS 26's bottom scroll-edge blur
+(hidden, no change), `preferredColorScheme(.dark)` on the cover (scoped to the
+view instead, no change). Taking the cover's `presentationBackground` away
+shortened it to about 0.4 s but did not remove it. **To do:** find the layer
+(view debugger on the dismissal), fix, add a check.
+
+### Leaving the app and coming back blurs the hero and posters away
+
+Hero: **fixed 2026-11-29.** Coming back to the app after a minute or more drew
+a new set of hero titles, each arriving as a blur. The return now brings the
+shelves up to date and keeps the hero's set (`HomeView.reload(keepHero:)`);
+Refresh and a new launch still draw again. `PadHomeTests.testComingBackToTheAppKeepsTheHero`.
+Posters: not seen on the sim. **To do:** watch for it on the device.
+
+
+### The sidebar should start collapsed
+
+**Done 2026-11-29.** The iPad starts with the sidebar put away
+(`RootView.sidebarVisibility`); the toggle in the page's bar brings it out, and
+a window that passes through phone width comes back with the sidebar as the
+person last left it. The Mac is unchanged. `PadSidebarTests.testSidebarStartsCollapsed`;
+the iPad UI helper `launchHome` brings it out for the other tests.
+
+### Bringing the sidebar out changes the hero
+
+**Fixed 2026-11-29.** The music bar's modifier (`withShellMusic`) was two
+different views for "sidebar out" and "sidebar away", so each toggle built the
+whole page column again and Home came back with a new hero draw. It is one
+view now. The hero also holds its page through the width change
+(`HeroCarousel`). Checked on the iPad Air 11 sim: 10 toggles on the third page,
+same title every time. `PadHomeTests.testTheSidebarLeavesTheHeroAlone`.
+
+### Changing subtitles, sound and quality at once (reported 2026-11-29, every iOS device)
+
+**Wanted:** subtitle, sound track and quality changes made in quick succession
+all land, in the order made, with the menus showing what is playing.
+
+**Today (fixed 2026-11-29):** each of these can mean a new stream, and they ran
+side by side: the second was put on the stream the first was replacing, its
+choice was lost when the new stream opened, or the menu disagreed with the
+picture. They now run one at a time (`PlayerModel+ChangeQueue`): a change waits
+until the stream before it has opened and its tracks are on, then decides what
+to do — so a pick already made by the change before it does nothing. Menus,
+the leave-the-download prompt, Siri, the Mac menus and Auto's own quality
+steps all go through it; the player's own choices while a stream opens do not.
+A failed stream holds nothing up. `PlayerChangeQueueTests`; stress runs fire
+three to five changes in the same instant through the debug hooks.
+
+Also found by the runs and fixed: on AVFoundation, a reading of the tracks that
+began before a subtitle switch could finish after it and report the old track
+as still on, so turning subtitles off right after a sound-track change left
+the menu on English over a picture with none (the reported "says on, isn't").
+A reading overtaken by a switch is now dropped (`AVEngine.trackSwitches`).
+
+### Subtitles very late on Apple's player, and upset by other changes (reported 2026-11-29, iOS at least)
+
+**Wanted:** a subtitle line is on screen when it is spoken, and a subtitle
+stays right while the quality or the sound track changes around it.
+
+**Cause, measured on the QA server:** on AVPlayer a subtitle was a track of
+the server's HLS stream. Jellyfin maps the WebVTT it serves beside the stream
+ten seconds on (`X-TIMESTAMP-MAP=MPEGTS:900000`), which only MPEG-TS segments
+match (they start at 10 s); its fMP4 segments start at 0, so every line came
+up 10 s late. The app asked for TS only where TS can carry the stream (H.264
+picture with AAC, AC-3 or MP3 sound), so every HEVC title, and any other
+sound, was late. And every pick of a subtitle was a new stream, which is what
+a quality or sound change made beside it tripped over.
+
+**Today (fixed 2026-11-29):** on Apple's player a text subtitle of the
+server's is fetched as a file (the server hands any text track over as
+SubRip, embedded ones too) and its lines are drawn by the app off the
+player's clock (`PlayerModel+DrawnSubtitles`, `SubtitleFileOverlay`, the
+view that already drew a download's subtitle files). The stream is asked for
+with no subtitle in it. So lines are on time whatever the segments are,
+picking or changing a subtitle reopens nothing, and a quality or sound change
+reopens a stream the subtitle is no part of. Not drawn by the app: picture
+subtitles and ASS (painted in by the server, or mpv), a track inside a file
+played as it is (the player's own, timed off the file), live channels, and
+anything while the sound is on an AirPlay route, where the subtitle goes back
+into the stream so it reaches the television. A file the server won't hand
+over (closed captions) falls back to the stream as well.
+
+**Not done / to check on a device:**
+
+- A subtitle the app draws does not follow the picture into Picture in
+  Picture (the window shows the player's layer only).
+- Over AirPlay the subtitle is still the stream's own track, so the 10 s
+  delay remains there for streams that can't use TS segments.
+- "Sound drifts out of step after a subtitle change" above: a text subtitle
+  no longer reopens the stream or changes its segment type, which were the
+  two suspects; not measured.
+
+### Download → stream starts again from the beginning (reported 2026-11-29)
+
+**Today:** not reproduced on the sim against the QA server: from a download of
+QA Show S01E01 at 1:28, 5 Mbps, Direct, back to the download and Auto all kept
+the position, and so did the server's saved position. Where it can still
+happen is a stream asked to start part-way that doesn't (a seek a slow server
+drops). Guarded 2026-11-29: a stream opened part-way that comes up more than
+8 s short of where it was asked to start is moved there, once, just after its
+first frame (`PlayerModel.holdStartingPoint`). **To do:** confirm on the
+device; if it still happens, note the title, its route (direct, remux,
+transcode) and the engine.
+
+### Release year on every kind of item (asked 2026-12-02)
+
+**Wanted:** the year a thing came out on the item page and the player's Info
+card, whatever it is: film, show, season, episode, album, song, audiobook,
+music video.
+
+**Today:** every place that shows a year reads `BaseItem.releaseYear` — the
+production year, or the year of the premiere date where the server has none
+(common for episodes, seasons and songs). The Info card no longer leaves an
+episode's year off. Tested in `AquariumTests/Shared/ReleaseYearTests.swift`.
+
+The Linux app does the same through `api.releaseYear` (`Linux/src/api.ts`), tested in `api-media`, `views-item` and `main-panels`. **To do:** nothing known.

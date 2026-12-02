@@ -90,6 +90,7 @@ enum IPTVSource {
         let playlistBase = playlistURL
         var channelIcons: [String: String] = [:]
         var channelNames: [String: String] = [:]
+        var channelNameLists: [String: [String]] = [:]
         var idsByName: [String: String] = [:]
         var programmeSources: [XMLTVProgramme] = []
 
@@ -101,16 +102,25 @@ enum IPTVSource {
             let parsed = XMLTVParser.parse(data)
             channelIcons = matchKeyed(parsed.channelIcons)
             channelNames = matchKeyed(parsed.channelNames)
+            channelNameLists = Dictionary(
+                parsed.channelNameList.sorted { $0.key < $1.key }.map { (matchKey($0.key), $0.value) },
+                uniquingKeysWith: { first, _ in first })
             // The other way in: a playlist whose `tvg-id`s don't match the
             // guide's channel ids — or has none at all — can still be lined
             // up by the name both sides display. Walked in id order rather
             // than the dictionary's own, so a guide that lists the same name
             // against two channels resolves to the same one on every reload
             // instead of shuffling between them.
-            for (id, name) in parsed.channelNames.sorted(by: { $0.key < $1.key }) {
-                let key = matchKey(name)
-                guard !key.isEmpty, idsByName[key] == nil else { continue }
-                idsByName[key] = matchKey(id)
+            //
+            // Every name the guide gives a channel, not only its first: a
+            // guide's first is often the number and the name together
+            // ("1 Family Guy Channel"), where the playlist says the name alone.
+            for (id, names) in parsed.channelNameList.sorted(by: { $0.key < $1.key }) {
+                for name in names {
+                    let key = matchKey(name)
+                    guard !key.isEmpty, idsByName[key] == nil else { continue }
+                    idsByName[key] = matchKey(id)
+                }
             }
             programmeSources = parsed.programmes
         }
@@ -134,11 +144,15 @@ enum IPTVSource {
             // to be the same item, which SwiftUI resolves by drawing one of
             // them twice and losing the other.
             item.Id = "iptv-\(index)-\(entry.id)"
-            item.Name = channelNames[guideKey] ?? entry.name
             item.type = "TvChannel"
             // `tvg-chno=""` is as good as absent — the same generators that
             // write `tvg-logo=""` for every channel do it for this too.
             item.ChannelNumber = entry.channelNumber?.nonEmpty ?? String(index + 1)
+            // The guide's name where it has one ("CNN International" over a
+            // playlist's "CNN"), read past the number it may carry.
+            item.Name = Self.channelName(
+                guideNames: channelNameLists[guideKey] ?? [], playlistName: entry.name,
+                number: item.ChannelNumber ?? "")
             // A stream is an address on the web or it is nothing: a playlist
             // can name a file on this device, and the player would open it.
             let stream = absolute(entry.streamURL, against: playlistBase) ?? entry.streamURL
@@ -226,6 +240,35 @@ enum IPTVSource {
     /// ("CNN.us" against "cnn.us"). Compared byte for byte, such a channel
     /// loses both its logo and its entire schedule, which is indistinguishable
     /// from a guide that doesn't cover it.
+    /// A channel's name from the guide's `display-name`s, which XMLTV allows
+    /// several of and generators fill with the number too. Tunarr writes
+    /// "1 Family Guy Channel", "1", "Family Guy Channel": taken whole, the
+    /// first showed the number twice wherever the app draws the number and
+    /// the name together ("1 · 1 Family Guy Channel"). The first name that
+    /// isn't the number alone, with the number taken off its front; the
+    /// playlist's own name when the guide has nothing better.
+    static func channelName(guideNames: [String], playlistName: String, number: String) -> String {
+        for raw in guideNames {
+            let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, name != number else { continue }
+            return withoutLeadingNumber(name, number: number)
+        }
+        return withoutLeadingNumber(playlistName, number: number)
+    }
+
+    /// "1 Family Guy Channel" → "Family Guy Channel" for channel 1, and the
+    /// same after "1.", "1 -", "1:" or "1 |". Left alone when the number is
+    /// the start of a longer one ("101 Dalmatians" on channel 1) or is all
+    /// the name has.
+    static func withoutLeadingNumber(_ name: String, number: String) -> String {
+        guard !number.isEmpty, name.hasPrefix(number) else { return name }
+        let rest = name.dropFirst(number.count)
+        let separators: Set<Character> = [" ", ".", "-", ":", "|", "\u{2013}", "\u{2014}"]
+        guard let first = rest.first, separators.contains(first) else { return name }
+        let trimmed = rest.drop { separators.contains($0) }
+        return trimmed.isEmpty ? name : String(trimmed)
+    }
+
     private static func matchKey(_ raw: String) -> String {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }

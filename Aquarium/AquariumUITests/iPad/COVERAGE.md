@@ -53,6 +53,11 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Shell follows the size class: section with no tab goes into More, comes back on widening (a98b494) | PadShellSelectionTests (9) | unit | pass |
 | Sidebar comes back after a phone-width window | PadWindowSizeTests.testSidebarComesBackAfterAPhoneWidthWindow | UI | skip (simulator shows apps full screen); open bug, MANUAL.md |
 | Stage Manager / Split View / external display | — | manual | manual |
+| Sidebar order: drag a row on Settings › Appearance › Sidebar, the sidebar follows live within its group; Reset | PadSidebarOrderTests.testDraggingARowReordersTheSidebarAndResetPutsItBack | UI | pass 2026-11-26 |
+| Sidebar order kept: Appearance row says Custom, same order after a relaunch | PadSidebarOrderTests.testAChangedOrderIsKept | UI | pass 2026-11-26 |
+| iPad turns every way; a screen asking for landscape changes nothing | PadOrientationTests (2) | unit | new, not yet run |
+| Grids: a range of column widths at regular width (156–234 posters), card fills its column; a compact window gets 3/2 fixed columns | PadGridTests (3) | unit | new, not yet run |
+| The phone's floating bar is never an iPad's | PadBarTests.testThePhonesFloatingBarIsNotAnIPads | unit | new, not yet run |
 
 ## Home
 
@@ -123,6 +128,12 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Header switches to the compact stack under 720 pt of column | — | manual | manual (needs a window narrower than the simulator allows) |
 | A person's page from the cast: header, name in the bar, Films shelf, a film opens; no facts or biography where the server has none | PadPersonTests.testPersonPageShowsTheirFilmsAndOpensOne | UI | pass |
 | Favorites: layout, sort and reverse pickers | — | — | the Mac's toolbar: an iPad has the kind chips only (PadFavoritesTests) |
+| Tagline and studios from the server | PadDetailMoreTests.testTaglineAndStudiosComeFromTheServer | UI | pass 2026-11-26 |
+| A show's "Carry on with" / "Up next" line names the episode Play points at; resume bar | PadDetailMoreTests.testAShowsPageSaysWhichEpisodePlayPointsAt | UI | pass 2026-11-26 |
+| Resume bar only on a film in progress | PadDetailMoreTests.testTheResumeBarIsOnlyOnAFilmInProgress | UI | pass 2026-11-26 |
+| Title joins the floating bar once the header scrolls away, leaves at the top | PadDetailMoreTests.testTheTitleJoinsTheBarOnceTheHeaderHasScrolledAway | UI | pass 2026-11-26 |
+| When the bar takes the title: past 80 pt of scroll, from the scroll view's geometry (the probe's preference never arrived on iPad, so the title never came; fixed 2026-11-26) | PadBarTitleTests (2) | unit | pass 2026-11-26 |
+| A show's Download menu: Whole Series, each season, a season's qualities | PadDetailMoreTests.testAShowsDownloadMenuOffersTheWholeSeriesAndEachSeason | UI | pass 2026-11-26 |
 
 ## Search and context menus
 
@@ -142,6 +153,11 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Download submenu | PadContextMenuTests.testDownloadSubmenuListsQualities | UI | pass |
 | Grid card menu | PadContextMenuTests.testLibraryGridCardHasTheMenuToo; MANUAL.md | UI + manual | xfail (XCUITest only: a real long press gives the menu) |
 | Secondary click with a pointer | — | manual | manual |
+| Play Later with nothing playing starts the film (toast, player, server) | PadContextMenuMoreTests.testPlayLaterWithNothingPlayingStartsTheFilm | UI | pass 2026-11-26 |
+| Season chip: Play Next Episode plays the first unwatched (S01E02) | PadContextMenuMoreTests.testASeasonChipsPlayNextEpisodePlaysTheFirstUnwatched | UI | pass 2026-11-26 |
+| Season chip: Play Season Later plays S02E01, S02E02 waits in Up Next | PadContextMenuMoreTests.testPlaySeasonLaterPlaysTheSeasonInOrder | UI | pass 2026-11-26 |
+| Search: one match counted "1 result", no Films & TV heading without music | PadSearchMoreTests.testOneMatchIsCountedInTheSingular | UI | pass 2026-11-26 |
+| Search: an audiobook result opens on Audiobooks, its sidebar row lit | PadSearchMoreTests.testAnAudiobookFoundBySearchOpensUnderAudiobooks | UI | pass 2026-11-26 |
 
 ## Requests through Seerr (PadRequestsTests)
 
@@ -150,7 +166,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Sidebar gains Requests (under You) only while connected; its page beside the sidebar | PadRequestsTests.testTheSidebarGainsRequestsOnlyWhenConnected, PadShellTests.testRequestsSitsWithWhatIsYours | UI, unit | pass |
+| Sidebar gains Requests (under You) only while connected; its page beside the sidebar | PadRequestsTests.testTheSidebarGainsRequestsOnlyWhenConnected, PadSidebarGroupTests.testRequestsSitsWithWhatIsYours | UI, unit | pass |
 | Search offers a title, its page requests it, Requests lists it by name | PadRequestsTests.testSearchOffersARequestAndThePageMakesIt | UI | pass |
 | A show partly in the library is not offered as missing | PadRequestsTests.testLibraryResultsStillLeadAndSeerrFollows | UI | pass |
 | A show's missing-seasons banner; a person's "Not in Your Library" row | PadRequestsTests.testAPersonsPageShowsTheRestOfTheirWork | UI | pass |
@@ -178,6 +194,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Audio card, switch track (6 tracks) | PadPlayerTracksTests.testAudioCardListsEveryTrackAndSwitches | UI | skip (the QA server's encoder fails for this file; the player ends on its error card after three tries, about 1 min 45 s, checked by hand 2026-11-13) |
 | Forced subtitles offered and chosen; Off | PadPlayerTracksTests.testForcedSubtitleTrackIsOfferedAndCanBeChosen | UI | pass |
 | Sidecar subtitles listed / chosen | PadPlayerTracksTests.testSidecarSubtitleIsOffered; PadRegressionTests.testChosenSidecarSubtitleStaysChosen | UI | pass |
+| Subtitle lines on screen in their own three seconds (were 10 s late), and still after a quality change | PadPlayerTracksTests.testSubtitleLinesComeUpOnTimeAndThroughAQualityChange | UI | pass 2026-11-29 |
 | Quality card: rung chosen, transcoding | PadPlayerTracksTests.testQualityCardChoosesARung | UI | pass |
 | Quality change while paused stays paused (B2) | PadPlayerTracksTests.testQualityChangeWhilePausedStaysPaused | UI | pass |
 | Skip intro | PadPlayerMomentsTests.testSkipIntroAppearsInTheIntroAndSkipsIt | UI | pass |
@@ -194,7 +211,13 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | mpv, AirPlay, SharePlay, pinch, hold 2×, PiP placement | — | manual | manual |
 | SharePlay "Start from whose progress?" on the player: you, then others with a spot, then the beginning; the pick moves playback (made-up friends via AQUARIUM_TEST_SHAREPLAY_PROGRESS) | PadSharePlayTests.testWhoseProgressIsAskedAndThePickIsWherePlayGoes | UI | pass 2026-11-19 |
 | "Keep Watching Here" leaves playback where it was | PadSharePlayTests.testKeepWatchingHereStaysPut | UI | pass 2026-11-19 |
-| SyncPlay (shared with the iPhone: same card, same code) | PhoneSyncPlayTests on the iPhone; iPhone MANUAL for two devices | UI (iPhone) | not run on the iPad |
+| SyncPlay and SharePlay rows at the top of an episode's "…" card, tappable without scrolling | PadSyncPlayTests.testAnEpisodeOffersBothWaysToWatchTogetherInTheMoreCard | UI | pass 2026-11-26 |
+| SyncPlay: start a group from the player, pause/play are the group's, follow someone's jump and play, Leave; no SharePlay or speed chips in a group | PadSyncPlayTests.testSyncPlayStartsAGroupAndFollowsIt | UI | pass 2026-11-26 |
+| SyncPlay from Settings: row reads Off, joining a group opens its title at its spot | PadSyncPlayTests.testJoiningFromSettingsOpensWhatTheGroupIsWatching | UI | pass 2026-11-26 |
+| SyncPlay question cancelled from Settings joins nothing | PadSyncPlayTests.testCancellingTheQuestionFromSettingsJoinsNothing | UI | pass 2026-11-26 |
+| Timeline bar and thumb, scrub preview, moment overlay lift, skip badge inset (handheld values) | PadPlayerLogicMetricsTests (4) | unit | new, not yet run |
+| Popover anchors: Info off Info, line-up off Channels, the rest off … | PadPlayerPopoverAnchorTests (2) | unit | new, not yet run |
+| Engine on an iPad: platform is iPad, AVFoundation by default and for channels, PiP forces AVFoundation, mpv drawn cheaply unless Never, the keys with no row pinned and at their defaults | PadEngineTests (7) | unit | new, not yet run |
 
 ## Music, books
 
@@ -214,6 +237,23 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Discover: Shuffle all, stations | PadMusicPagesTests.testDiscoverHasStationsAndShuffle | UI | pass |
 | Audiobooks: Continue Listening | PadBooksTests.testAudiobooksSectionShowsContinueListening | UI | pass |
 | Book page, chapters, play a chapter → sidebar card names it | PadBooksTests.testBookPageListsChaptersAndPlaysFromOne | UI | pass |
+| Albums sort by Artist / Title; Recently Added has no sort | PadMusicMoreTests.testAlbumsSortByArtistMovesTheCompilationBehindFXBand, testRecentlyAddedHasNoSortMenu | UI | pass 2026-11-26 |
+| A genre's page and its Play | PadMusicMoreTests.testGenrePageListsItsAlbumsAndPlaysTheGenre | UI | pass 2026-11-26 |
+| Favorites door: the baseline's artist, album, song; Favorite Songs | PadMusicMoreTests.testFavoritesDoorShowsTheBaselinesArtistAlbumAndSong | UI | pass 2026-11-26 |
+| Album card menu: Add/Remove Favorites (server, toast, Favorites page; the menu said Add again after starring until 2026-11-26, see MusicFavoriteMarksTests); Play, Play Next, Play Later in Up Next's order | PadMusicMoreTests.testFavouriteFromAnAlbumsMenuReachesTheServerAndTheFavoritesPage, testAlbumMenuPlaysThenQueuesNextAndLater | UI | pass 2026-11-26 |
+| Artist page order (Top Songs, then every album) and Play; album header, footer "2 songs, 18 min", More by | PadMusicMoreTests.testArtistPageHasTopSongsThenEveryAlbumAndPlays, testAlbumPageHeaderFooterAndMoreByTheArtist | UI | pass 2026-11-26 |
+| Discover greeting and the baseline's shelves, See all; Shuffle All; the Songs door's Play | PadMusicMoreTests.testDiscoverGreetsAndShelvesTheBaselinesFavourites, testShuffleAllPlaysFromTheWholeLibrary, testSongsDoorPlayBarPlaysTheList | UI | pass 2026-11-26 |
+| Music search field: prompt, No matches, Clear, Cancel; a song found plays from "Search" | PadMusicMoreTests.testSearchPromptNoMatchesClearAndCancel, testASongFoundBySearchPlaysFromSearch | UI | pass 2026-11-26 |
+| Now Playing: Next and Previous through an album, Next off on the last song | PadNowPlayingTests.testNextAndPreviousStepThroughTheAlbum | UI | pass 2026-11-26 |
+| Now Playing: Repeat all lets Next wrap, one and off don't | PadNowPlayingTests.testRepeatAllLetsNextWrapOnTheLastSong | UI | pass 2026-11-26 |
+| Now Playing: Shuffle keeps the songs, off gives the album's order back | PadNowPlayingTests.testShuffleKeepsTheSongsAndOffGivesTheAlbumsOrderBack | UI | pass 2026-11-26 |
+| Now Playing: the star reaches the server | PadNowPlayingTests.testTheStarReachesTheServer | UI | pass 2026-11-26 |
+| Now Playing: sleep timer set and turned off | PadNowPlayingTests.testSleepTimerIsSetAndTurnedOff | UI | pass 2026-11-26 |
+| Now Playing: Up Next's Clear | PadNowPlayingTests.testClearEmptiesUpNext | UI | pass 2026-11-26 |
+| A book in Now Playing: chapter name, chapter buttons, no queue or shuffle | PadNowPlayingBookTests.testABooksFootStepsThroughChapters | UI | pass 2026-11-26 |
+| A book: forward 30 s, back 15 s | PadNowPlayingBookTests.testABooksSkipsAreThirtyForwardAndFifteenBack | UI | pass 2026-11-26 |
+| A book: speed 1.5× | PadNowPlayingBookTests.testABooksSpeedMenuSpeedsItUp | UI | pass 2026-11-26 |
+| Instant Mix, station leanings, AirPlay and volume in Now Playing | — | — | not covered: what the mix or a station holds depends on the server and the station engine (logic in AquariumTests/Shared); AirPlay and the system volume are hardware (MANUAL.md) |
 
 ### Playlists (PadPlaylistTests, added 2026-11-14)
 
@@ -271,7 +311,8 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Empty page | PadDownloadsTests.testEmptyDownloadsPage | UI | pass |
 | Download from a title, appears, plays from the copy, delete with confirmation | PadDownloadsTests.testDownloadPlayAndDeleteAFilm | UI | pass |
 | Manage menu | PadDownloadsTests.testDownloadSettingsOnThePage | UI | pass |
-| Series downloads, music/audiobook doors, offline shell | — | — | not covered: see the report (needs longer encodes or an offline server) |
+| A season downloaded from a show's menu arrives as one show, its page (title, "1 season · 6 episodes", Play), Delete the whole show (Cancel by tapping outside, then confirm) | PadDownloadsMoreTests.testASeasonDownloadsAsOneShowAndIsDeletedWhole | UI | pass 2026-11-26 |
+| Music/audiobook doors on Downloads, offline shell, failed and paused transfers | — | — | not covered: needs downloaded music, an offline server or a transfer cut part-way (the iPhone's switch proxy, which `run-tests.sh ipad` does not start) |
 
 ## Settings
 
@@ -300,14 +341,20 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Library copy: the switch, Status and Saved rows, Sync now, Delete with its confirmation and Cancel | PadSettingsMoreTests.testLibraryCopyStatusRowsSyncAndDelete | UI | pass |
 | About: the engine and the paragraph | PadSettingsMoreTests.testAboutSaysWhatTheAppIsAndItsEngine | UI | pass |
 | Apple Watch page | — | — | not offered on an iPad (the row is the iPhone's: SettingsView.swift:1020) |
-| Reordering the sidebar by drag | — | manual | manual (drag handles have no identifiers) |
+| Reordering the sidebar by drag | PadSidebarOrderTests (2) | UI | new, not yet run (the handle is found by its "Reorder" label inside the row's cell, as PadPlaylistTests does) |
+| Switches and choices on Appearance, Video, Audio, Subtitles, Music and Downloads kept across a relaunch | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Downloads at once: 1–6, − and + off at the ends, kept | PadSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
+| Video › Resume off starts from the beginning (player and server) | PadSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
+| Video › a default quality rung turns the speed check off; Auto brings it back | PadSettingsControlsTests.testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack | UI | pass 2026-11-26 |
+| Appearance › Hide Continue Watching takes the row off Home and gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-11-26 |
+| The list's Watch Together (SyncPlay: Off) and iCloud rows (off and explained in test mode); no Apple Watch row | PadSettingsControlsTests.testWatchTogetherAndICloudRowsInTheList | UI | pass 2026-11-26 |
 
 ## Sign-in and keyboard
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Sign-in card centred | PadSignInTests.testSignInCardIsCentredOnTheWideScreen | UI | pass |
-| Sign-in shows the one-word wordmark, read as "Aquarium" | PadSignInTests.testSignInShowsTheWordmark | UI | new, not yet run |
+| Sign-in shows the one-word wordmark, read as "Aquarium" | PadSignInTests.testSignInShowsTheWordmark | UI | pass 2026-11-26 |
 | Return connects; server banner | PadSignInTests.testReturnInTheServerFieldConnects | UI | pass |
 | Public users listed | PadSignInTests.testPublicUsersAreListed | UI | pass |
 | Password sign-in by Return → sidebar shell | PadSignInTests.testPasswordSignInByKeyboardLandsOnTheSidebarShell | UI | pass |
@@ -317,6 +364,8 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Tab from username to password | PadKeyboardTests.testTabMovesFromUsernameToPassword | UI | skip (Tab not delivered as a key by the simulator's on-screen keyboard; MANUAL.md) |
 | Escape closes the Info popover and a context menu (hardware key) | PadKeyboardTests.testEscapeDismissesTheInfoPopover, testEscapeDismissesAContextMenu | UI | skip (hardware key presses don't reach the app on this simulator; MANUAL.md) |
 | Pointer hover, Pencil, ⌘ overlay | — | manual | manual |
+| Plain-HTTP server marked HTTP with its warning | PadSignInMoreTests.testAPlainHTTPServerIsMarkedAndExplained | UI | pass 2026-11-26 |
+| "Use a different server" goes back to the address, form gone | PadSignInMoreTests.testADifferentServerGoesBackToTheAddress | UI | pass 2026-11-26 |
 
 ## Results
 
@@ -350,3 +399,28 @@ real long press gives it; MANUAL.md). Skips are the simulator's limits
 (hardware keys, Tab, full-screen windows), the hero under a pushed page, the
 smoke test of the iPhone's that the plan carries (it skips on an iPad), and the multitrack film
 whose encode the QA server can't open.
+
+## Added 2026-11-22 (not yet run)
+
+The rows marked "new, not yet run" above were written on 2026-11-22 from the
+source, compiled with `build-for-testing` (iPad and Unit plans) and not run.
+`PadMusicMoreTests` was left by an earlier pass and kept after a review of
+its identifiers, fixture names and the app's wording; `PadPlayerLogicTests`
+was cut to what an iPad host answers differently (its chrome-state and
+engine-rule duplicates of AquariumTests/Shared went).
+
+
+## Delete from Server (added 2026-11-26) — `Views/ServerDelete.swift`
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| When Seerr's way is offered (rights, Radarr/Sonarr set up, title on one, 4K), what removing asks of Seerr, Jellyfin's delete call, the menu entry's rule, the dialog's choices and wording | `ServerDeleteTests` (AquariumTests/Shared) | unit | pass 2026-11-26 (iPhone, Apple TV, Mac) |
+| Not offered in a card's menu to an account that may not delete | `PadContextMenuTests.testFilmMenuHasThePlayAndLibraryActions` | UI | pass 2026-11-26 |
+| Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's button and a card's menu both offer Delete from Server, the question has Jellyfin, Seerr and Both, leaving it deletes nothing; Both takes a film off Radarr and out of Jellyfin | `PadServerDeleteLiveTests` (3 tests; skip when the stack is down) | UI, live | pass 2026-11-26 |
+| Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A subtitle the server burnt in unasked (its default or remembered pick on a transcode) is ticked, and Off reopens without it | PlaybackSourceSubtitleTests (shared); manual MANUAL.md | unit | pass 2026-11-29 |
+| Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |
+| Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |

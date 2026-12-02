@@ -79,6 +79,7 @@ policy, by a file AVPlayer cannot play.
 |---|---|---|
 | Play `film.dts_mkv` and `film.truehd_mkv` (QA server) | Info's Engine row reads "mpv · hardware decoding (videotoolbox)"; sound plays | ipad-qa-driving.md |
 | An ASS subtitle (`film.long_multitrack`, French ASS) on a server transcode | Shows on first pick, at the foot of the picture | QA 2026-11-11 N3 |
+| Spring at 5 Mbps after English was picked on it before (server remembers it), started fresh: the server burns English in | Menu ticks English; Off reopens the stream and the line is gone at the next cue | 2026-11-29, iPad Pro 13 sim, AVFoundation |
 | Picture in Picture on mpv with Fill on | A 16:9 window with the subtitle in it; Fill comes back when PiP closes | QA 2026-11-11 N2 |
 | Connection drop on mpv (turn Wi-Fi off past the buffer) | "Can't reach" card over the right episode; Try again resumes where it stopped; the episode is not marked watched | master-fix-list "Dropout as end of episode" (TV); iPad not run |
 
@@ -179,11 +180,124 @@ tinted band with a hairline. Only an eye can judge it.
 1. Home over a bright hero, not scrolled: the clock reads, the strip behind
    it takes the poster's colours, and nothing below the status bar is blurred.
 2. Drag Home up slowly (changed 2026-11-21): the blur grows down under the
-   finger and reaches past the bar within about 32 points, and shrinks the
+   finger and reaches past the bar within about 96 points, and shrinks the
    same way on the way back — one blur growing, no flash and no crossfade,
-   and no line across the artwork where it stops.
+   and no line across the artwork where it stops. On a flick it takes about
+   half a second rather than snapping (2026-11-22). With Settings ›
+   Appearance › Liquid Glass at Tinted the bar's blur carries the system's
+   tint, as the phone's does (iPhone MANUAL, same section, step 3).
    Further on, when shelves pass under the bar, there is no grey band or
    hairline, and no line of text shows through behind the wordmark or the
    discs.
 3. A title page long enough to scroll: the same, with the title beside Back.
 4. Repeat in light mode.
+
+## Added 2026-11-22 (iPad audit)
+
+What the 2026-11-22 pass over the iPad source found that no automated test
+can reach. The automated side of the same pass is in COVERAGE.md ("new, not
+yet run").
+
+| Check | What should happen | Why not automated |
+|---|---|---|
+| Open a second Aquarium window (drag a card to the screen's edge, or the app's "+" in Stage Manager) | The new window closes at once and the first keeps its section and stack: the app runs one window (`SceneDelegate.scene(_:willConnectTo:)` destroys a second window scene). Record if a blank window flashes | The test simulator shows apps full screen and cannot make a second scene |
+| Settings › Appearance › Sidebar on an iPad | Look at the small words at each row's trailing end: they read "Tab bar" / "More", the iPhone's placements, though the footer says the order is the sidebar's. Record whether that reads wrongly (TabBarSettingsView draws them on every device) | Wording to judge, not a state; `PadSidebarOrderTests` covers the order itself |
+| Now Playing: Instant Mix, a station's "What's leading" sheet, the volume slider | A mix replaces Up Next ("From …" changes); the sheet lists artists and genres by points; the slider moves the system volume | What a mix or station holds depends on the server's library and the station engine (tested in AquariumTests/Shared); the slider is the system's |
+| Downloads with the network cut part-way (Wi-Fi off mid-transfer), and the offline shell | Failed section with Retry / Retry All / Delete; Paused section; offline, the sidebar is Downloads alone and the Music and Audiobooks doors open what is on the iPad | `run-tests.sh ipad` has no switch proxy (the iPhone's `PhoneProxyTestCase`), so a transfer cannot be cut on cue |
+
+## Delete from Server (added 2026-11-26)
+
+The test accounts may not delete, and no test Seerr has a Radarr or Sonarr, so
+the automated checks stop at "not offered". These need an account that may
+delete on Jellyfin, a real Seerr with Radarr and Sonarr, and titles you are
+willing to lose.
+
+- [ ] Press and hold (or secondary click) a film Radarr looks after → Delete from Server… is last in the
+      menu, in red. The question names the film and offers "Delete File from
+      Jellyfin" and "Remove from Radarr with Seerr". Cancel changes nothing.
+- [ ] "Remove from Radarr with Seerr": the film leaves Radarr with its file,
+      its request is gone from Seerr, and the film can be requested again.
+- [ ] "Delete File from Jellyfin" on another film: the file is gone from the
+      server's disk and the film leaves the grid at once.
+- [ ] A show offers Sonarr; a season and an episode offer Jellyfin only.
+- [ ] The title's own page has Delete from Server… too (the "…" menu on a phone,
+      a button in the action row elsewhere), and it asks the same question.
+- [ ] A film added to Radarr by hand, which Seerr only knows from the Jellyfin
+      library, still offers Seerr and Both.
+- [ ] With Seerr disconnected, or on an account without Manage Requests, or
+      for a title Seerr never sent to Radarr/Sonarr, only Jellyfin is offered.
+- [ ] On an account that may not delete on Jellyfin and has no Seerr rights,
+      the menu has no Delete from Server at all.
+- [ ] A copy downloaded to the device still plays after either way.
+
+## Coming back from a long pause (2026-11-28)
+
+Simulators share the Mac's clocks and can't sleep on their own; the rule is
+`PauseRulesTests`, and `notifyutil -p aquarium.debug.slept` (iPhone/iPad
+debug builds) pretends a two-minute sleep. On hardware:
+
+- [ ] Pause a transcoded film (a fixed rung below Original) for three
+      minutes with the screen on: play carries on at once, without a
+      reopen. The server's dashboard keeps the encode the whole time.
+- [ ] Pause it, lock the device for two minutes, unlock and play: it
+      reopens at the paused position within a few seconds (no error card,
+      no jump to the start, no next episode).
+- [ ] Pause, turn Wi-Fi off for a minute, turn it back on, play: the
+      paused picture stays (no "Can't reach"), and play reopens there.
+- [ ] A pause of over ten minutes on a direct-play film reopens on play.
+
+## QA fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
+
+- [ ] A stream the line can't carry (8098 throttle, a fixed high rung): after
+      one wait of 8 s, or three in a minute, a notice says the connection
+      can't carry it and how to pick a smaller stream; it goes about 20 s
+      after playback runs clean.
+- [ ] Try again on the error card plays, it doesn't come back paused.
+- [ ] mpv (Apple TV): drop the server mid-film until the buffer runs out;
+      the film reopens at the same place or shows the error card, and is not
+      marked watched or followed by the next episode.
+- [ ] A failed open of the next episode shows no length from the last one,
+      and Try again starts it at its own resume point.
+- [ ] iPad: narrow the window to phone width and widen it again; the
+      sidebar comes back.
+- [ ] Phone/iPad: tap the picture to bring the controls up, then at once tap
+      where a control is: the control acts, the picture doesn't skip.
+
+## Player and sign-in fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
+
+- [ ] A streamed film with chapters shows ticks on the bar and a Chapters
+      list in the More card; picking one goes there.
+- [ ] Subtitle rows read "English · Hearing Impaired", with no codec or
+      "External", and "reopens the stream" appears once under the rows, only
+      when a pick really needs a new stream. A download shows no such note.
+- [ ] The quality card and Info agree on how the stream arrives (Direct,
+      "Original, rewrapped", "Original, transcoding", "720p, transcoding").
+- [ ] A 720p episode's quality card and Download menu offer no 1080p, 1440p
+      or 4K row.
+- [ ] Small phone (SE): the field the server's answer focuses scrolls clear
+      of the keyboard, and scrolled, the page doesn't run behind the clock.
+- [ ] "Use a different server" forgets the name picked on the last one; an
+      answer to an address since edited doesn't move focus mid-word.
+- [ ] Revoke the session on the server: the app comes back to that account's
+      sign-in form with "…'s sign-in at … has ended", the keyboard not up.
+- [ ] Settings → Account → Sign out: on iPad the question points at the button.
+
+## Subtitles drawn by the app (2026-11-29)
+
+Text subtitles over Apple's player are the app's own drawing now
+(`PlayerModel+DrawnSubtitles`); the simulator tests cover timing and changes
+made together. Not automatable:
+
+- [ ] On a real device, an HEVC title with an embedded text subtitle: lines
+      come up as they are spoken (they were 10 s late), and picking another
+      language changes them at once with no reload of the picture.
+- [ ] AirPlay to a television with a subtitle on: the picture reloads once
+      and the subtitle is on the television.
+- [ ] Picture in Picture with a subtitle on: the small window has no
+      subtitle (known gap); it is back when the window closes.
+- [ ] A title whose only subtitle is ASS or a picture subtitle (PGS) still
+      shows it as before.

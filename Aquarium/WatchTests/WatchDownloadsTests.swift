@@ -203,6 +203,19 @@ final class WatchDownloadsTests: WatchUnitTestCase {
         XCTAssertFalse(askedOfPhone.contains("a"), "given up on the phone for the hour")
     }
 
+    /// QA 2026-11-03: in the first moments of a launch the session reads
+    /// "away" until it settles, and that took items back from a phone sitting
+    /// right there. The takeback waits a minute after launch.
+    func testTheLaunchMomentNeverTakesBackFromThePhone() {
+        downloads.testSetNetwork(up: true, wifi: true)
+        askPhone("a", reachable: false)
+        downloads.testSetJustLaunched()
+        downloads.testUpdate("a") { $0.relayAskedAt = Date().addingTimeInterval(-25 * 60) }
+        downloads.pump()
+        XCTAssertFalse(sent.contains("cancelFetch:a"), "\(sent)")
+        XCTAssertEqual(status("a"), .downloading)
+    }
+
     /// Regression, 05ce303 "Watch: the phone carries every download": the
     /// watch "silently took every download back from the phone — 1,418
     /// cancels in one phone launch" whenever its path monitor said Wi-Fi.

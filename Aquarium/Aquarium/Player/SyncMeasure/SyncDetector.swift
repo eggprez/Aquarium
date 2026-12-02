@@ -8,7 +8,7 @@
 //  is how far out the room's sound is, before anyone's ear gets a say.
 //
 //  Three parts, each knowing nothing of AVFoundation so the same code runs
-//  in the app and in `Tools/SyncMeasure/measure-sync.swift` on a recording:
+//  in the app and in `Tools/SyncMeasure/main.swift` on a recording:
 //
 //  `SyncFlashDetector` is handed each frame's luma plane. It keeps a slow
 //  baseline of the picture and watches for a short, large brightening

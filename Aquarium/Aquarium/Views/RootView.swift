@@ -28,7 +28,18 @@ struct RootView: View {
     /// Live TV — hide the toggle with it, stranding the sidebar with no way
     /// back. Driving visibility ourselves lets those pages draw a toggle of
     /// their own — see `SidebarToggle`.
+    ///
+    /// An iPad starts with it put away, the page across the whole screen and
+    /// the page's own toggle to bring it out (asked for 2026-11-29); a Mac
+    /// window starts with it showing, as Mac apps do.
+    #if os(iOS)
+    @State private var sidebarVisibility: NavigationSplitViewVisibility = .detailOnly
+    /// The sidebar as the person last left it, for a split view that is
+    /// rebuilt after a phone-width window — see `adaptiveShell`.
+    @State private var sidebarWanted = false
+    #else
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
+    #endif
     #if os(iOS)
     /// The trailing safe-area inset of the tab shell: a foldable's status
     /// column when there is one, else nothing to speak of. See `tabShell`.
@@ -41,7 +52,11 @@ struct RootView: View {
     /// and nothing that depends on the column being gone (the toggle a page
     /// draws, the music bar coming back across the page) ever knew. See
     /// `onChange` in `sidebarShell`.
+    #if os(iOS)
+    @State private var sidebarHidden = true
+    #else
     @State private var sidebarHidden = false
+    #endif
     #if os(iOS)
     /// What the pages without a navigation bar read to draw a toggle of
     /// their own — see `SidebarToggle`.
@@ -266,8 +281,10 @@ struct RootView: View {
         // On a television a title's own screen covers this one and asks there.
         #if os(tvOS)
         .nextUpChoiceDialog(isMine: takesAlerts && app.detailRoot == nil)
+        .serverDeleteDialog(isMine: takesAlerts && app.detailRoot == nil)
         #else
         .nextUpChoiceDialog(isMine: takesAlerts)
+        .serverDeleteDialog(isMine: takesAlerts)
         #endif
         // A title opens as its own screen on a television rather than as a page
         // pushed under the tab strip — see `AppModel.detailRoot`.
@@ -339,6 +356,7 @@ struct RootView: View {
         .background(Theme.background)
         .overlay(alignment: .bottom) { ToastOverlay() }
         .nextUpChoiceDialog(isMine: true)
+        .serverDeleteDialog(isMine: true)
         .fullScreenCover(
             isPresented: Binding(
                 get: { player.isActive },
@@ -577,6 +595,9 @@ struct RootView: View {
             case .all, .doubleColumn: sidebarHidden = false
             default: break
             }
+            #if os(iOS)
+            if now != .automatic { sidebarWanted = !sidebarHidden }
+            #endif
         }
         #if os(iOS)
         .onChange(of: sidebarHidden, initial: true) { _, _ in sidebarToggle.show = showSidebarAction }
@@ -677,7 +698,17 @@ struct RootView: View {
                 tabShell
             }
         }
-        .onChange(of: sidebar, initial: true) { _, now in app.shellChanged(toSidebar: now) }
+        .onChange(of: sidebar, initial: true) { _, now in
+            app.shellChanged(toSidebar: now)
+            // A split view rebuilt after a phone-width window takes its column
+            // as it left it, collapsed, with the page's toggle not told. A
+            // shell that comes back comes back with the sidebar as the person
+            // last left it — put away, the first time (see `sidebarVisibility`).
+            if now {
+                sidebarVisibility = sidebarWanted ? .all : .detailOnly
+                sidebarHidden = !sidebarWanted
+            }
+        }
     }
 
     /// Two tabs or fewer — Downloads and More, offline — on a system whose
@@ -828,6 +859,9 @@ struct RouteDestination: View {
         case .settings(let route):
             #if os(iOS)
             SettingsRouteView(route: route)
+            #elseif os(tvOS)
+            // Only Account is pushed by value on a TV — see `TVSettingsView`.
+            if case .page(.account) = route { ServerSettingsPage() } else { EmptyView() }
             #else
             EmptyView()
             #endif

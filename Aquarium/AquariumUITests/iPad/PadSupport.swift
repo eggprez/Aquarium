@@ -45,12 +45,15 @@ extension PadUITestCase {
 
     // MARK: Launching
 
-    /// Clean, signed in as this suite, Home on screen.
+    /// Clean, signed in as this suite, Home on screen. The iPad starts with
+    /// the sidebar put away (2026-11-29); unless `collapsed`, it is brought
+    /// out by the page's toggle, as a person would, for the tests about it.
     @discardableResult
-    func launchHome(engine: String? = nil, arguments: [String] = [],
+    func launchHome(engine: String? = nil, arguments: [String] = [], collapsed: Bool = false,
                     file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         launch(engine: engine, arguments: arguments)
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
+        if !collapsed { revealSidebar() }
         return app
     }
 
@@ -70,9 +73,16 @@ extension PadUITestCase {
     /// Brings a collapsed sidebar back, by the toggle the page draws.
     func revealSidebar() {
         guard !sidebar.exists || !app.button(TestID.Sidebar.collapse).isHittable else { return }
-        for id in [TestID.Sidebar.show, TestID.Detail.showSidebar] {
-            let toggle = app.button(id)
-            if toggle.exists, toggle.isHittable { toggle.padTap(); break }
+        // The page's toggle is drawn a moment after the page itself: right
+        // after launch it isn't there yet (the iPad starts collapsed).
+        let toggles = [TestID.Sidebar.show, TestID.Detail.showSidebar].map { app.button($0) }
+        // Exists, not hittable: XCUITest calls the toggle over Home's hero
+        // unhittable while the collapsed column is in the tree, though a tap
+        // there works — `padTap` falls back to tapping its centre.
+        _ = eventually(10) { toggles.contains { $0.exists }
+                             || self.app.navigationBars.buttons["Show Sidebar"].exists }
+        for toggle in toggles where toggle.exists {
+            toggle.padTap(); break
         }
         // The system's own toggle, on pages with a navigation bar.
         let system = app.navigationBars.buttons["Show Sidebar"]
@@ -229,7 +239,11 @@ extension PadUITestCase {
     /// The controls over the picture, brought up if they had hidden.
     func showControls(file: StaticString = #filePath, line: UInt = #line) {
         let controls = app.element(TestID.Player.controls)
-        if controls.exists, app.button(TestID.Player.playPause).isHittable { return }
+        let playPause = app.button(TestID.Player.playPause)
+        // Asked of a button with no frame yet — the controls coming back while
+        // a stream reopens after a pick — `isHittable` raises rather than
+        // answering no, and fails the test.
+        if controls.exists, playPause.exists, !playPause.frame.isEmpty, playPause.isHittable { return }
         app.element(TestID.Player.video).waitToExist(20, file: file, line: line)
         app.element(TestID.Player.video).padTap()
         controls.waitToExist(10, file: file, line: line)

@@ -57,8 +57,6 @@ final class TVSyncCodeTests: TVUnitTestCase {
 
     func testPresetsAreTheFiveClipRates() {
         XCTAssertEqual(PlayerModel.DelayRate.presets.map(\.fps), [24, 25, 30, 50, 60])
-        XCTAssertTrue(PlayerModel.DelayRate(fps: 24).isPreset)
-        XCTAssertFalse(PlayerModel.DelayRate(fps: 48).isPreset)
         XCTAssertEqual(PlayerModel.DelayRate(fps: 30).name, "30 fps")
         XCTAssertEqual(PlayerModel.DelayRate(fps: 25).resource, "SyncTest-25")
     }

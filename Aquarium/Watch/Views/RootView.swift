@@ -96,7 +96,22 @@ struct LibraryHome: View {
 
     private var serverAvailable: Bool { client.isSignedIn && !client.isOffline }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
+        homeList
+            // Out of reach, the app asks again while it is on screen: nothing
+            // else would until it next came to the foreground.
+            .task(id: client.isOffline && scenePhase == .active) {
+                while client.isOffline, scenePhase == .active, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(30))
+                    guard !Task.isCancelled, client.isOffline else { return }
+                    _ = await client.checkOnline()
+                }
+            }
+    }
+
+    private var homeList: some View {
         List {
             // Watch or iPhone: which source the rest of the page is about.
             SourceSwitch()

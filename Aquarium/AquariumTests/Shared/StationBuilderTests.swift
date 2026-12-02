@@ -184,6 +184,33 @@ final class StationBuilderTests: XCTestCase {
 
     // MARK: From downloads
 
+    func testAnAlbumTheServerMixesNothingFromIsMixedFromItsFirstSong() async throws {
+        // Some servers build no mix from an album or an artist, and do from
+        // one of its songs.
+        let seed = MusicFixture.album("al1", "A Night at the Opera", year: 1975)
+        var lib = MusicLibraryStub()
+        lib.byParent["al1"] = [rock("t1"), rock("t2")]
+        lib.mixes["t1"] = [rock("m1"), rock("m2")]
+        lib.install()
+        let answer = await StationBuilder.build(from: seed, title: "Opera")
+        let station = try XCTUnwrap(answer)
+        XCTAssertTrue(Set(station.pool.keys).isSuperset(of: ["m1", "m2"]))
+    }
+
+    func testAStationFromDownloadsLeavesOutAnotherAccountsSongs() async throws {
+        MusicLibraryStub().install()
+        let mine = [rock("d1"), rock("d2")]
+        MusicOnDevice.add(mine)
+        var theirs = MusicOnDevice.add(rock("x1"))
+        theirs.ownerUserId = "another-account"
+        DownloadManager.shared.seedForTests(theirs)
+        OfflineMusicIndex.shared.note(mine + [rock("x1")])
+        let answer = await StationBuilder.build(from: rock("seed"), title: "Mix")
+        let station = try XCTUnwrap(answer)
+        XCTAssertTrue(station.isLocal)
+        XCTAssertEqual(Set(station.pool.keys), ["d1", "d2"])
+    }
+
     func testWhenTheServerHasNothingTheDownloadsStandIn() async throws {
         MusicLibraryStub().install()
         let here = [rock("d1"), rock("d2")]

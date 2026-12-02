@@ -587,6 +587,13 @@ describe("stream info", () => {
     expect(c.querySelector(".pb-info-overview")!.textContent).toBe("Archer goes rogue.");
   });
 
+  it("gives an episode with no production year the year it first aired", async () => {
+    const item = { ...EPISODE, ProductionYear: undefined, PremiereDate: "2009-09-17T00:00:00.0000000Z" };
+    await startPlaying({ invokes: { player_get_properties: {} } }, {}, item);
+    const c = openCard("pb-info");
+    expect(c.querySelector(".pb-info-facts")!.textContent!.startsWith("2009 · ")).toBe(true);
+  });
+
   it("says what the sleep timer is doing", async () => {
     const shell = await startPlaying({ invokes: { player_get_properties: {} } });
     shell.playback.cancelAutoplay();

@@ -33,7 +33,6 @@ import {
   SUB_DELAY_STEP,
   switchQuality,
   switchToDownload,
-  downloadedLabel,
   syncOfflineProgress,
   skipInterval,
   hideControlsAfter,
@@ -941,8 +940,6 @@ const PB_ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4z" fill="currentColor" stroke="none"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6" stroke-linecap="round"/></svg>',
   volMute:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5H4z" fill="currentColor" stroke="none"/><path d="m15.5 10 5 4m0-4-5 4" stroke-linecap="round"/></svg>',
-  tune:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v5m0 6v5M5.5 4v9m0 4v3M18.5 4v3m0 4v9"/><circle cx="12" cy="12" r="2"/><circle cx="5.5" cy="15" r="2"/><circle cx="18.5" cy="9" r="2"/></svg>',
   // The "HD" badge every TV and streaming app uses for stream quality. The
   // old rows-of-sliders glyph was one of three slider icons in the same bar.
   quality:
@@ -956,14 +953,6 @@ const PB_ICONS = {
   // corner of it.
   pip:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="7" height="6" rx="1.5" fill="currentColor" stroke="none"/></svg>',
-  // Half-lit sun: the universal "brightness and contrast" mark.
-  picture:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4 17 7M7 17l-1.6 1.6"/><path d="M12 7.8a4.2 4.2 0 0 1 0 8.4z" fill="currentColor" stroke="none"/></svg>',
-  sleep:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.2 8.2 0 0 1 9.5 4 8.4 8.4 0 1 0 20 14.5z"/></svg>',
-  // A list of marks along a line: chapters.
-  chapters:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 12h17"/><path d="M6.5 8.5v7M12 8.5v7M17.5 8.5v7"/></svg>',
   // The circled "i" every player uses for stream statistics.
   info:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.1" fill="currentColor" stroke="none"/></svg>',
@@ -1832,61 +1821,6 @@ function toggleChannelsPanel(): void {
   toggleBarPanel("channels", "Channels", (panel) => fillChannelsPanel(panel, closeBarPanel));
 }
 
-function toggleSleepPanel(): void {
-  toggleBarPanel("sleep", "Sleep", (panel) => {
-    const rebuild = (): void => {
-      // Cheapest correct thing: the panel is four buttons and a label.
-      closeBarPanel();
-      toggleSleepPanel();
-    };
-
-    const deadline = sleepDeadline();
-    const stopping = isAutoplayCancelled();
-
-    const endOfEpisode = el("button", {
-      class: `btn small${stopping ? " primary" : ""}`,
-      title: "Play this one to the end, then stop",
-      onClick: () => {
-        if (stopping) resumeAutoplay();
-        else cancelAutoplay();
-        rebuild();
-      },
-    }, ["End of episode"]);
-
-    panel.append(endOfEpisode, el("span", { class: "pb-panel-label" }, ["In"]));
-
-    for (const minutes of [15, 30, 60, 90]) {
-      panel.append(
-        el("button", {
-          class: "btn small",
-          onClick: () => {
-            setSleepTimer(minutes);
-            toast(`Playback will stop in ${minutes} minutes`, "ok");
-            rebuild();
-          },
-        }, [`${minutes}m`])
-      );
-    }
-
-    if (deadline) {
-      const left = Math.max(0, Math.round((deadline - Date.now()) / 60_000));
-      panel.append(
-        el("span", { class: "pb-panel-note" }, [
-          left <= 1 ? "Stopping in under a minute" : `Stopping in ${left} minutes`,
-        ]),
-        el("button", {
-          class: "btn small",
-          onClick: () => {
-            cancelSleepTimer();
-            toast("Sleep timer cancelled", "ok");
-            rebuild();
-          },
-        }, ["Cancel"])
-      );
-    }
-  });
-}
-
 /**
  * Chapters as a strip of buttons, the one playing highlighted: a click jumps
  * there. The tick marks on the scrubber say where they are; this says what
@@ -1967,7 +1901,7 @@ function toggleInfoPanel(): void {
     const { line1, line2 } = playerTitleLines(np?.item, lastBarStatus?.title || "Playing");
     const facts: string[] = [];
     const minutes = item.RunTimeTicks ? Math.round(item.RunTimeTicks / 600_000_000) : 0;
-    if (item.ProductionYear) facts.push(String(item.ProductionYear));
+    if (api.releaseYear(item)) facts.push(String(api.releaseYear(item)));
     if (minutes && !live) facts.push(minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes} min`);
     if (item.OfficialRating) facts.push(item.OfficialRating);
     if (item.CommunityRating) facts.push(`★ ${Number(item.CommunityRating).toFixed(1)}`);
@@ -2635,7 +2569,7 @@ function buildPlayerBar(): void {
         pbPill("pb-episodes", PB_ICONS.episodes, "Up Next", "Up next (this season's episodes)", () => toggleEpisodePanel(), "episodes"),
         pbPill("pb-channels", ICONS.livetv, "Channels", "Channels (Page Up/Down changes channel)", () => toggleChannelsPanel(), "channels"),
         fill,
-        pbPill("pb-more", PB_ICONS.more, "", "Speed, sleep timer, stop after this episode and more", () => toggleMoreCard(), "more tune sleep chapters picture"),
+        pbPill("pb-more", PB_ICONS.more, "", "Speed, sleep timer, stop after this episode and more", () => toggleMoreCard(), "more tune chapters picture"),
       ]),
       buildVolume(),
       el("div", { class: "pb-controls" }, [
@@ -3612,6 +3546,12 @@ async function boot(): Promise<void> {
   // request rather than waiting for the next visit.
   document.addEventListener("aquarium-next-up-changed", () => {
     if (atHome() && !playerActive) route();
+  });
+
+  // A title was deleted from the server from a menu: the page showing it is
+  // drawn again without it.
+  document.addEventListener("aquarium-item-deleted", () => {
+    if (!playerActive) route();
   });
 
   // A Seerr server was connected, disconnected, or its session ran out or

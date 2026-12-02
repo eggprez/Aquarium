@@ -12,6 +12,9 @@
 
 import Foundation
 import OSLog
+#if os(iOS)
+import AVFoundation
+#endif
 
 #if canImport(UIKit)
 import UIKit
@@ -100,6 +103,36 @@ extension PlayerModel {
         return EnginePolicy.choose(request)
     }
     #endif
+
+    /// The server is sending the file's own picture in a new wrapper: a
+    /// transcode by its name, but nothing is being re-encoded. The server says
+    /// why it isn't sending the file in the stream's address; any reason to do
+    /// with the picture means it is being encoded.
+    var isRewrapping: Bool {
+        Self.isRewrapping(transcoding: isTranscoding, bitrate: currentBitrate,
+                          forceFullEncode: options.forceFullEncode, streamURL: source?.url)
+    }
+
+    nonisolated static func isRewrapping(transcoding: Bool, bitrate: Int?, forceFullEncode: Bool, streamURL: URL?) -> Bool {
+        guard transcoding, bitrate == nil, !forceFullEncode, let url = streamURL,
+              let reasons = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                .first(where: { $0.name.caseInsensitiveCompare("TranscodeReasons") == .orderedSame })?.value
+        else { return false }
+        let encoding = ["Video", "RefFrames", "Anamorphic", "Interlaced", "Subtitle", "ContainerBitrate"]
+        return !reasons.split(separator: ",").contains { reason in encoding.contains { reason.hasPrefix($0) } }
+    }
+
+    /// How the stream is reaching the player, in the words the quality card
+    /// and the Info panel share.
+    var deliveryWords: String {
+        Self.deliveryWords(transcoding: isTranscoding, bitrate: currentBitrate, rewrapping: isRewrapping)
+    }
+
+    nonisolated static func deliveryWords(transcoding: Bool, bitrate: Int?, rewrapping: Bool) -> String {
+        guard transcoding else { return "Direct" }
+        if rewrapping { return "Original, rewrapped" }
+        return bitrate == nil ? "Original, transcoding" : "\(Quality.shortLabel(for: bitrate)), transcoding"
+    }
 
     /// Which engine is playing, for the About row and the Info tab.
     var engineKind: PlaybackEngineKind? { isActive ? engine?.kind : nil }
@@ -243,6 +276,60 @@ extension PlayerModel {
         Task { await switchEngine(to: .apple, reason: "AirPlay") }
     }
 
+    /// The player's AirPlay picker has opened or closed.
+    func airPlayPicker(open: Bool) {
+        airPlayPickerOpen = open
+        // Before the hand-over, so the stream reopens on AVPlayer without
+        // the offset rather than with it and then again without.
+        refreshAirPlayHold()
+        if open { handOverForAirPlay() }
+    }
+
+    /// Whether the saved audio offset has to be left out for AirPlay.
+    ///
+    /// AVPlayer shifts the sound by playing a composition, and a
+    /// composition cannot be sent to a television: with an offset saved,
+    /// AirPlay carried the sound and no picture. So while the picker is
+    /// open or the sound is going to an AirPlay device the stream plays as
+    /// it is, and the offset comes back when AirPlay is over. A speaker
+    /// loses the offset too: nothing says which kind of device is about to
+    /// be chosen.
+    nonisolated static func airPlayHoldsDelay(pickerOpen: Bool, routeIsAirPlay: Bool) -> Bool {
+        pickerOpen || routeIsAirPlay
+    }
+
+    /// Whether a change of that answer means opening the stream again: only
+    /// on AVPlayer, with an offset saved, when the item is a composition
+    /// that has to go or a file that can take one back.
+    nonisolated static func airPlayHoldRebuilds(
+        holds: Bool, isActive: Bool, onApple: Bool, delay: Double, composed: Bool, carriesDelay: Bool
+    ) -> Bool {
+        guard isActive, onApple, delay != 0 else { return false }
+        return holds ? composed : carriesDelay
+    }
+
+    /// Called when the picker opens or closes, when the audio route changes
+    /// and before a stream is opened.
+    /// True when it opened the stream again.
+    @discardableResult
+    func refreshAirPlayHold(rebuilding: Bool = true) -> Bool {
+        #if os(iOS)
+        let route = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        pictureMoved(toAirPlay: route)
+        let holds = Self.airPlayHoldsDelay(pickerOpen: airPlayPickerOpen, routeIsAirPlay: route)
+        guard holds != airPlayHoldsDelay else { return false }
+        airPlayHoldsDelay = holds
+        Self.log.notice("AirPlay \(holds ? "holds" : "releases") the audio offset")
+        guard rebuilding, Self.airPlayHoldRebuilds(
+            holds: holds, isActive: isActive, onApple: engine?.kind == .apple, delay: audioDelay,
+            composed: audioDelayIsApplied, carriesDelay: streamCarriesDelay) else { return false }
+        rebuildForAudioDelay()
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// Watch Together is AVPlayer's; the stream goes there first — even with
     /// Settings set to mpv, which is otherwise what `switchEngine` refuses
     /// on (setting the override first is what it asks for).
@@ -332,29 +419,6 @@ extension PlayerModel {
         if mpvOutput != mpvEngine.output { mpvOutput = mpvEngine.output }
     }
     #endif
-
-    // MARK: - Night mode
-
-    /// Dynamic range compression on the sound, from Settings, on an engine
-    /// that has it. Apple's engine has no such filter and is left alone: the
-    /// row that sets this says so rather than switching the engine, since a
-    /// quieter film is not worth a reopen.
-    func applyNightMode() {
-        guard let engine, engine.capabilities.contains(.nightMode) else { return }
-        if engine.nightMode != prefs.nightMode {
-            Self.log.info("night mode \(self.prefs.nightMode ? "on" : "off", privacy: .public)")
-        }
-        engine.nightMode = prefs.nightMode
-    }
-
-    /// Why the Night mode row cannot act on what is playing, or nil.
-    var nightModeUnavailableReason: String? {
-        guard let engine else { return "Once the stream has opened." }
-        if engine.capabilities.contains(.nightMode) { return engine.nightModeUnavailableReason }
-        if !isActive || isOpening { return "Once the stream has opened." }
-        return (engine.nightModeUnavailableReason ?? "Night mode needs the mpv engine.")
-            + " Switch from the Picture tab's sliders or Settings → Video → Playback engine."
-    }
 
     // MARK: - Power
 

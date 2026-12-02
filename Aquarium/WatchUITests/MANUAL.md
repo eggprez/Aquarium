@@ -146,3 +146,14 @@ The unit tests cover what the app writes for the widget
 - **Widget wordmark (2026-11-20):** with nothing playing, the rectangular
   complication shows the "aquarium" wordmark with a purple bubble for the i's
   dot. A widget is not reachable from XCUITest; check on the watch face.
+
+## QA fixes ported 2026-11-28
+
+- [ ] Stream an audiobook on the watch for three minutes: the server's
+      activity shows one playing session, not a stop each minute.
+- [ ] Open the app with the phone beside it and downloads waiting on it:
+      nothing is taken back from the phone in the first minute.
+- [ ] With the phone asleep and out of answers, Check Again stops spinning
+      after 15 s and says the iPhone didn't answer.
+- [ ] Take the server away, open the library, bring it back: within about
+      30 s the library is online again without leaving the screen.

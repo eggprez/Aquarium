@@ -14,16 +14,9 @@
 //  with rows of covers (`imageRow`), the one shape CarPlay draws that isn't
 //  a list: what was played lately, and the stations built from it.
 //
-//  And, parked, the films: since iOS 26.4 a car that can show video lets a
-//  CarPlay app start one from a list, and carries the picture to its own
-//  screen over the same route AirPlay uses — `PlayerModel`'s player already
-//  allows external playback, so the tab below is the whole of it. When the
-//  car says no (it is moving), the system plays the sound alone and shows
-//  Now Playing instead; none of that is decided here. That tab is switched
-//  by `FJCarPlayVideo` in Info.plist and rides on the *audio* entitlement:
-//  Apple's CarPlay guide lets an audio app offer "a mixture of audio and
-//  video playback" and forbids holding the video entitlement beside the
-//  audio one. The same tab is what Apple HomeView shows.
+//  Audio only: no films or shows on the car's screen (the Video tab was
+//  taken out 2026-11-30), and no `carplay-video` entitlement — Apple does
+//  not allow it beside the audio one.
 //
 //  Needs the `com.apple.developer.carplay-audio` entitlement on the App ID
 //  and in the provisioning profile before a car (or the simulator's CarPlay
@@ -32,14 +25,11 @@
 
 #if canImport(CarPlay)
 import CarPlay
-import CoreMedia
 import SwiftUI
 import UIKit
 
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPInterfaceControllerDelegate, CPNowPlayingTemplateObserver, CPSessionConfigurationDelegate {
+final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPInterfaceControllerDelegate, CPNowPlayingTemplateObserver {
     private var interfaceController: CPInterfaceController?
-    /// What the car said about itself — here, whether it can show video.
-    private var sessionConfiguration: CPSessionConfiguration?
 
     /// What the root was last built for. The car's screen is rebuilt when any
     /// of it changes — a sign-in on the phone, a switch of account, a server
@@ -48,21 +38,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var account: String?
         var music: Bool
         var books: Bool
-        var video: Bool
     }
     private var shape: Shape?
-
-    /// Whether there is a Video tab: a screen that can show video (a car
-    /// that allows it, or Apple HomeView), a build with the tab switched on,
-    /// and a server with something to watch.
-    @MainActor
-    private var offersVideo: Bool {
-        guard #available(iOS 26.4, *),
-              Bundle.main.object(forInfoDictionaryKey: "FJCarPlayVideo") as? Bool == true,
-              sessionConfiguration?.supportsVideoPlayback == true
-        else { return false }
-        return !AppModel.shared.libraries.isEmpty || DownloadManager.shared.records.contains { !$0.isAudio && $0.status == .complete }
-    }
 
     func templateApplicationScene(
         _ templateApplicationScene: CPTemplateApplicationScene,
@@ -70,7 +47,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     ) {
         self.interfaceController = interfaceController
         interfaceController.delegate = self
-        sessionConfiguration = CPSessionConfiguration(delegate: self)
         // The root goes up inside this call, not a turn of the run loop later:
         // Apple's "Building your app's initial CarPlay interface" has the
         // first setRootTemplate in didConnect itself, and a host left without
@@ -102,7 +78,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         didDisconnectInterfaceController interfaceController: CPInterfaceController
     ) {
         self.interfaceController = nil
-        sessionConfiguration = nil
         shape = nil
         songRows = []
         Task { @MainActor in CPNowPlayingTemplate.shared.remove(self) }
@@ -119,7 +94,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let app = AppModel.shared
         let next = Shape(
             account: JellyfinClient.shared.session?.accountKey,
-            music: app.hasMusic, books: app.hasBooks, video: offersVideo
+            music: app.hasMusic, books: app.hasBooks
         )
         guard next != shape else { return }
         shape = next
@@ -134,7 +109,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             // The car has room for so many tabs and no more, and one too many
             // is an exception. Playlists is the one that can move: it becomes
             // a door in Library, where it lived before it had a tab.
-            let wanted = (next.music ? 3 : 0) + (next.books ? 1 : 0) + (next.video ? 1 : 0)
+            let wanted = (next.music ? 3 : 0) + (next.books ? 1 : 0)
             let playlistsTab = wanted <= CPTabBarTemplate.maximumTabCount
             if next.music {
                 tabs.append(listenNowTemplate())
@@ -142,7 +117,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 tabs.append(libraryTemplate(withPlaylists: !playlistsTab))
             }
             if next.books { tabs.append(audiobooksTemplate()) }
-            if next.video { tabs.append(videoTemplate()) }
             if tabs.isEmpty {
                 tabs = [messageTemplate("Aquarium", "Nothing to listen to", "This server has no music or audiobook library.")]
             }
@@ -210,8 +184,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             // once, when the car connected: an hour into a drive it was still
             // the list from the driveway.
             if aTemplate === self.listenNow { await self.fillListenNow() }
-            // Continue Watching moves every time something is watched.
-            if aTemplate === self.video { await self.fillVideo() }
             self.markPlayingRows()
         }
     }
@@ -496,180 +468,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             template.emptyViewSubtitleVariants = [client.isOffline ? "None of your audiobooks are downloaded." : ""]
         }
         return template
-    }
-
-    // MARK: - Video
-
-    private var video: CPListTemplate?
-    private var videoFilledAt = Date.distantPast
-    private var isFillingVideo = false
-
-    @MainActor
-    private func videoTemplate() -> CPListTemplate {
-        let template = CPListTemplate(title: "Video", sections: [])
-        template.tabImage = UIImage(systemName: "film")
-        template.emptyViewTitleVariants = ["Loading…"]
-        video = template
-        videoFilledAt = .distantPast
-        Task { @MainActor in await self.fillVideo() }
-        return template
-    }
-
-    /// What to carry on with, then the libraries. Offline, what is on the
-    /// iPhone — a charging stop is where the server is least likely to answer.
-    @MainActor
-    private func fillVideo() async {
-        guard let video, !isFillingVideo, Date().timeIntervalSince(videoFilledAt) > 30 else { return }
-        isFillingVideo = true
-        defer { isFillingVideo = false }
-        videoFilledAt = Date()
-        let client = JellyfinClient.shared
-        var sections: [CPListSection] = []
-        if !client.isOffline {
-            async let resumed = client.resume()
-            async let next = client.nextUp()
-            if let items = try? await resumed, !items.isEmpty {
-                sections.append(CPListSection(items: items.prefix(6).map { videoItem($0) }, header: "Continue Watching", sectionIndexTitle: nil))
-            }
-            if let items = try? await next, !items.isEmpty {
-                sections.append(CPListSection(items: items.prefix(6).map { videoItem($0) }, header: "Next Up", sectionIndexTitle: nil))
-            }
-            let libraries = AppModel.shared.libraries
-            if !libraries.isEmpty {
-                sections.append(CPListSection(items: libraries.map { libraryDoor($0) }, header: "Libraries", sectionIndexTitle: nil))
-            }
-        }
-        let records = DownloadManager.shared.records.filter { !$0.isAudio && $0.status == .complete }
-        if !records.isEmpty {
-            let cap = client.isOffline ? CPListTemplate.maximumItemCount : 6
-            sections.append(CPListSection(items: records.prefix(cap).map { downloadedVideoItem($0) }, header: "On This iPhone", sectionIndexTitle: nil))
-        }
-        video.updateSections(sections)
-        video.emptyViewTitleVariants = ["Nothing to watch"]
-        video.emptyViewSubtitleVariants = [client.isOffline ? "The server is out of reach and no video is downloaded." : ""]
-    }
-
-    /// A film or an episode: a row that plays. The car is told it is video,
-    /// so it can bring its player up over the list — or, moving, Now Playing.
-    @MainActor
-    private func videoItem(_ item: BaseItem, showsSeries: Bool = true) -> CPListItem {
-        var parts: [String] = []
-        if item.isEpisode {
-            if showsSeries, let series = item.SeriesName { parts.append(series) }
-            if let label = item.episodeLabel { parts.append(label) }
-        } else if let year = item.ProductionYear {
-            parts.append(String(year))
-        }
-        if let done = item.progressFraction, let total = item.RunTimeTicks {
-            parts.append("\(Format.ticks(Int64(Double(total) * (1 - done)))) left")
-        }
-        let row = CPListItem(text: item.title, detailText: parts.joined(separator: " · "), image: symbolTile(item.isEpisode ? "tv" : "film", tint: Self.placeholderTint))
-        if let done = item.progressFraction { row.playbackProgress = CGFloat(done) }
-        markAsVideo(row, elapsed: Double(item.userData.positionTicks) / 10_000_000, duration: item.runtimeSeconds)
-        if let url = item.isEpisode ? Artwork.still(for: item, width: 240) : Artwork.poster(for: item, width: 160) {
-            Task { if let image = await ImageLoader.shared.load(url) { row.setImage(image) } }
-        }
-        row.handler = { _, done in
-            Task { @MainActor in
-                await PlayerModel.shared.play(item: item)
-                done()
-            }
-        }
-        return row
-    }
-
-    @MainActor
-    private func downloadedVideoItem(_ record: DownloadRecord) -> CPListItem {
-        let row = CPListItem(text: record.title, detailText: "Downloaded", image: symbolTile("arrow.down.circle", tint: Self.placeholderTint))
-        markAsVideo(row, elapsed: 0, duration: 0)
-        row.handler = { _, done in
-            Task { @MainActor in
-                PlayerModel.shared.playLocal(record)
-                done()
-            }
-        }
-        return row
-    }
-
-    @MainActor
-    private func markAsVideo(_ row: CPListItem, elapsed: Double, duration: Double) {
-        guard #available(iOS 26.4, *) else { return }
-        row.playbackConfiguration = CPPlaybackConfiguration(
-            preferredPresentation: .video,
-            playbackAction: .play,
-            elapsedTime: CMTime(seconds: max(0, elapsed), preferredTimescale: 600),
-            duration: CMTime(seconds: max(0, duration), preferredTimescale: 600)
-        )
-    }
-
-    /// A library: its films to play, its shows to open.
-    @MainActor
-    private func libraryDoor(_ library: BaseItem) -> CPListItem {
-        let row = CPListItem(text: library.title, detailText: nil, image: symbolTile(library.CollectionType == "tvshows" ? "tv" : "film"))
-        row.accessoryType = .disclosureIndicator
-        row.handler = { [weak self] _, done in
-            Task { @MainActor in
-                guard let self else { return done() }
-                var query = JellyfinClient.LibraryQuery()
-                query.limit = CPListTemplate.maximumItemCount
-                switch library.CollectionType {
-                case "tvshows": query.includeTypes = "Series"
-                case "movies": query.includeTypes = "Movie"
-                default: query.includeTypes = "Movie,Series,Video"
-                }
-                let items = (try? await JellyfinClient.shared.libraryItems(parentId: library.Id, query: query).items) ?? []
-                let rows = items.prefix(CPListTemplate.maximumItemCount).map { $0.isSeries ? self.seriesItem($0) : self.videoItem($0) }
-                let list = CPListTemplate(title: library.title, sections: [CPListSection(items: Array(rows))])
-                list.emptyViewTitleVariants = ["Nothing here"]
-                list.emptyViewSubtitleVariants = ["The server had nothing to list."]
-                self.push(list)
-                done()
-            }
-        }
-        return row
-    }
-
-    /// A show: its episodes, a section to a season, the next unwatched one
-    /// offered first.
-    @MainActor
-    private func seriesItem(_ series: BaseItem) -> CPListItem {
-        let row = CPListItem(text: series.title, detailText: series.ProductionYear.map(String.init), image: symbolTile("tv", tint: Self.placeholderTint))
-        row.accessoryType = .disclosureIndicator
-        if let url = Artwork.poster(for: series, width: 160) {
-            Task { if let image = await ImageLoader.shared.load(url) { row.setImage(image) } }
-        }
-        row.handler = { [weak self] _, done in
-            Task { @MainActor in
-                guard let self else { return done() }
-                let episodes = (try? await JellyfinClient.shared.episodes(seriesId: series.Id, seasonId: nil)) ?? []
-                var sections: [CPListSection] = []
-                var room = CPListTemplate.maximumItemCount
-                if let next = episodes.first(where: { !$0.userData.played }), episodes.first?.Id != next.Id {
-                    sections.append(CPListSection(items: [self.videoItem(next, showsSeries: false)], header: "Next", sectionIndexTitle: nil))
-                    room -= 1
-                }
-                var seasons: [(Int, [BaseItem])] = []
-                for episode in episodes.prefix(room) {
-                    let season = episode.ParentIndexNumber ?? 1
-                    if seasons.last?.0 == season { seasons[seasons.count - 1].1.append(episode) } else { seasons.append((season, [episode])) }
-                }
-                if seasons.count + sections.count <= CPListTemplate.maximumSectionCount {
-                    sections += seasons.map { number, list in
-                        CPListSection(items: list.map { self.videoItem($0, showsSeries: false) }, header: number == 0 ? "Specials" : "Season \(number)", sectionIndexTitle: nil)
-                    }
-                } else {
-                    sections.append(CPListSection(
-                        items: seasons.flatMap(\.1).map { self.videoItem($0, showsSeries: false) },
-                        header: sections.isEmpty ? nil : "Episodes", sectionIndexTitle: nil
-                    ))
-                }
-                let list = CPListTemplate(title: series.title, sections: sections)
-                list.emptyViewTitleVariants = ["No episodes"]
-                self.push(list)
-                done()
-            }
-        }
-        return row
     }
 
     // MARK: - Items
@@ -964,14 +762,17 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private static let maximumDepth = 5
 
     @MainActor
-    private func push(_ template: CPTemplate) {
+    private func push(_ template: CPTemplate, then: (@MainActor () -> Void)? = nil) {
         guard let interfaceController else { return }
+        let done: (Bool, Error?) -> Void = { _, _ in
+            Task { @MainActor in then?() }
+        }
         if interfaceController.templates.count >= Self.maximumDepth {
             interfaceController.popToRootTemplate(animated: false) { [weak self] _, _ in
-                self?.interfaceController?.pushTemplate(template, animated: true, completion: nil)
+                self?.interfaceController?.pushTemplate(template, animated: true, completion: done)
             }
         } else {
-            interfaceController.pushTemplate(template, animated: true, completion: nil)
+            interfaceController.pushTemplate(template, animated: true, completion: done)
         }
     }
 
@@ -1055,16 +856,56 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         template.isAlbumArtistButtonEnabled = current.isSong && current.AlbumId != nil
     }
 
-    /// The player's Instant Mix, from the car. Offline the mix is Aquarium's,
-    /// from downloads, and the car says so once — there is no toast here.
+    /// What the car does once Instant Mix has answered. A car has no toast
+    /// and the Now Playing screen looks the same with a mix behind it as
+    /// without, so a mix that was made is shown: the queue it made opens.
+    /// One that wasn't says why. Offline the mix is Aquarium's, from
+    /// downloads, and the car says so over the queue.
+    struct MixFeedback: Equatable {
+        var showsQueue: Bool
+        var alert: Alert?
+
+        struct Alert: Equatable {
+            var title: String
+            var detail: String
+        }
+
+        init(started: Bool, isLocal: Bool, offlineFallback: Bool, hasUpNext: Bool) {
+            if !started {
+                showsQueue = false
+                alert = Alert(
+                    title: "Couldn't build a mix",
+                    detail: isLocal ? "Nothing on this device goes with this song." : "The server didn't send a mix for this song."
+                )
+            } else {
+                showsQueue = hasUpNext
+                alert = offlineFallback
+                    ? Alert(title: "Offline", detail: "Mixed from your downloads. Back online, press Instant Mix again for a fresh mix.")
+                    : nil
+            }
+        }
+    }
+
+    /// The player's Instant Mix, from the car.
     @MainActor
     private func instantMix() async {
         guard let song = MusicPlayer.shared.current, song.isSong else { return }
         let result = await MusicMixes.instantMix(from: song)
-        if !result.started {
-            alert("Couldn't build a mix", result.isLocal ? "Nothing on this device goes with this song." : "The server didn't send a mix for this song.")
-        } else if MusicPlayer.shared.mixIsOfflineFallback {
-            alert("Offline", "Mixed from your downloads. Back online, press Instant Mix again for a fresh mix.")
+        let player = MusicPlayer.shared
+        let feedback = MixFeedback(
+            started: result.started, isLocal: result.isLocal,
+            offlineFallback: player.mixIsOfflineFallback, hasUpNext: player.hasUpNext
+        )
+        let say: @MainActor () -> Void = { [weak self] in
+            if let alert = feedback.alert { self?.alert(alert.title, alert.detail) }
+        }
+        // Only from Now Playing, where the button is: someone who has
+        // already gone elsewhere while the mix was built is left there.
+        if feedback.showsQueue, interfaceController?.topTemplate === CPNowPlayingTemplate.shared,
+           interfaceController?.presentedTemplate == nil {
+            showUpNext(then: say)
+        } else {
+            say()
         }
     }
 
@@ -1111,25 +952,30 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
-        Task { @MainActor [weak self] in
-            let entries = Array(MusicPlayer.shared.upNext.prefix(CPListTemplate.maximumItemCount))
-            let rows = entries.map { entry in
-                let row = CPListItem(text: entry.item.title, detailText: entry.item.artistLine,
-                                     image: self?.symbolTile("music.note", tint: Self.placeholderTint))
-                self?.loadArt(entry.item, into: row)
-                row.handler = { [weak self] _, done in
-                    Task { @MainActor in
-                        MusicPlayer.shared.skip(to: entry)
-                        self?.showNowPlaying()
-                        done()
-                    }
+        Task { @MainActor [weak self] in self?.showUpNext() }
+    }
+
+    /// The queue as a list: what Up Next opens, and what a finished Instant
+    /// Mix opens by itself.
+    @MainActor
+    private func showUpNext(then: (@MainActor () -> Void)? = nil) {
+        let entries = Array(MusicPlayer.shared.upNext.prefix(CPListTemplate.maximumItemCount))
+        let rows = entries.map { entry in
+            let row = CPListItem(text: entry.item.title, detailText: entry.item.artistLine,
+                                 image: symbolTile("music.note", tint: Self.placeholderTint))
+            loadArt(entry.item, into: row)
+            row.handler = { [weak self] _, done in
+                Task { @MainActor in
+                    MusicPlayer.shared.skip(to: entry)
+                    self?.showNowPlaying()
+                    done()
                 }
-                return row
             }
-            let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [CPListSection(items: rows)])
-            list.emptyViewTitleVariants = ["Nothing queued"]
-            self?.push(list)
+            return row
         }
+        let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [CPListSection(items: rows)])
+        list.emptyViewTitleVariants = ["Nothing queued"]
+        push(list, then: then)
     }
 
     func nowPlayingTemplateAlbumArtistButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {

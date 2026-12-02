@@ -7,7 +7,8 @@ as `suite-tv`), **manual** (`MANUAL.md`, hardware only).
 
 Status: **pass**, **xfail** (kept with `XCTExpectFailure("bug: …")`, a real
 bug), **fail** (fails, not yet understood), **manual**, **untested** (with why).
-Status is from the run of 2026-11-13 (see the end of this file).
+Status is from the run of 2026-11-13 (see the end of this file), except rows
+marked 2026-11-22, which are from that day's run: 153 UI tests, 149 pass, 4 fail (three real Seerr bugs, fixed the same day; then 152 of 153, the one failure an mpv crash in the simulator's Metal driver while playing, which passed on two reruns); 555 unit tests on the Apple TV simulator, all pass.
 
 Regression tests are named after their bug and cite the source in a comment.
 
@@ -21,6 +22,7 @@ Regression tests are named after their bug and cite the source in a comment.
 | Library opens as its own screen; Menu goes back, not out (AppModel.push) | `TVShellFocusTests.testOpeningALibraryKeepsFocusAndMenuGoesBackNotOut`, `TVShellTests.testALibraryOpensTheSameWay_regressionBackQuitTheApp` | UI, unit | pass |
 | Title screen over everything (`detailRoot`), its own stack, Menu pops it | `TVShellTests.testATitleOpensAsItsOwnScreenNotUnderTheStrip`, `testMenuPoppingThePathTrimsTheRoutes`, `testCloseDetailEmptiesEverything`; `TVShellFocusTests.testMenuFromATitlePageReturnsToWhereItCameFrom` | unit, UI | pass |
 | Never an offline shell on a TV | `TVShellTests.testNeverAnOfflineShell` | unit | pass |
+| A library screen opens with something focused (seen opening with nothing focused) | `TVBrowseTests.testALibraryScreenOpensWithFocus` | UI | see the run |
 | Deep links `aquarium://item|play/<id>` (the Top Shelf's way in) | every `launchDetail` / `launchPlaying` test (through `AppModel.handle`) | UI | pass (exercised by 40+ UI tests) |
 
 ## Sign-in
@@ -28,13 +30,15 @@ Regression tests are named after their bug and cite the source in a comment.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Server address, connect, password sign-in | `TVSignInTests.testPasswordSignInLandsOnHome` | UI | pass |
-| Sign-in shows the one-word wordmark, read as "Aquarium" | `TVSignInTests.testSignInShowsTheWordmark` | UI | new, not yet run |
+| Sign-in shows the one-word wordmark, read as "Aquarium" | `TVSignInTests.testSignInShowsTheWordmark` | UI | pass 2026-11-22 |
 | Wrong password message, stays on screen | `TVSignInTests.testAWrongPasswordSaysSoAndStaysPut` | UI | xfail |
 | Disabled account refused in plain words | `TVSignInTests.testADisabledAccountIsRefusedInPlainWords` | UI | xfail |
 | Public users offered; passwordless user signs straight in, sees only its library, no Live TV | `TVSignInTests.testTheServersPublicUsersAreOffered`, `testAPasswordlessUserSignsStraightInAndSeesOnlyTheirLibrary` | UI | pass |
 | Quick Connect: code shown, approved from another device, signs in | `TVSignInTests.testQuickConnectSignsInOnceApprovedElsewhere` | UI | pass |
 | "Who's watching?" household of the Apple TV's users (`Keychain.Household`) | `TVDeviceTests.testTheHouseholdOffersOnlyOtherUsersAccounts`, `testTestModeKeepsTheHouseholdOutOfTheSharedKeychain`; second tvOS user in `MANUAL.md` §5 | unit, manual | pass |
 | Device name sent to the server | `TVDeviceTests.testTheServerSeesAnAppleTV` | unit | pass |
+| A plain-http server is marked HTTP, with the warning and the server's version | `TVSignInServerTests.testAPlainHTTPServerIsMarkedAndWarnedAbout` | UI | pass 2026-11-22 |
+| "Use a different server" goes back to the address | `TVSignInServerTests.testUseADifferentServerGoesBackToTheAddress` | UI | pass 2026-11-22 |
 | Sign out (dialog, back to sign-in) | `TVSettingsTests.testSignOutReturnsToTheSignInScreen`, `testSignOutDialogNamesTheAccount` | UI | xfail (1), pass (1) |
 
 ## Home
@@ -49,6 +53,11 @@ Regression tests are named after their bug and cite the source in a comment.
 | Next Up card opens the season on its episode | `TVHomeTests.testNextUpCardOpensTheSeasonOnItsEpisode`, `TVShellTests.testNextUpOpensTheShowWithTheSeasonOnTopAndTheEpisodePicked` | UI, unit | pass |
 | Refresh | `TVHomeTests.testRefreshKeepsFocusAndRows` | UI | pass |
 | Hide Continue Watching | `TVSettingsTests.testHideContinueWatchingTakesTheRowOffHome` | UI | pass |
+| Card menu: Add to Favorites reaches the server | `TVCardMenuTests.testAddToFavoritesFromTheCardMenuReachesTheServer` | UI | pass 2026-11-22 |
+| Card menu: Play from Beginning ignores the resume point (offered only when started) | `TVCardMenuTests.testPlayFromBeginningIgnoresTheResumePoint` | UI | pass 2026-11-22 |
+| Card menu: Go to Show, Go to Season, Episode Details on a Next Up card | `TVCardMenuTests.testGoToShowFromAnEpisodeCardOpensTheShow`, `testGoToSeasonFromAnEpisodeCardOpensTheSeason`, `testANextUpCardOffersTheEpisodesOwnPage` | UI | pass 2026-11-22 |
+| Card menu: Add Show to Next Up asks first (Menu leaves the server alone); the Next Up row offers Remove, not Add | `TVCardMenuTests.testAddShowToNextUpAsksAndMenuLeavesItAlone`, `testTheNextUpRowsMenuOffersRemovalAndNotAdding` | UI | pass 2026-11-22 |
+| Card menu: Remove from Next Up and the two Add answers carried out | not automated: each changes the suite's Next Up baseline that `TVHomeTests` reads; the shared logic is in `NextUpRemovalTests`/`NextUpTargetTests` (unit); `MANUAL.md` §6 | manual |
 
 ## Libraries, collections, search
 
@@ -61,6 +70,7 @@ Regression tests are named after their bug and cite the source in a comment.
 | Photo folders (master-fix-list "Folder tiles open an empty page") | `TVBrowseTests.testFolderOfPhotosOpensItsContents` | UI | xfail |
 | Search: field, keyboard, results, Unicode, nothing found | `TVBrowseTests.testSearchFindsTheLongFixtures`, `testSearchFindsAUnicodeTitle`, `testSearchWithNoMatchSaysSo` | UI | pass |
 | Search offers no music on a TV | `TVBrowseTests.testSearchOffersNoMusicOnTheTV` | UI | pass |
+| Search for a person, by name | not written: no person fixture that Search is known to return on the TV (the cast path is `testCastLeadsToAPersonPage`, xfail) | untested |
 
 ## Requests through Seerr (TVRequestsTests)
 
@@ -73,7 +83,14 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16: 4 pass.
 | A film asked for with the remote from a browse row | TVRequestsTests.testAFilmIsAskedForWithTheRemote | UI | pass |
 | Search offers what the library lacks, reachable with the remote | TVRequestsTests.testSearchOffersWhatTheLibraryLacks | UI | pass |
 | The Seerr tab: each browse row a placeholder until it lands, the foot credits Seerr and TMDB, focus kept | TVRequestsTests.testRowsShowTheyAreLoadingAndThePageCreditsSeerrAndTMDB | UI | pass 2026-11-19 |
-| Connecting in Settings (the full-screen form and the on-screen keyboard) | — | manual | MANUAL.md |
+| Where each request stands on its row (Waiting for approval, On its way) | `TVRequestsMoreTests.testEachRequestsRowSaysWhereItStands` | UI | pass 2026-11-22 |
+| A pending request taken back with the remote, through "Cancel this request?" | `TVRequestsMoreTests.testARequestIsTakenBackWithTheRemote` | UI | pass 2026-11-22 |
+| A show's missing seasons offered on its page; the request page ticks them and asks for 3 and 4 | `TVRequestsMoreTests.testAShowsMissingSeasonsAreOfferedOnItsPageAndAskedFor` | UI | pass 2026-11-22, after the fix: the banner is a focus region, so Down from the seasons reaches Request… |
+| "Like This, Not in Your Library" under a film, reachable, opens a request page | `TVRequestsMoreTests.testAFilmsPageOffersLikeThisFromSeerr` | UI | pass 2026-11-22, after the fix: the request page's first button takes focus when it arrives |
+| Settings → Account: the Seerr rows while connected, Disconnect takes the tab away | `TVRequestsSettingsTests.testAConnectedSeerrShowsItsRowsAndDisconnectTakesTheTabAway` | UI | pass 2026-11-22, after the fix: Account is pushed by value and its Seerr row takes focus back after the strip rebuilds |
+| The Connect form opens; Menu leaves it unconnected | `TVRequestsSettingsTests.testTheConnectFormOpensAndMenuLeavesItUnconnected` | UI | pass 2026-11-22 |
+| Connecting in Settings with the on-screen keyboard, the plain-http warning, the tab appears | `TVRequestsSettingsTests.testConnectingFromSettingsWithTheKeyboardAddsTheSeerrTab` (stand-in server); a real Seerr in `MANUAL.md` | UI, manual | pass 2026-11-22, after the same fix |
+| Posters off notice, an expired session renewed, Reconnect | not written for the TV (covered on the iPhone: `PhoneRequestsTests`; same `SeerrClient`) | untested here |
 
 Seen, not fixed: after Request is pressed the button goes and focus moves up to
 the tab strip rather than to Cancel Request.
@@ -92,6 +109,8 @@ the tab strip rather than to Cancel Request.
 | Play on a show plays its next episode | `TVBrowseTests.testPlayOnAShowStartsItsNextEpisode` | UI | pass |
 | Episode page and breadcrumbs; double episode | `TVBrowseTests.testAnEpisodePage`, `testDoubleEpisodeAndAMissingNumberAreShownAsTheyAre` | UI | pass |
 | Person page from the cast | `TVBrowseTests.testCastLeadsToAPersonPage` | UI | xfail |
+| A show's Add to Next Up asks first; no Mark watched on a show | `TVDetailMoreTests.testAShowsAddToNextUpAsksAndMenuLeavesItAlone` | UI | pass 2026-11-22 |
+| More Like This reached with the remote, opens a title, Menu comes back | `TVDetailMoreTests.testMoreLikeThisIsReachedWithTheRemoteAndOpensATitle` | UI | pass 2026-11-22 |
 | Blocked title in plain words (fix-status "Blocked title raw error") | `TVBrowseTests.testABlockedTitleSaysSoInPlainWords` | UI | xfail |
 
 ## The player (mpv)
@@ -111,16 +130,19 @@ the tab strip rather than to Cancel Request.
 | Swipe-down panel: tabs for a film, focus along tabs and into cards, Menu from card to tab | `TVPlayerTests.testSwipeDownOpensInfoWithAFilmsTabs` | UI | pass |
 | Swipe up from the tabs closes the panel | `TVPlayerTests.testSwipeUpFromTheTabsPutsThePanelAway` | UI | pass |
 | Info tab: title, stream line (engine), chapter | `TVPlayerTests.testInfoNamesTheFileTheChapterAndHDRRange` | UI | pass |
+| Info tab: runtime line of facts | `TVPanelFactsTests` (2) | unit | see the run |
+| Info tab: no sleep timer (removed 2026-11-26) | `TVPlayerInfoTabTests.testInfoHasNoSleepTimer` | UI | pass 2026-11-26 |
+| Info tab: Autoplay switch only on an episode with a next one; Off stops the next starting | `TVPlayerInfoTabTests.testAFilmHasNoAutoplaySwitch`, `testAutoplayOffInInfoStopsTheNextEpisodeStarting` | UI | pass 2026-11-22 |
 | Audio tracks: every one listed, choosing one reaches the server (jellyfin-track-index-needs-source-id.md) | `TVPlayerTests.testEveryAudioTrackIsListedAndOneCanBeChosen` | UI | pass |
-| Every subtitle kind listed; none claims a server burn-in on direct play (master-fix-list) | `TVPlayerTests.testEverySubtitleKindIsListedAndNoneClaimsTheServerDrawsIt` | UI | pass |
+| Every subtitle kind listed; no row claims a server burn-in or a reopen, the reopen note at most once (master-fix-list; fixed 2026-11-28) | `TVPlayerTests.testEverySubtitleKindIsListedAndNoneClaimsTheServerDrawsIt` | UI | pass 2026-11-28 |
 | PGS stays DirectPlay on mpv; ASS, WebVTT, VobSub each shown | `TVPlayerTests.testAPictureSubtitleStaysDirectPlayOnMPV`, `testAnASSAndAWebVTTAndAVobSubTrackCanEachBeShown` | UI | pass |
 | Sidecar subtitles | `TVPlayerTests.testSidecarSubtitlesAreListed` | UI | pass |
 | Forced subtitles on by themselves for foreign audio (hls-subtitle-timing.md) | `TVPlayerTests.testForcedSubtitlesComeOnByThemselvesForForeignAudio` | UI | pass |
-| Quality tab: no Auto, a rung transcodes, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabHasNoAutoAndPickingARungTranscodes` | UI | pass |
+| Quality tab: Auto first, a rung transcodes and is kept, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Quality change while paused stays paused (qa-2026-11-11 B2) | `TVPlayerTests.testAQualityChangeWhilePausedStaysPaused` | UI | pass |
 | Reopens don't add plays (master-fix-list "Every stream reopen adds to PlayCount") | `TVPlayerTests.testAReopenDoesNotAddToThePlayCount` | UI | xfail |
 | Speed tab | `TVPlayerTests.testSpeedTabChangesTheRate` | UI | pass |
-| Picture tab steps and reset | `TVPlayerTests.testPictureTabStepsAndResets` | UI | pass |
+| No Picture tab (removed 2026-11-26; the picture rows are in Settings) | `TVPlayerTests.testSwipeDownOpensInfoWithAFilmsTabs` | UI | pass 2026-11-26 |
 | Skip Intro | `TVPlayerTests.testSkipIntroAppearsAndSkipsTheIntro` | UI | pass |
 | Skip Credits (qa-2026-11-11 B3) | `TVPlayerTests.testSkipCreditsAppearsAtTheOutro` | UI | pass |
 | Up Next card plays the next episode; Menu stops autoplay | `TVPlayerTests.testUpNextCardPlaysTheNextEpisode`, `testMenuOnTheUpNextCardStopsAutoplay` | UI | pass |
@@ -135,12 +157,27 @@ the tab strip rather than to Cancel Request.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Auto never steers the TV (5095d5e) | `TVQualityEngineTests.testAutoNeverSteersTheTVsStreams_regression5095d5e` | unit | pass |
-| Opening quality is the TV's Settings row whatever Auto says | `TVQualityEngineTests.testOpeningQualityIsTheTVsOwnRowWhateverAutoSays` | unit | pass |
+| Auto steers the TV when it is the TV's choice, and a kept rung is never stepped | `TVQualityEngineTests.testAutoSteersTheTVsStreamsWhenItIsTheTVsChoice` | unit | pass 2026-11-26 |
+| Auto is this device's, never synced (5095d5e) | `TVQualityEngineTests.testAutoIsThisDevicesAndNeverSynced_regression5095d5e`, `PhoneSettingsRulesTests.testDeviceSettingsStayOnTheDevice` | unit | pass 2026-11-26 |
+| Opening quality: Original under Auto, the rung otherwise | `TVQualityEngineTests.testOpeningQualityIsOriginalUnderAutoAndTheRungOtherwise` | unit | pass 2026-11-26 |
 | The quality is this device's, not synced | `TVQualityEngineTests.testTheQualityIsThisDevicesNotSynced` | unit | pass |
-| No speed check, no power cap, never on battery | `TVQualityEngineTests.testSpeedCheckNeverRunsOnTheTV`, `testTheTVIsNeverOnABattery` | unit | pass |
-| Choosing in the player stores the rung | `TVQualityEngineTests.testChoosingAutoInThePlayerStoresTheChoiceButStillDoesNotSteer` | unit | pass |
-| No Auto in Settings or in the panel | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabHasNoAutoAndPickingARungTranscodes` | UI | pass |
+| Speed check always on under Auto, never for a kept rung; never on battery | `TVQualityEngineTests.testTheSpeedCheckIsAlwaysOnUnderAutoWithNoRowForIt`, `testTheTVIsNeverOnABattery` | unit | pass 2026-11-26 |
+| Choosing in the player is kept and decides who steers | `TVQualityEngineTests.testChoosingInThePlayerIsKeptAndDecidesWhoSteers` | unit | pass 2026-11-26 |
+| The Settings row is Auto or the kept rung | `TVQualityEngineTests.testTheSettingsRowIsAutoOrTheKeptRung` | unit | pass 2026-11-26 |
+| A new Apple TV starts on Auto; one already set up keeps its rung; settled once | `TVQualityEngineTests.testANewAppleTVStartsOnAuto`, `testAnAppleTVAlreadySetUpKeepsItsRung`, `testTheChoiceIsSettledOnceAndAutoPickedLaterSticks` | unit | pass 2026-11-26 |
+| Auto at the top of Settings' list and first in the panel, ticked on a new TV | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
+| Auto picked in the panel goes back to the original and is ticked | `TVPlayerTests.testChoosingAutoInThePlayerGoesBackToTheOriginal` | UI | pass 2026-11-26 |
+| The climb's checks are on under Auto with no row; an idle mpv reads no line and isn't fetching (1.7) | `TVQualityEngineTests.testTheClimbsChecksAreOnWithNoRowForThemEither`, `testAnIdleMPVReadsNoLineAndIsNotFetching` | unit | pass 2026-12-01 |
+| Auto stepping down on a slow line (and early, 1.7) and climbing back | not automated: needs a throttle proxy; the policy is `AdaptiveQualityTests` and `AutoQualityScenarioTests` (unit, shared, mpv's 20 s read-ahead simulated); `MANUAL.md` §2 | manual; scripted run 2026-12-01 on the Apple TV 4K sim through a private proxy, 10 min each at 10 ±25%, 14 ±25% and 3–40 Mbps lurches: opened at 720p from an accurate check, no switches, no mid-play stalls |
+| Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
+| Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |
+| Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 
 ## Sync code and audio delay
 
@@ -166,7 +203,11 @@ the tab strip rather than to Cancel Request.
 | Tune a channel; top edge changes channel; live timeline, no scrubber | `TVLiveTVTests.testTuningAChannelAndChangingItWithTheEdges` | UI | pass |
 | Channels tab; no Quality on a channel | `TVLiveTVTests.testTheChannelsTabListsTheLineUp` | UI | pass |
 | Menu back to the guide | `TVLiveTVTests.testMenuLeavesAChannelBackToTheGuide` | UI | pass |
+| Info over a channel: the programme, up to three coming up, no Autoplay | `TVLiveTVMoreTests.testInfoOverAChannelNamesTheProgrammeAndWhatComesNext` | UI | pass 2026-11-22 |
+| A custom playlist source with no playlist: "No channels" in place of a guide, focus not trapped | `TVLiveTVMoreTests.testACustomSourceWithNoPlaylistSaysThereAreNoChannels` | UI | pass 2026-11-22 |
+| Guide error banner and Retry | not automated: needs the guide request to fail while the channel list loads; no hook for it; `MANUAL.md` §6 | manual |
 | Live TV source choice in Settings | `TVSettingsTests.testLiveTVSourceChoices` | UI | pass |
+| Playlist channels named once: the guide's names read past the channel number (Tunarr) | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 
 ## Settings
 
@@ -174,15 +215,27 @@ the tab strip rather than to Cancel Request.
 |---|---|---|---|
 | Every page opens and Menu comes back; Up reaches the strip | `TVSettingsTests.testEveryPageOpensAndMenuComesBack` | UI | pass |
 | Side panel describes the focused row | `TVSettingsTests.testThePanelDescribesTheFocusedRow` | UI | pass |
-| Default quality list | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice` | UI | pass |
+| Default quality list: Auto, then every rung | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice` | UI | pass 2026-11-26 |
 | No engine, battery, adaptive or speed-check rows; picture rows present (c964e31) | `TVSettingsTests.testNoEngineBatteryOrAdaptiveRows` | UI | pass |
-| No Night mode where mpv can't do it (master-fix-list round 2) | `TVSettingsTests.testNightModeIsNotOfferedWhereItCannotWork` | UI | xfail |
+| No Night mode row (the setting was removed 2026-12-01: no compressor in either engine) | `TVSettingsTests.testNightModeIsNotOfferedWhereItCannotWork` | UI | new, not yet run |
 | Picture adjustment and Reset | `TVSettingsTests.testPictureAdjustmentEnablesReset` | UI | pass |
 | Audio: a delay row per clip rate, downmix | `TVSettingsTests.testAudioHasADelayRowPerClipRate` | UI | pass |
 | Subtitles rows and language list | `TVSettingsTests.testSubtitlePageRows` | UI | pass |
 | Account page | `TVSettingsTests.testAccountPageSaysWhoAndWhere` | UI | pass |
 | About says mpv | `TVSettingsTests.testAboutSaysMPV` | UI | pass |
-| No Music, Downloads or Watch pages | `TVSettingsTests.testNoMusicPageOnTheTV` | UI | pass |
+| No Music, Downloads or Watch pages (the TV Music and Station mix pages were deleted 2026-12-01) | `TVSettingsTests.testNoMusicPageOnTheTV` | UI | pass |
+| Downmix to stereo folds channels in mpv too, not only in a server transcode | `TVQualityEngineTests.testDownmixFoldsChannelsInTheEngineToo` | unit | new, not yet run |
+| First page: General switches flip and are kept over a relaunch; Next Up window list; iCloud row a switch or Unavailable; each page's summary in grey | `TVSettingsRowsTests.testGeneralSwitchesFlipAndAreKeptOverARelaunch`, `testNextUpWindowListsItsChoicesAndKeepsOne`, `testTheICloudRowIsASwitchOrSaysUnavailable`, `testTheFirstPageSaysWhereEachPageStands` | UI | pass 2026-11-22 |
+| The summaries as the tvOS build words them (Auto or the rung; the 60 fps delay and Stereo; Never; Custom playlist; the Next Up window in words) | `TVSettingsSummaryTests` (8) | unit | pass 2026-11-22 |
+| Account: connection facts; this account listed and clicking it asks nothing; Add Account opens sign-in and Cancel comes back; SyncPlay… asks which group, Menu leaves it Off | `TVSettingsRowsTests.testAccountPageGivesTheConnectionFacts`, `testTheAccountsListHasThisAccountAndClickingItAsksNothing`, `testAddAccountOpensSignInAndCancelComesBack`, `testSyncPlayInSettingsAsksWhichGroupAndMenuLeavesItOff` | UI | pass 2026-11-22 |
+| Two accounts: the other's row asks Switch / Sign Out of This Apple TV; Switch signs it in; Sign Out takes it off the list; signing out leaves it on "Who's watching?", a press signs it in | `TVSettingsAccountsTests` (4) | UI | pass 2026-11-22 |
+| Video: framing on its row and the first page; Resume and Autoplay switches; audio language list; zoom and aspect with Reset | `TVSettingsRowsTests.testFramingChoiceShowsOnItsRowAndOnTheFirstPage`, `testResumeAndAutoplaySwitchesFlip`, `testAudioLanguageListStartsWithTheFilesOwnAndKeepsAChoice`, `testZoomAndAspectAreListedAndResetPutsThemBack` | UI | pass 2026-11-22 |
+| Video's effect: the Settings quality is what a title opens at; Resume off starts from the top | `TVSettingsEffectTests.testTheQualityChosenInSettingsIsWhatATitleOpensAt`, `testWithResumeOffATitleStartsFromTheTop` | UI | pass 2026-11-22 |
+| Audio: downmix on the first page; every delay row In step on a clean launch; a delay set over the 24 fps clip shows on its row and no other | `TVSettingsRowsTests.testStereoDownmixShowsOnTheFirstPage`, `testEveryDelayRowReadsInStepOnACleanLaunch`; `TVSettingsEffectTests.testADelaySetOverTheClipIsShownOnItsRowAndNoOther` | UI | pass 2026-11-22 |
+| Subtitles: size, background, language and forced only; a choice list opens on the current choice | `TVSettingsRowsTests.testSubtitleSizeBackgroundLanguageAndForcedOnly`, `testAChoiceListOpensOnTheCurrentChoice` | UI | pass 2026-11-22 |
+| Live TV: a custom source brings the playlist rows and Jellyfin takes them away; a text row's alert, Menu saves nothing; artwork check with no playlist; Refresh now | `TVSettingsRowsTests.testACustomSourceBringsThePlaylistRowsAndTheServerTakesThemAway`, `testCheckingArtworkWithNoPlaylistSaysThereAreNoChannels`, `testRefreshNowSaysItIsRefreshing` | UI | pass 2026-11-22 |
+| Library copy: kept, synced, deleted, switched off | `TVSettingsRowsTests.testKeepingALibraryCopySyncsItAndDeleteEmptiesIt` | UI | pass 2026-11-22 |
+| A playlist address typed and saved; the guide from a real M3U/XMLTV playlist | not automated: the QA folder serves no playlist over http for the app to read; parsing is `TVGuideTests` (unit) | untested |
 
 ## Music, downloads
 
@@ -219,7 +272,7 @@ The Apple TV has no music UI and keeps no downloads (FEATURE-LIST.md;
 | SyncPlay against the QA server: a group from the panel, the remote's play/pause is the group's, someone else's jump and play move mpv, leave | TVSyncPlayTests.testSyncPlayStartsAGroupAndFollowsIt | new 2026-11-18 |
 | What mpv does with a group's order; SyncPlay's wire and clock | GroupOrderTests, SyncPlayWireTests, SyncPlayClockTests (unit) | new 2026-11-18 |
 | SharePlay session on the Apple TV (`AVDelegatingPlaybackCoordinator`) | MANUAL: needs a FaceTime call; never run | manual, untested |
-| Settings › Account › SyncPlay (join with nothing playing) | MANUAL | manual |
+| Settings › Account › SyncPlay (join with nothing playing) | the question and Menu: `TVSettingsRowsTests.testSyncPlayInSettingsAsksWhichGroupAndMenuLeavesItOff`; joining a group with nothing playing: MANUAL | UI, manual |
 | Focus styles and sizes in `Components.swift`, `HomeView`, `ItemDetailView` (layout) | screenshots attached by the UI tests; MANUAL §5 for the sofa | visual only |
 | Dropout taken as end of episode (master-fix-list "Top priority") | not automated: needs the QA proxy killed mid-stream; MANUAL §5 | untested |
 | Starved direct play notice | not automated: needs the 8098 throttle, which can hang below 2.6 Mbps (qa-rproxy-low-rate-hang.md) | untested |
@@ -236,3 +289,11 @@ The Apple TV has no music UI and keeps no downloads (FEATURE-LIST.md;
 Every expected failure is a bug seen on this branch; its `XCTExpectFailure`
 says what and where. Several are conditional (they only expect a failure
 when the bug shows), so a fix turns them into plain passes.
+
+## Delete from Server (added 2026-11-26) — `Views/ServerDelete.swift`
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| When Seerr's way is offered (rights, Radarr/Sonarr set up, title on one, 4K), what removing asks of Seerr, Jellyfin's delete call, the menu entry's rule, the dialog's choices and wording | `ServerDeleteTests` (AquariumTests/Shared) | unit | pass 2026-11-26 (iPhone, Apple TV, Mac) |
+| Not offered in a card's menu to an account that may not delete | `TVHomeTests.testHoldingACardOpensItsMenu` | UI | pass 2026-11-26 |
+| Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's button and a card's menu both offer Delete from Server, the question has Jellyfin, Seerr and Both, leaving it deletes nothing; Both takes a film off Radarr and out of Jellyfin | `TVServerDeleteLiveTests` (3 tests; skip when the stack is down) | UI, live | pass 2026-11-26 |

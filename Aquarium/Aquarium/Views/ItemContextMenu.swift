@@ -270,6 +270,25 @@ struct ItemMenu: View {
             #if !os(tvOS)
             downloadActions
             #endif
+            serverDeleteAction
+        }
+    }
+
+    // MARK: Off the server
+
+    /// Last and red. Shown from what is already known (the server's own
+    /// word on the item, the Seerr account's rights); which ways are really
+    /// open is found when it is pressed, and asked about then.
+    @ViewBuilder
+    private var serverDeleteAction: some View {
+        if ServerDeleting.mightDelete(item, seerr: SeerrClient.shared) {
+            Divider()
+            Button(role: .destructive) {
+                Task { await ServerDeleting.ask(item, client: client, seerr: SeerrClient.shared, app: app) }
+            } label: {
+                Label("Delete from Server…", systemImage: "trash")
+            }
+            .accessibilityIdentifier(TestID.Item.menuDeleteFromServer)
         }
     }
 
@@ -618,7 +637,7 @@ struct ItemMenu: View {
                         get: { nil },
                         set: { if let quality = $0 { download(quality) } }
                     )) {
-                        ForEach(DownloadQualities.all) { quality in
+                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                             DownloadChoiceLabel(quality.label, size: sizeText(quality))
                                 .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
                                 .tag(Optional(quality))
@@ -631,7 +650,7 @@ struct ItemMenu: View {
                     // narrow width, and "1080p · 9 Mbps (transcoded)" wrapped
                     // every row onto two lines — six rows became twelve, taller
                     // than a small phone has room for under the row being held.
-                    ForEach(DownloadQualities.all) { quality in
+                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button { download(quality) } label: {
                             DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
                         }

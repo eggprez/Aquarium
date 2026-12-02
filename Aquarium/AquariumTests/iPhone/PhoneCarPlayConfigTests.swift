@@ -1,12 +1,10 @@
 //  CarPlay's switches. The scene itself is CPTemplates and can't be driven
 //  from a test (MANUAL.md, "CarPlay"), but what a car or Apple HomeView is
-//  allowed to show is decided by two files: the entitlements and
-//  `FJCarPlayVideo` in Info.plist. Apple's CarPlay Developer Guide
-//  (2026-10-13): "Multiple CarPlay entitlements may not be combined in a
-//  single app" — so the audio entitlement stands alone, and the Video tab
-//  rides on it (an audio app may offer "a mixture of audio and video").
-//  A build signed with both (1.6 build 6, 2026-11-19) did not appear on
-//  HomeView.
+//  allowed to show is decided by the entitlements, and CarPlay is audio
+//  only (the Video tab was taken out 2026-11-30). Apple's CarPlay Developer
+//  Guide (2026-10-13): "Multiple CarPlay entitlements may not be combined in
+//  a single app" — so the audio entitlement stands alone. A build signed
+//  with both (1.6 build 6, 2026-11-19) did not appear on HomeView.
 //
 //  Read from the source tree, which the simulator shares with the Mac: a
 //  simulator build isn't signed with the real entitlements.
@@ -37,11 +35,11 @@ final class PhoneCarPlayConfigTests: PhoneUnitTestCase {
         XCTAssertEqual(keys, ["com.apple.developer.carplay-audio"])
     }
 
-    /// The app the tests run in carries the flag the source says it does —
-    /// `CarPlaySceneDelegate.offersVideo` reads it from the bundle.
-    func testBundleCarriesTheVideoFlag() throws {
-        let flagged = try plist("Info.plist")["FJCarPlayVideo"] as? Bool == true
-        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "FJCarPlayVideo") as? Bool == true, flagged)
+    /// CarPlay is audio only (2026-11-30): the switch that turned on the
+    /// Video tab is gone from the source and from the app the tests run in.
+    func testCarPlayHasNoVideoSwitch() throws {
+        XCTAssertNil(try plist("Info.plist")["FJCarPlayVideo"])
+        XCTAssertNil(Bundle.main.object(forInfoDictionaryKey: "FJCarPlayVideo"))
     }
 
     /// Apple's "Preparing your iOS app for CarPlay development" has a CarPlay
@@ -60,6 +58,40 @@ final class PhoneCarPlayConfigTests: PhoneUnitTestCase {
             "scottai.FellyJin.watchkitapp.widgets",
         ])
         XCTAssertFalse(profiles.values.contains { $0.isEmpty })
+    }
+
+    // MARK: Instant Mix in the car
+
+    /// A mix that was made opens the queue it made: the Now Playing screen
+    /// looks no different with a mix behind it, and the car has no toast.
+    func testInstantMixThatWorkedOpensTheQueue() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: false, offlineFallback: false, hasUpNext: true)
+        XCTAssertTrue(feedback.showsQueue)
+        XCTAssertNil(feedback.alert)
+    }
+
+    /// Offline the queue still opens, and the car says where the mix came from.
+    func testOfflineInstantMixOpensTheQueueAndSaysSo() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: true, offlineFallback: true, hasUpNext: true)
+        XCTAssertTrue(feedback.showsQueue)
+        XCTAssertEqual(feedback.alert?.title, "Offline")
+    }
+
+    /// No mix, no queue: an alert says why, by where the mix was asked for.
+    func testInstantMixThatFailedSaysWhyAndOpensNothing() {
+        let server = CarPlaySceneDelegate.MixFeedback(started: false, isLocal: false, offlineFallback: false, hasUpNext: true)
+        XCTAssertFalse(server.showsQueue)
+        XCTAssertEqual(server.alert?.title, "Couldn't build a mix")
+        XCTAssertEqual(server.alert?.detail, "The server didn't send a mix for this song.")
+        let local = CarPlaySceneDelegate.MixFeedback(started: false, isLocal: true, offlineFallback: false, hasUpNext: false)
+        XCTAssertFalse(local.showsQueue)
+        XCTAssertEqual(local.alert?.detail, "Nothing on this device goes with this song.")
+    }
+
+    /// Nothing after the song playing: an empty list is not opened.
+    func testInstantMixWithNothingQueuedOpensNoList() {
+        let feedback = CarPlaySceneDelegate.MixFeedback(started: true, isLocal: false, offlineFallback: false, hasUpNext: false)
+        XCTAssertFalse(feedback.showsQueue)
     }
 
     /// The Mac's entitlements stay free of CarPlay: App Store Connect refuses

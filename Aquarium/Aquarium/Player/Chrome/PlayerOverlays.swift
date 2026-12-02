@@ -96,7 +96,7 @@ struct PlayerErrorCard: View {
                 // Only for a stream the server is choosing a bitrate for.
                 if player.item != nil {
                     Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
-                        Task { await player.switchQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                        Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
                     }
                     .appButtonStyle(prominent: !player.canRetry)
                     .focused($focused, equals: .smaller)
@@ -275,6 +275,37 @@ struct PlayerUpNextCard: View {
     }
 }
 
+/// The connection can't carry what is playing, and what to do about it.
+struct PlayerSlowStreamNotice: View {
+    @Environment(PlayerModel.self) private var player
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("The connection can't keep up with this quality")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            if PlayerMetrics.television {
+                Text("Swipe down, then pick a smaller stream under Quality.")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+            } else {
+                Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
+                    Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accentStrong)
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .overlayBackdrop(RoundedRectangle(cornerRadius: PlayerOverlayText.corner, style: .continuous), opacity: 0.75)
+        .playerOverlayScheme()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, PlayerMetrics.television ? 120 : 80)
+    }
+}
+
 struct PlayerSkipSegmentButton: View {
     let isOutro: Bool
     let action: () -> Void
@@ -409,42 +440,6 @@ struct HoldSpeedBadge: View {
         .padding(.vertical, 7)
         .playerMaterial(Capsule())
         .accessibilityLabel("Playing at double speed")
-    }
-}
-
-/// The brightness or volume an edge drag has reached: a glyph over a short
-/// vertical bar, by the edge being dragged.
-struct EdgeLevelIndicator: View {
-    let level: PlayerChromeState.EdgeLevel
-
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.subheadline.weight(.semibold))
-            GeometryReader { geo in
-                ZStack(alignment: .bottom) {
-                    Capsule().fill(.white.opacity(0.25))
-                    Capsule().fill(.white)
-                        .frame(height: geo.size.height * level.level)
-                }
-            }
-            .frame(width: 5, height: 110)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .playerMaterial(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(level.kind == .brightness ? "Brightness" : "Volume")
-        .accessibilityValue("\(Int((level.level * 100).rounded())) percent")
-        .accessibilityIdentifier(level.kind == .brightness ? TestID.Player.hudBrightness : TestID.Player.hudVolume)
-    }
-
-    private var symbol: String {
-        switch level.kind {
-        case .brightness: level.level < 0.5 ? "sun.min.fill" : "sun.max.fill"
-        case .volume: level.level == 0 ? "speaker.slash.fill" : level.level < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.3.fill"
-        }
     }
 }
 

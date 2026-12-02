@@ -18,6 +18,62 @@ enum SpeedCheck {
     /// How long a measured speed is believed for the next episode.
     static let memoryLifetime: TimeInterval = 4 * 3600
 
+    /// How long the test download is read for: `shortRead`, or `longRead` on
+    /// a line that reads under `slowLine` by then.
+    static let shortRead: Double = 1.5
+    static let longRead: Double = 3
+    static let slowLine: Double = 5_000_000
+    /// The start of a download that is the connection getting going rather
+    /// than the line, and the slices the rest is cut into.
+    static let warmUp: Double = 0.3
+    static let slice: Double = 0.25
+
+    /// A piece of the test download: when it came, in seconds after the
+    /// first, and how big it was.
+    struct Chunk: Sendable, Equatable {
+        var at: Double
+        var bytes: Int
+    }
+
+    /// Bits per second from the chunks of a test download: the bytes that
+    /// arrived in each `slice` after the `warmUp`, read off a line drawn
+    /// through the running total so a slice between two chunks isn't empty,
+    /// and the median of those. Too short a download for two slices is one
+    /// average after the warm-up, or over the whole of it when it was over
+    /// sooner. Nil with nothing to go on.
+    static func rate(of chunks: [Chunk]) -> Double? {
+        guard let end = chunks.last?.at, end > 0 else { return nil }
+        // The running total, from nothing at the first byte.
+        var points: [(at: Double, total: Double)] = [(0, 0)]
+        var total = 0.0
+        for chunk in chunks {
+            total += Double(chunk.bytes)
+            points.append((chunk.at, total))
+        }
+        func received(by time: Double) -> Double {
+            guard let after = points.firstIndex(where: { $0.at >= time }) else { return total }
+            guard after > 0 else { return 0 }
+            let a = points[after - 1], b = points[after]
+            guard b.at > a.at else { return b.total }
+            return a.total + (b.total - a.total) * (time - a.at) / (b.at - a.at)
+        }
+        let slices = Int(((end - warmUp) / slice).rounded(.down))
+        if slices >= 2 {
+            let rates = (0..<slices).map { i -> Double in
+                let start = warmUp + Double(i) * slice
+                return (received(by: start + slice) - received(by: start)) * 8 / slice
+            }.sorted()
+            let mid = rates.count / 2
+            let median = rates.count % 2 == 0 ? (rates[mid - 1] + rates[mid]) / 2 : rates[mid]
+            return median > 0 ? median : nil
+        }
+        if end > warmUp {
+            let after = total - received(by: warmUp)
+            if after > 0 { return after * 8 / (end - warmUp) }
+        }
+        return total > 0 ? total * 8 / end : nil
+    }
+
     /// Whether a server at `host` is on the home network: a private,
     /// loopback or link-local address, or a `.local` name. The carrier-grade
     /// range (100.64/10) is left out on purpose — it is where Tailscale puts

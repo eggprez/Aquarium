@@ -144,6 +144,8 @@ extension PlayerModel {
     }
 
     func onChapters(_ list: [EngineChapter]) {
+        // An engine with nothing to say doesn't clear the server's list.
+        guard !list.isEmpty else { return }
         setChapters(list.map { Chapter(id: $0.id, start: $0.start, title: $0.title) })
     }
 
@@ -176,6 +178,7 @@ extension PlayerModel {
     /// `nil` turns subtitles off.
     func selectSubtitleTrack(_ index: Int?) {
         if let index, !subtitleTracks.contains(where: { $0.id == index }) { return }
+        endDrawnSubtitle()
         #if !os(tvOS)
         sidecarOverlay = nil
         #endif
@@ -271,9 +274,15 @@ extension PlayerModel {
         guard subtitleIndex >= 0 else {
             if selectedSubtitleTrack != nil { engine.selectSubtitle(trackID: nil) }
             setSelectedSubtitleTrack(nil)
+            endDrawnSubtitle()
             return true
         }
+        if drawnSubtitle?.index != subtitleIndex { endDrawnSubtitle() }
         guard let stream = streams.subtitleStreams.first(where: { $0.Index == subtitleIndex }) else { return applied }
+        if appWillDraw(stream) {
+            drawSubtitle(stream, remember: false)
+            return true
+        }
         if let id = engineTrack(for: stream, kind: .subtitle) {
             if id != selectedSubtitleTrack { engine.selectSubtitle(trackID: id) }
             setSelectedSubtitleTrack(id)
@@ -290,6 +299,10 @@ extension PlayerModel {
         let sub: String? = {
             if let id = selectedSubtitleTrack, let track = subtitleTracks.first(where: { $0.id == id }) {
                 return track.language ?? "und"
+            }
+            if let drawn = currentDrawnSubtitle,
+               let option = subtitleOptions.first(where: { $0.serverIndex == drawn.index }) {
+                return option.language ?? "und"
             }
             // A subtitle the server painted into the picture is no track
             // here, but it is the choice to remember.
@@ -316,11 +329,16 @@ extension PlayerModel {
     /// The engine's id for the server's track, when it is in the stream:
     /// embedded ones by their index in the file, sidecars by the URL they
     /// were added from.
-    private func engineTrack(for stream: MediaStream, kind: EngineTrack.Kind) -> Int? {
+    func engineTrack(for stream: MediaStream, kind: EngineTrack.Kind) -> Int? {
         if kind == .subtitle, stream.isSidecar {
+            // The one on screen if the file went in more than once, else the
+            // latest. Picked on and off quickly, the same file could be added
+            // twice; the first copy was taken as the track, mpv showed the
+            // second, and the menu ticked nothing over a subtitle on the
+            // screen (stress run, 2026-11-29).
             if let url = externalSubtitleURL(for: stream)?.absoluteString,
-               let added = tracks.first(where: { $0.kind == .subtitle && $0.isExternal && $0.externalURL == url }) {
-                return added.id
+               let id = Self.addedSubtitle(in: tracks, url: url) {
+                return id
             }
             // AVPlayer takes no file by URL: a sidecar reaches it in the HLS
             // manifest, the server having been asked to put it there, as a
@@ -332,6 +350,13 @@ extension PlayerModel {
         }
         guard fileIndexIsTheFiles, let index = stream.Index else { return nil }
         return tracks.first { $0.kind == kind && !$0.isExternal && $0.fileIndex == index }?.id
+    }
+
+    /// The engine's track for a subtitle file added by `url`: the one
+    /// showing if the file went in more than once, else the latest.
+    nonisolated static func addedSubtitle(in tracks: [EngineTrack], url: String) -> Int? {
+        let added = tracks.filter { $0.kind == .subtitle && $0.isExternal && $0.externalURL == url }
+        return (added.first(where: \.isSelected) ?? added.last)?.id
     }
 
     var audioOptions: [TrackOption] {
@@ -359,12 +384,23 @@ extension PlayerModel {
                 TrackOption(serverIndex: nil, avIndex: $0.id, label: $0.label, language: $0.language, isForced: $0.isForced)
             }
         }
+        let takesFiles = engine?.capabilities.contains(.externalSubtitles) == true
         return streams.map { stream in
             TrackOption(
                 serverIndex: stream.Index,
                 avIndex: engineTrack(for: stream, kind: .subtitle),
-                label: stream.menuLabel, language: stream.Language, isForced: stream.isForced)
+                label: MediaStream.subtitleName(stream.menuLabel), language: stream.Language, isForced: stream.isForced,
+                addedAsFile: stream.isSidecar && takesFiles, drawnByApp: appWillDraw(stream))
         }
+    }
+
+    /// The one line a Subtitles card shows under its rows when some pick asks
+    /// the server for a new stream. Said once: on every row it made the card
+    /// very tall, and it said "Drawn by the server" of tracks that weren't.
+    /// Not on a download, where picking one asks before it streams.
+    nonisolated static func subtitleReopenNote(_ options: [TrackOption], isLocal: Bool) -> String? {
+        guard !isLocal, options.contains(where: \.reopensStream) else { return nil }
+        return "Some of these reopen the stream at this spot."
     }
 
     /// What an Audio menu says under a track that isn't in what is playing.
@@ -388,6 +424,9 @@ extension PlayerModel {
 
     var selectedSubtitleOption: TrackOption.ID? {
         let choices = subtitleOptions
+        if let index = currentDrawnSubtitle?.index, let match = choices.first(where: { $0.serverIndex == index }) {
+            return match.id
+        }
         #if !os(tvOS)
         if let index = overlaidSidecar?.index, let match = choices.first(where: { $0.serverIndex == index }) {
             return match.id
@@ -406,11 +445,39 @@ extension PlayerModel {
     /// asked for and no selectable track came back for it.
     private var burnedInSubtitle: Int? {
         guard let asked = options.subtitleStreamIndex, asked >= 0 else { return nil }
+        // One the app draws is in no stream, and painted into none either.
+        if let stream = serverStreams?.subtitleStreams.first(where: { $0.Index == asked }), appWillDraw(stream) {
+            return nil
+        }
         guard !subtitleOptions.contains(where: { $0.serverIndex == asked && $0.avIndex != nil }) else { return nil }
         return asked
     }
 
+    /// Pick a sound track, in turn with any other change under way — see
+    /// `PlayerModel+ChangeQueue`.
     func selectAudio(_ option: TrackOption) {
+        queuedAudio = option.id
+        let title = item?.Id
+        queueChange("audio \(option.label)") { player in
+            // Picked for a title that has since given way to another.
+            if player.item?.Id == title { player.applyAudio(option) }
+            if player.queuedAudio == option.id { player.queuedAudio = nil }
+        }
+    }
+
+    /// What the sound menu ticks: the pick waiting its turn, else what plays.
+    var shownAudioOption: TrackOption.ID? { queuedAudio ?? selectedAudioOption }
+
+    /// What the subtitle menu ticks: the pick waiting its turn, else what
+    /// is on.
+    var shownSubtitleOption: TrackOption.ID? {
+        if case .some(let queued) = queuedSubtitle { return queued }
+        return selectedSubtitleOption
+    }
+
+    /// The pick itself, now: for what is already running a change, and for
+    /// the player's own choices while a stream opens.
+    func applyAudio(_ option: TrackOption) {
         guard option.id != selectedAudioOption else { return }
         if let av = option.avIndex {
             selectAudioTrack(av)
@@ -428,14 +495,27 @@ extension PlayerModel {
             return
         }
         #endif
-        Task { await reopen(audio: index, subtitle: subtitleRequest) }
+        startReopen(audio: index, subtitle: subtitleRequest)
     }
 
+    /// Pick a subtitle, or none, in turn with any other change under way —
+    /// see `PlayerModel+ChangeQueue`.
     func selectSubtitles(_ option: TrackOption?) {
+        let id = option?.id
+        queuedSubtitle = .some(id)
+        let title = item?.Id
+        queueChange("subtitle \(option?.label ?? "off")") { player in
+            if player.item?.Id == title { player.applySubtitles(option) }
+            if case .some(let queued) = player.queuedSubtitle, queued == id { player.queuedSubtitle = nil }
+        }
+    }
+
+    /// The pick itself, now — see `applyAudio`.
+    func applySubtitles(_ option: TrackOption?) {
         guard option?.id != selectedSubtitleOption else { return }
         guard let option else {
             if burnedInSubtitle != nil {
-                Task { await reopen(audio: audioRequest, subtitle: -1) }
+                startReopen(audio: audioRequest, subtitle: -1)
             } else {
                 selectSubtitleTrack(nil)
                 if options.subtitleStreamIndex != nil {
@@ -444,6 +524,19 @@ extension PlayerModel {
                     // sends no progress: tell the server now.
                     Task { await reportNow() }
                 }
+            }
+            return
+        }
+        // A text subtitle on Apple's player is drawn by the app, the stream
+        // left as it is — see `PlayerModel+DrawnSubtitles`.
+        if let index = option.serverIndex,
+           let stream = serverStreams?.subtitleStreams.first(where: { $0.Index == index }), appWillDraw(stream) {
+            if burnedInSubtitle != nil {
+                // The one before is painted into this picture: a stream
+                // without it first, and the lines over that.
+                startReopen(audio: audioRequest, subtitle: index)
+            } else {
+                drawSubtitle(stream, remember: true)
             }
             return
         }
@@ -476,10 +569,10 @@ extension PlayerModel {
             rememberTrackChoice(subtitleLanguage: option.language ?? "und")
             return
         }
-        Task { await reopen(audio: audioRequest, subtitle: index, forSubtitleTheServerMustRender: true) }
+        startReopen(audio: audioRequest, subtitle: index, forSubtitleTheServerMustRender: true)
     }
 
-    private var audioRequest: Int? {
+    var audioRequest: Int? {
         if let av = selectedAudioTrack, let match = audioOptions.first(where: { $0.avIndex == av }) {
             return match.serverIndex
         }
@@ -487,6 +580,7 @@ extension PlayerModel {
     }
 
     private var subtitleRequest: Int? {
+        if let drawn = currentDrawnSubtitle { return drawn.index }
         if let av = selectedSubtitleTrack, let match = subtitleOptions.first(where: { $0.avIndex == av }) {
             return match.serverIndex
         }
@@ -494,16 +588,33 @@ extension PlayerModel {
         return options.subtitleStreamIndex == nil ? nil : -1
     }
 
+    /// `reopen`, marked as under way at once: a change that waits for the
+    /// stream to settle sees it before the task has run — see
+    /// `PlayerModel+ChangeQueue`.
+    func startReopen(audio: Int?, subtitle: Int?, forSubtitleTheServerMustRender: Bool = false) {
+        // Lines the app was drawing for another subtitle go now, not when
+        // the new stream is up.
+        if let subtitle, drawnSubtitle?.index != subtitle { endDrawnSubtitle() }
+        pendingTrackChoice = (audio: audio, subtitle: subtitle)
+        Task { await reopen(audio: audio, subtitle: subtitle, forSubtitleTheServerMustRender: forSubtitleTheServerMustRender) }
+    }
+
     /// Ask for this stream again, carrying different tracks.
     private func reopen(audio: Int?, subtitle: Int?, forSubtitleTheServerMustRender: Bool = false) async {
-        guard let item, isActive, !isLocal, !isExternal else { return }
+        guard let item, isActive, !isLocal, !isExternal else {
+            pendingTrackChoice = nil
+            return
+        }
         var opts = options
         opts.audioStreamIndex = audio
         opts.subtitleStreamIndex = subtitle
         if forSubtitleTheServerMustRender, !opts.forceTranscode {
             opts.forceTranscode = true
             transcodingForSubtitle = true
-        } else if transcodingForSubtitle, let subtitle, subtitle < 0 {
+        } else if transcodingForSubtitle, let subtitle,
+                  subtitle < 0 || serverStreams?.subtitleStreams.first(where: { $0.Index == subtitle }).map(appWillDraw) == true {
+            // Off, or one the app draws: nothing for the server to render
+            // any more, so the direct play is handed back.
             opts.forceTranscode = false
             transcodingForSubtitle = false
         }
@@ -522,8 +633,12 @@ extension PlayerModel {
             selectAudioTrack(av)
         }
         guard let subtitle = wanted.subtitle else { return true }
+        if drawnSubtitle?.index != subtitle { endDrawnSubtitle() }
         if subtitle < 0 {
             selectSubtitleTrack(nil)
+        } else if let stream = serverStreams?.subtitleStreams.first(where: { $0.Index == subtitle }),
+                  appWillDraw(stream) {
+            drawSubtitle(stream, remember: true)
         } else if let match = subtitleOptions.first(where: { $0.serverIndex == subtitle }), let av = match.avIndex {
             selectSubtitleTrack(av)
         } else if let stream = serverStreams?.subtitleStreams.first(where: { $0.Index == subtitle }),
@@ -636,6 +751,11 @@ extension PlayerModel {
     /// same title, with that soundtrack, from the same moment.
     func confirmStreamSwitch(_ request: StreamSwitch) async {
         streamSwitchRequest = nil
+        await runChange("leave the download") { await $0.applyStreamSwitch(request) }
+    }
+
+    /// The switch itself — in turn, from `confirmStreamSwitch`.
+    private func applyStreamSwitch(_ request: StreamSwitch) async {
         switch request {
         case .quality(let bitrate):
             // A quality somebody picked is kept, as it is on a stream; left
@@ -726,7 +846,7 @@ extension PlayerModel {
             }) { continue }
             out.append(TrackOption(
                 serverIndex: entry.index, avIndex: engineTrack(forSidecar: entry),
-                label: entry.title, language: entry.language, isForced: entry.isForced))
+                label: MediaStream.subtitleName(entry.title), language: entry.language, isForced: entry.isForced))
         }
         // Then the ones with no file to save: picture subtitles, which only
         // the server can draw, into a stream. Listed while there is a server
@@ -821,7 +941,7 @@ extension PlayerModel {
         if let pending = Self.pendingSidecar, pending.recordId == recordId {
             Self.pendingSidecar = nil
             if let option = choices.first(where: { $0.serverIndex == pending.index }) {
-                selectSubtitles(option)
+                applySubtitles(option)
                 return
             }
         }
@@ -845,7 +965,7 @@ extension PlayerModel {
                 if let pick = TrackPreference.forcedPick(
                     choices, audioLanguage: audio?.language, language: \.language, isForced: \.isForced
                 ) {
-                    selectSubtitles(pick)
+                    applySubtitles(pick)
                 } else {
                     selectSubtitleTrack(nil)
                 }
@@ -854,14 +974,14 @@ extension PlayerModel {
             let candidates = choices.filter { Languages.matches(preference: want, tag: $0.language) }
             if fromSettings, prefs.forcedSubtitlesOnly, audioMatches {
                 if let forced = candidates.first(where: \.isForced) {
-                    selectSubtitles(forced)
+                    applySubtitles(forced)
                 } else {
                     selectSubtitleTrack(nil)
                 }
                 return
             }
             if let pick = candidates.first(where: { !$0.isForced }) ?? candidates.first {
-                selectSubtitles(pick)
+                applySubtitles(pick)
                 return
             }
         }
@@ -873,7 +993,7 @@ extension PlayerModel {
               let index = DownloadSubtitles.index(in: folder)?.defaultIndex, index >= 0,
               let option = choices.first(where: { $0.serverIndex == index })
         else { return }
-        selectSubtitles(option)
+        applySubtitles(option)
     }
     #endif
 
@@ -891,7 +1011,7 @@ extension PlayerModel {
         #endif
     }
 
-    var appliedAudioDelay: Double { audioDelay }
+    var appliedAudioDelay: Double { airPlayHoldsDelay ? 0 : audioDelay }
     var appliedAudioDelayMilliseconds: Int { Int((appliedAudioDelay * 1000).rounded()) }
 
     /// What the Sync tab says the offset it is moving is for, where there is
@@ -925,6 +1045,11 @@ extension PlayerModel {
         guard isActive else { return }
         let seconds = Double(min(max(milliseconds, -audioDelayReach), audioDelayReach)) / 1000
         guard abs(seconds - audioDelay) > 0.0005 else { return }
+        // Kept for when AirPlay is over; nothing to rebuild meanwhile.
+        if airPlayHoldsDelay {
+            storeAudioDelay(seconds)
+            return
+        }
         if !streamCarriesDelay {
             // An HLS stream on AVPlayer: the offset reaches it only through
             // mpv, which moves the sound on anything. Reopened there.
@@ -968,6 +1093,7 @@ extension PlayerModel {
         request.hints = serverStreams.map { hints(for: $0) } ?? []
         request.audioTrack = selectedAudioTrack
         request.subtitleTrack = selectedSubtitleTrack
+        request.stereoOnly = prefs.stereoDownmix
         engine.load(request)
     }
 
@@ -1005,7 +1131,6 @@ extension PlayerModel {
 
         var id: Int { fps }
         var name: String { "\(fps) fps" }
-        var isPreset: Bool { Self.presets.contains(self) }
         var resource: String { "SyncTest-\(fps)" }
 
         var clipRate: Double {

@@ -38,7 +38,14 @@ struct SettingsView: View {
             // controls are one press away, described one at a time in the
             // panel, and the first page never scrolls under the tab strip.
             SettingGroup(nil, page: .account) {
-                SettingLink(Self.row(.account), value: SettingsSummary.account(client), page: .account, isFirst: true) {
+                // Pushed by value, so the stack's path in `AppModel` holds it.
+                // Connecting or disconnecting Seerr on this page adds or
+                // removes the strip's Seerr tab, and the strip gives Settings
+                // a fresh page when its tabs change: a page pushed by a
+                // destination went with it, and you were thrown out of
+                // Account to the top of Settings.
+                SettingLink(Self.row(.account), value: SettingsSummary.account(client), page: .account, isFirst: true,
+                            route: .settings(.page(.account))) {
                     ServerSettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.account.rawValue))
@@ -57,12 +64,6 @@ struct SettingsView: View {
                     SubtitleSettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.subtitles.rawValue))
-                if app.hasAudio {
-                    SettingLink(Self.row(.music), page: .music) {
-                        MusicSettingsPage()
-                    }
-                    .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.music.rawValue))
-                }
                 SettingLink(Self.row(.liveTV), value: SettingsSummary.liveTV(prefs), page: .liveTV) {
                     LiveTVSettingsPage()
                 }
@@ -135,7 +136,7 @@ struct SettingsView: View {
 
 // MARK: - The pages
 
-private struct ServerSettingsPage: View {
+struct ServerSettingsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(JellyfinClient.self) private var client
 
@@ -143,6 +144,14 @@ private struct ServerSettingsPage: View {
     @State private var confirmSignOut = false
     @State private var chosenAccount: SavedSession?
     @State private var isConnectingSeerr = false
+    @FocusState private var seerrRowFocused: Bool
+
+    /// Set when Connect or Disconnect is pressed. Either one adds or removes
+    /// the strip's Seerr tab, the strip rebuilds Settings' page, and this
+    /// page comes back new (its place kept by the stack's path) with nothing
+    /// focused: Menu then left the app instead of going back. The new page
+    /// spends this to put focus back on the Seerr row.
+    @MainActor static var refocusSeerrRow = false
 
     var body: some View {
         SettingsColumns(title: "Account", intro: SettingsView.intro(.account)) {
@@ -212,13 +221,17 @@ private struct ServerSettingsPage: View {
                         }
                         SettingButton("Disconnect from Seerr", role: .destructive,
                                       notes: [SettingNote(name: "Disconnect", text: "Requests you have already made stay on the server. This Apple TV stops showing them until you connect again.")]) {
+                            Self.refocusSeerrRow = true
                             Task { await seerr.disconnect() }
                         }
+                        .focused($seerrRowFocused)
                         .accessibilityIdentifier(TestID.Requests.settingsDisconnect)
                     } else {
                         SettingButton("Connect to Seerr…", notes: [SettingNote(name: "Connect to Seerr", text: SeerrCopy.offer)]) {
+                            Self.refocusSeerrRow = true
                             isConnectingSeerr = true
                         }
+                        .focused($seerrRowFocused)
                         .accessibilityIdentifier(TestID.Requests.settingsConnect)
                     }
                 }
@@ -241,6 +254,16 @@ private struct ServerSettingsPage: View {
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.account.rawValue))
         .fullScreenCover(isPresented: $isConnectingSeerr) { SeerrConnectView() }
+        .onChange(of: isConnectingSeerr) { _, open in
+            // Left without connecting: nothing changed, nothing to put back.
+            if !open, !SeerrClient.shared.isConnected { Self.refocusSeerrRow = false }
+        }
+        .onAppear {
+            guard Self.refocusSeerrRow else { return }
+            Self.refocusSeerrRow = false
+            // After this pass, once the row is in the hierarchy.
+            Task { @MainActor in seerrRowFocused = true }
+        }
         .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
                             isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
@@ -284,17 +307,17 @@ private struct VideoSettingsPage: View {
         @Bindable var prefs = prefs
         SettingsColumns(title: "Video", intro: SettingsView.intro(.video)) {
             SettingGroup(nil, page: .video) {
-                SettingChoice(Copy.defaultQuality, selection: SettingsView.bitrateBinding,
-                              options: Quality.choices.map { ($0.maxBitrate, $0.label) }, isFirst: true)
+                // Auto first, then every rung: the same choice the player's
+                // Quality tab makes, kept on this Apple TV alone.
+                SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
+                              options: [(PlayerModel.QualitySelection.auto, "Auto")]
+                                + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
+                              also: [Copy.defaultQualityAuto], isFirst: true)
                 .accessibilityIdentifier(TestID.Settings.videoQuality)
-                // No "Adapt quality automatically" here: the Apple TV's mpv
-                // player never steps a stream down by itself, so the switch
-                // would do nothing. Quality is changed by hand from the
-                // player's Quality tab instead.
             }
             // The picture controls are mpv's, and the Apple TV is always on
-            // mpv, so every row here is live; the player's Picture tab has
-            // the same over the live picture. No engine row and no Battery
+            // mpv, so every row here is live, and this is the one place
+            // they are set. No engine row and no Battery
             // saver: the box plays through mpv alone, on mains.
             SettingGroup("Picture", page: .video) {
                 SettingChoice(Copy.framing, selection: $prefs.fillScreen,
@@ -323,12 +346,9 @@ private struct VideoSettingsPage: View {
                 }
                 .disabled(!prefs.pictureIsAdjusted)
                 .accessibilityIdentifier(TestID.Settings.videoResetPicture)
-                // No Night mode row: AVPlayer has no night mode, and
-                // MPVKit's FFmpeg has no audio compressor (MPVEngine
-                // `nightModeFilter`), so on a television the setting could
-                // only ever say On and change nothing.
+                // No Night mode: neither AVPlayer nor MPVKit's FFmpeg has
+                // an audio compressor, so the setting was removed.
             }
-            .onChange(of: prefs.nightMode) { _, _ in player.applyNightMode() }
             .onChange(of: prefs.fillScreen) { _, _ in player.applyFraming() }
             .onChange(of: prefs.picture) { _, _ in player.applyPicture() }
             .onChange(of: prefs.pictureZoom) { _, _ in player.applyFraming() }
@@ -467,31 +487,6 @@ private struct SubtitleSettingsPage: View {
     }
 }
 
-private struct MusicSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        SettingsColumns(title: "Music", intro: SettingsView.intro(.music)) {
-            SettingGroup(nil, page: .music) {
-                SettingToggle(Copy.musicAutoplay, isOn: $prefs.musicAutoplay, isFirst: true)
-                    .accessibilityIdentifier(TestID.Settings.musicAutoplay)
-                SettingToggle(Copy.normalizeVolume, isOn: $prefs.normalizeVolume)
-                    .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
-            }
-            SettingGroup("Stations", page: .music) {
-                SettingToggle(Copy.musicRomanize, isOn: $prefs.musicRomanizeNames)
-                    .accessibilityIdentifier(TestID.Settings.musicRomanize)
-                SettingLink(Copy.stationMix, value: prefs.mixPoints.presetName) {
-                    StationMixSettingsPage()
-                }
-                .accessibilityIdentifier(TestID.Settings.musicStationMix)
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.music.rawValue))
-    }
-}
-
 private struct LiveTVSettingsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(Preferences.self) private var prefs
@@ -531,56 +526,6 @@ private struct LiveTVSettingsPage: View {
             }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
-    }
-}
-
-/// The points stations are weighed by. Each dial's list stops at what the
-/// budget has left, so spending on one is taking from another.
-private struct StationMixSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-
-    private static let symbol = "slider.horizontal.3"
-
-    var body: some View {
-        let points = prefs.mixPoints
-        let coverage = TagCoverage.recent
-        var presets = MixPoints.presets.map { ($0.name, $0.name) }
-        if points.presetName == MixPoints.customName { presets.append((MixPoints.customName, MixPoints.customName)) }
-        return SettingsColumns(title: Copy.stationMix.name, intro: SettingDescription(
-            title: Copy.stationMix.name ?? "", symbol: Self.symbol, tint: SettingsPage.music.tint, notes: [Copy.stationMix]
-        )) {
-            SettingGroup(nil, symbol: Self.symbol) {
-                SettingChoice(Copy.mixPreset, selection: preset, options: presets, isFirst: true)
-                    .accessibilityIdentifier(TestID.Settings.stationMixPreset)
-                SettingInfo("Points left", value: "\(points.remaining) of \(MixPoints.budget)",
-                            notes: [SettingNote(text: Copy.mixPointsLeft(points)), Copy.stationMix])
-                .accessibilityIdentifier(TestID.Settings.stationMixPointsLeft)
-            }
-            SettingGroup("Points", symbol: Self.symbol) {
-                ForEach(MixPoints.Dial.allCases) { dial in
-                    SettingChoice(
-                        Copy.mixDial(dial), selection: binding(dial),
-                        options: (0...(points[dial] + points.remaining)).map { ($0, "\($0)") },
-                        also: coverage.note(for: dial).map { [SettingNote(text: $0)] } ?? []
-                    )
-                    .accessibilityIdentifier(TestID.Settings.stationMixDial(dial.rawValue))
-                }
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot("stationMix"))
-    }
-
-    private var preset: Binding<String> {
-        Binding(
-            get: { prefs.mixPoints.presetName },
-            set: { name in
-                if let preset = MixPoints.presets.first(where: { $0.name == name }) { prefs.mixPoints = preset.points }
-            }
-        )
-    }
-
-    private func binding(_ dial: MixPoints.Dial) -> Binding<Int> {
-        Binding(get: { prefs.mixPoints[dial] }, set: { prefs.mixPoints[dial] = $0 })
     }
 }
 
@@ -1045,20 +990,33 @@ private struct SettingLink<Destination: View>: View {
     let destination: () -> Destination
 
     init(_ note: SettingNote, value: String? = nil, page: SettingsPage? = nil, isFirst: Bool = false,
-         @ViewBuilder destination: @escaping () -> Destination) {
+         route: Route? = nil, @ViewBuilder destination: @escaping () -> Destination) {
         self.note = note
         self.value = value
         self.page = page
         self.isFirst = isFirst
+        self.route = route
         self.destination = destination
     }
 
+    /// Set for a page that must outlive its tab's page being rebuilt: the
+    /// stack's path in `AppModel` holds it, not the link. See the Account row.
+    var route: Route?
+
     var body: some View {
-        NavigationLink(destination: destination) {
-            SettingRowLabel(title: note.name ?? "", value: value, chevron: true)
-                .describes(note.name ?? "", [note], isFirst: isFirst, page: page)
+        Group {
+            if let route {
+                NavigationLink(value: route) { label }
+            } else {
+                NavigationLink(destination: destination) { label }
+            }
         }
         .buttonStyle(SettingRowStyle())
+    }
+
+    private var label: some View {
+        SettingRowLabel(title: note.name ?? "", value: value, chevron: true)
+            .describes(note.name ?? "", [note], isFirst: isFirst, page: page)
     }
 }
 

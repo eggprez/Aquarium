@@ -335,6 +335,24 @@ final class PadPlayerTracksTests: PadPlayerTestCase {
         closePanel()
     }
 
+    /// Subtitles came up ten seconds late (2026-11-29): a text subtitle is
+    /// now drawn by the app off the player's clock, each line in its own
+    /// three seconds, and stays so across a quality change.
+    func testSubtitleLinesComeUpOnTimeAndThroughAQualityChange() throws {
+        let film = try fx.item("film.sidecar_subs")
+        launchHome()
+        play(film.id)
+        waitForPlaying(60)
+        _ = openCard(pill: TestID.Player.pillSubtitles, card: TestID.Player.cardSubtitles)
+        app.button(TestID.Player.subtitleOption("4")).padTap()
+        closeCard()
+        assertOnTime(app.drawnSubtitleLines(containing: "Espanol", count: 2, timeout: 60), atLeast: 2, "Spanish")
+        _ = openCard(pill: TestID.Player.pillQuality, card: TestID.Player.cardQuality)
+        app.button(TestID.Player.qualityOption("2500000")).padTap()
+        assertOnTime(app.drawnSubtitleLines(containing: "Espanol", count: 2, timeout: 75), atLeast: 2,
+                     "Spanish after a quality change")
+    }
+
     func testSidecarSubtitleIsOffered() throws {
         let film = try fx.item("film.sidecar_subs")
         launchHome()
@@ -363,7 +381,7 @@ final class PadPlayerTracksTests: PadPlayerTestCase {
         let pill = app.button(TestID.Player.pillQuality)
         XCTAssertTrue(waitUntil(20, "the pill to hold the rung") { !pill.label.contains("Auto") },
                       "\(key): pill reads \(pill.label)")
-        XCTAssertTrue(infoFact("delivery").contains("Transcoding"), "Info: \(infoFact("delivery"))")
+        XCTAssertTrue(infoFact("delivery").localizedCaseInsensitiveContains("transcoding"), "Info: \(infoFact("delivery"))")
         closePanel()
     }
 

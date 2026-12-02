@@ -53,6 +53,13 @@ final class AVEngine: PlaybackEngine {
     /// The tracks the composition in the player was built around, by engine
     /// id; nil when the item is not a composition.
     private var composed: (audio: Int?, subtitle: Int?)?
+    /// Counts the track switches asked for. A reading of the tracks that
+    /// began before the latest switch is not sent on: it can finish after
+    /// the switch and say the old track is still on. Turning subtitles off
+    /// while another read was on its way ticked English in the menu over a
+    /// picture with no subtitle (stress run, 2026-11-29). The switch's own
+    /// reading, made once it has taken, is the one that counts.
+    private var trackSwitches = 0
 
     /// Where the current stream has to be taken to once its asset is ready to
     /// be seeked; nil once that's done, or when it started from the top.
@@ -140,6 +147,13 @@ final class AVEngine: PlaybackEngine {
     /// `EngineLoadRequest.readAhead` for the stream now loaded; zero is
     /// AVFoundation's own choice.
     private var readAhead: Double = 0
+
+    /// The access log's running totals at the last link reading — see
+    /// `takeLinkReading`.
+    private var lastTransfer: (bytes: Int64, seconds: Double)?
+    /// When the access log last showed bytes moving, and its byte total then.
+    private var lastTransferMovedAt = Date.distantPast
+    private var lastSeenBytes: Int64 = -1
 
     func load(_ request: EngineLoadRequest) {
         loadGeneration &+= 1
@@ -240,6 +254,9 @@ final class AVEngine: PlaybackEngine {
         lastReportedPaused = nil
         reportedBuffering = false
         droppedFramesSampledAt = .distantPast
+        lastTransfer = nil
+        lastTransferMovedAt = .distantPast
+        lastSeenBytes = -1
 
         // The seek can't be made yet. An HLS asset has no seekable range until
         // its playlist has been fetched, and a seek issued before then is
@@ -683,6 +700,7 @@ final class AVEngine: PlaybackEngine {
 
     func selectAudio(trackID: Int?) {
         guard let avItem = playerItem, composed == nil, let trackID else { return }
+        trackSwitches += 1
         Task {
             guard let group = try? await avItem.asset.loadMediaSelectionGroup(for: .audible),
                   group.options.indices.contains(trackID), playerItem === avItem else { return }
@@ -693,6 +711,7 @@ final class AVEngine: PlaybackEngine {
 
     func selectSubtitle(trackID: Int?) {
         guard let avItem = playerItem, composed == nil else { return }
+        trackSwitches += 1
         Task {
             guard let group = try? await avItem.asset.loadMediaSelectionGroup(for: .legible),
                   playerItem === avItem else { return }
@@ -714,6 +733,7 @@ final class AVEngine: PlaybackEngine {
     func addExternalSubtitle(url: URL, language: String?, title: String?) {}
 
     private func readTracks(on avItem: AVPlayerItem) async {
+        let switchesAtStart = trackSwitches
         // The original rather than the item's own asset: with an audio offset
         // in force the item is a composition, and a composition lists no
         // selectable tracks at all.
@@ -758,6 +778,8 @@ final class AVEngine: PlaybackEngine {
                 ))
             }
         }
+        // A switch asked for while this was reading makes it out of date.
+        guard trackSwitches == switchesAtStart else { return }
         tracks = Self.numbered(list, by: hints)
         deliver(.tracks(tracks))
     }
@@ -877,8 +899,6 @@ final class AVEngine: PlaybackEngine {
     /// zoom and aspect override are not things an `AVPlayerLayer` does.
     var framing: Framing = .fit
     var picture = PictureAdjustment.neutral
-    var nightMode = false
-    let nightModeUnavailableReason: String? = "Night mode needs the mpv engine; Apple's has no such filter."
     var powerProfile: PowerProfile = .quality
     /// `continuesIfPossible` already drops the picture and keeps the sound
     /// when the app goes behind another; there is nothing to switch here.
@@ -903,6 +923,40 @@ final class AVEngine: PlaybackEngine {
             }
         }
         return facts
+    }
+
+    /// The bytes AVPlayer moved since the last reading over the time it
+    /// spent moving them. `transferDuration` counts only the time a transfer
+    /// was under way, so this is the line's speed while it was in use, even
+    /// with the buffer full and segments fetched in bursts — unlike the
+    /// log's `observedBitrate`, an average over the whole item that is slow
+    /// to notice anything. Small deltas are left to add up: a few hundred
+    /// kilobytes is mostly the connection getting going.
+    func takeLinkReading() -> Double? {
+        guard let event = playerItem?.accessLog()?.events.last,
+              event.numberOfBytesTransferred >= 0, event.transferDuration >= 0 else {
+            lastTransfer = nil
+            return nil
+        }
+        let now = (bytes: event.numberOfBytesTransferred, seconds: event.transferDuration)
+        if now.bytes != lastSeenBytes {
+            lastSeenBytes = now.bytes
+            lastTransferMovedAt = Date()
+        }
+        guard let last = lastTransfer, now.bytes >= last.bytes, now.seconds >= last.seconds else {
+            // The first reading, or a new log event whose totals started over.
+            lastTransfer = now
+            return nil
+        }
+        let bytes = now.bytes - last.bytes
+        let seconds = now.seconds - last.seconds
+        guard bytes >= 256 * 1024, seconds >= 0.2 else { return nil }
+        lastTransfer = now
+        return Double(bytes) * 8 / seconds
+    }
+
+    var isFetching: Bool {
+        Date().timeIntervalSince(lastTransferMovedAt) < 2
     }
 
     // MARK: - Observers

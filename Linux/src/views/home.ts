@@ -131,7 +131,7 @@ function homeHero(item: any, eyebrow: string): HTMLElement | null {
       : 0;
 
   const meta = [
-    item.ProductionYear ? String(item.ProductionYear) : null,
+    api.releaseYear(item) ? String(api.releaseYear(item)) : null,
     item.RunTimeTicks ? api.ticksToText(item.RunTimeTicks) : null,
     item.OfficialRating ?? null,
   ].filter(Boolean);

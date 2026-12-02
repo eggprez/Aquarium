@@ -17,10 +17,8 @@
 	<true/>
 	<!-- No `com.apple.developer.carplay-video` beside it, on purpose: Apple's
 	     CarPlay Developer Guide (2026-10-13) says multiple CarPlay
-	     entitlements may not be combined in one app. An audio app may offer
-	     "a mixture of audio and video playback", so the Video tab
-	     (`FJCarPlayVideo` in Info.plist) rides on the audio entitlement, in
-	     cars that show video and on Apple HomeView. -->
+	     entitlements may not be combined in one app. CarPlay is audio only;
+	     the Video tab was taken out 2026-11-30. -->
 	<!-- The folder the Now Playing widget reads — see Shared/WidgetTypes.swift
 	     and LiveActivities/LiveActivities.entitlements. The same group the
 	     watch app and the Apple TV already use. -->

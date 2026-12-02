@@ -7,7 +7,7 @@
  * playing and the schedule lineup.ts already holds.
  */
 import * as api from "./api";
-import { art, el, icon } from "./ui";
+import { art, el } from "./ui";
 import { getNowPlaying } from "./playback";
 import {
   cachedLineup,

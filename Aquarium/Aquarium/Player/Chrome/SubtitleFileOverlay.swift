@@ -1,15 +1,15 @@
-//  A download's subtitle file, drawn over the picture by the app.
+//  A subtitle file, drawn over the picture by the app.
 //
-//  Everywhere else subtitles are the engine's: tracks of the stream on
-//  AVPlayer, anything at all on mpv. This is for the one case neither covers,
-//  a subtitle file beside a download playing on AVPlayer — see
+//  mpv draws its own subtitles, and so does AVPlayer for a track inside a
+//  file it plays as it is. This is for what AVPlayer cannot take in, a
+//  subtitle that is a file: a text subtitle of the server's — see
+//  `PlayerModel+DrawnSubtitles` — or the one beside a download — see
 //  `PlayerModel.loadSidecar`. It follows the same two settings the engines
 //  do, size and background, and lifts clear of the transport bar with them.
 //
 //  It is the app's drawing and not the player's, so it does not follow the
 //  picture into Picture in Picture or onto an AirPlay screen.
 
-#if !os(tvOS)
 import SwiftUI
 
 struct SubtitleFileOverlay: View {
@@ -17,16 +17,30 @@ struct SubtitleFileOverlay: View {
     private var prefs: Preferences { .shared }
 
     var body: some View {
-        if player.overlaidSidecar != nil {
+        if player.drawsSubtitlesItself {
             GeometryReader { geo in
                 // Ten times a second: a line arrives within a frame or two of
                 // its time, and nothing is drawn afresh unless the words change.
                 TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                    lines(player.overlaidSubtitleText(), in: geo.size)
+                    let text = player.appDrawnSubtitleText()
+                    lines(text, in: geo.size)
+                        .accessibilityHidden(true)
+                        #if DEBUG
+                        // For the UI tests: the line on screen and the
+                        // player's clock at that moment, read together.
+                        .background {
+                            if TestRuntime.isUITest {
+                                Color.clear
+                                    .accessibilityElement()
+                                    .accessibilityIdentifier(TestID.Player.subtitleLine)
+                                    .accessibilityLabel(text ?? "")
+                                    .accessibilityValue(String(format: "%.2f", player.subtitleClock))
+                            }
+                        }
+                        #endif
                 }
             }
             .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
     }
 
@@ -88,4 +102,3 @@ struct SubtitleFileOverlay: View {
         }
     }
 }
-#endif

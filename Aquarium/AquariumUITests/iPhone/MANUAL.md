@@ -14,19 +14,21 @@ accessibility identifiers and have no simulator driver in XCUITest.
 2. Open Aquarium: the Music and Audiobooks tabs appear, and CarPlay is not
    blank. The build holds the `carplay-audio` entitlement only — Apple's
    guide forbids combining it with `carplay-video`, and a build signed with
-   both (1.6 build 6) did not appear on HomeView. The Video tab
-   (`FJCarPlayVideo`) rides on the audio entitlement.
+   both (1.6 build 6) did not appear on HomeView.
    The tabs are on screen at once, with no spinner first: the root template
    is set inside the connect call (`CarPlaySceneDelegate`, 2026-11-20).
-   - Car without video (most cars): no Video tab; music is as before.
-   - Apple HomeView, or a car that shows video when parked: a Video tab
-     with Continue Watching, Next Up, Libraries and On This iPhone; a row
-     plays on the screen, and a library opens its films and shows.
+   - No Video tab anywhere — not in a car that shows video when parked,
+     and not on Apple HomeView (taken out 2026-11-30).
 3. Play an album, a station and an audiobook; Now Playing shows the title,
    art and a running clock; the clock stops while buffering
    [R-f72bd13c: `nowPlayingRate` 0 while buffering].
 4. Next on the last song of an album stops or moves to the mix, never
    repeats the last song [R-f72bd13a].
+5. On Now Playing for a song, press Instant Mix (the wand): when the mix is
+   ready its queue opens by itself, titled for the mix, with the songs to
+   come; picking one plays it and returns to Now Playing. Offline, the
+   queue opens with the "Offline" alert over it. A song with no mix gets
+   the "Couldn't build a mix" alert and no list (2026-11-30).
 
 ## The real iPhone Duo
 
@@ -58,6 +60,12 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   the last touch) on the front screen in landscape; the card opens
   [memory `player-fade-dead-buttons`, 58f77cf: confirmed on the simulator
   only].
+- **Controls fading in**: on the inner screen held sideways, let the controls
+  hide, then tap the picture. AirPlay, Picture in Picture and "…" fade in
+  where they stay; they do not start further right and jump left as the
+  clock column comes back. Try the front screen in landscape and the inner
+  screen upright too (not measured there). The rule is unit-tested
+  (`PhonePlayerHeldFrameTests`); the hinge cannot be opened by a UI test.
 
 ## AirPlay
 
@@ -68,6 +76,17 @@ The route picker is system UI with no identifiers (TESTING.md known gaps).
 2. Same for a song from Now Playing.
 3. Picture in Picture and SharePlay both need AVFoundation: an mpv title
    switches engine first (`EnginePolicyTests.testPictureInPictureAirPlayAndSharePlayNeedApple`).
+4. Picture, not sound alone, with an audio offset saved (added 2026-11-27,
+   not yet tried on a television): set "…" › Sync to 150 ms on a film that
+   plays directly, tap AirPlay, choose an Apple TV: the picture goes to the
+   television. Stop AirPlay: the film carries on on the phone with the
+   offset back (Info shows it). The same with AirPlay chosen from Control
+   Center, and with a film started while AirPlay is already on
+   (`PhonePlayerAirPlayTests`).
+5. Picture after music: play a song, stop it, play a film, AirPlay to an
+   Apple TV: the picture goes, not the sound alone.
+6. A speaker (HomePod) chosen from the player's AirPlay button plays the
+   film's sound while the picture stays on the phone.
 
 ## Picture in Picture
 
@@ -130,6 +149,37 @@ iOS cancels every background download when the app is swiped away; a
   the rule; the trigger is hardware only).
 - Low Power Mode on: an original over the cap is stepped to it
   (`AdaptiveQualityTests.testLowPowerStepsAnOriginalOverTheCapStraightToIt`).
+
+## Auto quality on a changing line (1.7)
+
+The policy is unit-tested (`AdaptiveQualityTests`, `ThroughputEstimatorTests`,
+`SpeedCheckTests`); what the engines actually report, and the switch itself,
+need a real stream. Use an iPad simulator or a Duo (watch-paired iPhone
+simulators kill the app when it is suspended), the QA server through the 8098
+throttle proxy, never under 2.6 Mbps.
+
+1. Early step down: Auto, an original 1080p title unthrottled, then throttle
+   to about 4 Mbps. Within about 20 seconds, before any spinner, the notice
+   reads "Connection slowed" and the picture carries on through the switch.
+2. Checked climb, setting on (Settings → Video → Check the connection
+   first): lift the throttle after the step down. About a minute and a half
+   later the stream climbs, several rungs at once if the line allows; the
+   log (`player` category) says "speed check mid-stream".
+3. Setting off: the same climb waits about five minutes and goes one rung.
+4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
+   to mobile data. With the setting on, a line that can't carry the stream
+   steps down at once with "Network changed".
+5. Unsteady lines, scripted (done on simulators 2026-12-01; repeat on
+   hardware when the policy changes): a private copy of `rproxy.py` on its
+   own port (with its token bucket floored at 32 KB, so it can't hang at low
+   rates), the app launched in test mode signed in through it
+   (`AQUARIUM_TEST_SERVER`/`_USER`/`_PASSWORD`, plus `-speed_check YES
+   -AquariumSpeedCheckAway YES -debug_url aquarium://play/<id>` and
+   `notifyutil -p aquarium.debug.openurl`), and the proxy's `rate.txt`
+   stepped every 15–60 s. Wobbling 10 ±25% and 14 ±25%: Auto stays at 720p
+   with no switches. Lurching 3–40 Mbps: no mid-play stall; a climb that
+   lands as the line falls logs "climb not lined up in time" and stays put.
+   The player logs "stall at"/"stall over" for counting stalls.
 
 ## Lock screen, Live Activities, widgets
 
@@ -267,36 +317,168 @@ eye can say the bubble sits right.
 
 ## The floating top bar (added 2026-11-20)
 
-`PhoneHeroBar` on Home and title pages. The UI tests check where the bar and
-the artwork sit and that the title arrives on scroll, and a unit test checks
-the blur filter is found; only an eye can judge the blur itself.
+`PhoneHeroBar` on Home and title pages (changed 2026-11-22: bare at the top
+of the page, glass discs once it moves, no blur). The UI tests check where
+the bar and the artwork sit and that it stays put and answers; a unit test
+checks when the wordmark fades and the discs arrive. Only an eye can judge
+how it looks.
 
 1. Home with a bright hero (a yellow or white poster), not scrolled: the
-   clock and battery are readable, the blur behind them takes the poster's
-   colours (no grey or white band), and the picture is sharp from the bottom
-   of the status bar down — a face under the wordmark is not blurred.
-2. Drag Home up slowly (changed 2026-11-21): the blur grows down under the
-   finger and covers the whole bar within about 32 points, well before the
-   hero has gone; let go and drag back, and it shrinks the same way. It is
-   one blur growing — no flash, no moment with no blur, no second band
-   fading in — and at every point its foot melts into the picture: no
-   line across the artwork where the blur stops (pick a detailed hero). Flick the page and tap the status bar to return: the same.
-   Further on, once posters pass under the bar, the wordmark and buttons
-   turn from white to the page's colour, and no line of text shows through
-   behind them at any point.
-3. A title page: the same over its artwork with only Back in the bar;
-   scrolled, the title appears beside Back on the blur.
-4. Both again in dark mode, and on a real iPhone (the blur is a system
-   filter; a simulator draws it, but check the real thing for banding).
+   picture is sharp to the top of the screen, with no blurred strip and no
+   band. The logo, wordmark, Search and Refresh are white with a soft shadow
+   and read on the poster; so do the clock and battery.
+2. Drag Home up slowly: the wordmark fades out under the finger and is gone
+   within about 96 points; early in that, Search and Refresh fade onto discs
+   of glass like the tab bar's. Drag back to the top: the discs go and the
+   wordmark returns. No blur comes in at any point, and rows pass under the
+   discs sharp. The clock sits on whatever is under it: judge whether that
+   is acceptable over posters.
+3. A title page: bare Back over the artwork; scrolled, Back is on a glass
+   disc and no title comes into the bar.
+4. Both again in dark mode, and on a real iPhone. In Settings › Appearance ›
+   Liquid Glass, Clear and Tinted: the discs follow the setting.
 5. The iPhone Duo (added 2026-11-21): the same bar floats on both screens.
    Closed, the wordmark and buttons sit below the 24-point dead strip with
    the hero behind them; open, they clear the status pill's column; open and
-   held upright, they sit on the status strip's line beside the pill.
-   In every pose the top of the hero is blurred before the page scrolls
-   (2026-11-21: closed, and open held sideways, there was no blur at all
-   until it did). Closed, the blur covers the dead strip and eases out
-   behind the wordmark; a face at the wordmark's height is still sharp.
-6. Search and Live TV (2026-11-21): the bar is the blur, not a band. On
+   held upright, they sit on the status strip's line beside the pill. The
+   discs arrive on scroll in every pose.
+6. Search and Live TV (2026-11-21; unchanged on 2026-11-22, these two still
+   have it): the bar is the blur, not a band. On
    Search, results scrolled under the bar show through it smeared, with no
    hairline; on Live TV the header has only the page under it.
 
+## Shell items with no automated driver (added 2026-11-22)
+
+The logic under each is unit-tested (`PhoneQuickActionsTests`,
+`PhoneAppIconChoiceTests`); the system's half is not reachable from XCUITest.
+
+1. Home Screen quick actions: with something part-way, press and hold the
+   app's icon. Expect the first entry to name it (an episode by its show,
+   with "Season 2: Episode 3 · Title" under it; a film by its title with
+   "Continue watching"), then Search. Choose the first: its title page opens
+   (not the player). Choose Search: Search opens. Signed out, the menu is
+   empty.
+2. Settings › Appearance › App Icon: pick another icon. iOS shows its own
+   "You have changed the icon" alert and the Home Screen icon changes; the
+   tile gets the tick and the Appearance row names it. Pick Aquarium again.
+3. Handoff: play a film on the phone, then on an iPad or Mac signed in to
+   the same iCloud account pick Aquarium from the dock or app switcher. The
+   same film opens there at about the same point.
+4. Spotlight: search the Home Screen for a film in the library and tap the
+   Aquarium result: its title page opens.
+
+## Delete from Server (added 2026-11-26)
+
+The test accounts may not delete, and no test Seerr has a Radarr or Sonarr, so
+the automated checks stop at "not offered". These need an account that may
+delete on Jellyfin, a real Seerr with Radarr and Sonarr, and titles you are
+willing to lose.
+
+- [ ] Press and hold a film Radarr looks after → Delete from Server… is last in the
+      menu, in red. The question names the film and offers "Delete from
+      Jellyfin", "Delete from Seerr" and "Delete from Both". Cancel changes nothing.
+- [ ] "Delete from Seerr": the film leaves Radarr with its file,
+      its request is gone from Seerr, and the film can be requested again.
+- [ ] "Delete from Jellyfin" on another film: the file is gone from the
+      server's disk and the film leaves the grid at once.
+- [ ] "Delete from Both" on a third film: it leaves the grid at once, Radarr
+      and Seerr\'s requests no longer have it, and it is not fetched again.
+- [ ] A show offers Sonarr; a season and an episode offer Jellyfin only.
+- [ ] The title's own page has Delete from Server… too (the "…" menu on a phone,
+      a button in the action row elsewhere), and it asks the same question.
+- [ ] A film added to Radarr by hand, which Seerr only knows from the Jellyfin
+      library, still offers Seerr and Both.
+- [ ] With Seerr disconnected, or on an account without Manage Requests, or
+      for a title Seerr never sent to Radarr/Sonarr, only Jellyfin is offered.
+- [ ] On an account that may not delete on Jellyfin and has no Seerr rights,
+      the menu has no Delete from Server at all.
+- [ ] A copy downloaded to the device still plays after either way.
+
+## Coming back from a long pause (2026-11-28)
+
+Simulators share the Mac's clocks and can't sleep on their own; the rule is
+`PauseRulesTests`, and `notifyutil -p aquarium.debug.slept` (iPhone/iPad
+debug builds) pretends a two-minute sleep. On hardware:
+
+- [ ] Pause a transcoded film (a fixed rung below Original) for three
+      minutes with the screen on: play carries on at once, without a
+      reopen. The server's dashboard keeps the encode the whole time.
+- [ ] Pause it, lock the device for two minutes, unlock and play: it
+      reopens at the paused position within a few seconds (no error card,
+      no jump to the start, no next episode).
+- [ ] Pause, turn Wi-Fi off for a minute, turn it back on, play: the
+      paused picture stays (no "Can't reach"), and play reopens there.
+- [ ] A pause of over ten minutes on a direct-play film reopens on play.
+
+## QA fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `QAPortFixesTests`.
+
+- [ ] A stream the line can't carry (8098 throttle, a fixed high rung): after
+      one wait of 8 s, or three in a minute, a notice says the connection
+      can't carry it and how to pick a smaller stream; it goes about 20 s
+      after playback runs clean.
+- [ ] Try again on the error card plays, it doesn't come back paused.
+- [ ] mpv (Apple TV): drop the server mid-film until the buffer runs out;
+      the film reopens at the same place or shows the error card, and is not
+      marked watched or followed by the next episode.
+- [ ] A failed open of the next episode shows no length from the last one,
+      and Try again starts it at its own resume point.
+- [ ] Phone/iPad: tap the picture to bring the controls up, then at once tap
+      where a control is: the control acts, the picture doesn't skip.
+
+## Player and sign-in fixes ported 2026-11-28
+
+From the 2026-11-03 seven-device pass; the logic is in `PlayerSignInPortTests`.
+
+- [ ] A streamed film with chapters shows ticks on the bar and a Chapters
+      list in the More card; picking one goes there.
+- [ ] Subtitle rows read "English · Hearing Impaired", with no codec or
+      "External", and "reopens the stream" appears once under the rows, only
+      when a pick really needs a new stream. A download shows no such note.
+- [ ] The quality card and Info agree on how the stream arrives (Direct,
+      "Original, rewrapped", "Original, transcoding", "720p, transcoding").
+- [ ] A 720p episode's quality card and Download menu offer no 1080p, 1440p
+      or 4K row.
+- [ ] Small phone (SE): the field the server's answer focuses scrolls clear
+      of the keyboard, and scrolled, the page doesn't run behind the clock.
+- [ ] "Use a different server" forgets the name picked on the last one; an
+      answer to an address since edited doesn't move focus mid-word.
+- [ ] Revoke the session on the server: the app comes back to that account's
+      sign-in form with "…'s sign-in at … has ended", the keyboard not up.
+- [ ] Settings → Account → Sign out: on iPad the question points at the button.
+
+## Subtitles drawn by the app (2026-11-29)
+
+Text subtitles over Apple's player are the app's own drawing now
+(`PlayerModel+DrawnSubtitles`); the simulator tests cover timing and changes
+made together. Not automatable:
+
+- [ ] On a real device, an HEVC title with an embedded text subtitle: lines
+      come up as they are spoken (they were 10 s late), and picking another
+      language changes them at once with no reload of the picture.
+- [ ] AirPlay to a television with a subtitle on: the picture reloads once
+      and the subtitle is on the television.
+- [ ] Picture in Picture with a subtitle on: the small window has no
+      subtitle (known gap); it is back when the window closes.
+- [ ] A title whose only subtitle is ASS or a picture subtitle (PGS) still
+      shows it as before.
+
+## Home's hero after switching away (2026-11-30)
+
+Going to the background lays the app out on its side for the app switcher,
+and a hero asked for its backdrop wider and dropped the one on screen: the
+app came back to blurs. `ImageLoaderTests` covers the rule
+(`RemoteImage.step`); the trip itself is not automatable, because a phone
+simulator paired with a watch kills the app the moment it is suspended
+(WatchConnectivity and the simulator's file coordination), so it comes back
+as a new launch.
+
+- [ ] On a real iPhone, Home open on a hero with a picture: go to another
+      app for a few seconds and come back, several times, by the home
+      gesture and by the app switcher. The hero is sharp the instant the app
+      is back, never a blur resolving. The app's card in the switcher is
+      sharp too.
+- [ ] The same on an iPad and on a Duo in each pose.
+- [ ] Turn the phone on its side on Home: the picture stays while a sharper
+      one arrives, with no blur in between.

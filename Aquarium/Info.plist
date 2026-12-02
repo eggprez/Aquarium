@@ -14,8 +14,6 @@
 			</array>
 		</dict>
 	</array>
-	<key>FJCarPlayVideo</key>
-	<true/>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>youtube</string>

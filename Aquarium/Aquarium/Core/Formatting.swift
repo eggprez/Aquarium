@@ -93,24 +93,13 @@ enum Format {
     /// one.
     static func itemSubtitle(_ item: BaseItem) -> String {
         var parts: [String] = []
-        if let year = item.ProductionYear {
+        if let year = item.releaseYear {
             parts.append(String(year))
         }
         let runtime = ticks(item.RunTimeTicks)
         if !runtime.isEmpty { parts.append(runtime) }
         if let rating = item.OfficialRating, !rating.isEmpty { parts.append(rating) }
         return parts.joined(separator: " · ")
-    }
-
-    /// A display name for a track, preferring what the server already composed.
-    static func trackLabel(_ stream: MediaStream) -> String {
-        if let t = stream.DisplayTitle, !t.isEmpty { return t }
-        var parts: [String] = []
-        if let l = stream.Language, !l.isEmpty { parts.append(l.uppercased()) }
-        if let c = stream.Codec, !c.isEmpty { parts.append(c.uppercased()) }
-        if let ch = channelLabel(stream) { parts.append(ch) }
-        if stream.IsForced == true { parts.append("Forced") }
-        return parts.isEmpty ? "Track \(stream.Index ?? 0)" : parts.joined(separator: " · ")
     }
 
     /// Jellyfin's programme dates, which arrive as .NET's own flavour of

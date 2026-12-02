@@ -55,8 +55,6 @@ final class PlayerChromeState {
     var ripple: SkipRipple?
     /// A finger is holding the picture for 2×.
     var holdingDoubleSpeed = false
-    /// An edge drag in progress, and the level it has reached.
-    var edgeLevel: EdgeLevel?
     /// The right-hand time under the timeline: the whole length rather than
     /// what is left. Starts from Settings and flips on a tap.
     var showsTotalTime: Bool
@@ -64,7 +62,6 @@ final class PlayerChromeState {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     @ObservationIgnored private var skipTask: Task<Void, Never>?
     @ObservationIgnored private var rippleTask: Task<Void, Never>?
-    @ObservationIgnored private var edgeTask: Task<Void, Never>?
     /// The speed to go back to when the hold ends.
     @ObservationIgnored var speedBeforeHold: Double = 1
 
@@ -77,13 +74,6 @@ final class PlayerChromeState {
     struct SkipRipple: Identifiable, Equatable {
         let id = UUID()
         var forward: Bool
-    }
-
-    struct EdgeLevel: Equatable {
-        enum Kind { case brightness, volume }
-        var kind: Kind
-        /// 0...1
-        var level: Double
     }
 
     init(showsTotalTime: Bool) {
@@ -174,23 +164,6 @@ final class PlayerChromeState {
         }
     }
 
-    // MARK: Edge drags
-
-    func showEdgeLevel(_ level: EdgeLevel) {
-        edgeLevel = level
-        edgeTask?.cancel()
-        edgeTask = nil
-    }
-
-    func fadeEdgeLevel() {
-        edgeTask?.cancel()
-        edgeTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            self?.edgeLevel = nil
-        }
-    }
-
     /// Everything that belongs to one stream.
     func resetForNewStream() {
         scrub = nil
@@ -198,7 +171,6 @@ final class PlayerChromeState {
         skipTotal = 0
         ripple = nil
         holdingDoubleSpeed = false
-        edgeLevel = nil
         panel = nil
         menu = nil
     }
@@ -408,19 +380,11 @@ struct PlayerChrome: View {
                     .allowsHitTesting(false)
             }
 
-            if let level = chrome.edgeLevel {
-                EdgeLevelIndicator(level: level)
-                    .frame(maxWidth: .infinity, alignment: level.kind == .brightness ? .leading : .trailing)
-                    .padding(.horizontal, 28)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
         }
         .playerChromeScheme()
         .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.25), value: showsControls)
         .animation(chrome.skipTotal == 0 ? .easeOut(duration: 0.15) : nil, value: chrome.skipTotal)
         .animation(.easeOut(duration: 0.2), value: chrome.holdingDoubleSpeed)
-        .animation(.easeOut(duration: 0.2), value: chrome.edgeLevel)
         .background(GeometryReader { geo in
             Color.clear
                 .onChange(of: geo.size, initial: true) { _, now in size = now }
@@ -577,6 +541,11 @@ struct PlayerChrome: View {
                     .playerGlass(cornerRadius: 30)
                     .allowsHitTesting(false)
             }
+        }
+
+        if player.streamIsStarved, player.errorMessage == nil, player.currentBitrate != Quality.choices.last?.maxBitrate {
+            PlayerSlowStreamNotice()
+                .zIndex(1)
         }
 
         if let error = player.errorMessage {

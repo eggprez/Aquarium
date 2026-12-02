@@ -415,7 +415,7 @@ struct PlayerTransport: View {
             }
             return player.subtitle
         }
-        return player.item?.ProductionYear.map(String.init)
+        return player.item?.releaseYear.map(String.init)
     }
 
     private var mainTitle: String {
@@ -813,6 +813,10 @@ struct PlayerAirPlayButton: NSViewRepresentable {
 
 final class PlayerAirPlayDelegate: NSObject, AVRoutePickerViewDelegate {
     nonisolated func routePickerViewWillBeginPresentingRoutes(_ routePickerView: AVRoutePickerView) {
-        Task { @MainActor in PlayerModel.shared.handOverForAirPlay() }
+        Task { @MainActor in PlayerModel.shared.airPlayPicker(open: true) }
+    }
+
+    nonisolated func routePickerViewDidEndPresentingRoutes(_ routePickerView: AVRoutePickerView) {
+        Task { @MainActor in PlayerModel.shared.airPlayPicker(open: false) }
     }
 }

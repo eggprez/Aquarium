@@ -250,16 +250,3 @@ export function foreverAnimated(root: ParentNode): Element[] {
   }
   return hits;
 }
-
-/** The only animated classes these views may put up while they wait: the
- *  spinner and the skeleton sweep, each of which the stylesheet runs a fixed
- *  number of times. */
-export function finiteIterations(selector: ".spinner" | ".sk-box"): number | null {
-  const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const re = new RegExp(`(^|\\})\\s*${selector.replace(".", "\\.")}[^{]*\\{([^}]*)\\}`, "m");
-  const m = re.exec(css);
-  const anim = m ? /animation\s*:([^;]+);/.exec(m[2]!)?.[1] : undefined;
-  if (!anim) return null;
-  const n = /\s(\d+)\s*$/.exec(anim.trim());
-  return n ? Number(n[1]) : null;
-}

@@ -100,6 +100,19 @@ struct MediaStream: Codable, Hashable, Sendable {
     /// shows — "English - Dolby Digital - 5.1 - Default" — and is far more use
     /// than anything reassembled from the parts. The rest is for the servers
     /// and the files that leave it empty.
+    /// A subtitle's name without the parts that mean nothing to someone
+    /// choosing one: the server's "English - Hearing Impaired - SUBRIP - External"
+    /// is "English · Hearing Impaired".
+    static func subtitleName(_ title: String) -> String {
+        let noise: Set<String> = [
+            "external", "default", "subrip", "srt", "ass", "ssa", "webvtt", "vtt", "mov_text", "pgs", "pgssub",
+            "dvdsub", "dvbsub", "ttml", "smi",
+        ]
+        let parts = title.components(separatedBy: " - ").map { $0.trimmingCharacters(in: .whitespaces) }
+        let kept = parts.filter { !noise.contains($0.lowercased()) }
+        return kept.isEmpty ? title : kept.joined(separator: " · ")
+    }
+
     var menuLabel: String {
         if let title = DisplayTitle, !title.isEmpty { return title }
         var parts: [String] = []
@@ -201,6 +214,7 @@ struct BaseItem: Codable, Hashable, Sendable, Identifiable {
         case ArtistItems, Artists, MediaType, HasLyrics, NormalizationGain
         case GenreItems, Chapters, PlaylistItemId, Trickplay
         case RemoteTrailers, LocalTrailerCount, ProductionLocations, ProviderIds
+        case CanDelete
         case type = "Type"
     }
     var Id: String = ""
@@ -299,6 +313,10 @@ struct BaseItem: Codable, Hashable, Sendable, Identifiable {
     var ProviderIds: [String: String]?
     var tmdbId: Int? { ProviderIds?.first { $0.key.lowercased() == "tmdb" }.flatMap { Int($0.value) } }
     var LocalTrailerCount: Int?
+    /// Whether the server lets this account delete the item's files: its
+    /// answer for this item, which follows the account's rights library by
+    /// library. Asked for by name (`Fields=CanDelete`). See `ServerDeleting`.
+    var CanDelete: Bool?
     /// On a person, where they were born — the one thing Jellyfin files here
     /// for them. Detail endpoint only.
     var ProductionLocations: [String]?
@@ -319,6 +337,19 @@ struct BaseItem: Codable, Hashable, Sendable, Identifiable {
     var ExternalEnd: Date?
 
     var id: String { Id }
+
+    /// The year this came out, for every kind of item: the production year,
+    /// or — where the server has none, as it often doesn't for an episode, a
+    /// season or a song — the year of its premiere date. Read straight off
+    /// the date's text rather than through a calendar: a first-of-January
+    /// premiere stored at midnight UTC would otherwise show the year before
+    /// anywhere west of Greenwich.
+    var releaseYear: Int? {
+        if let year = ProductionYear, year > 0 { return year }
+        guard let date = PremiereDate, date.count >= 4,
+              let year = Int(date.prefix(4)), year > 0 else { return nil }
+        return year
+    }
 
     /// When this item is a guide programme, the parsed edges of its airtime.
     var programStart: Date? { ExternalStart ?? Format.parseDate(StartDate) }

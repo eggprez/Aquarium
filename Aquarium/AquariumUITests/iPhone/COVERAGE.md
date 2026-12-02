@@ -19,13 +19,15 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/trackLabel/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
+| `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
-| CarPlay: only the audio entitlement is held (never combined with video); the bundle carries `FJCarPlayVideo`; none on the Mac | PhoneCarPlayConfigTests | unit | pass |
+| CarPlay: only the audio entitlement is held (never combined with video); no `FJCarPlayVideo` switch, so no Video tab; none on the Mac | PhoneCarPlayConfigTests | unit | pass |
 | App Store export is signed by hand, with a named profile for the app, Live Activities, watch app and watch widgets | PhoneCarPlayConfigTests.testAppStoreExportNamesAProfileForEveryBundle | unit | pass |
-| CarPlay Video tab on HomeView or a video car; the app appears on HomeView at all | — | manual | MANUAL.md (CarPlay, step 2) |
-| Floating bar's blur uses the untinted variable-blur filter (not the fallback); the bar floats on every phone, foldable included; its colour thresholds; the blur's mask leaves the bar's row clear over artwork; a blur with nothing above its clear part hides; the blur over artwork is never shorter than its least, so a foldable's front screen and an iPhone SE have one before the page scrolls; the blur is the thin one only at the top of the page and grows to the whole bar over the first 32 points of scrolling (one blur, its reach and strength blended); the bar's layout height follows the fold | PhoneHeroBarUnitTests | unit | pass |
+| CarPlay Instant Mix: a mix that was made opens its queue (with the Offline alert over it when from downloads); a failed one alerts and opens nothing | PhoneCarPlayConfigTests | unit | pass |
+| CarPlay Instant Mix: the queue really opens on the car's screen once the mix is ready | — | manual | MANUAL.md (CarPlay, step 5) |
+| CarPlay shows no Video tab on HomeView or a video car; the app appears on HomeView at all | — | manual | MANUAL.md (CarPlay, step 2) |
+| The floating bar's wordmark fades and its buttons take glass discs as the page leaves its top (2026-11-22; no blur under it); the bar floats on every phone, foldable included; for the blur still under Search's and Live TV's bar: it uses the untinted variable-blur filter (not the fallback); the blur's mask leaves the bar's row clear over artwork; a blur with nothing above its clear part hides; the blur over artwork is never shorter than its least, so a foldable's front screen and an iPhone SE have one before the page scrolls; the blur is the thin one only at the top of the page and grows to the whole bar over the first 96 points of scrolling, eased, and never faster than half a second on a flick (one blur, its reach and strength blended); the system's glass lies over the blur and fades with it, so the bar follows the Liquid Glass setting (what it looks like at each setting: MANUAL); the bar's layout height follows the fold | PhoneHeroBarUnitTests | unit | pass |
 | `PlayerTime.format/spoken` | PhoneFormattingTests.testPlayerTime | unit | pass |
 | `Quality.choices/label/shortLabel/snapped/rungIndex/cap/smallerStream/untouchedRung` | PhoneFormattingTests (quality group) | unit | pass |
 | `DownloadQualities.named/menuLabel`, catalogue keys | PhoneFormattingTests | unit | pass |
@@ -53,6 +55,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `AppModel.push/pop`, `AppSection.id` | PhoneNavigationTests | unit | pass |
 | `PlayerModel.secondsRemaining/upNextIsDue` | PhonePlayerArithmeticTests | unit | pass |
 | `CloudSync.syncedKeys`, `Preferences.keysNotOfferedHere`, picture clamps, `SavedSession` | PhoneSettingsRulesTests | unit | pass |
+| Mix source and Romanize names travel through iCloud; power-aware quality stays on the device | PhoneSettingsRulesTests.testStationSettingsTravelThroughICloud, testDeviceSettingsStayOnTheDevice | unit | new, not yet run |
 | `M3UParser.parse` | PhoneM3UTests | unit | pass |
 | `IPTVModels.parseEpisodeNumber` | XMLTVEpisodeNumberTests (shared) | unit | pass |
 | `GuideSchedule.resolved` | GuideScheduleTests (shared) | unit | pass |
@@ -61,8 +64,23 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `HomeRows.*` (next up target, last watched, first episode, new starts first, expired, played date) | NextUpTargetTests, NextUpRemovalTests (shared) | unit | pass |
 | `DevicePose.resolve`, `usesFrontDisplay` | DevicePoseTests (shared) | unit | pass |
 | `EnginePolicy.choose` | EnginePolicyTests (shared) | unit | pass |
-| `AdaptiveQuality` | AdaptiveQualityTests (shared) | unit | pass |
-| `SpeedCheck` | SpeedCheckTests (shared) | unit | pass |
+| `AdaptiveQuality` (incl. a skip's refill not read as a slow line, 2026-11-30; early step down incl. a cliff and a read-ahead stuck low, checked climb and its waits, a failed climb held off for minutes not for good, network change, 1.7) | AdaptiveQualityTests (shared) | unit | pass 2026-12-01 |
+| `SpeedCheck` (incl. the slice median of the test download, 1.7) | SpeedCheckTests (shared) | unit | pass 2026-12-01 |
+| `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings | ThroughputEstimatorTests (shared) | unit | pass 2026-12-01 |
+| Auto on unsteady lines, simulated half an hour each on both engines' read-aheads: wobbling around 10 and 14 Mbps (no flapping), lurching 2–40 Mbps and drifting (no stalls), short holes ridden out, a 1080p·10 stream held or stepped down once | AutoQualityScenarioTests (shared, `AutoQualitySimulation`) | unit | pass 2026-12-01 |
+| Mid-stream checks follow "Check the connection first" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
+| Engines' line readings, the hand-over on an early step down, Wi-Fi → mobile data | `MANUAL.md`, "Auto quality on a changing line" | manual | manual |
+| A climb whose hand-over gives up stays on the stream playing and is held off | `AdaptiveQualityTests.testAClimbThatCouldNotBeLinedUpIsHeldOffToo` (policy); the player's back-out by scripted run | unit + scripted | pass 2026-12-01 (iPhone 18 Pro Max sim, 3–40 Mbps lurch: "climb not lined up in time; staying at 720p", no stall) |
+| Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
+| Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
+| Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A subtitle the server burnt in unasked (its default or remembered pick on a transcode) is ticked, and Off reopens without it | PlaybackSourceSubtitleTests (shared) | unit | pass 2026-11-29 |
+| Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |
+| Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | `StreamPlan` / direct play decisions | StreamPlanTests (shared) | unit | pass |
 | `StreamSeams`, `DownloadRepair` | StreamSeamsTests (shared) | unit | pass |
 | `SubtitleCues.parse/text` | SubtitleCuesTests (shared) | unit | pass |
@@ -70,6 +88,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `ServerDiscovery.accepts` | ServerDiscoveryTests (shared) | unit | pass |
 | `MusicPlayer`: queue, shuffle, repeat, Play Next/Later, end of queue, sleep timer, books (chapters, resume, speed), reports to the server | MusicPlayerQueueTests, MusicPlayerBookTests, MusicPlayerPlaybackTests (shared) | unit | pass (2026-11-14) |
 | `StationEngine`, `Stations`: genre keys, mix points, ranker, deal, leanings, what the server is asked per seed, fallbacks | StationEngineTests, StationSessionTests, StationBuilderTests, MusicMixesTests (shared) | unit | pass |
+| Stations: an album with no server mix is mixed from its first song; a station from downloads leaves out another account's songs | StationBuilderTests (shared) | unit | pass 2026-11-28 |
 | Rediscover from downloads leaves out songs heard lately | MusicOfflineLibraryTests.testRediscoverHereIsStarredAndMostPlayedSongsNotHeardLately | unit | pass (fixed 2026-11-14: downloaded songs carry their last-played date) |
 | `PlaylistStore`, smart playlist rules and store | PlaylistStoreTests, MusicSmartPlaylistTests (shared) | unit | pass |
 | `OfflineMusic`, `OfflineMusicIndex` | MusicOfflineLibraryTests, MusicOfflineIndexTests (shared) | unit | pass |
@@ -83,14 +102,25 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `DownloadManager` on real background sessions (`start`, `reconcile`, stall verdict, `judgeIdle`, `restartDemotedTransfers`) | — | manual | needs real background sessions and the clock (MANUAL.md) |
 | `OrientationLock` | — | manual | needs the hinge and real rotation (MANUAL.md) |
 | `ImageLoader`: widths, outcomes, coalescing, memory and disk filing | ImageLoaderTests (shared) | unit | pass; the ten-minute 404 memory has no clock seam |
-| `BlurHash` | — | none | drawing only; seen in every UI screenshot |
+| `BlurHash.image` (flat colours exact, size, a full hash, malformed hashes), `Artwork.hash` filed under the same tag | CoreBlurHashTests (shared) | unit | new, not yet run |
 | `LibraryIndex`: sync, paging, search ranking, grids, favourites, per-account, wipe | LibraryIndexMergeTests, LibraryIndexTests (shared) | unit | pass; reading back after a relaunch is manual |
 | `StreamResolver`, `StreamDiagnosis` | StreamResolverTests, TransportStreamTests, StreamDiagnosisTests (shared) | unit | pass |
 | `IPTVSource`, `LiveTVStore` | IPTVSourceTests, LiveTVStoreTests (shared) | unit | pass |
+| `IPTVSource.channelName`: a guide's names read past the channel number (Tunarr's "1 Family Guy Channel") | IPTVChannelNameTests (shared) | unit | pass 2026-11-28 |
 | `Holidays`, `ArtworkProbe`, `NowPlaying` card | HolidaysTests, ArtworkProbeTests, NowPlayingTests (shared) | unit | pass |
 | `FollowFeed`, Follow and Now Playing widget data, widget buttons | FollowSnapshotTests, FollowFeedTests, NowPlayingSnapshotTests, WidgetButtonTests (shared, iOS) | unit | pass; the drawing is manual |
 | App Intents: entities, queries, and every intent up to where a stream would start | MediaItemEntityTests, MediaItemQueryTests, LibraryIntentsTests, PlayerIntentsIdleTests, MusicIntentsTests (shared) | unit | pass |
 | Siri phrases, spoken replies, intents that start playback, Spotlight | — | manual | no headless driver for Siri/Shortcuts on the simulator |
+| Jellyfin models: permissive decoding, `ItemsResponse` totals, episode labels, a guide programme's episode line and airtime, progress fraction, kinds (audio, not-video, folder-like, opens as container), artist line, picture subtitles, a track's menu label, a source's tracks, chapters and segments, lyrics, people, a song's slot in a playlist, track order, albums from songs; `HomeSection` names, case and fallback | CoreModelsTests, CoreHomeSectionTests (shared) | unit | new, not yet run |
+| `PlayerChromeState`: when the controls hide (paused, loading, VoiceOver, an error, a card, the panel, a scrub, hold, toggle), one card or the panel at a time, a new stream starts clean, a run of skips, the double-tap ripple; `PlayerTab` names and symbols | PlayChromeStateTests (shared) | unit | new, not yet run |
+| A foldable's player chrome keeps the frame it had with the status bar up, while the bar is hidden and for half a second after it is asked back (`PlayerScreen.HeldFrame.insets`); dropped on a turn or another screen | PhonePlayerHeldFrameTests | unit | pass (17, 2026-11-27); seen on the Duo's inner screen by hand: MANUAL, The real iPhone Duo |
+| Engine values and wording: `EngineTrack.label`, resolutions, `PictureAdjustment.isNeutral`, `AVEngine.isRecoverableStreamFailure` (wrapped errors too), `EnginePolicy.videoDecodesInHardware/fileContainer`, `AdaptiveQuality.powerRung`, Mbps, frame-rate, speed and audio-offset names, the player's and Up Next's titles, "forced only" subtitles, SyncPlay id and ticks | PlayEngineValuesTests (shared) | unit | new, not yet run |
+| Measure Apple TV sync, the sums: median and weighted median, pairing flashes with beeps (reach, nearest, once each), band averaging and the rolling-shutter slope, the advice and the Sync tab's number; `SyncBeepDetector` and `SyncFlashDetector` on made-up microphone and camera signals (onset, sample rates, two beats, silence, a click, warm-up, a partly-lit frame, a light left on, a faint flicker) | PlaySyncMeasurementTests, PlaySyncDetectorTests (shared) | unit | new, not yet run; the camera page itself is manual |
+| `TrickplayStore`: a thumbnail is its cell cut from its sheet, the next sheet asked for ahead, clamped to the last thumbnail, each sheet fetched once, no description or no spacing is no thumbnail, a new title forgets the old sheets | PlayTrickplayStoreTests (shared) | unit | new, not yet run |
+| `ChannelSchedule`: on now and what comes after, in airtime order, asked for this channel's window; no channel or a blank guide is nothing on | PlayChannelScheduleTests (shared) | unit | new, not yet run |
+| `QuickActions`: the Home Screen menu leads with Continue Watching's first title (an episode by its show, a film by its title), else Next Up, then Search; only Search with nothing to carry on; each entry's `aquarium://` link, ids escaped | PhoneQuickActionsTests | unit | new, not yet run; the press itself is manual |
+| `AppIconChoice`: ids unique, the original first, every alternate built into Info.plist, every tile's preview in the asset catalog, one icon per holiday, the In Season shelf first and only in season, soonest-ending first | PhoneAppIconChoiceTests | unit | new, not yet run |
+| `LetterIndex`: the strip # to Z, the sort key (a song by its title), where a name falls against a letter (accents, digits), the first name at or after a letter | PhoneLetterIndexTests | unit | new, not yet run |
 
 ## Requests through Seerr (PhoneRequestsTests, SeerrClientTests, SeerrModelsTests)
 
@@ -127,7 +157,7 @@ the other four on the standard phone).
 |---|---|---|---|
 | Connect to a server, banner (name, security) | testPasswordSignInReachesHome | UI | skip |
 | Password sign-in | testPasswordSignInReachesHome | UI | skip |
-| Sign-in shows the one-word wordmark (bubble for the dot on the i), read as "Aquarium" | testSignInShowsTheWordmark | UI | new, not yet run |
+| Sign-in shows the one-word wordmark (bubble for the dot on the i), read as "Aquarium" | testSignInShowsTheWordmark | UI | pass 2026-11-26 |
 | Wrong password | testWrongPasswordSaysSo | UI | skip |
 | Disabled account (fx-disabled) | testDisabledAccountIsRefused | UI | skip |
 | Public users, passwordless user (fx-guest, fx-public) | testPublicUsersAreListedAndAPasswordlessOneSignsIn | UI | pass (17) |
@@ -154,8 +184,9 @@ the other four on the standard phone).
 | Bar (Search, Refresh) and hero fit | testHomeBarAndHeroFitTheScreen | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Floating bar: the hero runs up under it, the wordmark and buttons sit below the clock (the dead touch strip on the Duo) and above the hero's Play | PhoneHeroBarTests.testHomeHeroRunsUpUnderTheBar | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Floating bar stays put and tappable while Home scrolls | PhoneHeroBarTests.testHomeBarStaysWhileThePageScrolls | UI | pass (17) |
-| The blur under the clock: untinted, takes the artwork's colours, deepens once scrolled; the same blur under Search's and Live TV's bars | — | manual | MANUAL.md (The floating top bar) |
+| How the floating bar looks: bare on the artwork, the wordmark's fade, the glass discs, the clock over the page; the blur under Search's and Live TV's bars | — | manual | MANUAL.md (The floating top bar) |
 | Hero Details, hero paging | testHeroDetailsOpensTheTitle, testHeroSwipesToTheNextPage | UI | pass (17) |
+| A picture on screen is kept when the same picture is asked for at another width, and nothing is dropped or fetched behind another app (the hero came back from the background as blurs, 2026-11-30); the trip itself: MANUAL | ImageLoaderTests (Shared) | unit | pass |
 | Refresh | testRefreshKeepsHome | UI | pass (17) |
 | Continue Watching card → title with progress | testContinueWatchingCardOpensTheTitle | UI | pass (17) |
 | See all → library; library tile; On Now → Live TV | testSeeAllOpensTheLibrary, testLibraryTileOpensTheLibrary, testOnNowRowOpensLiveTV | UI | pass (17) |
@@ -164,7 +195,7 @@ the other four on the standard phone).
 | Hero Play | PhoneContextMenuTests / PhonePlayerTests (play paths) | UI | indirect |
 | Saved Home drawn offline at launch | — | manual | needs the server cut mid-run (MANUAL.md) |
 
-## Libraries, Favorites, Collections, Search, Photos (PhoneBrowseTests)
+## Libraries, Favorites, Collections, Search, Photos (PhoneLibraryTests, PhoneFavoritesAndCollectionsTests, PhoneSearchTests; file PhoneBrowseTests.swift)
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
@@ -190,7 +221,7 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Floating bar: the artwork runs up under it, Back clears the clock, the title arrives in the bar once scrolled, Back leaves | PhoneHeroBarTests.testTitleArtworkRunsUpUnderTheBarAndTheTitleArrivesOnScroll | UI, layout | pass (17, SE, Pro Max, Duo) |
+| Floating bar: the artwork runs up under it, Back clears the clock, no title comes into the bar once scrolled, Back leaves | PhoneHeroBarTests.testTitleArtworkRunsUpUnderTheBarAndBackStaysOnScroll | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Film page facts and actions fit | testFilmPageShowsItsFacts | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Action row one line | testActionRowIsOneLine | UI, layout | pass (17, SE, Pro Max, Duo) (R-2c20fe6-row) |
 | Favourite, Mark watched (server) | testFavouriteButtonReachesTheServer, testMarkWatchedFromTheMoreMenu | UI | pass (17) |
@@ -225,6 +256,7 @@ the other four on the standard phone).
 | Audio card, choice reaches the server | testAudioCardListsEveryTrack, testChosenAudioTrackReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-ca154f3) |
 | Subtitles: every kind, choice reaches the server, Off | testSubtitlesCardListsEveryKind, testChosenSubtitleReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
 | Forced subtitles | testForcedSubtitleOnForeignAudio | UI | pass (17) |
+| Subtitle lines on screen in their own three seconds (were 10 s late); a subtitle, a quality and another subtitle picked together all hold | testSubtitleLinesComeUpOnTime, testSubtitleAndQualityChangedTogetherBothHold | UI | pass 2026-11-29 (17) |
 | Sidecar and image subtitles | testSidecarSubtitlesAreOffered, testImageSubtitlesAreOffered | UI | pass (17) |
 | No phantom CC row | testNoPhantomCaptionRow | UI | pass (17) (R-5a0e2d7-cc) |
 | Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRung, testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
@@ -235,6 +267,7 @@ the other four on the standard phone).
 | After this (stop after) | testStopAfterThisNotOfferedOnAFilm, testStopAfterThisOfferedOnAnEpisode | UI | pass (17) (R-d5792c6) |
 | Info panel | testInfoPanelDescribesTheStream, testInfoNamesTheAudioTrack | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
 | AirPlay button | testAirPlayButtonIsThere | UI | pass (17); the route picker is manual |
+| AirPlay sends the picture: a saved audio offset steps aside while the picker is open or the route is AirPlay and comes back after; the session music leaves is replaced before a video | PhonePlayerAirPlayTests | unit | new 2026-11-27; the route itself is manual (MANUAL, AirPlay 4–6), not yet tried on a television |
 | Picture in Picture | testPictureInPictureButtonFollowsSupport | UI | skip on the iPhone simulator (PiP unsupported); manual |
 | Skip Intro, Skip Credits | testSkipIntro, testSkipCreditsAppearsAtTheOutro | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B3) |
 | Up Next pill, card, Play, Not now | testUpNextPillListsTheNextEpisode, testUpNextCardPlaysTheNextEpisode, testUpNextCancelKeepsTheEpisode | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
@@ -276,9 +309,11 @@ the other four on the standard phone).
 | Favourite from Now Playing | testFavouriteFromNowPlayingReachesTheServer | UI | pass (17) |
 | Instant Mix, station, leanings, Shuffle All | testInstantMixFromNowPlaying, testStationFromDiscover, testShuffleAll | UI | pass (17) |
 | Song menu, Song Info | testSongMenuOffersItsActions | UI | pass (17) |
+| A music item's menu follows a favourite set from it or from Now Playing, though the page keeps the item as fetched; cleared on sign-out (found by the iPad suite, fixed 2026-11-26) | MusicFavoriteMarksTests (4) | unit | pass (17) |
 | Artist page order | testArtistPageShowsTopSongsThenAlbums | UI | pass (17) |
 | Playlists | testPlaylistsListTheAccountsOwn | UI | pass (17) |
 | Smart playlist editor, save, delete | testSmartPlaylistEditorSavesAndDeletes | UI | pass (17) |
+| A song's Add to Playlist reaches the server's playlist, its page lists it, Remove from Playlist takes it off (server and page) | PhoneMusicPlaylistTests.testASongIsAddedToAPlaylistAndRemovedFromIt | UI | pass 2026-11-26 |
 | Music search | testMusicSearchFindsArtistsAlbumsSongs | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Mini player clear of the list's end | testMiniPlayerDoesNotCoverTheEndOfAList | UI, layout | pass (17, SE, Pro Max, Duo) (R-f41df90) |
 | Audiobooks tab, Continue Listening | testAudiobooksTabShowsContinueListening | UI, layout | pass (17, SE, Pro Max, Duo) |
@@ -371,6 +406,12 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Pages fit | testSettingsPagesFitTheScreen | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Measure Apple TV sync (camera) | — | manual | needs a camera and an Apple TV |
 | Tab bar drag to reorder | — | none | drag handles carry no identifiers (TESTING.md known gaps) |
+| Switches and choices on Appearance (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Downloads (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Downloads at once: never below 1 or above 6, kept across a relaunch | PhoneSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
+| Video › Resume off: Play starts at the beginning despite a 5:00 resume point | PhoneSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
+| Live TV › Custom playlist: an M3U served from this Mac fills the guide with its channels; Settings says "2 channels" and names the host | PhoneSettingsControlsTests.testACustomPlaylistFillsTheGuide | UI | pass 2026-11-26 |
+| Next Up days / in progress / rewatching changing what Home's Next Up shows; Audio language and Subtitles Never changing what the player picks; Normalize volume and lossless on cellular changing what is heard | — | none | the rules are unit-tested (NextUpTargetTests, TrackPreferenceTests, MusicPlayerPlaybackTests); an end-to-end test needs server watch history set up per case, not written |
+| Home Screen quick actions, App Icon actually changing, Handoff, Spotlight results | — | manual | MANUAL.md (Shell items with no automated driver) |
 
 ## iPhone Duo and layout (DuoPoseTests, PhoneLayoutTests)
 
@@ -460,3 +501,12 @@ functional tests off the standard phone. Unit (iPhone 17, `-testPlan Unit`):
 iPhone ones all pass.
 
 Downloads: with a show and a film on the phone, the grids are headed "Shows" and "Movies" (PhoneDownloadQueueTests.testGridsAreHeadedShowsAndMovies, UI, new 2026-11-16; DownloadGroupsTests.testMoviesGridIsHeadedMovies, unit). It said "Films" before.
+
+## Delete from Server (added 2026-11-26) — `Views/ServerDelete.swift`
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| When Seerr's way is offered (rights, Radarr/Sonarr set up, title on one, 4K), what removing asks of Seerr, Jellyfin's delete call, the menu entry's rule, the dialog's choices and wording | `ServerDeleteTests` (AquariumTests/Shared) | unit | pass 2026-11-26 (iPhone, Apple TV, Mac) |
+| Not offered in a card's menu to an account that may not delete | `PhoneDetailTests.testFilmCardMenuOffersItsActions` | UI | assertion added 2026-11-26, not yet run (the test iPhone was busy with another run) |
+| Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's More menu has the entry; the dialog offers Jellyfin, Seerr and Both; Seerr alone takes a film off Radarr with its file; Both takes a film off Radarr and a show off Sonarr and out of Jellyfin; also with Seerr's record unlinked (`up.sh --unlinked`) | `PhoneServerDeleteLiveTests` (5 tests, the card menu included; skip when the stack is down) | UI, live | pass 2026-11-26 (standard iPhone) |
+| The entry on the title page (More menu on a phone, the action row elsewhere) | `PhoneServerDeleteLiveTests`, `PadServerDeleteLiveTests`, `MacServerDeleteLiveTests`, `TVServerDeleteLiveTests` | UI, live | pass 2026-11-26 |

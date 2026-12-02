@@ -92,7 +92,7 @@ function itemDataSignature(d: ItemData): string {
 
 function metaChips(item: any): HTMLElement {
   const bits: (HTMLElement | string)[] = [];
-  if (item.ProductionYear) bits.push(el("span", {}, [String(item.ProductionYear)]));
+  if (api.releaseYear(item)) bits.push(el("span", {}, [String(api.releaseYear(item))]));
   if (item.RunTimeTicks) bits.push(el("span", {}, [api.ticksToText(item.RunTimeTicks)]));
   if (item.OfficialRating) bits.push(el("span", { class: "chip" }, [item.OfficialRating]));
   if (item.CommunityRating) {
@@ -505,7 +505,7 @@ function episodeRow(ep: any): HTMLElement {
   return row;
 }
 
-function seasonDownloadBar(season: any, eps: any[]): HTMLElement {
+function seasonDownloadBar(eps: any[]): HTMLElement {
   const btn = el("button", { class: "btn small" }, [
     icon("download"),
     `Download season · ${eps.length} ep`,
@@ -731,7 +731,7 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       const watched = eps.filter((ep: any) => ep.UserData?.Played).length;
       epList.append(
         el("div", { class: "ep-count" }, [`${eps.length} episode${eps.length === 1 ? "" : "s"} · ${watched} watched`]),
-        seasonDownloadBar(season, eps)
+        seasonDownloadBar(eps)
       );
       for (const ep of eps) epList.append(episodeRow(ep));
     }

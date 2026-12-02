@@ -45,6 +45,8 @@ extension PlayerModel {
     ) {
         currentStreamURL = url
         lastVariantBitrate = nil
+        // Already on AirPlay when the title starts: no offset from the top.
+        refreshAirPlayHold(rebuilding: false)
         engine?.audioDelay = appliedAudioDelay
         #if os(tvOS)
         engine?.setDisplayRefreshRate(DisplayMatch.matchedRate)
@@ -52,6 +54,7 @@ extension PlayerModel {
         var request = EngineLoadRequest(url: url, headers: headers, startAt: startAt, paused: paused, live: live)
         request.loop = loop
         request.hints = hints
+        request.stereoOnly = prefs.stereoDownmix
         request.prepared = prepared
         if let retried = tailRetryItemId, retried == item?.Id, !isLocal, !isExternal {
             request.readAhead = Self.missingTailReadAhead
@@ -197,6 +200,8 @@ extension PlayerModel {
         MusicPlayer.shared.yield()
         shuffleSeries = nil
         errorMessage = nil
+        streamIsStarved = false
+        recentWaits = []
         noVideoTrack = false
         noVideoDetail = nil
         bitrateNoticeDismissal?.cancel()
@@ -208,6 +213,8 @@ extension PlayerModel {
         let canHandOver = streamIsPlaying && !meta.forTracks && !meta.atOnce
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
+        // What is playing, for an Auto climb whose new stream can't be lined up.
+        let climbingFrom = (options: self.options, bitrate: self.currentBitrate)
 
         if !canHandOver {
             quiesceOutgoingStream()
@@ -225,6 +232,8 @@ extension PlayerModel {
             setSelectedSubtitleTrack(nil)
             pendingTrackChoice = nil
             transcodingForSubtitle = meta.carriesSubtitleTranscode && opts.forceTranscode
+            endDrawnSubtitle()
+            undrawableSubtitles = []
         }
 
         let outgoingReport = source != nil && !isLocal && !isExternal ? report(paused: true) : nil
@@ -238,6 +247,13 @@ extension PlayerModel {
                 ?? item.MediaSources?.first?.Id
                 ?? (self.item?.Id == item.Id && !isLocal && !isExternal ? source?.mediaSourceId : nil)
 
+        // The last title's clock belongs to the last title. Left in place,
+        // a failed open shows it over this one, and Try again starts this one
+        // at the last one's end.
+        if self.item?.Id != item.Id {
+            position = 0
+            duration = 0
+        }
         self.item = item
         self.options = opts
         self.isLocal = false
@@ -311,7 +327,10 @@ extension PlayerModel {
                     itemId: item.Id, maxBitrate: opts.maxBitrate,
                     forceTranscode: opts.forceTranscode || opts.forceFullEncode || opts.maxBitrate != nil,
                     live: opts.live, startTicks: requestedTicks, fullEncode: opts.forceFullEncode,
-                    audioStreamIndex: opts.audioStreamIndex, subtitleStreamIndex: opts.subtitleStreamIndex,
+                    audioStreamIndex: opts.audioStreamIndex,
+                    // A subtitle the app draws is left out of the stream.
+                    subtitleStreamIndex: subtitleForStream(
+                        opts.subtitleStreamIndex, item: item, sourceId: opts.mediaSourceId, engine: kind, live: opts.live),
                     mediaSourceId: trackSourceId,
                     engine: kind
                 )
@@ -331,6 +350,7 @@ extension PlayerModel {
                 var request = EngineLoadRequest(
                     url: src.url, headers: client.authHeaders(for: src.url), startAt: handoverTarget)
                 request.hints = hints
+                request.stereoOnly = prefs.stereoDownmix
                 if await engine.handOver(to: request, at: handoverTarget) {
                     // Overtaken while the new stream was being lined up: a
                     // later choice is on its way, and taking this one as the
@@ -353,8 +373,23 @@ extension PlayerModel {
                     await reportStreamOpened(item, paused: false, continuesViewing: continuesViewing)
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                        untouched: Quality.untouchedRung(for: src.mediaSource))
+                        untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
                     watchProgress()
+                    return
+                }
+                // An Auto climb the line couldn't line up in time: the stream
+                // playing is the one the line carries, so it stays. Cut over
+                // to the bigger one instead, as a step down rightly is, and a
+                // line that fell as the climb began froze the picture for
+                // most of a minute while a 10 Mbps stream opened over 5.
+                if generation == mine, meta.inherited, meta.notice?.isUp == true,
+                   engine.capabilities.contains(.handOver) {
+                    self.options = climbingFrom.options
+                    self.currentBitrate = climbingFrom.bitrate
+                    bitrateNotice = nil
+                    adaptive.noteClimbFailed(currentBitrate: climbingFrom.bitrate)
+                    Self.log.notice("climb not lined up in time; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
+                    await release(src)
                     return
                 }
             }
@@ -374,6 +409,15 @@ extension PlayerModel {
             self.isBuffering = true
             self.source = src
             self.isTranscoding = src.isTranscode
+            // Asked for no subtitle, the server may have painted its own
+            // choice in all the same. Taken as the choice, so the menu ticks
+            // what is on the screen and Off asks for a stream without it;
+            // left alone, the menu said Off over a subtitle Off couldn't
+            // remove (2026-11-29).
+            if opts.subtitleStreamIndex == nil, let burned = src.burnedInSubtitle {
+                self.options.subtitleStreamIndex = burned
+                Self.log.info("the server painted subtitle \(burned) in unasked; taking it as the choice")
+            }
             Self.log.info("opening \(item.Id, privacy: .public) on \(kind.title, privacy: .public): \(src.isTranscode ? "transcode" : "original", privacy: .public), container \(src.mediaSource.Container ?? "none", privacy: .public)")
             #if DEBUG
             let sent = URLComponents(url: src.url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -386,6 +430,7 @@ extension PlayerModel {
             #endif
 
             let resumeAt = canHandOver ? max(startSeconds, position) : startSeconds
+            expectedStart = !opts.live && resumeAt > 5 ? resumeAt : nil
             sameTitleReopenedAt = sameSitting ? Date() : nil
             engineLoad(
                 url: src.url, startAt: opts.live ? 0 : resumeAt,
@@ -404,7 +449,7 @@ extension PlayerModel {
             await reportStreamOpened(item, paused: staysPaused, continuesViewing: continuesViewing)
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                untouched: Quality.untouchedRung(for: src.mediaSource))
+                untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
             watchProgress()
         } catch {
             guard generation == mine else { return }
@@ -518,6 +563,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = false
@@ -616,6 +662,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = true
@@ -726,6 +773,7 @@ extension PlayerModel {
         setSelectedSubtitleTrack(nil)
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
         upcoming = []
         setUpNextLocalId(nil)
         upNextChecked = true
@@ -902,7 +950,9 @@ extension PlayerModel {
             isUp: !decision.isDrop,
             headline: decision.bitrate == nil ? "Original quality" : Quality.label(for: decision.bitrate),
             detail: decision.reason)
-        Task { await switchQuality(to: decision.bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
+        // In turn with any change the viewer is making — see
+        // `PlayerModel+ChangeQueue`.
+        Task { await changeQuality(to: decision.bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
     }
 
     // MARK: - Choosing a quality
@@ -951,6 +1001,11 @@ extension PlayerModel {
     /// download is about this title only — Auto would have picked it anyway,
     /// and a pinned rung still gives way to a download when a title opens.
     func chooseQuality(_ selection: QualitySelection) async {
+        await runChange("quality choice") { await $0.applyQualityChoice(selection) }
+    }
+
+    /// The choice itself, now — in turn, from `chooseQuality`.
+    func applyQualityChoice(_ selection: QualitySelection) async {
         // A choice made here is the preference from now on, as it always
         // was; whatever the title page pinned gives way to it.
         qualityPinned = false

@@ -223,9 +223,15 @@ enum StationBuilder {
         async let ofArtist = mixOf(seed.isArtist ? nil : artistId, limit: 80)
         async let similar = similarArtistSongs(artistId)
         async let members = seedMembers(seed)
-        let mix = await own
+        var mix = await own
+        let seedSongs = await members
+        // The server's mix is built around a song at heart: some servers give
+        // nothing for an album or an artist, and do for one of its songs.
+        if mix.isEmpty, let song = seedSongs.first {
+            mix = await mixOf(song.Id, limit: 150)
+        }
         var pool = mix + (await ofArtist) + (await similar)
-        var profile = MixProfile(seed: seed, members: await members)
+        var profile = MixProfile(seed: seed, members: seedSongs)
         // A playlist says nothing about itself: what the server mixed from it
         // is the best account of what it sounds like.
         if profile.artists.isEmpty, profile.genres.isEmpty {
@@ -336,7 +342,11 @@ enum StationBuilder {
 
     #if !os(tvOS)
     static func local(from seed: BaseItem, title: String) -> LiveStation? {
-        let songs = OfflineMusic.songs
+        // A phone can hold another account's downloads, from another server.
+        let songs = OfflineMusic.songs.filter {
+            guard let record = DownloadManager.shared.record(for: $0.Id) else { return true }
+            return DownloadManager.shared.belongsToCurrentAccount(record)
+        }
         guard !songs.isEmpty else { return nil }
         let profile: MixProfile
         var pool = songs

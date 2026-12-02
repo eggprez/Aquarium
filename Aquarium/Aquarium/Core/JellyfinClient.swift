@@ -101,6 +101,21 @@ struct PlaybackSource: Sendable {
     /// The source the server picked, so the player can list its tracks and the
     /// detail line can describe what is actually being sent.
     var mediaSource: MediaSource
+
+    /// The subtitle the server is painting into the picture, if its address
+    /// says it is. Asked for none, Jellyfin falls back on its own default —
+    /// the account's subtitle mode, or the track it remembers this person
+    /// last chose for the title — and on a transcode that lands burnt in,
+    /// with nothing in the stream for the player to switch off.
+    var burnedInSubtitle: Int? {
+        guard let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
+        func value(_ name: String) -> String? {
+            query.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
+        }
+        guard value("SubtitleMethod")?.lowercased() == "encode",
+              let index = value("SubtitleStreamIndex").flatMap(Int.init), index >= 0 else { return nil }
+        return index
+    }
 }
 
 @MainActor
@@ -299,6 +314,16 @@ final class JellyfinClient {
             if let was = lastPathWasSatisfied, was != satisfied || (satisfied && interface != lastInterface) {
                 onNetworkChanged?()
             }
+            // Up on a different kind of network than before: the player's
+            // measure of the line no longer holds.
+            // Counted against the last network it was up on, so a drop on the
+            // way from Wi-Fi to cellular doesn't hide the change.
+            if satisfied, let interface {
+                if let before = lastUpInterface, interface != before {
+                    NotificationCenter.default.post(name: Self.interfaceChanged, object: nil)
+                }
+                lastUpInterface = interface
+            }
             lastPathWasSatisfied = satisfied
             lastInterface = interface
         }
@@ -314,6 +339,14 @@ final class JellyfinClient {
 
     @ObservationIgnored
     private(set) var lastInterface: NWInterface.InterfaceType?
+
+    /// The kind of network the device was last up on.
+    @ObservationIgnored
+    private var lastUpInterface: NWInterface.InterfaceType?
+
+    /// Posted on the main actor when the device comes up on a different
+    /// kind of network than before — Wi-Fi to cellular, cellular to wired.
+    static let interfaceChanged = Notification.Name("aquarium.network.interfaceChanged")
 
     /// The device's network went down, came back, or changed; `AppModel`
     /// probes the server on it.
@@ -701,6 +734,11 @@ final class JellyfinClient {
     /// the bytes one at a time as they arrive topped out at about 1.2 Mbps
     /// whatever the link — so whole chunks are counted, by a delegate. Nil
     /// when the server doesn't answer.
+    ///
+    /// The answer is `SpeedCheck.rate`: the median of short slices once the
+    /// connection has got going, not one average from the first byte, which
+    /// read a far line low. A line that reads under 5 Mbps is given up to
+    /// three seconds, since a slow start weighs most there.
     func measureThroughput() async -> Double? {
         guard identityProblem == nil, let base = prefs.session?.server,
               let url = URL(string: base + "/Playback/BitrateTest?size=8000000") else { return nil }
@@ -719,11 +757,13 @@ final class JellyfinClient {
         while clock.now - started < .seconds(5) {
             try? await Task.sleep(for: .milliseconds(100))
             let reading = counter.reading
-            if reading.done || reading.seconds >= 1.5 { break }
+            if reading.done || reading.seconds >= SpeedCheck.longRead { break }
+            if reading.seconds >= SpeedCheck.shortRead,
+               let rate = SpeedCheck.rate(of: counter.chunks), rate >= SpeedCheck.slowLine { break }
         }
         let reading = counter.reading
         guard reading.bytes >= 65_536, reading.seconds > 0 else { return nil }
-        return Double(reading.bytes) * 8 / reading.seconds
+        return SpeedCheck.rate(of: counter.chunks) ?? Double(reading.bytes) * 8 / reading.seconds
     }
 
     private func perform(_ req: URLRequest, patient: Bool) async throws -> (Data, URLResponse) {
@@ -1137,11 +1177,16 @@ final class JellyfinClient {
         return revoked
     }
 
+    /// The account whose sign-in the server just refused, for the sign-in page
+    /// to pick up: its row is gone, and it should say whose and where.
+    var expiredAccount: SavedSession?
+
     /// Drop a session the server has stopped honouring: same teardown as a
     /// sign-out minus the Logout call, since the token it would authenticate
     /// with is exactly the one that just failed.
     private func expireSession() {
         guard let s = prefs.session else { return }
+        expiredAccount = s
         Keychain.delete(server: s.server, userId: s.userId)
         // The Seerr session was signed in with this Jellyfin one; it goes too.
         SeerrClient.forget(s)
@@ -1158,7 +1203,7 @@ final class JellyfinClient {
     // MARK: - Fields
 
     private static let itemFields =
-        "PrimaryImageAspectRatio,Overview,Genres,MediaSources,UserData,SeriesPrimaryImage,ChildCount,RecursiveItemCount,ProductionYear,RunTimeTicks,OfficialRating,CommunityRating,ParentId"
+        "PrimaryImageAspectRatio,Overview,Genres,MediaSources,UserData,SeriesPrimaryImage,ChildCount,RecursiveItemCount,ProductionYear,RunTimeTicks,OfficialRating,CommunityRating,ParentId,CanDelete"
 
     /// `itemFields` plus what the library copy needs to sort the way the server
     /// does. See `LibraryIndex`.
@@ -1170,7 +1215,7 @@ final class JellyfinClient {
     /// `Trickplay` too, so the player can take the scrubbing thumbnails'
     /// description from the item it already fetched instead of asking for the
     /// whole item a second time. See `trickplayInfo(for:)`.
-    private static let detailFields = itemFields + ",People,Studios,Taglines,Trickplay,RemoteTrailers,LocalTrailerCount,ProductionLocations,ProviderIds"
+    private static let detailFields = itemFields + ",People,Studios,Taglines,Trickplay,RemoteTrailers,LocalTrailerCount,ProductionLocations,ProviderIds,Chapters"
 
     /// `itemFields` without `MediaSources`, for queries that only fill grids
     /// and shelves.
@@ -1916,6 +1961,15 @@ final class JellyfinClient {
         LibraryIndex.shared.patchUserData(itemId) { $0.IsFavorite = favorite }
     }
 
+    /// Delete an item from the server: its files off the disk and its entry
+    /// out of the library. A show or a season takes every episode under it.
+    /// The server refuses (403) an account without the right; there is no
+    /// undo. See `ServerDeleting`.
+    func deleteItem(_ itemId: String) async throws {
+        try await request("/Items/\(Self.pathId(itemId))", method: "DELETE")
+        LibraryIndex.shared.forget(itemId)
+    }
+
     // MARK: - Trickplay
 
     /// Trickplay metadata for an item, or nil when the server has none — which
@@ -2039,7 +2093,6 @@ final class JellyfinClient {
                     forceTranscode: forceTranscode,
                     maxBitrate: maxBitrate,
                     stereoOnly: prefs.stereoDownmix,
-                    decodeAudioLocally: prefs.decodeAudioLocally,
                     subtitlesInManifest: (subtitleStreamIndex ?? -1) >= 0
                 )
             }
@@ -2596,6 +2649,18 @@ final class JellyfinClient {
                 URLQueryItem(name: "AllowAudioStreamCopy", value: "true"),
                 URLQueryItem(name: "EnableAutoStreamCopy", value: "true"),
             ]
+            // A picture that can't be copied (VP9, MPEG-4, AV1) is encoded
+            // after all, and with no size or bitrate asked for the server makes
+            // it 416 pixels wide. So: the source's own size, at the bitrate the
+            // ladder gives that size.
+            if let encode = DownloadQualities.encodeOfOriginal(source: source) {
+                q += [
+                    URLQueryItem(name: "VideoBitrate", value: String(encode.videoBitrate ?? 4_000_000)),
+                    URLQueryItem(name: "AudioBitrate", value: "192000"),
+                    URLQueryItem(name: "MaxWidth", value: String(encode.maxWidth ?? 1280)),
+                    URLQueryItem(name: "MaxHeight", value: String(encode.maxHeight ?? 720)),
+                ]
+            }
         } else {
             q += [
                 URLQueryItem(name: "VideoCodec", value: "h264"),
@@ -2955,6 +3020,10 @@ private final class ThroughputCounter: NSObject, URLSessionDataDelegate, @unchec
     private var firstAt: ContinuousClock.Instant?
     private var lastAt: ContinuousClock.Instant?
     private var done = false
+    private var arrivals: [SpeedCheck.Chunk] = []
+
+    /// Every chunk counted, by when it came after the first.
+    var chunks: [SpeedCheck.Chunk] { lock.withLock { arrivals } }
 
     var reading: (bytes: Int, seconds: Double, done: Bool) {
         lock.withLock {
@@ -2978,7 +3047,12 @@ private final class ThroughputCounter: NSObject, URLSessionDataDelegate, @unchec
         lock.withLock {
             // The first chunk starts the clock rather than counting: it is
             // what arrived while the clock wasn't running.
-            if firstAt == nil { firstAt = now } else { bytes += data.count }
+            if let first = firstAt {
+                bytes += data.count
+                arrivals.append(.init(at: (now - first) / .seconds(1), bytes: data.count))
+            } else {
+                firstAt = now
+            }
             lastAt = now
         }
     }

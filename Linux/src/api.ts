@@ -8,8 +8,6 @@
 // holds no HTTP permission and the CSP forbids it.
 import { invoke } from "@tauri-apps/api/core";
 
-export const CLIENT_VERSION = "0.1.0";
-
 export interface Session {
   server: string;
   userId: string;
@@ -478,7 +476,7 @@ async function expireSession(): Promise<void> {
 // server older than 10.9.
 
 const ITEM_FIELDS =
-  "PrimaryImageAspectRatio,Overview,Genres,MediaSources,UserData,SeriesPrimaryImage,ChildCount,RecursiveItemCount,ProductionYear,RunTimeTicks,OfficialRating,CommunityRating,ParentId";
+  "PrimaryImageAspectRatio,Overview,Genres,MediaSources,UserData,SeriesPrimaryImage,ChildCount,RecursiveItemCount,ProductionYear,RunTimeTicks,OfficialRating,CommunityRating,ParentId,CanDelete";
 
 /** `ITEM_FIELDS` plus the ones only the detail page draws. `People` is a long
  *  list on a feature film, so it isn't asked for on every grid query.
@@ -1298,6 +1296,15 @@ export async function setFavorite(itemId: string, favorite: boolean): Promise<vo
   });
 }
 
+/**
+ * Delete an item from the server: its files off the disk and its entry out of
+ * the library. A show or a season takes every episode under it. The server
+ * refuses an account without the right, and there is no undo.
+ */
+export async function deleteItem(itemId: string): Promise<void> {
+  await api(`/Items/${itemId}`, { method: "DELETE" });
+}
+
 // ---------- Images ----------
 
 /**
@@ -1797,6 +1804,21 @@ export function ticksToText(ticks?: number): string {
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/**
+ * The year an item came out, for every kind of item: its production year, or
+ * — where the server has none, as it often doesn't for an episode, a season
+ * or a song — the year of its premiere date. Read off the date's text rather
+ * than through `Date`: a New Year's Day premiere stored at midnight UTC would
+ * otherwise read as the year before anywhere west of Greenwich. The Apple
+ * app's `BaseItem.releaseYear`.
+ */
+export function releaseYear(item: any): number | null {
+  const produced = Number(item?.ProductionYear);
+  if (Number.isInteger(produced) && produced > 0) return produced;
+  const year = Number(String(item?.PremiereDate ?? "").slice(0, 4));
+  return Number.isInteger(year) && year > 0 ? year : null;
 }
 
 /**

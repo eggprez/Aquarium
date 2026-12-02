@@ -155,13 +155,13 @@ struct HomeView: View {
     /// cancelled the moment the tab goes away, and a reload that abandons itself
     /// half-done leaves the page holding some of the old answer and some of the
     /// new; this one finishes what it started.
-    private func reload(fresh: Bool = false) async {
+    private func reload(fresh: Bool = false, keepHero: Bool = false) async {
         guard client.isSignedIn else { return }
         if let running = inFlight {
             await running.value
             return
         }
-        let task = Task { await load(fresh: fresh) }
+        let task = Task { await load(fresh: fresh, keepHero: keepHero) }
         inFlight = task
         isRefreshing = true
         await task.value
@@ -293,9 +293,6 @@ struct HomeView: View {
     #endif
 
     #if os(iOS)
-    /// Whether the phone's hero has scrolled out from under its bar, which
-    /// is when its glyphs take the page's colour.
-    @State private var phoneScrolled = false
     /// How far the page has moved off its top, for the bar's blur — the
     /// phone's and the iPad's.
     @State private var barScroll = BarScroll()
@@ -308,15 +305,13 @@ struct HomeView: View {
     private var phoneHome: some View {
         ZStack(alignment: .top) {
             scroll(bleed: EdgeInsets(top: PhoneHeroBar.bleed(topInset: padTopInset), leading: 0, bottom: 0, trailing: 0))
+                .noTopEdgeBlur()
                 .ignoresSafeArea(.container, edges: .top)
-                .modifier(PhoneHeroScrollWatcher(threshold: PhoneHeroBar.threshold(home: true),
-                                                 isPast: $phoneScrolled))
                 .modifier(BarScrollWatcher(scroll: barScroll))
             PhoneHeroBar(
                 page: .home(search: { app.push(.search("")) },
                             refresh: { Task { await reload(fresh: true) } },
                             isRefreshing: isRefreshing),
-                overPage: phoneScrolled,
                 scroll: barScroll
             )
         }
@@ -651,7 +646,11 @@ struct HomeView: View {
             if phase == .background { wasBackgrounded = true; return }
             guard phase == .active, wasBackgrounded, isFrontmost else { return }
             wasBackgrounded = false
-            Task { await reload() }
+            // The shelves are brought up to date; the hero is left on the set
+            // that was showing. A new draw here swapped the picture for six
+            // other titles arriving as blurs the moment the app came back
+            // (reported on the iPad, 2026-11-29).
+            Task { await reload(keepHero: true) }
         }
         .testAnchor(TestID.Home.root)
     }
@@ -856,7 +855,7 @@ struct HomeView: View {
 
     /// `fresh` is the Refresh button: everything is asked for again, the
     /// layout included (see `JellyfinClient.homeSections`).
-    private func load(fresh: Bool = false) async {
+    private func load(fresh: Bool = false, keepHero: Bool = false) async {
         error = nil
         isLoading = true
         defer { isLoading = false }
@@ -890,7 +889,8 @@ struct HomeView: View {
         // titles and then six backdrops and six wordmarks to go with them —
         // for someone who went to a detail page and came straight back. The
         // Refresh button draws again regardless.
-        let redrawHero = fresh || heroItems.isEmpty || Date().timeIntervalSince(heroDrawnAt) >= 60
+        let redrawHero = fresh || heroItems.isEmpty
+            || (!keepHero && Date().timeIntervalSince(heroDrawnAt) >= 60)
         let localPicks = redrawHero ? index.spotlight(limit: 6) : nil
         async let spotlightTask: [BaseItem] = {
             guard redrawHero else { return [] }
@@ -1699,7 +1699,7 @@ struct HeroHeader: View {
     private var subtitle: String {
         guard !item.isEpisode, style == .home else { return "" }
         var parts: [String] = []
-        if let year = item.ProductionYear { parts.append(String(year)) }
+        if let year = item.releaseYear { parts.append(String(year)) }
         let runtime = Format.ticks(item.RunTimeTicks)
         if !runtime.isEmpty { parts.append(runtime) }
         if let rating = item.OfficialRating, !rating.isEmpty { parts.append(rating) }
@@ -2107,8 +2107,20 @@ struct HeroCarousel: View {
     /// The page the scroll view rests on, as the index the ticker, the dots
     /// and the thumbnails speak in.
     private var pagePosition: Binding<Int?> {
-        Binding(get: { index }, set: { if let new = $0 { index = new } })
+        Binding(get: { index }, set: { new in
+            guard let new, !resizing else { return }
+            index = new
+        })
     }
+
+    /// When the bar's width last changed. A paging scroll view keeps its
+    /// offset in points across a resize, so a narrower or wider bar rests on
+    /// another page and reports that one back: bringing an iPad's sidebar
+    /// out switched the hero to another title (2026-11-29). For a moment
+    /// after a resize what it reports is ignored, and it is put back on the
+    /// page it was showing.
+    @State private var resizedAt = Date.distantPast
+    private var resizing: Bool { Date().timeIntervalSince(resizedAt) < 0.6 }
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -2130,6 +2142,7 @@ struct HeroCarousel: View {
             // slivers side by side with their buttons crushed. There are
             // six pages at most, and a minute of turning builds them all
             // anyway.
+            ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.Id) { position, item in
@@ -2151,6 +2164,16 @@ struct HeroCarousel: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .frame(height: height + topBleed)
+            .onChange(of: pageWidth) { _, _ in
+                let page = index
+                proxy.scrollTo(page, anchor: .leading)
+                // Once more after the pass that lays the new widths out.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(80))
+                    proxy.scrollTo(page, anchor: .leading)
+                }
+            }
+            }
 
             if items.count > 1 {
                 // Thumbnails where there is room for them beside the text
@@ -2171,8 +2194,14 @@ struct HeroCarousel: View {
         // covering is measured here and handed down, so the title and the
         // buttons stay clear of it.
         .ignoresSafeArea(.container, edges: .horizontal)
-        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sideInsets = $0 }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
+            if width > 0, $0 != sideInsets { resizedAt = Date() }
+            sideInsets = $0
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            if width > 0, $0 != width { resizedAt = Date() }
+            width = $0
+        }
         // Eight seconds from whichever page is showing, however it got there.
         //
         // A timer running on its own clock turned the page 2–6 seconds after

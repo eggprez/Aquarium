@@ -6,6 +6,10 @@ separate [Linux client](#the-linux-client). It was called FellyJin until
 September 2026. The Apple source is in [`Aquarium/`](Aquarium/); see its
 [README](Aquarium/README.md) for features, architecture and building.
 
+**New to the app?** The [user guide](docs/GUIDE.md) explains how to use it on
+iPhone, iPad and Apple TV: signing in, playing, Live TV, music, downloads,
+requests and more.
+
 It was written with AI assistance (Anthropic's Claude), directed and tested
 by the developer, and is shared as-is.
 

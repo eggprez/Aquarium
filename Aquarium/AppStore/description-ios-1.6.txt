@@ -1,0 +1,59 @@
+Aquarium brings the films, shows, music, audiobooks and Live TV on your own Jellyfin server to iPhone, iPhone Duo, iPad, Apple Watch and CarPlay. Developed with Artificial Intelligence.
+
+Pick a server found on your network, sign in or approve a Quick Connect code, and Home opens right where you left off.
+
+WATCH
+• Your files play as they are: MKV, DTS, TrueHD, Dolby Digital and PGS subtitles, with no conversion on the server.
+• Auto quality plays your downloaded copy first, then the original, and steps down only when a connection struggles. An optional speed check picks the right quality away from home.
+• Audio, subtitles, quality, chapters and Up Next one tap away, upright or sideways.
+• On iPhone Duo, fold the phone halfway: the film plays on top, the controls and TV guide below.
+• Skip intro and credits, autoplay, a sleep timer, and a choice of versions.
+• Audio and subtitle choices remembered for each series, and a forced-only subtitle setting.
+• Picture in Picture, AirPlay, lock screen controls and Handoff to iPad or Mac.
+
+WATCH TOGETHER
+• SharePlay over FaceTime, starting from whoever's place you choose.
+• SyncPlay, Jellyfin's own watch-together, with friends in a browser or another Jellyfin app.
+
+LISTEN
+• Music and Audiobooks tabs appear whenever your server has those libraries.
+• Stations built from what you play, with a mix you tune yourself, or Jellyfin's Instant Mix. Shuffle All, and Instant Mix from the song playing.
+• Top songs, new music, lyrics that follow along, and Song Info on any track.
+• Playlists you can create, reorder and edit, plus smart playlists built from rules.
+• Audiobooks with chapters, speed, 15- and 30-second skips, and your place saved to the server.
+• Gapless playback and a mini player on every screen.
+
+DOWNLOAD
+• Save a film, an episode, a season or a whole series, plus songs, albums and audiobooks.
+• Every download says what it will add and checks the space first. Downloads keep going in the background, carry their subtitles and skip markers, and can be paused.
+• Browse your library and watch or listen offline; your progress syncs back when you reconnect.
+
+REQUESTS
+• Connect Seerr to ask for films and shows you don't have: from Search, a title's "Like This", a show's missing seasons or an actor's page.
+• Delete a title from Jellyfin, Seerr or both, when your account allows it.
+
+APPLE WATCH
+• Audiobooks and music on your wrist, signed in by your iPhone.
+• Stream over Wi-Fi or cellular, or keep books and playlists on the watch and leave the phone behind.
+• Use the watch as a remote for what your iPhone is playing.
+• Digital Crown volume, chapters and speed, and a Smart Stack widget.
+
+CARPLAY
+• Discover, Library and Audiobooks on your car's screen.
+
+BROWSE
+• A rotating spotlight from your library, then Continue Watching, Next Up and what's new. Add a show to Next Up or remove it.
+• On iPad, a sidebar that tucks away, glass bars over the artwork, and a two-column title page.
+• Sort, filter and search every library with an A–Z index; search finds people and collections too.
+• Detail pages with cast, similar titles and exactly what the file is.
+• Live TV with a channel guide.
+• Spotlight, Siri and Shortcuts, and a Follow widget for a show.
+• A collection of app icons, including seasonal ones.
+
+PRIVATE BY DESIGN
+• No analytics, no tracking and no account of its own. Aquarium talks only to your server, and to Seerr if you add it.
+• Your sign-in stays in the keychain, and settings sync between your devices through iCloud.
+
+Requires a Jellyfin server (10.9 or later) that you run or have an account on. Aquarium does not provide any content of its own. Jellyfin is a trademark of the Jellyfin project; Aquarium is an independent app and is not affiliated with or endorsed by it.
+
+About this app: Aquarium's code was written with AI assistance (Anthropic's Fable and Opus), directed and tested by one developer, and is shared as-is.

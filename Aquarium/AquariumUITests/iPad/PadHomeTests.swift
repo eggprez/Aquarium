@@ -97,6 +97,43 @@ final class PadHomeTests: PadUITestCase {
         })
     }
 
+    /// Bringing the sidebar out or putting it away leaves Home as it was.
+    /// Each toggle used to build the page column again, and Home came back
+    /// with a new draw of hero titles (reported on the iPad, 2026-11-29).
+    func testTheSidebarLeavesTheHeroAlone() throws {
+        launchHome(collapsed: true)
+        app.elements(prefix: "home.hero.page.").firstMatch.waitToExist(30)
+        let before = heroItemIds()
+        try XCTSkipIf(before.count < 2, "one hero page")
+        for _ in 0..<2 {
+            revealSidebar()
+            XCTAssertEqual(heroItemIds(), before, "the hero's titles changed when the sidebar came out")
+            app.button(TestID.Sidebar.collapse).padTap()
+            XCTAssertTrue(app.button(TestID.Sidebar.show).waitForExistence(timeout: 10))
+            XCTAssertEqual(heroItemIds(), before, "the hero's titles changed when the sidebar went away")
+        }
+    }
+
+    /// Leaving the app and coming back keeps the hero's titles. The return
+    /// used to draw a new set once the old one was a minute old, which on a
+    /// remote server read as the hero blurring out (2026-11-29). A minute
+    /// away is the case, so this waits one.
+    func testComingBackToTheAppKeepsTheHero() throws {
+        launchHome(collapsed: true)
+        app.elements(prefix: "home.hero.page.").firstMatch.waitToExist(30)
+        let before = heroItemIds()
+        try XCTSkipIf(before.isEmpty, "no hero")
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.activate()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 15))
+        Thread.sleep(forTimeInterval: 65)
+        app.activate()
+        app.element(TestID.Home.root).waitToExist(20)
+        // Long enough for the reload the return starts to have landed.
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertEqual(heroItemIds(), before, "the hero drew a new set on the way back")
+    }
+
     func testHeroDetailsOpensTheTitle() {
         launchHome()
         let id = visibleHeroId()

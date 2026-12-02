@@ -91,13 +91,6 @@ final class PhoneFormattingTests: PhoneUnitTestCase {
         XCTAssertEqual(Format.itemSubtitle(PhoneJSON.item(#"{"Id":"x"}"#)), "")
     }
 
-    func testTrackLabelPrefersTheServersName() {
-        XCTAssertEqual(Format.trackLabel(PhoneJSON.decode(MediaStream.self, #"{"Type":"Audio","DisplayTitle":"English - AAC"}"#)), "English - AAC")
-        XCTAssertEqual(Format.trackLabel(PhoneJSON.decode(MediaStream.self,
-            #"{"Type":"Subtitle","Language":"eng","Codec":"srt","IsForced":true}"#)), "ENG · SRT · Forced")
-        XCTAssertEqual(Format.trackLabel(PhoneJSON.decode(MediaStream.self, #"{"Type":"Audio","Index":4}"#)), "Track 4")
-    }
-
     func testParseDateTakesDotNetFractions() {
         XCTAssertNotNil(Format.parseDate("2026-10-22T18:07:01.0441200Z"))
         XCTAssertNotNil(Format.parseDate("2026-10-22T18:07:01Z"))

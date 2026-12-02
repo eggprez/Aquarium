@@ -46,13 +46,27 @@ extension PlayerModel {
     /// gets the category before the session goes active.
     func reactivateAudioSession() {
         #if os(iOS) || os(tvOS)
-        guard audioSessionConfigured else {
+        let session = AVAudioSession.sharedInstance()
+        guard audioSessionConfigured, !Self.sessionNeedsVideoCategory(
+            category: session.category, mode: session.mode, policy: session.routeSharingPolicy) else {
             configureAudioSession(activate: true)
             return
         }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        try? session.setActive(true)
         #endif
     }
+
+    #if os(iOS) || os(tvOS)
+    /// Whether the session is no longer the one a video wants. Music takes
+    /// it for long-form audio (`MusicPlayer.activateSession`), which sends
+    /// AirPlay sound only; the category was set once here and never again,
+    /// so a film started after a song kept the song's session.
+    nonisolated static func sessionNeedsVideoCategory(
+        category: AVAudioSession.Category, mode: AVAudioSession.Mode, policy: AVAudioSession.RouteSharingPolicy
+    ) -> Bool {
+        category != .playback || mode != .moviePlayback || policy != .default
+    }
+    #endif
 
     /// Put the session back and give the engine a reason to rebuild its audio.
     func recoverAudio(rebuildingComposition: Bool = false) {
@@ -100,6 +114,9 @@ extension PlayerModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                // AirPlay chosen from Control Center, or ended: the offset
+                // goes or comes back with it.
+                if self.refreshAirPlayHold() { return }
                 switch raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) {
                 case .newDeviceAvailable, .routeConfigurationChange, .override, .categoryChange:
                     // `oldDeviceUnavailable` is deliberately not here: it fires
@@ -280,15 +297,21 @@ extension PlayerModel {
         }
     }
 
-    /// Whether Auto steers this player's quality. Never on an Apple TV: its
-    /// Settings hold one quality rather than offering Auto, and nothing there
-    /// turns the synced switch off — so the iPhone's Auto was quietly
-    /// stepping down the TV's streams, overruling the rung picked on it.
+    /// Whether Auto steers this player's quality: the device's own setting
+    /// (never synced — a phone's Auto once stepped down an Apple TV's
+    /// streams), unless a rung was pinned for this sitting.
     var adaptsQuality: Bool {
-        #if os(tvOS)
-        false
-        #else
         prefs.adaptiveQuality && !qualityPinned
+    }
+
+    /// Whether a fresh stream is timed before it opens. The Apple TV has no
+    /// row for it: under Auto it always is, and a server on the home network
+    /// is skipped anyway.
+    var checksSpeed: Bool {
+        #if os(tvOS)
+        true
+        #else
+        prefs.speedCheck
         #endif
     }
 
@@ -300,7 +323,7 @@ extension PlayerModel {
     /// that memory; a server on the home network is opened as it always was.
     /// Everything else is timed, with the quality pill turning meanwhile.
     func speedCheckedOpening(for item: BaseItem, options opts: StreamOptions, meta: StartMeta) async -> Int?? {
-        guard adaptsQuality, prefs.speedCheck, !opts.live else { return nil }
+        guard adaptsQuality, checksSpeed, !opts.live else { return nil }
         let interface = client.lastInterface
         if meta.inherited {
             if let memory = speedMemory, memory.itemId != item.Id, memory.isFollowed(by: item, interface: interface) {
@@ -337,11 +360,115 @@ extension PlayerModel {
     /// is on: it costs nothing, and without it a stall on a 5 Mbps line
     /// stepped a 15 Mbps file down one rung, to a stream twice what the line
     /// carries, and sat frozen there. It only ever sizes a step down.
+    ///
+    /// What arrives is the estimator's reading of the engine where it has
+    /// one, and the engine's own figure where it hasn't yet.
     var knownThroughput: Double? {
         guard let item else { return nil }
-        let remembered = prefs.speedCheck && speedMemory?.itemId == item.Id ? speedMemory?.bitsPerSecond : nil
-        let observed = engine?.streamFacts.observedBitrate
+        let remembered = checksSpeed && speedMemory?.itemId == item.Id ? speedMemory?.bitsPerSecond : nil
+        let observed = throughput.estimate ?? engine?.streamFacts.observedBitrate
         return [remembered, observed].compactMap { $0 }.filter { $0 > 0 }.min()
+    }
+
+    /// What the stream playing takes, in bits per second, for the early step
+    /// down: what the engine says the stream declares, else the file's own
+    /// rate, else the rung's ceiling. None for live TV, whose read-ahead is
+    /// short by nature.
+    var neededBitrate: Double? {
+        guard !isLive, !isLocal, !isExternal else { return nil }
+        if let declared = engine?.streamFacts.indicatedBitrate, declared > 0 { return declared }
+        if !isTranscoding, let file = source?.mediaSource.Bitrate, file > 0 { return Double(file) }
+        return currentBitrate.map(Double.init)
+    }
+
+    /// Ask the engine what the line carried since last time — once a second,
+    /// whatever the tick rate. See `ThroughputEstimator`.
+    func collectLinkReading() {
+        guard !isLocal, !isExternal, let engine else { return }
+        let now = Date()
+        guard now.timeIntervalSince(lastLinkReadingAt) >= 1 else { return }
+        lastLinkReadingAt = now
+        if let reading = engine.takeLinkReading() { throughput.add(reading) }
+    }
+
+    // MARK: - Speed checks mid-stream
+
+    /// The climb's speed check, when the policy wants one. A fresh enough
+    /// reading of the stream's own that already shows room saves the check;
+    /// otherwise it waits for the engine to stop fetching, so the check has
+    /// the line to itself — or 20 seconds, on a line that never goes quiet.
+    func maybeCheckSpeed() {
+        guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive, !speedCheckRunning,
+              adaptive.wantsSpeedCheck(currentBitrate: currentBitrate) else {
+            speedCheckWaitingSince = nil
+            return
+        }
+        if throughput.isFresh(within: 120), let estimate = throughput.estimate,
+           case let free = throughput.climbable(estimate),
+           adaptive.noteCheck(free, currentBitrate: currentBitrate, free: true) {
+            Self.log.info("speed check: the stream's own \(Int(free / 1000)) kbps has room; climbing")
+            speedCheckWaitingSince = nil
+            maybeAdapt()
+            return
+        }
+        let now = Date()
+        let waiting = speedCheckWaitingSince ?? now
+        speedCheckWaitingSince = waiting
+        guard engine?.isFetching != true || now.timeIntervalSince(waiting) >= 20 else { return }
+        speedCheckWaitingSince = nil
+        runSpeedCheck(afterNetworkChange: false)
+    }
+
+    /// Time the line now, mid-stream, and hand what it found to the policy.
+    func runSpeedCheck(afterNetworkChange: Bool) {
+        speedCheckRunning = true
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let measured = await self.client.measureThroughput()
+            self.speedCheckRunning = false
+            guard self.generation == mine, self.isActive, self.adaptsQuality else { return }
+            guard let measured else {
+                Self.log.info("speed check mid-stream: no answer")
+                if !afterNetworkChange { self.adaptive.noteCheckUnavailable() }
+                return
+            }
+            self.throughput.addCheck(measured)
+            if let item = self.item {
+                self.speedMemory = SpeedMemory(item: item, bitsPerSecond: measured, interface: self.client.lastInterface)
+            }
+            // A climb goes by what the line can be counted on for; a step
+            // down after a network change by what it carries now.
+            let figure = afterNetworkChange ? measured : self.throughput.climbable(measured)
+            let moved = self.adaptive.noteCheck(
+                figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange)
+            Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, \(moved ? "moving" : "staying", privacy: .public)")
+            if moved { self.maybeAdapt() }
+        }
+    }
+
+    /// Wi-Fi to cellular and back, or one network for another, while a
+    /// stream plays.
+    func observeNetwork() {
+        routeObservers.append(NotificationCenter.default.addObserver(
+            forName: JellyfinClient.interfaceChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.networkChanged() }
+        })
+    }
+
+    /// Nothing measured on the old network holds. Under Auto, mid-stream,
+    /// the checks start over, and where the speed check is on the new line
+    /// is timed at once: a stream it can't carry steps straight down to one
+    /// it can, while there is still picture in hand to do it over.
+    func networkChanged() {
+        throughput.reset()
+        speedMemory = nil
+        guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive else { return }
+        adaptive.noteNetworkChanged()
+        Self.log.info("network changed mid-stream")
+        guard checksSpeed, !speedCheckRunning, buffered - position >= 8 else { return }
+        runSpeedCheck(afterNetworkChange: true)
     }
 
     /// The rung a stream may open at right now, given the device's state.

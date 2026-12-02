@@ -145,7 +145,8 @@ final class FollowFeedTests: XCTestCase {
     override func tearDown() async throws {
         FollowFixture.end()
         await CoreAccount.signOut()
-        server.stop()
+        // Nil when setUp skipped: an unsigned build has no app group.
+        server?.stop()
     }
 
     private func stubFavorites(_ items: [BaseItem]) {
@@ -162,8 +163,6 @@ final class FollowFeedTests: XCTestCase {
         XCTAssertTrue(arrived, "the feed never wrote \(count) entries (it wrote \(FollowSnapshot.read()?.entries.count ?? -1))", file: file, line: line)
         return FollowSnapshot.read()?.entries ?? []
     }
-
-    private let minute: Int64 = 600_000_000
 
     /// Ids of this run's own for anything with a poster. The image loader
     /// answers a request from a copy it already holds of the same item, image

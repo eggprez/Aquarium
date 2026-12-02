@@ -442,11 +442,9 @@ struct SettingsView: View {
             PictureAdjustRows()
                 .note(Copy.pictureControls)
 
-            // No Night mode row on a Mac: AVPlayer has no audio compressor,
-            // and neither has MPVKit's FFmpeg (no dynaudnorm, acompressor,
-            // compand or loudnorm in its libavfilter — see MPVEngine
-            // `nightModeFilter`), so the switch could only say On and leave
-            // the sound alone.
+            // No Night mode: neither AVPlayer nor MPVKit's FFmpeg (no
+            // dynaudnorm, acompressor, compand or loudnorm) can compress the
+            // sound, so the setting was removed.
         } header: {
             Text("Picture")
         } footer: {
@@ -1322,25 +1320,27 @@ private struct AccountSettingsPage: View {
                     }
                     .accessibilityIdentifier(TestID.Settings.signOut)
                     .disabled(isSigningOut)
+                    // On the button, so that where the system draws it as a
+                    // popover it points at what was pressed, not the page's top.
+                    .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
+                                        isPresented: $confirmSignOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) {
+                            Task {
+                                isSigningOut = true
+                                await app.signOut()
+                                isSigningOut = false
+                            }
+                        }
+                        .accessibilityIdentifier(TestID.Settings.signOutConfirm)
+                        Button("Cancel", role: .cancel) {}
+                            .accessibilityIdentifier(TestID.Settings.signOutCancel)
+                    }
                 } footer: {
                     SettingsFooter(Copy.signOut)
                 }
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
-                            isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) {
-                Task {
-                    isSigningOut = true
-                    await app.signOut()
-                    isSigningOut = false
-                }
-            }
-            .accessibilityIdentifier(TestID.Settings.signOutConfirm)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(TestID.Settings.signOutCancel)
-        }
         .testAnchor(TestID.Settings.pageRoot("account"))
     }
 }
@@ -2327,10 +2327,24 @@ extension SettingsView {
         return values
     }
 
-    static var bitrateBinding: Binding<Int?> {
+    /// Auto, or the rung kept in `defaultBitrate`: the Apple TV's Quality
+    /// row.
+    static var qualityBinding: Binding<PlayerModel.QualitySelection> {
         Binding(
-            get: { Preferences.shared.defaultBitrate },
-            set: { Preferences.shared.defaultBitrate = $0 }
+            get: {
+                let prefs = Preferences.shared
+                return prefs.adaptiveQuality ? .auto : .stream(prefs.defaultBitrate)
+            },
+            set: { selection in
+                let prefs = Preferences.shared
+                if case .stream(let bitrate) = selection {
+                    prefs.adaptiveQuality = false
+                    prefs.defaultBitrate = bitrate
+                } else {
+                    prefs.adaptiveQuality = true
+                    prefs.defaultBitrate = nil
+                }
+            }
         )
     }
 
@@ -2486,17 +2500,13 @@ enum SettingsCopy {
         name: "Theme",
         text: "Match system follows the device's light/dark setting. The player is always dark, wherever this is set."
     )
-    static let layout = SettingNote(
-        name: "Layout",
-        text: "Automatic follows the hinge: the front screen is a phone, the inside an iPad, stood up like a tent a player, and half-folded on a table a picture above the fold with the controls below. Inside and Half-folded only take effect on the inside screen."
-    )
     static let powerAwareQuality = SettingNote(
         name: "Ease off when the device is struggling",
         text: "Holds the stream to 1080p at 10 Mbps while the device is running hot or in Low Power Mode, and to 720p when it is at its thermal limit — before the picture starts to stutter rather than after. It climbs back the usual way once things settle. Only while the player's Quality is Auto; picking a quality there is choosing it yourself."
     )
     static let speedCheck = SettingNote(
         name: "Check the connection first",
-        text: "Away from home, times a short download from the server before a stream opens and starts at the quality the connection carries, rather than at the original and stepping down from there. A stream that stalls later steps straight to what fits. The next episode reuses what the last one learnt. Only while the player's Quality is Auto."
+        text: "Away from home, times a short download from the server before a stream opens and starts at the quality the connection carries, rather than at the original and stepping down from there. A stream that stalls later steps straight to what fits. After stepping down, a quick check once playback is steady decides how far it can climb back, instead of waiting five minutes and trying one step; a change of network is checked at once. The next episode reuses what the last one learnt. Only while the player's Quality is Auto."
     )
     static let defaultQualityAuto = SettingNote(
         text: "What a stream opens at. Auto starts at the best the connection allows and steps down by itself when it keeps stalling; a rung holds every stream there until you pick another, here or in the player's Quality card."
@@ -2535,7 +2545,7 @@ enum SettingsCopy {
     )
     static let downmix = SettingNote(
         name: "Downmix surround to stereo",
-        text: "Asks the server for two channels instead of six. Worth turning on if you listen on headphones or a laptop and find dialogue in 5.1 material too quiet — the centre channel it lives on gets mixed in properly rather than dropped."
+        text: "Folds 5.1 and 7.1 down to two channels, whether the file plays as it is or the server converts it. Worth turning on for headphones, AirPods, a laptop or a television's own stereo speakers if dialogue in surround material sounds too quiet — the centre channel it lives on gets mixed in properly rather than dropped. Takes effect from the next title you open."
     )
     static let audioDelay = SettingNote(
         name: "Audio delay",
@@ -2623,7 +2633,7 @@ enum SettingsCopy {
     )
     static let pictureControls = SettingNote(
         name: "Picture",
-        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own, applied by the player as it draws. The television's own picture settings still apply over them to everything on screen; the player's Picture tab has the same controls over the live picture, which is the better place to judge them."
+        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own, applied by the player as it draws. The television's own picture settings still apply over them to everything on screen. They apply to what is playing as soon as they change, and to everything you watch after."
     )
     #else
     static let framing = SettingNote(
@@ -2632,7 +2642,7 @@ enum SettingsCopy {
     )
     static let pictureControls = SettingNote(
         name: "Picture",
-        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own. They are the mpv engine's: setting any of them switches a title playing on Apple's engine over to mpv, and the player's Picture tab has the same sliders over the live picture."
+        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own. They are the mpv engine's: setting any of them switches a title playing on Apple's engine over to mpv. They apply to everything you watch."
     )
     #endif
     static let pictureBrightness = SettingNote(name: "Brightness", text: pictureControls.text)
@@ -2642,10 +2652,6 @@ enum SettingsCopy {
     static let resetPicture = SettingNote(
         name: "Reset picture",
         text: "Puts the file's own picture back: no adjustment, no zoom, its own shape."
-    )
-    static let nightMode = SettingNote(
-        name: "Night mode",
-        text: "Evens the sound out: quiet dialogue comes up and loud passages come down, for a room where the volume has to stay low. The mpv engine's; a title playing through Apple's engine is left as it is, and the player's Picture tab says so. Stays on this device rather than following you to your others, like the volume."
     )
     static let pictureZoom = SettingNote(
         name: "Zoom",
@@ -2669,14 +2675,6 @@ enum SettingsCopy {
         name: "Skip by",
         text: "How far the two skip buttons jump, and a double-tap on the left or right of the picture. Taps in a row add up, and the total is shown as they do."
     )
-    static let edgeGestures = SettingNote(
-        name: "Edge drags for brightness and volume",
-        text: "Drag up or down along the left edge of the picture for brightness and along the right edge for volume. Off unless you want it: on some devices the drags fight the system's own edge gestures."
-    )
-    static let holdForDoubleSpeed = SettingNote(
-        name: "Hold for 2×",
-        text: "Hold a finger on the picture to play at double speed, and lift it to go back to the speed you were at."
-    )
     static let hideControlsAfter = SettingNote(
         name: "Hide controls after",
         text: "How long the controls stay up after the last touch while something plays. They never hide while paused, while a panel is open, or while VoiceOver is on."
@@ -2695,7 +2693,7 @@ enum SettingsCopy {
     )
     static let cloudSync = SettingNote(
         name: "Share settings across my devices",
-        text: "Your server, your sign-in and everything on this screen follow you to your other Apple TVs, iPhones, iPads and Macs through iCloud. Signing out anywhere signs out everywhere. Volume, the audio delay and this device's identity to the server stay where they are — those describe the room, not the account."
+        text: "Your server, your sign-in and most of these settings follow you to your other Apple TVs, iPhones, iPads and Macs through iCloud. Signing out anywhere signs out everywhere. What describes this device rather than the account stays here: the volume, the audio delay, the default and Auto quality, how many downloads run at once, whether the library is saved, and this device's identity to the server."
     )
     static let libraryCopy: SettingNote = {
         #if os(iOS)
@@ -2827,7 +2825,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .account: "Who is signed in and where, how the connection is secured, the other accounts on this device, and signing out."
         case .appearance: "Light or dark, the icon on the Home Screen, and the order of the tabs."
         #if os(tvOS)
-        // No adaptive quality on the Apple TV's player — see `VideoSettingsPage`.
         case .video: "The quality a stream opens at, how a wide picture is framed, what happens at the end of an episode, and the spoken language a video opens with."
         #elseif os(iOS)
         case .video: "The quality a stream opens at, and what happens at the end of an episode."
@@ -2863,7 +2860,7 @@ enum SettingsSummary {
 
     static func video(_ prefs: Preferences) -> String {
         #if os(tvOS)
-        var parts = [Quality.shortLabel(for: prefs.defaultBitrate)]
+        var parts = [prefs.adaptiveQuality ? "Auto" : Quality.shortLabel(for: prefs.defaultBitrate)]
         #else
         var parts = [prefs.adaptiveQuality ? "Auto" : prefs.defaultBitrate == nil ? "Direct" : Quality.shortLabel(for: prefs.defaultBitrate)]
         #endif
@@ -2917,3 +2914,4 @@ enum SettingsSummary {
         return Languages.all.first { $0.code == code }?.name ?? Languages.name(for: code)
     }
 }
+

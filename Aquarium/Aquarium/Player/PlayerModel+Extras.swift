@@ -7,6 +7,16 @@ import Foundation
 import OSLog
 
 extension PlayerModel {
+    /// The server's chapter list as the player's, or nil when it has fewer
+    /// than two: one chapter is the whole film and draws no tick.
+    nonisolated static func chapters(fromServer listed: [ChapterInfo]?) -> [Chapter]? {
+        guard let listed, listed.count > 1 else { return nil }
+        return listed.enumerated().map { index, chapter in
+            let name = chapter.Name?.trimmingCharacters(in: .whitespaces) ?? ""
+            return Chapter(id: index, start: chapter.startSeconds, title: name.isEmpty ? "Chapter \(index + 1)" : name)
+        }
+    }
+
     // MARK: - Per-item extras
 
     func loadExtras(for item: BaseItem) async {
@@ -18,6 +28,7 @@ extension PlayerModel {
         let needsDetail = item.Overview?.isEmpty != false
             || item.People?.isEmpty != false
             || item.MediaSources?.isEmpty != false
+            || item.Chapters == nil
         async let segmentsTask = client.mediaSegments(itemId: itemId)
         async let detailTask = needsDetail ? try? client.item(itemId) : nil
         let loadedSegments = (try? await segmentsTask) ?? []
@@ -26,6 +37,11 @@ extension PlayerModel {
         segments = loadedSegments
         trickplay = JellyfinClient.trickplayInfo(for: loadedDetail ?? item)
         fullItem = loadedDetail
+        // AVPlayer reads chapters only out of a whole local file, and a stream
+        // doesn't carry them: the server's list is what there is.
+        if chapters.isEmpty, let listed = Self.chapters(fromServer: (loadedDetail ?? item).Chapters) {
+            setChapters(listed)
+        }
         await refreshUpNext()
     }
 
@@ -417,7 +433,9 @@ extension PlayerModel {
         guard let src = try? await client.resolvePlayback(
             itemId: next.Id, maxBitrate: opts.maxBitrate, forceTranscode: forced, live: false,
             startTicks: startTicks, fullEncode: opts.forceFullEncode,
-            audioStreamIndex: opts.audioStreamIndex, subtitleStreamIndex: opts.subtitleStreamIndex,
+            audioStreamIndex: opts.audioStreamIndex,
+            subtitleStreamIndex: subtitleForStream(
+                opts.subtitleStreamIndex, item: next, sourceId: nil, engine: kind, live: false),
             mediaSourceId: next.MediaSources?.first?.Id,
             engine: kind
         ) else { return }

@@ -16,6 +16,7 @@ store's gaps between them) beside them for checking the seams.
 import math
 import os
 import random
+import re
 import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -203,7 +204,9 @@ class Canvas:
         """Where text goes: the card, or `region` = (x, width) in strip px."""
         return region if region else (card * self.card_w, self.card_w)
 
-    def headline(self, card, lines, top, size, align="center", region=None):
+    def headline(self, card, lines, top, size, align="center", region=None, white=1):
+        """`white` is how many lines, from the top, are white; the rest are
+        the accent colour."""
         d = ImageDraw.Draw(self.img)
         f = font(size)
         x0, width = self._span(card, region)
@@ -211,7 +214,7 @@ class Canvas:
         for i, text in enumerate(lines):
             w = d.textlength(text, font=f)
             x = x0 + (width - w) / 2 if align == "center" else x0
-            d.text((x, y), text, font=f, fill=WHITE if i == 0 else ACCENT)
+            d.text((x, y), text, font=f, fill=WHITE if i < white else ACCENT)
             y += size * 1.12
         return y
 
@@ -244,9 +247,18 @@ class Canvas:
             y += h + gap
         self.img.alpha_composite(layer)
 
+    def _clear_cards(self, out):
+        """Numbered cards beyond this set's count are left over from a
+        longer earlier render; remove them so the folder holds only these."""
+        for f in os.listdir(out):
+            stem, ext = os.path.splitext(f)
+            if ext == ".png" and stem.isdigit() and int(stem) > self.cards:
+                os.remove(os.path.join(out, f))
+
     def save(self, name, gap_px):
         out = os.path.join(OUT, name)
         os.makedirs(out, exist_ok=True)
+        self._clear_cards(out)
         flat = self.img.convert("RGB")
         flat.save(os.path.join(out, "strip.png"))
         cards = [flat.crop((i * self.card_w, 0, (i + 1) * self.card_w, self.card_h)) for i in range(self.cards)]
@@ -265,6 +277,7 @@ class Canvas:
         trimmed top and bottom (or a pixel at the sides), card by card."""
         out = os.path.join(OUT, name)
         os.makedirs(out, exist_ok=True)
+        self._clear_cards(out)
         tw, th = size
         flat = self.img.convert("RGB")
         s = max(tw / self.card_w, th / self.card_h)
@@ -279,21 +292,33 @@ class Canvas:
 # ---------------------------------------------------------------- the sets
 
 def iphone():
-    """6.9" iPhone, three cards: Home; the landscape player across the first
-    cut with Live TV above it; Now Playing across the second cut; a series."""
+    """6.9" iPhone, six cards. The opening line reads across the first two
+    cards, over Home and the player held upright; then Live TV, Downloads,
+    Music and the Movies library, one per card. Every phone is shown whole."""
     W, H = 1320, 2868
-    c = Canvas(W, H, 3, seed=3)
-    head, top = 112, 170
-    c.headline(0, ["Continue Watching,", "synced with your server"], top, head)
-    c.headline(1, ["Live TV guide, speed", "and sleep timer"], top, head)
-    c.headline(2, ["Music player and", "offline downloads"], top, head)
+    c = Canvas(W, H, 6, seed=3)
+    # Cards 1-2: one statement, its second half on the second card.
+    big, top = 138, 200
+    c.headline(0, ["A full-featured", "Jellyfin client", "for iOS."], top, big, white=2)
+    c.headline(1, ["Transcoding,", "downloads, Seerr,", "Live TV and", "much more."], top, big,
+               white=0)
+    head, low = 118, 330
+    c.headline(2, ["Live TV with a", "full channel guide"], low, head)
+    c.headline(3, ["Downloads, original", "or transcoded"], low, head)
+    c.headline(4, ["Music with stations", "built from your plays"], low, head)
+    c.headline(5, ["Every film in your", "library, at a glance"], low, head)
     phone = lambda name, w: framed(capture(name), w, "phone")
-    c.place(phone("iphone-home.png", 880), 0.45 * W, 520)
-    c.place(phone("iphone-livetv.png", 880), 1.55 * W, 520)
-    c.place(phone("iphone-series.png", 880), 2.6 * W, 520)
-    # In front, low: the player across the first cut, Now Playing across the second.
-    c.place(phone("iphone-player.png", 1560), 1.0 * W, 1990, rotate=2)
-    c.place(phone("iphone-nowplaying.png", 780), 2.02 * W, 1180, rotate=-5)
+    # Every phone is shown whole, its bottom edge 60 px above the card's,
+    # so each is sized to fit the room left under its headline. A framed
+    # phone stands 2.237 times its screen width.
+    fit = lambda top: round((H - 60 - top) / 2.237)
+    # Cards 1-2: Home, then the player upright (portrait), under the opening line.
+    c.place(phone("iphone-home.png", fit(900)), 0.5 * W, 900)
+    c.place(phone("iphone-player-portrait.png", fit(900)), 1.5 * W, 900)
+    # Cards 3-6: one phone each, under a two-line headline.
+    for i, name in enumerate(["iphone-livetv.png", "iphone-downloads.png", "iphone-music.png",
+                              "iphone-movies.png"]):
+        c.place(phone(name, fit(680)), (2.5 + i) * W, 680)
     c.save("iPhone-6.9in", gap_px=60)
     # The other portrait sizes App Store Connect takes for iPhone.
     for name, size in [("iPhone-6.9in-1290x2796", (1290, 2796)), ("iPhone-6.5in-1284x2778", (1284, 2778)),
@@ -302,23 +327,26 @@ def iphone():
 
 
 def ipad():
-    """13" iPad, portrait, three cards: Home, Live TV and Music behind; the
-    player across the first cut and a series across the second."""
-    W, H = 2064, 2752
-    c = Canvas(W, H, 3, seed=9)
-    head, top = 118, 150
-    c.headline(0, ["Continue Watching,", "synced with your server"], top, head)
-    c.headline(1, ["Live TV guide, speed", "and sleep timer"], top, head)
-    c.headline(2, ["Music player and", "offline downloads"], top, head)
+    """13" iPad, landscape, six cards. The opening line reads across the
+    first two cards, over Home (sidebar open) and the paused player; then
+    Live TV, Downloads, Music and the Movies library. Every screen sits
+    straight and centred in its own card."""
+    W, H = 2752, 2064
+    c = Canvas(W, H, 6, seed=9)
+    c.headline(0, ["A full-featured Jellyfin", "client for iPadOS."], 110, 124, white=2)
+    c.headline(1, ["Transcoding, downloads, Seerr,", "Live TV and much more."], 110, 124, white=0)
+    for i, text in enumerate(["Live TV with a full channel guide", "Downloads, original or transcoded",
+                              "Music with stations built from your plays",
+                              "Every film in your library, at a glance"]):
+        c.headline(2 + i, [text], 120, 104)
     pad = lambda name, w: framed(capture(name), w, "ipad")
-    c.place(pad("ipad-home.png", 1500), 0.42 * W, 470)
-    c.place(pad("ipad-livetv.png", 1500), 1.58 * W, 470)
-    c.place(pad("ipad-music.png", 1500), 2.58 * W, 470)
-    # In front, lower: the player across the first cut, the series across the second.
-    c.place(pad("ipad-player.png", 1180), 1.0 * W, 1150, rotate=2)
-    c.place(pad("ipad-series.png", 1180), 2.0 * W, 1150, rotate=-2)
+    for i, name in enumerate(["ipad-home.png", "ipad-player.png"]):
+        c.place(pad(name, 2020), (0.5 + i) * W, 470)
+    for i, name in enumerate(["ipad-livetv.png", "ipad-downloads.png", "ipad-music.png",
+                              "ipad-movies.png"]):
+        c.place(pad(name, 2200), (2.5 + i) * W, 330)
     c.save("iPad-13in", gap_px=60)
-    c.save_resized("iPad-12.9in-2048x2732", (2048, 2732))
+    c.save_resized("iPad-12.9in-2732x2048", (2732, 2048))
 
 
 def watch():
@@ -357,38 +385,496 @@ def cascade(c, shots, kind, heads, head_size):
                 rotate=(-2 if i == 1 else 2) if top == low_top else 0)
 
 
+def _solve(a, b):
+    """Gaussian elimination for the small systems perspective() needs."""
+    n = len(b)
+    m = [row[:] + [b[i]] for i, row in enumerate(a)]
+    for col in range(n):
+        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
+        m[col], m[piv] = m[piv], m[col]
+        for r in range(n):
+            if r != col:
+                f = m[r][col] / m[col][col]
+                m[r] = [x - f * y for x, y in zip(m[r], m[col])]
+    return [m[i][n] / m[i][i] for i in range(n)]
+
+
+def perspective(img, quad, size):
+    """`img` drawn into the four corners `quad` (top-left, top-right,
+    bottom-right, bottom-left) of a new transparent image of `size`."""
+    w, h = img.size
+    src = [(0, 0), (w, 0), (w, h), (0, h)]
+    a, b = [], []
+    for (x, y), (u, v) in zip(quad, src):
+        a.append([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.append(u)
+        a.append([0, 0, 0, x, y, 1, -v * x, -v * y]); b.append(v)
+    return img.transform(size, Image.PERSPECTIVE, _solve(a, b), Image.BICUBIC)
+
+
+def duo_laptop(screen, width, yaw=30, pitch=34, lean=14):
+    """The Duo half folded, standing like a small laptop and seen in three
+    quarters: the top half of the inside screen stands (leaning back `lean`
+    degrees), the bottom half lies flat toward the viewer, and the whole
+    device is turned `yaw` degrees about the vertical axis and seen from
+    `pitch` degrees above, in perspective."""
+    dev = framed(screen, width, "ipad")
+    W, H = dev.size
+    mid = H // 2
+    lid, base = dev.crop((0, 0, W, mid)), dev.crop((0, mid, W, H))
+    h = mid
+    a, b, c = math.radians(yaw), math.radians(pitch), math.radians(lean)
+    dist = 3.2 * h
+
+    def project(x, y, z):
+        # Turn about the vertical axis, then tip toward the camera, then
+        # perspective: x right, y up, z toward the viewer.
+        x, z = x * math.cos(a) + z * math.sin(a), -x * math.sin(a) + z * math.cos(a)
+        y, z = y * math.cos(b) - z * math.sin(b), y * math.sin(b) + z * math.cos(b)
+        s = dist / (dist - z)
+        return x * s, -y * s
+
+    hw = W / 2
+    top = (h * math.cos(c), -h * math.sin(c))
+    lid_q = [project(-hw, *top), project(hw, *top), project(hw, 0, 0), project(-hw, 0, 0)]
+    base_q = [project(-hw, 0, 0), project(hw, 0, 0), project(hw, 0, h), project(-hw, 0, h)]
+    pts = lid_q + base_q
+    x0, y0 = min(p[0] for p in pts), min(p[1] for p in pts)
+    size = (math.ceil(max(p[0] for p in pts) - x0) + 2, math.ceil(max(p[1] for p in pts) - y0) + 2)
+    shift = lambda q: [(x - x0, y - y0) for x, y in q]
+    lid_q, base_q = shift(lid_q), shift(base_q)
+    base_img = perspective(base, base_q, size)
+    # The base faces up and away from the light a little.
+    shade = Image.new("RGBA", size, (0, 0, 0, 0))
+    shade.putalpha(base_img.getchannel("A").point(lambda v: int(v * 0.22)))
+    base_img.alpha_composite(shade)
+    out = perspective(lid, lid_q, size)
+    out.alpha_composite(base_img)
+    ImageDraw.Draw(out).line([lid_q[3], lid_q[2]], fill=(10, 10, 14, 255),
+                             width=max(4, round(W * 0.006)))
+    return out
+
+
+def duo_front(name, width):
+    """The closed Duo's front screen. A simctl capture has no camera, so the
+    lens is painted where the hardware puts it, in the status column."""
+    shot = capture(name).copy()
+    s = shot.width / 1398
+    cx, cy, r = 1254 * s, 143 * s, 55 * s
+    ImageDraw.Draw(shot).ellipse([cx - r, cy - r, cx + r, cy + r], fill=(0, 0, 0, 255))
+    return framed(shot, width, "ipad")
+
+
 def duo():
-    """iPhone Duo, open and closed in one picture: open Duos in the middle of
-    each card, closed ones standing in front of the cuts. Rendered at the
-    inner display's 2853x2007 and cut again at the outer's 2034x1398, the two
-    sizes the store's iPhone Duo entry takes."""
+    """iPhone Duo, five cards: the inside screen's Home, the player half
+    folded like a laptop (picture and Up Next), the player open flat with
+    its Quality menu up under the transcoding line, then
+    Music and Home on the front screen. Rendered at the inner display's 2853x2007 and cut again at
+    the outer's 2034x1398, the two sizes the store's iPhone Duo entry takes."""
     W, H = 2853, 2007
-    c = Canvas(W, H, 3, seed=17)
-    for i, text in enumerate(["Wide layout on the inside screen", "Phone layout when folded, Live TV guide",
-                              "Music stations and offline downloads"]):
-        c.headline(i, [text], H * 0.045, 100)
-    opened = lambda name: framed(capture(name), 1880, "duo")
-    closed = lambda name: framed(capture(name), 920, "ipad")
-    c.place(opened("duo-home.png"), 0.44 * W, H * 0.16)
-    c.place(opened("duo-livetv.png"), 1.52 * W, H * 0.16)
-    c.place(opened("duo-series.png"), 2.56 * W, H * 0.16)
-    c.place(closed("duo-out-player.png"), 1.0 * W, H * 0.33, rotate=4)
-    c.place(closed("duo-out-music.png"), 2.0 * W, H * 0.33, rotate=-4)
+    c = Canvas(W, H, 5, seed=17)
+    c.headline(0, ["A full-featured Jellyfin", "client for iOS."], 100, 118, white=2)
+    c.headline(1, ["\u201cLaptop\u201d and \u201ctent\u201d mode ready"], 130, 118)
+    c.headline(2, ["Transcoding, downloads, Seerr,", "Live TV and much more."], 100, 118)
+    for i, text in enumerate(["Music on the front screen", "Works beautifully, inside and out"]):
+        c.headline(3 + i, [text], 130, 118)
+    opened = lambda name, w: framed(capture(name), w, "duo")
+    c.place(opened("duo-home.png", 2250), 0.5 * W, 450)
+    c.place(duo_laptop(capture("duo-laptop-player.png"), 1040), 1.5 * W, 330)
+    # The player open flat with its Quality (transcode) menu up, whole,
+    # under the two-line transcoding headline.
+    c.place(opened("duo-player-quality.png", 2120), 2.5 * W, 400)
+    for i, name in enumerate(["duo-out-music.png", "duo-out-home.png"]):
+        c.place(duo_front(name, 1100), (3.5 + i) * W, 350)
     c.save("iPhoneDuo-mixed-inner", gap_px=70)
     c.save_resized("iPhoneDuo-mixed-outer", (2034, 1398))
 
 
 def tv():
-    """Apple TV, 1080p: Home, the player and its panel, Live TV, audio sync,
-    a series."""
-    c = Canvas(1920, 1080, 3, seed=5)
-    cascade(c, ["tv-home.png", "tvp-info.png", "tv-livetv.png", "tvp-sync.png", "tv-episodes.png"], "tv",
-            ["Direct play, MKV, DTS and TrueHD", "Live TV with a channel guide",
-             "Audio sync offset while you watch"], 58)
+    """Apple TV, 1080p, six cards. The opening line reads across the first
+    two, over Home and the paused player; then the Quality panel, Live TV,
+    the audio delays and the Movies library. Every television is the same
+    size at the same height, whole on its card."""
+    W, H = 1920, 1080
+    c = Canvas(W, H, 6, seed=5)
+    c.headline(0, ["A full-featured Jellyfin", "client for tvOS."], 64, 84, white=2)
+    c.headline(1, ["Transcoding, Live TV, automatic", "audio delay settings and much more."], 70, 70, white=0)
+    for i, text in enumerate(["Original quality, or transcoded to fit your network",
+                              "Live TV with a full channel guide",
+                              "Audio delay per frame rate, measured by iPhone",
+                              "Every film in your library, at a glance"]):
+        c.headline(2 + i, [text], 70, 64)
+    tv = lambda name: framed(capture(name), 1340, "tv")
+    for i, name in enumerate(["tv-home.png", "tvp-player.png", "tvp-quality.png", "tv-livetv.png",
+                              "tv-audiodelay.png", "tv-movies.png"]):
+        c.place(tv(name), (0.5 + i) * W, 280)
     c.save("AppleTV", gap_px=40)
 
 
-SETS = {"iphone": iphone, "ipad": ipad, "watch": watch, "duo": duo, "tv": tv}
+def header():
+    """The product page header (App Store Connect › Header and Search Results
+    › Header): one 3840x1646 PNG, 21:9, no alpha. The store crops it per
+    device and orientation, and only the centred 1646x661 "art safe area"
+    (x 1097, y 493) is sure to show, so the devices sit inside that box and
+    the sea fills the rest. No text: the store lays the app's name over it.
+    Writes header.png and header-guides.png (safe area outlined)."""
+    W, H = 3840, 1646
+    sx, sy, sw, sh = 1097, 493, 1646, 661
+    c = Canvas(W, H, 1, seed=11)
+    # A pool of light behind the devices, so the eye lands in the safe area.
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([sx - 150, sy - 120, sx + sw + 150, sy + sh + 160],
+                                 fill=(124, 77, 255, 110))
+    c.img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(170)))
+    c.place(framed(capture("tv-home.png"), 1060, "tv"), sx + sw / 2, sy + 20)
+    c.place(framed(capture("ipad-home.png"), 640, "ipad"), sx + 345, sy + sh - 512)
+    c.place(framed(capture("iphone-home.png"), 228, "phone"), sx + sw - 170, sy + sh - 522)
+    out = c.img.convert("RGB")
+    dest = os.path.join(OUT, "Header")
+    os.makedirs(dest, exist_ok=True)
+    out.save(os.path.join(dest, "header.png"))
+    guides = out.copy()
+    ImageDraw.Draw(guides).rectangle([sx, sy, sx + sw, sy + sh], outline=(255, 214, 10), width=6)
+    guides.save(os.path.join(dest, "header-guides.png"))
+
+
+# ---------------------------------------------------------------- brand
+
+ICON_SVG = os.path.normpath(os.path.join(HERE, "..", "..", "..", "Linux", "Aquarium.svg"))
+ROUNDED = "/System/Library/Fonts/SFNSRounded.ttf"
+BRAND = (139, 92, 246)          # #8b5cf6, the wordmark bubble's purple
+
+
+def _nums(s):
+    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", s)]
+
+
+def _attrs(tag):
+    return dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+
+
+def _ellipse_pts(cx, cy, rx, ry, deg, n=48):
+    a = math.radians(deg)
+    return [(cx + rx * math.cos(t) * math.cos(a) - ry * math.sin(t) * math.sin(a),
+             cy + rx * math.cos(t) * math.sin(a) + ry * math.sin(t) * math.cos(a))
+            for t in (2 * math.pi * i / n for i in range(n))]
+
+
+def _path_polys(d):
+    """M/L/Q/Z path data to polygons (Q sampled), one per subpath."""
+    polys, cur, pos = [], [], (0, 0)
+    for cmd, args in re.findall(r"([MLQZ])([^MLQZ]*)", d):
+        v = _nums(args)
+        if cmd == "M":
+            if cur:
+                polys.append(cur)
+            pos = (v[0], v[1]); cur = [pos]
+            v = v[2:]; cmd = "L"
+        if cmd == "L":
+            for i in range(0, len(v), 2):
+                pos = (v[i], v[i + 1]); cur.append(pos)
+        elif cmd == "Q":
+            for i in range(0, len(v), 4):
+                (x0, y0), (qx, qy), (x1, y1) = pos, (v[i], v[i + 1]), (v[i + 2], v[i + 3])
+                for k in range(1, 17):
+                    t = k / 16
+                    cur.append(((1 - t) ** 2 * x0 + 2 * (1 - t) * t * qx + t * t * x1,
+                                (1 - t) ** 2 * y0 + 2 * (1 - t) * t * qy + t * t * y1))
+                pos = (x1, y1)
+        elif cmd == "Z" and cur:
+            polys.append(cur); cur = []
+    if cur:
+        polys.append(cur)
+    return polys
+
+
+def icon_art(size):
+    """The app icon drawn from Linux/Aquarium.svg (the flattened AppIcon.icon):
+    gradient tile, bubbles, the tank ring and the play triangle."""
+    svg = open(ICON_SVG).read()
+    k = 2048 / 1024                     # draw at 2048, scale down at the end
+    S = 2048
+    # Gradient (0.2, 0) -> (0.8, 1), #c26bfb -> #2c7ef0, built at 256 and scaled.
+    g = Image.new("RGB", (256, 256))
+    x1, y1, dx, dy = 51.2, 0.0, 153.6, 256.0
+    L2 = dx * dx + dy * dy
+    a, b = (194, 107, 251), (44, 126, 240)
+    g.putdata([tuple(int(a[c] + (b[c] - a[c]) * min(1, max(0, ((x - x1) * dx + (y - y1) * dy) / L2)))
+                     for c in range(3)) for y in range(256) for x in range(256)])
+    art = g.resize((S, S), Image.BICUBIC).convert("RGBA")
+    over = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    sc = lambda pts: [(x * k, y * k) for x, y in pts]
+    for tag in re.findall(r"<(?:circle|ellipse)[^>]*/>", svg):
+        at = _attrs(tag)
+        op = float(at.get("opacity", 1))
+        cx, cy = float(at["cx"]) * k, float(at["cy"]) * k
+        if tag.startswith("<circle"):
+            r = float(at["r"]) * k
+            if at.get("fill") == "none":
+                w = float(at["stroke-width"]) * k
+                d.ellipse([cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2],
+                          outline=(255, 255, 255, int(255 * op)), width=round(w))
+            else:
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, int(255 * op)))
+        else:
+            deg = _nums(at.get("transform", "rotate(0"))[0]
+            d.polygon(_ellipse_pts(cx, cy, float(at["rx"]) * k, float(at["ry"]) * k, deg),
+                      fill=(255, 255, 255, int(255 * op)))
+    art.alpha_composite(over)
+    # Ring (even-odd: outer minus inner) and play, each with the soft "lift" shadow.
+    mask = Image.new("L", (S, S), 0)
+    md = ImageDraw.Draw(mask)
+    paths = re.findall(r'<path d="([^"]+)"', svg)
+    ring = _path_polys(paths[0])
+    md.polygon(sc(ring[0]), fill=255)
+    md.polygon(sc(ring[1]), fill=0)
+    for poly in _path_polys(paths[1]):
+        md.polygon(sc(poly), fill=255)
+    shadow = Image.new("RGBA", (S, S), (28, 16, 80, 0))
+    shadow.putalpha(mask.point(lambda v: int(v * 0.32)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(16 * k))
+    art.alpha_composite(shadow, (0, round(12 * k)))
+    white = Image.new("RGBA", (S, S), (255, 255, 255, 255))
+    art.paste(white, (0, 0), mask)
+    tile = rounded_mask((S, S), round(230 * k))
+    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    out.paste(art, (0, 0), tile)
+    return out.resize((size, size), Image.LANCZOS)
+
+
+def bubble(d, ring=(255, 255, 255), ring_a=230, fill_a=40):
+    """A bubble in the icon's style: faint fill, ring, highlight top-left."""
+    S = max(8, round(d * 3))
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    g = ImageDraw.Draw(img)
+    w = max(2, round(S * 0.07))
+    g.ellipse([0, 0, S - 1, S - 1], fill=ring + (fill_a,))
+    g.ellipse([w / 2, w / 2, S - 1 - w / 2, S - 1 - w / 2], outline=ring + (ring_a,), width=w)
+    g.polygon(_ellipse_pts(S * 0.31, S * 0.29, S * 0.13, S * 0.08, -40), fill=(255, 255, 255, 235))
+    return img.resize((round(d), round(d)), Image.LANCZOS)
+
+
+def wordmark_font(size):
+    f = ImageFont.truetype(ROUNDED, size)
+    f.set_variation_by_name("Heavy")
+    return f
+
+
+def wordmark_art(size, wobble=True):
+    """"aquarıum" in heavy SF Rounded, the i's dot a purple bubble, as in
+    Shared/Wordmark.swift. With wobble each letter bobs and tips a little,
+    as if floating. Returns (image, bubble centre in the image)."""
+    f = wordmark_font(size)
+    text = "aquarıum"
+    asc, desc = f.getmetrics()
+    pad = round(size * 0.5)
+    widths = [f.getlength(text[:i]) for i in range(len(text) + 1)]
+    W = round(widths[-1]) + 2 * pad
+    H = asc + desc + 2 * pad
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    base = pad + asc
+    bub_c = None
+    for i, ch in enumerate(text):
+        gw = round(f.getlength(ch)) + 2 * pad
+        glyph = Image.new("RGBA", (gw, H), (0, 0, 0, 0))
+        ImageDraw.Draw(glyph).text((pad, base), ch, font=f, fill=WHITE, anchor="ls")
+        dy, rot = 0, 0
+        if wobble:
+            dy = round(size * 0.075 * math.sin(i * 1.15 + 0.4))
+            rot = 8 * math.sin(i * 1.7 + 1.0)
+        if rot:
+            glyph = glyph.rotate(rot, resample=Image.BICUBIC, center=(gw / 2, base - size * 0.3))
+        img.alpha_composite(glyph, (round(widths[i]), dy))
+        if ch == "ı":
+            ib = f.getbbox("i", anchor="ls")
+            xb = f.getbbox("ı", anchor="ls")
+            dot_mid = (ib[1] + xb[1]) / 2           # middle of a real i's dot
+            bub_c = (pad + widths[i] + f.getlength(ch) / 2, base + dot_mid - size * 0.07 + dy)
+    d = size * 0.34
+    b = bubble(d, ring=BRAND, ring_a=255, fill_a=70)
+    # The bubble wears a white halo, so the purple ring reads on dark water.
+    halo = Image.new("RGBA", b.size, (0, 0, 0, 0))
+    ImageDraw.Draw(halo).ellipse([0, 0, b.width - 1, b.height - 1], fill=(255, 255, 255, 235))
+    img.alpha_composite(halo, (round(bub_c[0] - d / 2), round(bub_c[1] - d / 2)))
+    img.alpha_composite(b, (round(bub_c[0] - d / 2), round(bub_c[1] - d / 2)))
+    return img, bub_c
+
+
+def fish(length, colour, flip=False):
+    """A plain little fish: round body, forked tail, an eye."""
+    L = round(length)
+    H = round(length * 0.62)
+    img = Image.new("RGBA", (L, H), (0, 0, 0, 0))
+    g = ImageDraw.Draw(img)
+    g.ellipse([L * 0.22, H * 0.14, L, H * 0.86], fill=colour)
+    g.polygon([(L * 0.30, H * 0.5), (0, H * 0.08), (L * 0.08, H * 0.5), (0, H * 0.92)], fill=colour)
+    g.polygon([(L * 0.5, H * 0.2), (L * 0.66, 0), (L * 0.74, H * 0.22)], fill=colour)
+    e = L * 0.045
+    g.ellipse([L * 0.80 - e, H * 0.42 - e, L * 0.80 + e, H * 0.42 + e], fill=(20, 16, 50, 255))
+    g.ellipse([L * 0.80 - e * 0.35, H * 0.42 - e * 0.8, L * 0.80 + e * 0.2, H * 0.42 - e * 0.2],
+              fill=(255, 255, 255, 255))
+    return img.transpose(Image.FLIP_LEFT_RIGHT) if flip else img
+
+
+def header_logo():
+    """The product page header built around the brand: the icon and the
+    wordmark side by side in the art safe area, letters bobbing, a trail of
+    bubbles rising off the i, and a few fish in the open water around it.
+    Writes Header/header-logo.png and header-logo-guides.png."""
+    W, H = 3840, 1646
+    sx, sy, sw, sh = 1097, 493, 1646, 661
+    cy = sy + sh / 2
+    rnd = random.Random(21)
+    c = Canvas(W, H, 1, seed=11)
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([sx - 200, sy - 160, sx + sw + 200, sy + sh + 200],
+                                 fill=(124, 77, 255, 130))
+    c.img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(190)))
+
+    # Fish in the open water, outside the safe area, swimming towards the middle.
+    for x, y, ln, col, flip in [
+            (420, 300, 210, (0, 184, 212, 150), False),
+            (700, 1210, 150, (196, 176, 255, 140), False),
+            (240, 980, 110, (213, 120, 249, 120), False),
+            (3260, 420, 190, (255, 170, 90, 150), True),
+            (3020, 1260, 130, (0, 184, 212, 130), True),
+            (3540, 900, 100, (196, 176, 255, 120), True)]:
+        f = fish(ln, col, flip).rotate(rnd.uniform(-8, 8), resample=Image.BICUBIC, expand=True)
+        c._composite(f, round(x - f.width / 2), round(y - f.height / 2))
+        # each fish lets out a couple of bubbles ahead of its mouth
+        mx = x + (-1 if flip else 1) * ln * 0.55
+        for j, r in enumerate((ln * 0.10, ln * 0.07)):
+            bb = bubble(r * 2, fill_a=30, ring_a=170)
+            c._composite(bb, round(mx + (-1 if flip else 1) * j * ln * 0.12 - r),
+                         round(y - ln * 0.3 - j * ln * 0.28 - r))
+
+    # Icon and wordmark, fitted together into the safe area.
+    icon_size = 470
+    gap = 70
+    size = 300
+    while True:
+        word, _ = wordmark_art(size, wobble=False)
+        f = wordmark_font(size)
+        word_w = f.getlength("aquarıum")
+        if icon_size + gap + word_w <= sw - 120 or size < 120:
+            break
+        size -= 4
+    word, bub_c = wordmark_art(size)
+    pad = round(size * 0.5)
+    total = icon_size + gap + word_w
+    left = sx + (sw - total) / 2
+    icon = icon_art(icon_size)
+    # The icon tips back a little, with a soft shadow, like it is bobbing.
+    tilt = icon.rotate(-7, resample=Image.BICUBIC, expand=True)
+    sp = 90                              # room for the blur to spread
+    shadow = Image.new("RGBA", (tilt.width + 2 * sp, tilt.height + 2 * sp), (20, 8, 60, 0))
+    sa = Image.new("L", shadow.size, 0)
+    sa.paste(tilt.getchannel("A").point(lambda v: int(v * 0.55)), (sp, sp))
+    shadow.putalpha(sa)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(28))
+    ix = round(left + icon_size / 2 - tilt.width / 2)
+    iy = round(cy - tilt.height / 2)
+    c._composite(shadow, ix - sp, iy - sp + 26)
+    c._composite(tilt, ix, iy)
+    # Wordmark: x-height centred on the icon's middle, with a purple glow.
+    asc, _ = f.getmetrics()
+    xh = -f.getbbox("x", anchor="ls")[1]
+    wx = round(left + icon_size + gap - pad)
+    wy = round(cy + xh / 2 - (pad + asc))
+    wglow = Image.new("RGBA", word.size, (150, 110, 255, 0))
+    wglow.putalpha(word.getchannel("A").point(lambda v: int(v * 0.7)))
+    c._composite(wglow.filter(ImageFilter.GaussianBlur(22)), wx, wy + 10)
+    c._composite(word, wx, wy)
+
+    # Bubbles rising off the i's bubble, drifting right and up out of the box.
+    bx, by = wx + bub_c[0], wy + bub_c[1]
+    for j, (ox, oy, d) in enumerate([(40, -120, 46), (95, -205, 34), (70, -290, 26),
+                                     (130, -365, 18), (110, -430, 12)]):
+        bb = bubble(d * size / 300, fill_a=35)
+        c._composite(bb, round(bx + ox * size / 300 - bb.width / 2), round(by + oy * size / 300 - bb.height / 2))
+    # And a stream off the top of the icon, like the icon's own.
+    tx, ty = ix + tilt.width * 0.78, iy + tilt.height * 0.06
+    for ox, oy, d in [(10, -40, 40), (-25, -110, 28), (15, -170, 20), (-5, -225, 14)]:
+        bb = bubble(d, fill_a=35)
+        c._composite(bb, round(tx + ox - bb.width / 2), round(ty + oy - bb.height / 2))
+
+    out = c.img.convert("RGB")
+    dest = os.path.join(OUT, "Header")
+    os.makedirs(dest, exist_ok=True)
+    out.save(os.path.join(dest, "header-logo.png"))
+    guides = out.copy()
+    ImageDraw.Draw(guides).rectangle([sx, sy, sx + sw, sy + sh], outline=(255, 214, 10), width=6)
+    guides.save(os.path.join(dest, "header-logo-guides.png"))
+
+
+def search_asset():
+    """The search results asset (App Store Connect › Header and Search Results
+    › Search Results): 3:2, written at the 3840x2560 maximum. Apple asks for
+    the app's purpose at a glance, so this one shows the app itself: the
+    closed iPhone Duo, the iPad's Home, the iPhone's player and the Apple
+    Watch standing together on one baseline, all inside the centred 2168x1030 safe area (x 836, y 765). The fish
+    and bubbles of header_logo() fill the water outside it. Writes
+    Search/search.png and search-guides.png."""
+    W, H = 3840, 2560
+    sx, sy, sw, sh = 836, 765, 2168, 1030
+    rnd = random.Random(33)
+    c = Canvas(W, H, 1, seed=11)
+    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([sx - 220, sy - 200, sx + sw + 220, sy + sh + 220],
+                                 fill=(124, 77, 255, 130))
+    c.img.alpha_composite(glow.filter(ImageFilter.GaussianBlur(220)))
+
+    for x, y, ln, col, flip in [
+            (380, 420, 260, (0, 184, 212, 150), False),
+            (560, 1900, 190, (196, 176, 255, 140), False),
+            (260, 1300, 140, (213, 120, 249, 120), False),
+            (900, 2330, 150, (255, 170, 90, 140), False),
+            (3380, 520, 230, (255, 170, 90, 150), True),
+            (3150, 2150, 170, (0, 184, 212, 130), True),
+            (3600, 1450, 130, (196, 176, 255, 120), True),
+            (2500, 300, 120, (213, 120, 249, 120), True)]:
+        f = fish(ln, col, flip).rotate(rnd.uniform(-8, 8), resample=Image.BICUBIC, expand=True)
+        c._composite(f, round(x - f.width / 2), round(y - f.height / 2))
+        mx = x + (-1 if flip else 1) * ln * 0.55
+        for j, r in enumerate((ln * 0.10, ln * 0.07)):
+            bb = bubble(r * 2, fill_a=30, ring_a=170)
+            c._composite(bb, round(mx + (-1 if flip else 1) * j * ln * 0.12 - r),
+                         round(y - ln * 0.3 - j * ln * 0.28 - r))
+
+    # One family on one shelf: every device upright, its bottom on the same
+    # baseline, each overlapping the next a little. The iPad in the middle,
+    # the closed iPhone Duo on its left, the iPhone (player held upright) on
+    # its right, and the Apple Watch in front.
+    base = sy + sh - 15
+    ipad = framed(capture("ipad-home.png"), 1220, "ipad")
+    duo = duo_front("duo-out-home.png", 420)
+    phone = framed(capture("iphone-player-portrait.png"), 380, "phone")
+    watch = framed(capture("watch-home.png"), 230, "watch")
+    lap = 90
+    ix = W / 2 - 40
+    left_x = ix - ipad.width / 2 + lap - duo.width / 2
+    right_x = ix + ipad.width / 2 - lap + phone.width / 2
+    c.place(ipad, ix, base - ipad.height)
+    c.place(duo, left_x, base - duo.height)
+    c.place(phone, right_x, base - phone.height)
+    c.place(watch, ix + ipad.width / 2 - lap - watch.width * 0.55, base - watch.height)
+    # A stream of bubbles rising off the phone, like the icon's own.
+    tx, ty = right_x + phone.width * 0.3, base - phone.height - 60
+    for ox, oy, d in [(0, 0, 48), (-30, -85, 34), (12, -160, 24), (-8, -225, 16)]:
+        bb = bubble(d, fill_a=35)
+        c._composite(bb, round(tx + ox - bb.width / 2), round(ty + oy - bb.height / 2))
+
+    out = c.img.convert("RGB")
+    dest = os.path.join(OUT, "Search")
+    os.makedirs(dest, exist_ok=True)
+    out.save(os.path.join(dest, "search.png"))
+    guides = out.copy()
+    ImageDraw.Draw(guides).rectangle([sx, sy, sx + sw, sy + sh], outline=(255, 214, 10), width=8)
+    guides.save(os.path.join(dest, "search-guides.png"))
+
+
+SETS = {"iphone": iphone, "ipad": ipad, "watch": watch, "duo": duo, "tv": tv, "header": header,
+        "header-logo": header_logo, "search": search_asset}
 
 if __name__ == "__main__":
     for key in sys.argv[1:] or SETS:

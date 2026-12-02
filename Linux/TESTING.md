@@ -142,7 +142,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 
 | Module | Tests | Runs |
 |---|---|---|
-| config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 267 (1 ignored) | portable and CI |
+| config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 269 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
 | mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 168 | CI only |
 
@@ -151,6 +151,15 @@ functions (geometry, argument building, status mapping, test-hook parsing) that 
 rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
+
+- [ ] (2026-12-01) Settings fixes that need a real libmpv. While a film plays, Settings → Video →
+  Aspect ratio 4:3 squeezes the picture at once and "As the file says" restores it; with Aspect
+  4:3 and Framing Fill set, Reset picture puts the running film back to its own shape and Fit.
+  Subtitle Size at 150% enlarges a styled ASS track (an anime release) as well as an SRT one, and
+  100% leaves both at their usual size. With Night mode (now under Audio) on and an Audio delay
+  set, an album plays with neither: `AQUARIUM_MPV_LOG=1`, the music core's log has no `af` and no
+  `audio-delay`, but does have `audio-device` when an output is picked.
+- [ ] (2026-11-28) Pause a transcoded film, suspend the laptop for two minutes, wake it and press play: the film reopens at the paused position (no "End of file", no next episode). A pause of over ten minutes reopens the same way.
 
 Run the release binary (`./build-deb.sh`, or `npx tauri build`) by absolute path, with
 `AQUARIUM_MPV_CONFIG=<copy of src-tauri/mpv-config with mute=yes added>`. A test instance takes the
@@ -266,6 +275,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     lowercase with a purple bubble where the i's dot would be, sitting just above the stem. On a
     desktop with no rounded font it is Inter; the bubble should still clear the r and u. Orca reads
     "Aquarium" once.
+30. **Delete from Server.** Needs an account that may delete on Jellyfin, a real Seerr with Radarr
+    and Sonarr, and titles to lose. Right-click a film Radarr looks after: "Delete from Server…" is
+    last, in red; the dialog offers "Delete from Both", "Delete from Seerr" and "Delete from Jellyfin"; Both leaves nothing for Radarr to fetch again.
+    Seerr's way takes the film out of Radarr with its file and clears its request; Jellyfin's
+    deletes the file and the page is drawn again without the film. A show offers Sonarr; a season
+    or an episode only Jellyfin. With Seerr disconnected, no Manage Requests, or a title Seerr
+    never sent to Radarr/Sonarr, only Jellyfin is offered; with no right on either, no entry.
 
 ## Function inventory
 
@@ -277,7 +293,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 
 | Function | Source | Test file | Kind | Status |
 |---|---|---|---|---|
-| CLIENT_VERSION | src/api.ts:11 | tests/unit/api-media.test.ts | unit | tested |
 | getSession | src/api.ts:35 | tests/unit/api-session.test.ts; tests/integration/smoke.test.ts | unit, integration (QA server) | tested |
 | splitError | src/api.ts:47 | tests/unit/api-session.test.ts | unit | tested via api, probeServer, login |
 | announceIdentityChange | src/api.ts:63 | tests/unit/api-session.test.ts | unit | tested via api, checkOnline |
@@ -375,6 +390,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | effectiveDownloadQuality | src/api.ts:1528 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested |
 | buildDownload | src/api.ts:1544 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested (the transcode download address is built, not fetched: it would start an encode) |
 | ticksToText | src/api.ts:1578 | tests/unit/api-media.test.ts | unit | tested |
+| releaseYear | src/api.ts:1817 | tests/unit/api-media.test.ts; tests/dom/views-item.test.ts; tests/dom/main-panels.test.ts | unit, DOM | tested |
 | remainingText | src/api.ts:1591 | tests/unit/api-media.test.ts; tests/integration/api-state.test.ts | unit, integration (QA server) | tested |
 | secondsToClock | src/api.ts:1597 | tests/unit/api-media.test.ts | unit | tested |
 | bytesToText | src/api.ts:1607 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
@@ -415,7 +431,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | smallerStream | src/playback.ts:351 | tests/unit/playback-start.test.ts | unit | tested via showPlaybackError |
 | PICTURE_CONTROLS | src/playback.ts:373 | tests/unit/playback-prefs.test.ts | unit | tested |
 | saveConfigSoon | src/playback.ts:388 | tests/unit/playback-prefs.test.ts | unit | tested |
-| setLiveSetting | src/playback.ts:404 | tests/unit/playback-prefs.test.ts | unit | tested |
+| setLiveSetting | src/playback.ts:411 | tests/unit/playback-prefs.test.ts | unit | tested (incl. a live value in other units than the saved one) |
 | sleepDeadline | src/playback.ts:422 | tests/unit/playback-prefs.test.ts | unit | tested |
 | cancelSleepTimer | src/playback.ts:426 | tests/unit/playback-prefs.test.ts | unit | tested |
 | setSleepTimer | src/playback.ts:434 | tests/unit/playback-prefs.test.ts | unit | tested |
@@ -499,6 +515,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | showEpisodeMenu | src/playback.ts:2107 | tests/unit/playback-next.test.ts | unit | tested |
 | handlePlayerMessage | src/playback.ts:2128 | tests/unit/playback-next.test.ts | unit | tested via registerPlayerBridge (player-message) |
 | registerPlayerBridge | src/playback.ts:2194 | tests/unit/playback-start.test.ts, tests/unit/playback-next.test.ts | unit | tested |
+| shouldReopenAfterPause | src/playback.ts | tests/unit/playback-pause.test.ts | unit | tested |
+| heartbeat, notePause | src/playback.ts | tests/unit/playback-pause.test.ts | unit | tested via registerPlayerBridge (player-status) and a clock jump |
 | SPEEDS | src/playback.ts:2246 | tests/unit/playback-prefs.test.ts | unit | tested |
 | SUB_DELAY_STEP | src/playback.ts:2250 | tests/unit/playback-prefs.test.ts | unit | tested |
 | playerCtl.pauseToggle | src/playback.ts:2253 | tests/unit/playback-prefs.test.ts | unit | tested |
@@ -786,7 +804,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | buildNav | src/main.ts:502 | tests/dom/main-shell.test.ts | dom | tested (cached paint, failure, refresh) |
 | paintNav | src/main.ts:531 | tests/dom/main-shell.test.ts | dom | tested (libraries, music, books, Collections, Live TV) |
 | updateSidebarFooter | src/main.ts:602 | tests/dom/main-shell.test.ts | dom | tested |
-| updateOfflinePill | src/main.ts:637 | tests/dom/main-shell.test.ts | dom | tested via aquarium-connectivity |
 | cacheOwner | src/main.ts:643 | tests/dom/main-shell.test.ts | dom | tested via showShell/boot |
 | showShell | src/main.ts:648 | tests/dom/main-boot.test.ts | dom | tested (boot; first sign-in in main-shell.test.ts) |
 | showLogin | src/main.ts:682 | tests/dom/main-boot.test.ts | dom | tested (boot, Settings sign-out, auth expired, identity change) |
@@ -810,7 +827,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | togglePicturePanel | src/main.ts:1132 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleEpisodePanel | src/main.ts:1232 | tests/dom/main-panels.test.ts | dom | tested (its .catch at 1330 is unreachable: getEpisodeQueue never rejects) |
 | toggleChannelsPanel | src/main.ts:1353 | tests/dom/main-panels.test.ts | dom | tested |
-| toggleSleepPanel | src/main.ts:1357 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleChapterPanel | src/main.ts:1417 | tests/dom/main-panels.test.ts | dom | tested |
 | mbps | src/main.ts:1459 | tests/dom/main-panels.test.ts | dom | tested via stream info Bitrate |
 | deliveryLabel | src/main.ts:1465 | tests/dom/main-panels.test.ts | dom | tested (server-stream, local and live branches) |
@@ -867,7 +883,9 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | choice | src/views/settings.ts:33 | tests/dom/views-settings.test.ts | dom | tested (save, save failure, onPicked) |
 | batteryRenderChoice | src/views/settings.ts:56 | tests/dom/views-settings.test.ts | dom | tested (old true/false configs) |
 | toggle | src/views/settings.ts:68 | tests/dom/views-settings.test.ts | dom | tested |
-| slider | src/views/settings.ts:93 | tests/dom/views-settings.test.ts | dom | tested (live apply, reset, scale) |
+| slider | src/views/settings.ts:189 | tests/dom/views-settings.test.ts | dom | tested (live apply, reset, scale, live unit: subtitle Size sends `sub-scale`) |
+| applyAspect | src/views/settings.ts:322 | tests/dom/views-settings.test.ts | dom | tested (Aspect ratio applies live; "As the file says" is `-1`; Reset picture) |
+| forcedSubtitlesRow | src/views/settings.ts:372 | tests/dom/views-settings.test.ts | dom | tested (off for Never / Forced only, on otherwise, follows the Subtitles choice) |
 | LANGUAGES | src/views/settings.ts:143 | tests/dom/views-settings.test.ts | dom | tested |
 | lastDecoder | src/views/settings.ts:173 | tests/dom/views-settings.test.ts | dom | tested (storage failure) |
 | DECODER_NAMES | src/views/settings.ts:181 | tests/dom/views-settings.test.ts | dom | tested |
@@ -1144,8 +1162,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | writeMeta | src/views/musicDownloads.ts:40 | tests/dom/views-musicDownloads.test.ts | dom | tested via downloadMusic |
 | originalQuality | src/views/musicDownloads.ts:48 | tests/dom/views-musicDownloads.test.ts | dom | tested via downloadMusic |
 | downloadMusic | src/views/musicDownloads.ts:53 | tests/dom/views-musicDownloads.test.ts | dom | tested |
-| downloadMusicAction | src/views/musicDownloads.ts:80 | tests/dom/views-musicDownloads.test.ts | dom | tested |
-| downloadBookAction | src/views/musicDownloads.ts:89 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | downloadedItems | src/views/musicDownloads.ts:93 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | renderDownloaded | src/views/musicDownloads.ts:112 | tests/dom/views-musicDownloads.test.ts | dom | tested |
 | report | src/views/musicPlayer.ts:18 | tests/dom/views-musicPlayer.test.ts | dom | tested via wireMusicPlayer/openNowPlaying |
@@ -1288,7 +1304,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `prefs::Prefs::flag` | src-tauri/src/prefs.rs:57 | src-tauri/src/prefs.rs (mod tests) | unit | tested via args |
 | `prefs::Prefs::battery_render` | src-tauri/src/prefs.rs:63 | src-tauri/src/prefs.rs (mod tests) | unit | tested |
 | `prefs::Prefs::number` | src-tauri/src/prefs.rs:73 | src-tauri/src/prefs.rs (mod tests) | unit | tested via args |
-| `prefs::Prefs::args` | src-tauri/src/prefs.rs:84 | src-tauri/src/prefs.rs (mod tests) | unit | tested |
+| `prefs::Prefs::args` | src-tauri/src/prefs.rs:84 | src-tauri/src/prefs.rs (mod tests) | unit | tested (subtitle size as `sub-scale`) |
+| `prefs::Prefs::audio_output` | src-tauri/src/prefs.rs:249 | src-tauri/src/prefs.rs (mod tests) | unit | tested via args and music_args |
+| `prefs::Prefs::music_args` | src-tauri/src/prefs.rs:266 | src-tauri/src/prefs.rs (mod tests) | unit | tested (audio device and downmix only) |
+| `prefs::SUB_FONT_DEFAULT` | src-tauri/src/prefs.rs:276 | src-tauri/src/prefs.rs (mod tests) | unit | tested |
 | `progress::queue_path` | src-tauri/src/progress.rs:5 | src-tauri/src/progress.rs (mod tests) | unit | tested |
 | `progress::read_queue` | src-tauri/src/progress.rs:9 | src-tauri/src/progress.rs (mod tests) | unit | tested |
 | `progress::write_queue` | src-tauri/src/progress.rs:16 | src-tauri/src/progress.rs (mod tests) | unit | tested |
@@ -1516,7 +1535,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | AudioPlayer::stop | src-tauri/src/audio.rs:335 | — | needs real Linux | untested: takes &AppHandle<Wry>; manual checklist |
 | AudioPlayer::stop_sync | src-tauri/src/audio.rs:359 | src-tauri/src/audio.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source (report path; no core) |
 | AudioPlayer::unique | src-tauri/src/audio.rs:382 | src-tauri/src/audio.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
-| AudioPlayer::start_core | src-tauri/src/audio.rs:391 | — | needs real Linux | untested: needs AppHandle<Wry> and libmpv audio output; manual checklist |
+| AudioPlayer::start_core | src-tauri/src/audio.rs:391 | — | needs real Linux | untested: needs AppHandle<Wry> and libmpv audio output; its options are core_args; manual checklist |
+| core_args | src-tauri/src/audio.rs:582 | src-tauri/src/audio.rs (mod tests) | unit | CI only (not run on macOS): only the audio-output settings, then the gapless/no-picture options |
 | spawn_supervisor | src-tauri/src/audio.rs:469 | — | needs real Linux | untested: needs AppHandle<Wry> and a live core (gapless end-file handling); manual checklist |
 | apply_property | src-tauri/src/audio.rs:596 | src-tauri/src/audio.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | status_payload | src-tauri/src/audio.rs:634 | src-tauri/src/audio.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -1654,7 +1674,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | EglDisplay::describe | src-tauri/src/egl.rs:171 | — | needs real Linux | untested: needs an EGL display |
 | EglContext::new | src-tauri/src/egl.rs:196 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::make_current | src-tauri/src/egl.rs:239 | — | needs real Linux | untested: needs a Wayland display and EGL |
-| EglContext::release | src-tauri/src/egl.rs:244 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::set_swap_interval | src-tauri/src/egl.rs:259 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::swap | src-tauri/src/egl.rs:265 | — | needs real Linux | untested: needs a Wayland display and EGL |
 | EglContext::drop | src-tauri/src/egl.rs:271 | — | needs real Linux | untested: needs EGL |
@@ -1683,7 +1702,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Globals::flush | src-tauri/src/wl.rs:679 | — | needs real Linux | untested: needs a compositor |
 | Subsurface::new | src-tauri/src/wl.rs:722 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::ids | src-tauri/src/wl.rs:794 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
-| Subsurface::has_viewport | src-tauri/src/wl.rs:798 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::region | src-tauri/src/wl.rs:802 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::destroy_region | src-tauri/src/wl.rs:819 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
 | Subsurface::surface_request | src-tauri/src/wl.rs:828 | — | needs real Linux | untested: Subsurface needs a compositor; manual checklist |
@@ -1783,11 +1801,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | restore_window_size | src-tauri/src/lib.rs:729 | src-tauri/src/lib.rs (mod tests) | needs real Linux | tested via clamp_window_size (GTK half needs a window); manual checklist |
 | clamp_window_size | src-tauri/src/lib.rs:754 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | quit_confirm | src-tauri/src/lib.rs:775 | — | needs real Linux | untested: takes AppHandle<Wry> and a window; manual checklist (quit with downloads) |
-| download_start | src-tauri/src/lib.rs:786 | src-tauri/src/DlManager.rs | unit | tested via DlManager::start (thin Tauri wrapper; that module's own tests) |
+| download_start | src-tauri/src/lib.rs:786 | src-tauri/src/downloads.rs | unit | tested via DlManager::start (thin Tauri wrapper; that module's own tests) |
 | download_cancel | src-tauri/src/lib.rs:795 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (unknown id) |
 | download_retry | src-tauri/src/lib.rs:800 | src-tauri/src/downloads.rs | unit | tested via downloads::restart (thin Tauri wrapper; that module's own tests) |
 | download_pause | src-tauri/src/lib.rs:812 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (unknown id) |
-| downloads_sync_keep_awake | src-tauri/src/lib.rs:818 | src-tauri/src/DlManager.rs | unit | tested via DlManager::sync_keep_awake (thin Tauri wrapper; that module's own tests) |
+| downloads_sync_keep_awake | src-tauri/src/lib.rs:818 | src-tauri/src/downloads.rs | unit | tested via DlManager::sync_keep_awake (thin Tauri wrapper; that module's own tests) |
 | network_metered | src-tauri/src/lib.rs:823 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | download_fetch_subtitles | src-tauri/src/lib.rs:828 | src-tauri/src/download_extras.rs | unit | tested via download_extras::fetch_subtitles (thin Tauri wrapper; that module's own tests) |
 | download_update_details | src-tauri/src/lib.rs:839 | src-tauri/src/download_extras.rs | unit | tested via download_extras::update_details (thin Tauri wrapper; that module's own tests) |
@@ -1893,7 +1911,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | card (inner) | src/views/requests.ts:107 | tests/dom/views-requests.test.ts | dom | tested via renderRequestTitle |
 | nameKey | src/views/requests.ts:122 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | slim | src/views/requests.ts:128 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
-| requestRow | src/views/requests.ts:140 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | open (inner) | src/views/requests.ts:144 | tests/dom/views-requests.test.ts | dom | tested via renderRequestTitle |
 | paintRequests | src/views/requests.ts:175 | tests/dom/views-requests.test.ts | dom | tested via renderRequests |
 | renderRequests | src/views/requests.ts:198 | tests/dom/views-requests.test.ts | dom | tested |
@@ -2008,3 +2025,17 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `seerr_disconnect` (Tauri command: seerr::disconnect) | src-tauri/src/lib.rs:311 | none | needs real Linux | untested: lib.rs is Linux-only; seerr::disconnect is tested |
 | `seerr_refresh` (Tauri command: seerr::refresh) | src-tauri/src/lib.rs:317 | none | needs real Linux | untested: lib.rs is Linux-only; seerr::refresh is tested |
 | `seerr_request` (Tauri command: seerr::request) | src-tauri/src/lib.rs:322 | none | needs real Linux | untested: lib.rs is Linux-only; seerr::request is tested |
+
+
+### Delete from Server (added 2026-11-26)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| deleteItem | src/api.ts | tests/unit/api-browse.test.ts | unit | tested |
+| canManageRequests, removalKind, mightRemove, serviceName | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
+| removal, removableCopies (Seerr's own rule: a default server, and a record that is linked or in the library) | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
+| remove | src/seerr.ts | tests/unit/seerr.test.ts | unit | tested |
+| removal and remove against a real Seerr 3.5, Radarr and Sonarr (`AquariumQA/arr` on the Mac; the deleting test only with `AQUARIUM_ARR_DELETE=1`) | src/seerr.ts | tests/integration/seerr-real.test.ts | integration | tested 2026-11-26 |
+| mightDeleteFromServer, askDeleteFromServer, the menu entry in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
+| `aquarium-item-deleted` listener (redraws the page) | src/main.ts | none | DOM | untested: one line calling route(); manual checklist item 30 |
+| allowed: `/service/radarr`, `/service/sonarr`, `DELETE /media/{id}/file`, `DELETE /media/{id}` | src-tauri/src/seerr.rs | seerr.rs tests | Rust unit | written 2026-11-26, not yet run: the Mac it was written on has no Cargo |

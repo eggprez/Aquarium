@@ -10,6 +10,9 @@
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.openurl
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.stop
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.browse
+//      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.pause
+//      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.play
+//      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.slept
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.watchrelay
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.channel
 //      xcrun simctl spawn "iPhone Duo" notifyutil -p aquarium.debug.channel.next
@@ -31,7 +34,7 @@ import OSLog
 enum DebugLinkHook {
     private static var registered = false
     private static let names = ["openurl", "stop", "browse", "watchrelay", "channel", "channel.next", "channel.prev", "subs.next", "subs.off", "subs.state", "audio.next", "audio.state",
-        "quality.720", "quality.auto",
+        "quality.720", "quality.auto", "pause", "play", "slept",
     ]
 
     static func start() {
@@ -63,6 +66,15 @@ enum DebugLinkHook {
             PlayerModel.shared.stop(reason: "debug hook")
         case "aquarium.debug.browse":
             AppModel.shared.tentBrowsing = true
+        // The player's own pause and play, as its button would — `play` goes
+        // through `resumeNow`, long-pause reopening included.
+        case "aquarium.debug.pause":
+            PlayerModel.shared.pause()
+        case "aquarium.debug.play":
+            PlayerModel.shared.resume()
+        // Two minutes of pretend sleep for the next resume to find.
+        case "aquarium.debug.slept":
+            PauseDebugHook.pretendSlept += 120
         case "aquarium.debug.watchrelay":
             // Three rows as a bad night leaves them, for the Transfers page:
             // a paired simulator never finishes a send, so there is no

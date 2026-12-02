@@ -347,7 +347,7 @@ enum MusicOnDevice {
         record.ownerUserId = ClientStub.userId
         let file = DownloadManager.folder(for: item.Id).appendingPathComponent(record.fileName)
         try? silence(seconds: fileSeconds).write(to: file)
-        DownloadManager.shared.installForTesting(record)
+        DownloadManager.shared.seedForTests(record)
         installed.append(item.Id)
         return record
     }

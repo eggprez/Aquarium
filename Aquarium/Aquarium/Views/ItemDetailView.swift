@@ -10,6 +10,28 @@ import AppKit
 #endif
 
 #if os(iOS)
+/// Whether the page has scrolled a bar's worth (80 pt) off its top, from the
+/// scroll view's own geometry, the way the bar's blur reads it
+/// (`BarScrollWatcher`). iOS 18 and later; iOS 17 uses `DetailScrollKey`.
+struct PastHeroWatcher: ViewModifier {
+    @Binding var isPast: Bool
+    static let threshold: CGFloat = 80
+
+    static func isPast(offset: CGFloat) -> Bool { offset > threshold }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                Self.isPast(offset: geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, past in
+                isPast = past
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// How far the detail page has been scrolled.
 private struct DetailScrollKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
@@ -25,6 +47,7 @@ struct ItemDetailView: View {
     @Environment(AppModel.self) private var app
     @Environment(JellyfinClient.self) private var client
     @Environment(PlayerModel.self) private var player
+    @Environment(\.dismiss) private var dismiss
     #if os(iOS)
     @Environment(\.devicePose) private var pose
     #endif
@@ -121,12 +144,10 @@ struct ItemDetailView: View {
                 // in the frame its solid bar took (`TopBarFrame`).
                 ZStack(alignment: .top) {
                     scroll()
+                        .noTopEdgeBlur()
                         .ignoresSafeArea(.container, edges: .top)
-                        .modifier(PhoneHeroScrollWatcher(threshold: PhoneHeroBar.threshold(home: false),
-                                                         isPast: $phoneScrolled))
                         .modifier(BarScrollWatcher(scroll: barScroll))
                     PhoneHeroBar(page: .detail(title: navigationTitle),
-                                 overPage: phoneScrolled,
                                  scroll: barScroll)
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { padTopInset = $0 }
@@ -138,6 +159,7 @@ struct ItemDetailView: View {
                     scroll()
                         .ignoresSafeArea(.container, edges: .top)
                         .modifier(BarScrollWatcher(scroll: barScroll))
+                        .modifier(PastHeroWatcher(isPast: $scrolledPastHero))
                     padBar
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { padTopInset = $0 }
@@ -153,7 +175,10 @@ struct ItemDetailView: View {
             // artwork has cleared the bar, and a threshold measured from the
             // hero's own height would leave that page permanently without
             // its title.
-            scrolledPastHero = -offset > 80
+            // From iOS 18 the scroll view's own geometry says it
+            // (`PastHeroWatcher`): this probe's preference stopped arriving
+            // on the iPad, whose bar then never took the title (2026-11-26).
+            if #unavailable(iOS 18.0) { scrolledPastHero = -offset > 80 }
         }
         .testAnchor(TestID.Detail.root)
         .testAnchor(TestID.Detail.page(itemId))
@@ -328,16 +353,12 @@ struct ItemDetailView: View {
     #endif
 
     #if os(iOS)
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.sidebarToggle) private var sidebarToggle
     /// The way back to a collapsed sidebar — see `SidebarToggle`.
     private var showSidebar: (() -> Void)? { sidebarToggle?.show }
     /// What the top of the screen keeps for the clock, read from outside the
     /// scroll view that ignores it — see `body`. iPad only.
     @State private var padTopInset: CGFloat = 0
-    /// Whether the phone's artwork has scrolled out from under its bar,
-    /// which is when its glyphs take the page's colour.
-    @State private var phoneScrolled = false
     /// How far the page has moved off its top, for the bar's blur — the
     /// phone's and the iPad's.
     @State private var barScroll = BarScroll()
@@ -600,7 +621,11 @@ struct ItemDetailView: View {
             await load()
         }
         .reloadWhenPlaybackEnds { await load() }
-        .reloadWhenItemsChange { await load() }
+        .reloadWhenItemsChange {
+            // Deleted from the server: there is nothing left to show.
+            if app.deletedFromServer.contains(itemId) { dismiss(); return }
+            await load()
+        }
         #if !os(macOS)
         // A tap that changed something gets a tick in the hand. A Mac has no
         // hand to tick; the toggle in the toolbar changes state and that is
@@ -1182,6 +1207,11 @@ struct ItemDetailView: View {
                 .accessibilityIdentifier(TestID.Detail.trailer)
             }
 
+            serverDeleteButton(item)
+                .labelStyle(IconDiscLabelStyle())
+                .buttonStyle(.plain)
+                .help("Delete from Server…")
+
             if let playable {
                 Menu {
                     qualityMenu(playable)
@@ -1491,6 +1521,21 @@ struct ItemDetailView: View {
         return item
     }
 
+    /// "Delete from Server…" on the title's own page, as in its press-and-hold
+    /// menu: there when the server or Seerr might allow it, and the question
+    /// of which way is asked once it is pressed. See `ServerDeleting`.
+    @ViewBuilder
+    private func serverDeleteButton(_ item: BaseItem) -> some View {
+        if ServerDeleting.mightDelete(item, seerr: SeerrClient.shared) {
+            Button(role: .destructive) {
+                Task { await ServerDeleting.ask(item, client: client, seerr: SeerrClient.shared, app: app) }
+            } label: {
+                Label("Delete from Server…", systemImage: "trash")
+            }
+            .accessibilityIdentifier(TestID.Detail.deleteFromServer)
+        }
+    }
+
     #if !os(macOS)
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -1517,7 +1562,7 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private func qualityMenu(_ playable: BaseItem) -> some View {
-        ForEach(Quality.choices) { choice in
+        ForEach(Quality.choices(for: playable.MediaSources?.first)) { choice in
             Button(choice.label) {
                 Task {
                     await player.play(
@@ -1671,6 +1716,9 @@ struct ItemDetailView: View {
         downloadMenu(item)
             .buttonStyle(.bordered)
         #endif
+
+        serverDeleteButton(item)
+            .appButtonStyle()
     }
 
     /// Phone-width actions: play, favourite, download, and everything else
@@ -1746,6 +1794,10 @@ struct ItemDetailView: View {
                     Label("Add to Next Up", systemImage: "text.badge.plus")
                 }
                 .accessibilityIdentifier(TestID.Detail.addToNextUp)
+            }
+            if ServerDeleting.mightDelete(item, seerr: SeerrClient.shared) {
+                Divider()
+                serverDeleteButton(item)
             }
         } label: {
             // Sized by a star it doesn't show. A button is as tall as its
@@ -1873,7 +1925,7 @@ struct ItemDetailView: View {
                     }
                     .accessibilityIdentifier(TestID.Detail.downloadDelete)
                 } else {
-                    ForEach(DownloadQualities.all) { quality in
+                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button {
                             Task { await requestDownload([item], quality: quality) }
                         } label: {

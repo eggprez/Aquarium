@@ -33,13 +33,16 @@ enum CloudSync {
     /// The settings that travel. Everything not named here stays on the device
     /// that set it.
     ///
-    /// `volume`, `device_id`, `last_route` and `recent_searches` are left out
-    /// on purpose. A device id shared between two Apple TVs makes them one
-    /// session as far as Jellyfin is concerned, and the other three describe
+    /// `volume`, `device_id` and `recent_searches` are left out on purpose. A
+    /// device id shared between two Apple TVs makes them one session as far
+    /// as Jellyfin is concerned, and the other two describe
     /// the box in front of you rather than the account behind it.
     static let syncedKeys: Set<String> = [
         "theme",
-        "adaptive", "autoplay_next", "stereo_downmix",
+        // No `adaptive`: Auto or a kept rung is this device's choice, like
+        // the rung itself. Synced, a phone's Auto overruled the quality
+        // picked on an Apple TV.
+        "autoplay_next", "stereo_downmix",
         "home_hide_continue_watching", "home_clear_abandoned", "next_up_hidden",
         "next_up_days", "next_up_in_progress", "next_up_rewatching",
         // No `audio_delay`: it is the lag of one room's soundbar, and two
@@ -53,11 +56,11 @@ enum CloudSync {
         "fill_screen",
         "picture_brightness", "picture_contrast", "picture_saturation", "picture_gamma", "picture_zoom", "picture_aspect",
         "player_engine", "player_battery_saver",
-        "player_skip_interval", "player_edge_gestures", "player_hold_2x", "player_hide_after", "player_show_remaining",
+        "player_skip_interval", "player_hide_after", "player_show_remaining",
         "livetv_source", "iptv_playlist_url", "iptv_guide_url", "iptv_refresh_minutes", "iptv_user_agent",
         "download_quality", "downloads_wifi_only",
         "music_lossless_cellular", "music_autoplay", "music_normalize", "audiobook_speed",
-        "music_mix_points",
+        "music_mix_points", "music_mix_source", "music_romanize",
         "smart_playlists",
         "tab_bar_order",
         Self.sessionKey,

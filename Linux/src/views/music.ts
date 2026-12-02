@@ -628,7 +628,7 @@ async function renderAlbum(root: HTMLElement, id: string): Promise<void> {
       title: album.Name ?? "",
       lines: [
         link(m.artistLine(album), artist?.Id ? `#/music/artist/${artist.Id}` : null),
-        [album.Genres?.[0], album.ProductionYear, `${tracks.length} song${tracks.length === 1 ? "" : "s"}`, secs ? m.longDuration(secs) : ""].filter(Boolean).join(" · "),
+        [album.Genres?.[0], api.releaseYear(album), `${tracks.length} song${tracks.length === 1 ? "" : "s"}`, secs ? m.longDuration(secs) : ""].filter(Boolean).join(" · "),
       ],
       buttons: playButtons(album, { songs: async () => tracks }),
     }));

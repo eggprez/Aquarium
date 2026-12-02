@@ -183,7 +183,8 @@ function segmented<T extends string>(
  * movement stops. `format` turns the slider's number into what the readout
  * says. `scale` turns it into the value that is stored and sent to mpv, and
  * `unscale` reads a stored value back onto the slider, for a setting shown in
- * other units than it is kept in.
+ * other units than it is kept in. `live` is what the running player is sent,
+ * when that differs from what is stored.
  */
 function slider(
   cfg: any,
@@ -192,8 +193,11 @@ function slider(
   range: { min: number; max: number; step?: number; fallback: number },
   format: (v: number) => string,
   scale: (v: number) => number = (v) => v,
-  unscale: (stored: number) => number = (v) => v
+  unscale: (stored: number) => number = (v) => v,
+  live?: (v: number) => number
 ): { control: HTMLElement; reset: () => void } {
+  const apply = (v: number): void =>
+    live ? setLiveSetting(key, prop, scale(v), live(v)) : setLiveSetting(key, prop, scale(v));
   const stored = Number(cfg[key]);
   const initial =
     cfg[key] != null && isFinite(stored)
@@ -220,14 +224,14 @@ function slider(
   input.addEventListener("input", () => {
     const v = parseFloat(input.value);
     paint(v);
-    setLiveSetting(key, prop, scale(v));
+    apply(v);
   });
   return {
     control: el("div", { class: "settings-slider" }, [input, readout]),
     reset: () => {
       input.value = String(range.fallback);
       paint(range.fallback);
-      setLiveSetting(key, prop, scale(range.fallback));
+      apply(range.fallback);
     },
   };
 }
@@ -310,6 +314,15 @@ function setFillDefault(on: boolean): void {
   document.getElementById("pb-fill")?.classList.toggle("on", on);
 }
 
+/**
+ * The Aspect ratio choice on whatever is playing now. "" (as the file says)
+ * is saved as nothing at all, which mpv knows as -1: use the file's own
+ * aspect. Its "no" would mean square pixels, which is not the same thing.
+ */
+function applyAspect(value: string): void {
+  void playerCtl.setProp("video-aspect-override", value || "-1").catch(() => {});
+}
+
 /** The picker's steps, in milliseconds: half a second either way. */
 const AUDIO_DELAY_MAX_MS = 500;
 
@@ -345,8 +358,34 @@ function audioDelayChoice(cfg: any): HTMLSelectElement {
   return select;
 }
 
+const FORCED_EXPLAIN =
+  "When the sound is in the same language as the subtitles that would be picked — your subtitle language above, or the file's own choice — show only the forced track, the one that translates signs and the occasional line of foreign dialogue, instead of subtitling every line.";
+const FORCED_UNUSED =
+  "Not used with “Never” or “Forced only” above: those already decide which subtitles appear.";
+
+/**
+ * The Forced subtitles switch, which only means something when the Subtitles
+ * choice leaves mpv to pick a track: with “Never” nothing is picked and with
+ * “Forced only” only forced tracks are (prefs.rs drops it in both). It is
+ * turned off there, saying why, rather than left to do nothing.
+ */
+function forcedSubtitlesRow(cfg: any): { row: HTMLElement; sync: (subLang: string) => void } {
+  const control = toggle(cfg, "subs_forced_only");
+  const r = row("Forced subtitles", FORCED_EXPLAIN, control);
+  const input = control.querySelector("input") as HTMLInputElement;
+  const sub = r.querySelector(".sub") as HTMLElement;
+  const sync = (subLang: string): void => {
+    const unused = subLang === "off" || subLang === "forced";
+    input.disabled = unused;
+    sub.textContent = unused ? FORCED_UNUSED : FORCED_EXPLAIN;
+  };
+  sync(typeof cfg.sub_lang === "string" ? cfg.sub_lang : "");
+  return { row: r, sync };
+}
+
 // Subtitle size is kept as mpv's font size, where 38 is the size a track asks
-// for; the slider shows it as a percentage of that, as the Apple app does.
+// for; the slider shows it as a percentage of that, as the Apple app does, and
+// the player is sent the same percentage as `sub-scale` (see prefs.rs).
 const SUB_FONT_BASE = 38;
 
 /** How downloads behave on this laptop: how many at once, the network they
@@ -843,7 +882,15 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     ["1.85:1", "1.85:1 — flat"],
     ["2.35:1", "2.35:1 — cinemascope"],
     ["2.39:1", "2.39:1 — scope"],
-  ]);
+  ], applyAspect);
+  const framing = segmented<"fit" | "fill">(
+    [
+      ["fit", "Fit"],
+      ["fill", "Fill"],
+    ],
+    fillDefault() ? "fill" : "fit",
+    (v) => setFillDefault(v === "fill")
+  );
 
   into(
     "video",
@@ -863,14 +910,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       row(
         "Framing",
         "Fill is how you put a 2.35:1 film on a 16:9 screen without watching it between black bars. It does cut the edges of the frame off. Also reachable from the player bar, so it can be judged against what's on screen.",
-        segmented<"fit" | "fill">(
-          [
-            ["fit", "Fit"],
-            ["fill", "Fill"],
-          ],
-          fillDefault() ? "fill" : "fit",
-          (v) => setFillDefault(v === "fill")
-        )
+        framing
       ),
       ...pictureSliders.map((p) => row(p.control.label, "", p.ui.control)),
       row(
@@ -883,11 +923,6 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Crops in on the picture about its centre. It does cut the edges of the frame off.",
         zoom.control
       ),
-      row(
-        "Night mode",
-        "Evens out the distance between whispered dialogue and the next explosion, so an action film stays watchable at a volume that won't wake the house. Applies to the next thing that starts playing.",
-        toggle(cfg, "night_mode")
-      ),
       note(
         "Picture settings apply immediately, and are also reachable from the player bar while something is playing.",
         el("button", {
@@ -896,7 +931,11 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
             for (const p of pictureSliders) p.ui.reset();
             zoom.reset();
             aspectChoice.value = "";
-            void api.saveConfig({ video_aspect: "" });
+            void api.saveConfig({ video_aspect: "" }).catch(saveFailed);
+            applyAspect("");
+            const fit = framing.querySelector<HTMLInputElement>('input[value="fit"]');
+            if (fit) fit.checked = true;
+            setFillDefault(false);
             toast("Picture reset", "ok");
           },
         }, ["Reset picture"])
@@ -973,17 +1012,22 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
   // ---------- Subtitles ----------
   // Which track a file opens with, before anyone touches anything. Applies to
   // the next thing that starts playing, not to what's on screen now.
+  // Saved as a font size against mpv's 38 (what prefs.rs reads), applied as
+  // `sub-scale`: sub-font-size only reaches plain-text tracks, while
+  // sub-scale resizes styled ASS/SSA subtitles as well.
   const subSize = slider(
     cfg,
     "sub_font_size",
-    "sub-font-size",
+    "sub-scale",
     { min: 60, max: 180, step: 5, fallback: 100 },
     (v) => `${Math.round(v)}%`,
     (pct) => Math.round(SUB_FONT_BASE * pct) / 100,
     // A size saved before this was a percentage lands on the nearest step,
     // or the end of the range; it is only rewritten if the slider is moved.
-    (size) => Math.round(((size / SUB_FONT_BASE) * 100) / 5) * 5
+    (size) => Math.round(((size / SUB_FONT_BASE) * 100) / 5) * 5,
+    (pct) => pct / 100
   );
+  const forcedRow = forcedSubtitlesRow(cfg);
   const subPos = slider(
     cfg,
     "sub_pos",
@@ -1002,13 +1046,9 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
           ["off", "Never — no subtitles"],
           ["forced", "Forced only — signs and foreign lines"],
           ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
-        ])
+        ], (v) => forcedRow.sync(v))
       ),
-      row(
-        "Forced subtitles",
-        "With a subtitle language chosen: when the audio is already in your preferred language, show only the forced track — the one that translates signs and the occasional line of foreign dialogue — instead of subtitling the whole thing.",
-        toggle(cfg, "subs_forced_only")
-      ),
+      forcedRow.row,
       note(
         "Changing a track during an episode is remembered for that series on its own, and the next episode opens the same way."
       ),
@@ -1016,7 +1056,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Appearance", [
       row(
         "Size",
-        "How large subtitles are drawn, against the size the track asks for. Applies as you drag it, so it can be judged against what's playing.",
+        "How large subtitles are drawn, against the size the track asks for — styled subtitles too, which keep their own fonts and colours. Applies as you drag it, so it can be judged against what's playing.",
         subSize.control
       ),
       row(
@@ -1355,6 +1395,16 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       .filter((d) => d?.name && d.name !== "auto")
       .map((d) => [String(d.name), String(d.description ?? d.name)] as [string, string]),
   ];
+  // A saved output that isn't in the list (unplugged, or the list couldn't be
+  // read) still gets a line of its own: a select set to a value it doesn't
+  // offer shows blank, and choosing anything would silently forget it.
+  const savedDevice = typeof cfg.audio_device === "string" ? cfg.audio_device : "";
+  if (savedDevice && savedDevice !== "auto" && !deviceOptions.some(([value]) => value === savedDevice)) {
+    deviceOptions.push([
+      savedDevice,
+      devices.length ? `${savedDevice} (not connected)` : `${savedDevice} (saved)`,
+    ]);
+  }
   into(
     "audio",
     block("Language", [
@@ -1372,7 +1422,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Output",
         devices.length
           ? "Which output plays sound — headphones rather than the television, without going through the system settings."
-          : "The mpv binary couldn't be asked for the list of outputs, so this is left to the system default.",
+          : "The player couldn't list this computer's sound outputs just now, so only the system default is offered.",
         choice(cfg, "audio_device", deviceOptions)
       ),
       row(
@@ -1382,11 +1432,16 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
       row(
         "Audio delay",
-        "How far the sound is moved against the picture — the lag a television, soundbar or wireless headset adds, which is the same for everything heard through it. Saved and applied to everything you play; the player's own delay buttons move this same value.",
+        "How far the sound is moved against the picture — the lag a television, soundbar or wireless headset adds, which is the same for everything heard through it. Saved and applied to every film and episode; the player's own delay buttons move this same value. Music and audiobooks have no picture to keep in step with and play without it.",
         audioDelayChoice(cfg)
       ),
+      row(
+        "Night mode",
+        "Evens out the distance between whispered dialogue and the next explosion, so an action film stays watchable at a volume that won't wake the house. For films and episodes, from the next one that starts; music and audiobooks play as they were mixed.",
+        toggle(cfg, "night_mode")
+      ),
       note(
-        "Output and downmix apply to the next thing that starts playing; the delay moves what is playing now as well. Night mode is under Video."
+        "Output and downmix apply to the next thing that starts playing, music included; the delay moves what is playing now as well."
       ),
     ])
   );

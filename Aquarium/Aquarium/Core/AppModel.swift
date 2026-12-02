@@ -344,7 +344,7 @@ final class AppModel {
 
     /// Which section the shell is showing. Always Home at launch.
     ///
-    /// It used to be restored from `lastRoute` once the libraries came back,
+    /// It used to be restored from the saved last route once the libraries came back,
     /// so opening the app dropped you wherever you happened to have closed it
     /// — including straight into a tab you were only passing through. Launching
     /// is its own moment and Home is what it should show; getting anywhere else
@@ -542,6 +542,15 @@ final class AppModel {
     /// pick it up — see `NextUpAdding`. Held here rather than by the menu,
     /// which is gone by the time the question is asked.
     var addingToNextUp: BaseItem?
+
+    /// The title "Delete from Server" was chosen for, with the ways it can
+    /// go, while the app asks which — see `ServerDeleting`. Held here for the
+    /// reason `addingToNextUp` is.
+    var deletingFromServer: ServerDeleteChoice?
+    /// The ids deleted from the server this session, so a page still showing
+    /// one of them closes itself.
+    private(set) var deletedFromServer: Set<String> = []
+    func noteDeletedFromServer(_ id: String) { deletedFromServer.insert(id) }
 
     /// Raised when something needs the whole screen to explain itself — a
     /// server identity change, an expired session.
@@ -1060,7 +1069,7 @@ final class AppModel {
     }
 
     /// Everything the shell can land on, whether or not this platform's chrome
-    /// lists it — what `lastRoute` is resolved against.
+    /// lists it.
     ///
     /// On tvOS that is exactly the four sections above and nothing else: the
     /// selection is a `TabView`'s tag there, and restoring one the tab strip no
@@ -1855,6 +1864,7 @@ final class AppModel {
         LiveTVStore.shared.reset()
         Preferences.shared.clearRecentSearches()
         #if os(iOS)
+        MusicFavoriteMarks.shared.reset()
         // The Follow tile's choices go with the account.
         FollowFeed.shared.wipe()
         #endif

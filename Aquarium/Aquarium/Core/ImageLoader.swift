@@ -500,6 +500,21 @@ actor ImageLoader {
                 String(tag.filter { $0.isLetter || $0.isNumber }), width)
     }
 
+    /// Whether two addresses are the same server picture — item, image type
+    /// and tag — whatever width each asks for.
+    static func isSamePicture(_ a: URL, _ b: URL) -> Bool {
+        guard let first = diskKey(a), let second = diskKey(b) else { return false }
+        return first.slot == second.slot && first.tag == second.tag
+    }
+
+    /// Whether the picture fetched from `held` will do where `asked` is
+    /// wanted: the same picture, at least as wide.
+    static func covers(_ held: URL, _ asked: URL) -> Bool {
+        if held == asked { return true }
+        guard let have = diskKey(held), let want = diskKey(asked) else { return false }
+        return have.slot == want.slot && have.tag == want.tag && want.width > 0 && have.width >= want.width
+    }
+
     /// Where the saved copies of these items' pictures are, for anything that
     /// wants a file rather than an image — Spotlight's thumbnails. Only ids
     /// with a picture on disk are in the answer.
@@ -720,12 +735,20 @@ struct RemoteImage: View {
     @State private var placeholder: CGImage?
     @State private var loadedURL: URL?
     @State private var isFetching = false
+    @Environment(\.scenePhase) private var scenePhase
 
     private var candidates: [URL] { [url, fallbackURL].compactMap { $0 } }
 
+    /// What the loader runs again for: another picture, or the app coming
+    /// back to the front — see `refresh`.
+    private struct Trigger: Hashable {
+        var candidates: [URL]
+        var inFront: Bool
+    }
+
     var body: some View {
         sized
-            .task(id: candidates) { await refresh() }
+            .task(id: Trigger(candidates: candidates, inFront: scenePhase != .background)) { await refresh() }
             .onAppear {
                 if placeholder == nil, let blurHash {
                     placeholder = BlurHash.image(from: blurHash)
@@ -841,8 +864,22 @@ struct RemoteImage: View {
             onResolved?(false)
             return
         }
-        // A cell recycled onto the same URL keeps what it already drew.
-        if loadedURL == primary, image != nil { return }
+        // A cell recycled onto the same URL keeps what it already drew, and
+        // so does one asked for the same picture no wider than it has.
+        let step = Self.step(shown: image == nil ? nil : loadedURL, asked: primary, inBackground: scenePhase == .background)
+        if step == .keep { return }
+        // The same picture at another width keeps what is drawn until the new
+        // one is here, rather than going back to the blur for it.
+        //
+        // And behind another app it is not asked for at all. As the app goes
+        // to the background iOS lays it out on its side for the app switcher's
+        // picture of it; a hero sizes its request from its width, so each of
+        // Home's six asked for a wider backdrop, dropped the one it was
+        // showing, and was put back to the first width before that arrived.
+        // Coming back to the app was coming back to six blurs (iPhone,
+        // 2026-11-30). If the width really has changed, coming to the front
+        // runs this again.
+        let keeping = step == .sharpen
         if placeholder == nil, let blurHash {
             placeholder = BlurHash.image(from: blurHash)
         }
@@ -856,7 +893,7 @@ struct RemoteImage: View {
                 return
             }
         }
-        image = nil
+        if !keeping { image = nil }
         isFetching = true
         defer { isFetching = false }
 
@@ -887,8 +924,13 @@ struct RemoteImage: View {
                 case .image(let loaded):
                     guard !Task.isCancelled else { return }
                     guard isAcceptable(loaded) else { return reject() }
-                    withAnimation(.easeOut(duration: Self.fadeIn)) {
+                    if keeping {
+                        // Sharper over the same picture: nothing to fade from.
                         image = loaded
+                    } else {
+                        withAnimation(.easeOut(duration: Self.fadeIn)) {
+                            image = loaded
+                        }
                     }
                     loadedURL = primary
                     onResolved?(true)
@@ -905,7 +947,27 @@ struct RemoteImage: View {
             // come back for.
             guard anyFailed else { break }
         }
-        onResolved?(false)
+        // The wider copy didn't come; the one already drawn stays.
+        onResolved?(keeping)
+    }
+
+    /// What a view does when it is asked for `asked`.
+    enum Step: Equatable {
+        /// What is drawn will do.
+        case keep
+        /// Fetch `asked`, leaving what is drawn in place until it arrives.
+        case sharpen
+        /// Another picture: back to the placeholder, and fetch.
+        case replace
+    }
+
+    /// `shown` is the address the picture on screen was asked for by, nil
+    /// when nothing is drawn.
+    static func step(shown: URL?, asked: URL, inBackground: Bool) -> Step {
+        guard let shown else { return .replace }
+        if ImageLoader.covers(shown, asked) { return .keep }
+        guard ImageLoader.isSamePicture(shown, asked) else { return .replace }
+        return inBackground ? .keep : .sharpen
     }
 
     private func isAcceptable(_ picture: PlatformImage) -> Bool {

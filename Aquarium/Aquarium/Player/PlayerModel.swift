@@ -122,8 +122,18 @@ struct TrackOption: Identifiable, Hashable, Sendable {
     /// On a download: a track the copy on this device doesn't hold in any
     /// form, to be had only by leaving it for the server's stream.
     var streamOnly = false
+    /// A subtitle file the engine fetches and adds with the stream left
+    /// playing (mpv), so picking it, though not in the stream, reopens nothing.
+    var addedAsFile = false
+
+    /// A text subtitle the app fetches as a file and draws over Apple's
+    /// player itself, the stream left playing. See
+    /// `PlayerModel+DrawnSubtitles`.
+    var drawnByApp = false
 
     var needsNewStream: Bool { avIndex == nil }
+    /// Picking it asks the server for a new stream.
+    var reopensStream: Bool { needsNewStream && !addedAsFile && !drawnByApp }
     var id: Int { serverIndex ?? -(( avIndex ?? 0) + 1) }
 }
 
@@ -175,7 +185,22 @@ final class PlayerModel {
     // MARK: - Published state
 
     var isActive = false { didSet { holdScreenAwake() } }
-    var isPaused = false { didSet { holdScreenAwake() } }
+    var isPaused = false {
+        didSet {
+            holdScreenAwake()
+            pausedStateChanged(from: oldValue)
+        }
+    }
+    /// When the stream was paused, and when the server last answered for
+    /// it while paused — see `PlayerModel+Pause`.
+    @ObservationIgnored var pausedAt: Date?
+    /// The system's uptime at the pause, which stops while the device
+    /// sleeps — see `sleptSincePause`.
+    @ObservationIgnored var pausedUptime: TimeInterval = 0
+    @ObservationIgnored var lastKeepAliveAt = Date.distantPast
+    @ObservationIgnored var pausedKeepAlive: Task<Void, Never>?
+    /// The stream failed while paused and is waiting for play to reopen it.
+    @ObservationIgnored var failedWhilePaused = false
     /// The outgoing stream has been stopped for a reopen and nothing is
     /// loaded yet: `isPaused` is true because of that, not because anyone
     /// paused. See `play(item:options:meta:)`.
@@ -388,8 +413,21 @@ final class PlayerModel {
     /// The start still waiting on the server for its stream, so a reopen
     /// for an audio offset doesn't put the old stream back under a new title.
     var resolvingGeneration: Int?
+    /// The connection isn't keeping up with this stream.
+    var streamIsStarved = false
+    var recentWaits: [Date] = []
+    @ObservationIgnored var starveWatch: Task<Void, Never>?
     /// Whether subtitles are lifted clear of a transport bar.
     var subtitlesRaised = false
+    /// A text subtitle of the server's title that the app is drawing over
+    /// Apple's player itself. See `PlayerModel+DrawnSubtitles`.
+    var drawnSubtitle: DrawnSubtitle?
+    /// Subtitles whose file the server wouldn't hand over, as "item|index":
+    /// those go back to being part of the stream.
+    var undrawableSubtitles: Set<String> = []
+    @ObservationIgnored var drawnSubtitleFetch: Task<Void, Never>?
+    /// The picture is on an AirPlay screen, where the app can draw nothing.
+    var pictureIsOnAirPlay = false
     #if !os(tvOS)
     /// A download's subtitle file being drawn by the app itself, over an
     /// engine that can't take a file in. See `SubtitleFileOverlay`.
@@ -403,6 +441,15 @@ final class PlayerModel {
     var prefs: Preferences { .shared }
 
     let adaptive = AdaptiveQuality()
+    /// What the line carries, from what the stream itself shows. See
+    /// `ThroughputEstimator`.
+    let throughput = ThroughputEstimator()
+    /// A speed check is timing the line mid-stream — see `maybeCheckSpeed`.
+    @ObservationIgnored var speedCheckRunning = false
+    /// When a wanted check started waiting for the engine to stop fetching.
+    @ObservationIgnored var speedCheckWaitingSince: Date?
+    /// When the engine was last asked what the line carried.
+    @ObservationIgnored var lastLinkReadingAt = Date.distantPast
     /// A stall has been counted for adaptive quality and the engine hasn't
     /// said it is over yet — see `noteBuffering`.
     @ObservationIgnored var stallCounted = false
@@ -485,6 +532,11 @@ final class PlayerModel {
     /// Whether the item now in the player is a composition carrying an offset.
     var audioDelayIsApplied = false
     func setAudioDelayApplied(_ applied: Bool) { audioDelayIsApplied = applied }
+    /// AirPlay is in use or being chosen, so the saved offset is left out:
+    /// see `refreshAirPlayHold`.
+    var airPlayHoldsDelay = false
+    /// The player's AirPlay picker is on screen.
+    @ObservationIgnored var airPlayPickerOpen = false
 
     /// A channel that came from a custom M3U playlist rather than Jellyfin.
     struct ExternalChannel {
@@ -539,6 +591,17 @@ final class PlayerModel {
     /// The opening or the seek being watched for a stalled audio output —
     /// see `watchOpening` and `watchSeek`.
     var seekWatch: Task<Void, Never>?
+    /// Where the stream now opening was asked to start, for the check at
+    /// its first frame — see `holdStartingPoint`.
+    @ObservationIgnored var expectedStart: Double?
+    /// The last subtitle, sound track or quality change asked for; the next
+    /// waits for it — see `PlayerModel+ChangeQueue`.
+    @ObservationIgnored var changeChain: Task<Void, Never>?
+    /// The latest subtitle pick still waiting its turn (`.some(nil)` is
+    /// Off), and the latest sound track: what the menus tick meanwhile, so
+    /// the tick follows the finger while the work follows in order.
+    var queuedSubtitle: TrackOption.ID??
+    var queuedAudio: TrackOption.ID?
     #if os(tvOS)
     /// Whether the display has been asked to match this stream's frame rate.
     var displayRequested = false
@@ -567,6 +630,7 @@ final class PlayerModel {
         #endif
         observeForeground()
         observePower()
+        observeNetwork()
         NowPlaying.shared.attach(to: self)
         Launch.afterFirstFrame { [self] in
             if !audioSessionConfigured { configureAudioSession(activate: false) }
@@ -634,7 +698,6 @@ final class PlayerModel {
         refreshSubtitleStyling()
         applyFraming()
         applyPicture()
-        applyNightMode()
         refreshPowerProfile()
         NowPlaying.shared.attach(to: self)
     }
@@ -782,6 +845,27 @@ final class PlayerModel {
         pictureIsStale = false
         seekWatch?.cancel(); seekWatch = nil
         holdScreenAwake(reassert: true)
+        holdStartingPoint()
+    }
+
+    /// A stream opened part-way through — the same title in another quality
+    /// or with other tracks, or a download handed over to the server — has
+    /// to be where it was asked to be. Reported on a phone and an iPad: going
+    /// from a download to the server's stream started the title again from
+    /// the beginning (2026-11-29). Looked at once, a moment after the first
+    /// frame, so a seek the viewer makes afterwards is theirs.
+    private func holdStartingPoint() {
+        guard let want = expectedStart else { return }
+        expectedStart = nil
+        let opened = generation
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard let self, self.generation == opened, let engine = self.engine,
+                  let clock = engine.clock, clock.isFinite else { return }
+            guard clock < want - 8 else { return }
+            Self.log.notice("opened at \(Int(clock))s, asked for \(Int(want))s: moving there")
+            engine.seek(to: want)
+        }
     }
 
     // MARK: - Starting and stopping state
@@ -807,6 +891,8 @@ final class PlayerModel {
         decoder = nil
         droppedFrames = 0
         endStall()
+        streamIsStarved = false
+        recentWaits = []
         softwareDecodeHandled = false
         syncTest = nil
         seekWatch?.cancel(); seekWatch = nil
@@ -858,6 +944,9 @@ final class PlayerModel {
 
     func resumeNow() {
         reactivateAudioSession()
+        // Paused long enough that the encode, or the connection, may be gone:
+        // reopen where it stopped instead of asking the engine to carry on.
+        if isPaused, reopenAfterLongPause() { return }
         engine?.play()
         isPaused = false
         postNowPlayingRate()
@@ -958,6 +1047,8 @@ final class PlayerModel {
         isTranscoding = false
         pendingTrackChoice = nil
         transcodingForSubtitle = false
+        endDrawnSubtitle()
+        undrawableSubtitles = []
         position = 0
         duration = 0
 
@@ -999,6 +1090,9 @@ final class PlayerModel {
     func retry() async {
         resetLiveRecovery()
         errorMessage = nil
+        // Try again plays. Left paused, the reopen below would read as the
+        // same sitting paused (`staysPaused`) and come back paused.
+        isPaused = false
         noVideoTrack = false
         noVideoDetail = nil
         if let channel = externalChannel {

@@ -94,7 +94,30 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     }
     #endif
 
+    /// Let go of a controller properly before another takes its place.
+    ///
+    /// A controller made on mpv's sample layer keeps watching that layer
+    /// (AVKit observes it through notifications of its own) after the app
+    /// has dropped the controller. Swapping engines quickly — subtitles and
+    /// sound tracks changed back to back, each a new stream on mpv or on
+    /// AVPlayer — freed the layer's player controller under one of those
+    /// notifications, and the app crashed inside AVKit
+    /// (`avkit_sampleBufferDisplayLayerPlayerController`, 2026-11-29).
+    /// Emptying the content source ends the watching while the layer is
+    /// still alive.
+    private func retire(_ old: AVPictureInPictureController?) {
+        guard let old else { return }
+        old.delegate = nil
+        #if os(iOS)
+        old.canStartPictureInPictureAutomaticallyFromInline = false
+        #endif
+        if old.contentSource?.sampleBufferDisplayLayer != nil {
+            old.contentSource = nil
+        }
+    }
+
     private func install(_ made: AVPictureInPictureController) {
+        retire(controller)
         made.delegate = self
         #if os(iOS)
         made.canStartPictureInPictureAutomaticallyFromInline = true
@@ -124,6 +147,7 @@ final class PictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
 
     func detach() {
         observers.removeAll()
+        retire(controller)
         controller = nil
         isPossible = false
         isActive = false

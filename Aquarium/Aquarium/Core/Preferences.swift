@@ -64,6 +64,18 @@ enum Quality {
         choices.first { $0.maxBitrate == bitrate }?.label ?? "Custom"
     }
 
+    /// The rungs worth offering for a file: Direct, and nothing bigger than
+    /// the file is — a 4K row on a 720p episode only spends bandwidth. The
+    /// smallest rung stays whatever the file, for a connection that can't
+    /// carry even that. Every rung when the file's size isn't known.
+    static func choices(for source: MediaSource?) -> [QualityChoice] {
+        guard let size = Upscale.size(of: source) else { return choices }
+        let smallest = choices.last
+        return choices.filter {
+            $0.maxBitrate == nil || $0 == smallest || Upscale.fits(width: $0.maxWidth, height: $0.maxHeight, in: size)
+        }
+    }
+
     static func shortLabel(for bitrate: Int?) -> String {
         choices.first { $0.maxBitrate == bitrate }?.short ?? "Custom"
     }
@@ -162,6 +174,22 @@ struct DownloadQuality: Hashable, Sendable, Identifiable {
     }
 }
 
+/// Whether a quality rung would make a file bigger than it is.
+enum Upscale {
+    /// The file's picture size, when the server knows it.
+    static func size(of source: MediaSource?) -> (width: Int, height: Int)? {
+        guard let video = source?.streams.first(where: { $0.type == "Video" }),
+              let width = video.Width, let height = video.Height, width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
+
+    /// A rung fits when the file fills it either way: a 1920×800 film is a
+    /// 1080p film, though shorter than 1080.
+    static func fits(width: Int?, height: Int?, in size: (width: Int, height: Int)) -> Bool {
+        (width ?? .max) <= size.width || (height ?? .max) <= size.height
+    }
+}
+
 enum DownloadQualities {
     /// The same ladder as `Quality.choices`, less the audio: this bitrate is
     /// sent as `VideoBitrate` and the 192 kbps stereo AAC alongside it is
@@ -176,6 +204,27 @@ enum DownloadQualities {
         .init(label: "720p · 4.5 Mbps (transcoded)", videoBitrate: 4_500_000, maxWidth: 1280, maxHeight: 720),
         .init(label: "480p · 2 Mbps (transcoded)", videoBitrate: 2_000_000, maxWidth: 854, maxHeight: 480),
     ]
+
+    /// The rungs worth offering for a file: Original, and nothing bigger than
+    /// the file is, keeping the smallest for a phone short of space. Every
+    /// rung when the file's size isn't known.
+    static func choices(for source: MediaSource?) -> [DownloadQuality] {
+        guard let size = Upscale.size(of: source) else { return all }
+        let smallest = all.last
+        return all.filter { $0.original || $0 == smallest || Upscale.fits(width: $0.maxWidth, height: $0.maxHeight, in: size) }
+    }
+
+    /// What an "original" of a source that can't be stream-copied is encoded
+    /// to, or nil when it can be. The size is the source's own; the bitrate
+    /// is the lowest rung that holds that size.
+    static func encodeOfOriginal(source: MediaSource?) -> DownloadQuality? {
+        guard let video = source?.streams.first(where: { $0.type == "Video" }),
+              let codec = video.Codec?.lowercased(), !["h264", "hevc"].contains(codec),
+              let width = video.Width, let height = video.Height, width > 0, height > 0 else { return nil }
+        let rungs = all.filter { !$0.original }.sorted { ($0.maxHeight ?? 0) < ($1.maxHeight ?? 0) }
+        let rung = rungs.first { ($0.maxHeight ?? 0) >= height && ($0.maxWidth ?? 0) >= width } ?? rungs.last
+        return DownloadQuality(label: "Original quality", videoBitrate: rung?.videoBitrate, maxWidth: width, maxHeight: height)
+    }
 
     /// The rung a stored label names.
     ///
@@ -452,14 +501,16 @@ final class Preferences {
     /// The player's quality is Auto: it may drop to a smaller stream by
     /// itself when one keeps stalling, and climb back. On unless a rung is
     /// picked in the player, as on Linux. See `PlayerModel.QualitySelection`.
+    /// This device's own, not synced, like the rung beside it.
     var adaptiveQuality: Bool {
-        didSet { write(adaptiveQuality, forKey: "adaptive") }
+        didSet { defaults.set(adaptiveQuality, forKey: "adaptive") }
     }
 
     /// Ease the stream off when the device itself is the limit: a phone that
     /// has run hot, or one in Low Power Mode. See `AdaptiveQuality.notePower`.
+    /// This device's own: how hot a device runs is not the household's.
     var powerAwareQuality: Bool {
-        didSet { write(powerAwareQuality, forKey: "power_aware_quality") }
+        didSet { defaults.set(powerAwareQuality, forKey: "power_aware_quality") }
     }
 
     /// Time a short download from the server before a stream opens away
@@ -585,16 +636,27 @@ final class Preferences {
     }
 
     /// What a new stream opens at. Auto opens at the best there is and
-    /// leaves the rest to `AdaptiveQuality`; a rung picked in the player
-    /// opens there. The Apple TV keeps its Settings row, which is read as
-    /// it always was.
+    /// leaves the rest to `AdaptiveQuality`; a rung picked in the player,
+    /// or in the Apple TV's Settings, opens there.
     var openingBitrate: Int? {
-        #if os(tvOS)
-        defaultBitrate
-        #else
         adaptiveQuality ? nil : defaultBitrate
-        #endif
     }
+
+    #if os(tvOS)
+    /// Set once the Apple TV has settled whether it starts on Auto.
+    static let tvAutoDecidedKey = "adaptive_tv_decided"
+
+    /// The Apple TV had no Auto before this build, and whatever sat under
+    /// `adaptive` there was the default or a phone's choice arriving through
+    /// iCloud. Decided once, before the setting is first read: a box already
+    /// set up keeps the rung it was playing at, a new one starts on Auto.
+    static func settleTVAuto(in d: UserDefaults, signedIn: Bool) {
+        guard !d.bool(forKey: tvAutoDecidedKey) else { return }
+        let alreadySetUp = signedIn || d.object(forKey: "default_bitrate") != nil
+        d.set(!alreadySetUp, forKey: "adaptive")
+        d.set(true, forKey: tvAutoDecidedKey)
+    }
+    #endif
 
     /// Fold surround down to stereo. Unlike on Linux this is asked of the
     /// server (MaxAudioChannels in the device profile), because AVPlayer has no
@@ -606,18 +668,6 @@ final class Preferences {
     /// Have this device decode the sound rather than pass a Dolby bitstream
     /// through to whatever is on the other end of the HDMI cable.
     ///
-    /// Soundbar mode, in effect. An Apple TV left to itself hands AC-3 and
-    /// E-AC-3 to the television or soundbar undecoded, and a soundbar takes
-    /// its own time decoding them — a lag tvOS can only correct for if the
-    /// set reports it honestly, which many don't. Asking the server for AAC
-    /// instead means AVPlayer decodes here and sends PCM down the cable, which
-    /// is what the apps that stay in sync on the same soundbar are doing.
-    /// Surround is kept; only the bitstream is given up. Like `audioDelay`,
-    /// this is a fact about the room, so it does not travel between devices.
-    var decodeAudioLocally: Bool {
-        didSet { defaults.set(decodeAudioLocally, forKey: "decode_audio_locally") }
-    }
-
     /// Keep the whole library — its details, posters, logos and stills — on
     /// this device, and sync only what changed. A fact about this device's
     /// storage rather than about the account, so it does not travel. See
@@ -784,15 +834,6 @@ final class Preferences {
         ("File's own", 0), ("16:9", 16.0 / 9), ("4:3", 4.0 / 3), ("1.85:1", 1.85), ("2.35:1", 2.35), ("2.39:1", 2.39),
     ]
 
-    /// Night mode: dynamic range compression on the sound, so quiet dialogue
-    /// comes up and loud passages come down for a room where the volume has
-    /// to stay low. The mpv engine's (`dynaudnorm`); Apple's engine leaves
-    /// the sound as it is. Not synced: like the volume, it describes the
-    /// room rather than the account.
-    var nightMode: Bool {
-        didSet { write(nightMode, forKey: "player_night_mode") }
-    }
-
     // ---- The engine ----
 
     /// Which engine plays video on an iPhone, iPad or Mac: Apple's, mpv, or
@@ -814,18 +855,6 @@ final class Preferences {
     /// seconds: 10, 15 or 30.
     var skipInterval: Int {
         didSet { write(skipInterval, forKey: "player_skip_interval") }
-    }
-
-    /// A vertical drag on the left edge of the picture for brightness and on
-    /// the right for volume. Off unless asked for: on some devices the drags
-    /// fight the system's own edge gestures.
-    var edgeGestures: Bool {
-        didSet { write(edgeGestures, forKey: "player_edge_gestures") }
-    }
-
-    /// Holding a finger on the picture plays at 2× until it lifts.
-    var holdForDoubleSpeed: Bool {
-        didSet { write(holdForDoubleSpeed, forKey: "player_hold_2x") }
     }
 
     /// Seconds the controls stay up after the last touch while playing. They
@@ -997,11 +1026,6 @@ final class Preferences {
 
     // ---- Misc ----
 
-    /// Route the app reopens into, so a cold start lands where you left off.
-    var lastRoute: String {
-        didSet { defaults.set(lastRoute, forKey: "last_route") }
-    }
-
     var recentSearches: [String] {
         didSet { defaults.set(recentSearches, forKey: "recent_searches") }
     }
@@ -1027,12 +1051,13 @@ final class Preferences {
         didSet { defaults.set(watchKeepsBooks, forKey: "watch_keeps_books") }
     }
 
-    /// Settings › Appearance › Layout on a foldable: hold the app in one of
-    /// its poses rather than following the hinge. A fact about this device —
-    /// no other has the hinge — so it does not travel. See `DevicePose`.
-    var layoutOverride: LayoutOverride {
-        didSet { defaults.set(layoutOverride.rawValue, forKey: "layout_override") }
-    }
+    /// A foldable held in one of its poses rather than following the hinge.
+    /// Debug builds only, from a `-layout_override <pose>` launch argument:
+    /// the one way to hold the laptop or tent layout on a simulator whose
+    /// hinge nobody is moving. Its Settings row went in the 2026-10-25
+    /// trim, so it is never stored and a release build always follows the
+    /// hinge. See `DevicePose`.
+    private(set) var layoutOverride: LayoutOverride = .automatic
 
     // ---- iCloud ----
 
@@ -1084,6 +1109,9 @@ final class Preferences {
         }
         accounts = savedAccounts
         theme = ThemePref(rawValue: d.string(forKey: "theme") ?? "") ?? .auto
+        #if os(tvOS)
+        Self.settleTVAuto(in: d, signedIn: savedSession != nil)
+        #endif
         adaptiveQuality = d.object(forKey: "adaptive") == nil ? true : d.bool(forKey: "adaptive")
         powerAwareQuality = d.object(forKey: "power_aware_quality") == nil ? true : d.bool(forKey: "power_aware_quality")
         speedCheck = d.bool(forKey: "speed_check")
@@ -1096,7 +1124,9 @@ final class Preferences {
         nextUpRewatching = d.bool(forKey: "next_up_rewatching")
         defaultBitrate = Quality.snapped(d.object(forKey: "default_bitrate") as? Int)
         stereoDownmix = d.bool(forKey: "stereo_downmix")
-        decodeAudioLocally = d.bool(forKey: "decode_audio_locally")
+        // Soundbar mode lost its switch when the Apple TV moved to mpv,
+        // which decodes Dolby itself; nothing could turn it off again.
+        d.removeObject(forKey: "decode_audio_locally")
         keepsLibraryCopy = d.bool(forKey: "library_copy")
         resumePlayback = d.object(forKey: "resume_playback") == nil ? true : d.bool(forKey: "resume_playback")
         volume = d.object(forKey: "volume") == nil ? 1.0 : d.double(forKey: "volume")
@@ -1128,12 +1158,13 @@ final class Preferences {
         pictureGamma = Self.pictureValue(d.double(forKey: "picture_gamma"))
         pictureZoom = Self.zoomValue(d.object(forKey: "picture_zoom") == nil ? 1 : d.double(forKey: "picture_zoom"))
         aspectOverride = Self.aspectValue(d.double(forKey: "picture_aspect"))
-        nightMode = d.bool(forKey: "player_night_mode")
         playbackEngine = EnginePolicy.Preference(rawValue: d.string(forKey: "player_engine") ?? "") ?? .automatic
         batterySaver = EnginePolicy.BatterySaver(rawValue: d.string(forKey: "player_battery_saver") ?? "") ?? .automatic
         skipInterval = Self.skipIntervals.contains(d.integer(forKey: "player_skip_interval")) ? d.integer(forKey: "player_skip_interval") : 10
-        edgeGestures = d.bool(forKey: "player_edge_gestures")
-        holdForDoubleSpeed = d.object(forKey: "player_hold_2x") == nil ? true : d.bool(forKey: "player_hold_2x")
+        // Edge drags for brightness and volume, and the switch for hold-for-2×,
+        // lost their rows; hold-for-2× is always on and edge drags are gone.
+        d.removeObject(forKey: "player_edge_gestures")
+        d.removeObject(forKey: "player_hold_2x")
         hideControlsAfter = Self.hideControlsChoices.contains(d.double(forKey: "player_hide_after")) ? d.double(forKey: "player_hide_after") : Self.defaultHideControlsAfter
         showsRemainingTime = d.object(forKey: "player_show_remaining") == nil ? true : d.bool(forKey: "player_show_remaining")
         liveTVSource = LiveTVSource(rawValue: d.string(forKey: "livetv_source") ?? "") ?? .jellyfin
@@ -1147,10 +1178,16 @@ final class Preferences {
         downloadsWiFiOnly = d.bool(forKey: "downloads_wifi_only")
         downloadsKeepAwake = d.bool(forKey: "downloads_keep_awake")
         transcodesOneAtATime = d.bool(forKey: "downloads_one_transcode")
-        lastRoute = d.string(forKey: "last_route") ?? ""
+        // The last screen was once restored at launch; Home is shown instead.
+        d.removeObject(forKey: "last_route")
         recentSearches = d.stringArray(forKey: "recent_searches") ?? []
         tabBarOrder = d.stringArray(forKey: "tab_bar_order") ?? []
-        layoutOverride = d.string(forKey: "layout_override").flatMap(LayoutOverride.init(rawValue:)) ?? .automatic
+        #if DEBUG
+        layoutOverride = (UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["layout_override"] as? String)
+            .flatMap(LayoutOverride.init(rawValue:)) ?? .automatic
+        #endif
+        // Stored by the Layout row before it was removed.
+        d.removeObject(forKey: "layout_override")
         watchPlaylistIds = d.stringArray(forKey: "watch_playlists") ?? []
         watchKeepsBooks = d.bool(forKey: "watch_keeps_books")
         syncsAcrossDevices = d.object(forKey: "cloud_sync") == nil ? true : d.bool(forKey: "cloud_sync")
@@ -1199,24 +1236,15 @@ final class Preferences {
         "home_clear_abandoned", "power_aware_quality", "stereo_downmix",
         "subs_forced_only", "sub_font_size", "sub_bg",
         "picture_brightness", "picture_contrast", "picture_saturation", "picture_gamma",
-        "picture_zoom", "picture_aspect", "player_night_mode",
+        "picture_zoom", "picture_aspect",
         "player_engine", "player_battery_saver", "player_skip_interval",
-        "player_hide_after", "player_hold_2x", "player_edge_gestures",
+        "player_hide_after",
     ]
 
     private func pinSettingsNotOfferedHere() {
         let wasAdopting = isAdoptingRemote
         isAdoptingRemote = true
         defer { isAdoptingRemote = wasAdopting }
-        // A debug run launched with `-layout_override <pose>` keeps it: the
-        // one way to hold the laptop or tent layout on a simulator whose
-        // hinge nobody is moving.
-        #if DEBUG
-        let heldFromLaunch = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["layout_override"] != nil
-        #else
-        let heldFromLaunch = false
-        #endif
-        if layoutOverride != .automatic, !heldFromLaunch { layoutOverride = .automatic }
         if clearsAbandonedEpisodes { clearsAbandonedEpisodes = false }
         if !powerAwareQuality { powerAwareQuality = true }
         if stereoDownmix { stereoDownmix = false }
@@ -1224,13 +1252,10 @@ final class Preferences {
         if subtitleSize != 100 { subtitleSize = 100 }
         if subtitleBackground != .outline { subtitleBackground = .outline }
         if pictureIsAdjusted { resetPicture() }
-        if nightMode { nightMode = false }
         if playbackEngine != .automatic { playbackEngine = .automatic }
         if batterySaver != .automatic { batterySaver = .automatic }
         if skipInterval != 10 { skipInterval = 10 }
         if hideControlsAfter != Self.defaultHideControlsAfter { hideControlsAfter = Self.defaultHideControlsAfter }
-        if !holdForDoubleSpeed { holdForDoubleSpeed = true }
-        if edgeGestures { edgeGestures = false }
     }
     #endif
 
@@ -1272,8 +1297,6 @@ final class Preferences {
             CloudSync.set(value, forKey: key)
         }
         publish(theme.rawValue, forKey: "theme")
-        publish(adaptiveQuality, forKey: "adaptive")
-        publish(powerAwareQuality, forKey: "power_aware_quality")
         publish(autoplayNext, forKey: "autoplay_next")
         publish(hidesContinueWatching, forKey: "home_hide_continue_watching")
         publish(clearsAbandonedEpisodes, forKey: "home_clear_abandoned")
@@ -1306,8 +1329,6 @@ final class Preferences {
         publish(playbackEngine.rawValue, forKey: "player_engine")
         publish(batterySaver.rawValue, forKey: "player_battery_saver")
         publish(skipInterval, forKey: "player_skip_interval")
-        publish(edgeGestures, forKey: "player_edge_gestures")
-        publish(holdForDoubleSpeed, forKey: "player_hold_2x")
         publish(hideControlsAfter, forKey: "player_hide_after")
         publish(showsRemainingTime, forKey: "player_show_remaining")
         publish(liveTVSource.rawValue, forKey: "livetv_source")
@@ -1366,8 +1387,6 @@ final class Preferences {
 
         if let v = CloudSync.object(forKey: "theme") as? String,
            let t = ThemePref(rawValue: v), t != theme { theme = t }
-        if let v = CloudSync.object(forKey: "adaptive") as? Bool, v != adaptiveQuality { adaptiveQuality = v }
-        if let v = CloudSync.object(forKey: "power_aware_quality") as? Bool, v != powerAwareQuality { powerAwareQuality = v }
         if let v = CloudSync.object(forKey: "autoplay_next") as? Bool, v != autoplayNext { autoplayNext = v }
         if let v = CloudSync.object(forKey: "home_hide_continue_watching") as? Bool, v != hidesContinueWatching { hidesContinueWatching = v }
         if let v = CloudSync.object(forKey: "home_clear_abandoned") as? Bool, v != clearsAbandonedEpisodes { clearsAbandonedEpisodes = v }
@@ -1406,8 +1425,6 @@ final class Preferences {
            let b = EnginePolicy.BatterySaver(rawValue: v), b != batterySaver { batterySaver = b }
         if let v = (CloudSync.object(forKey: "player_skip_interval") as? NSNumber)?.intValue,
            Self.skipIntervals.contains(v), v != skipInterval { skipInterval = v }
-        if let v = CloudSync.object(forKey: "player_edge_gestures") as? Bool, v != edgeGestures { edgeGestures = v }
-        if let v = CloudSync.object(forKey: "player_hold_2x") as? Bool, v != holdForDoubleSpeed { holdForDoubleSpeed = v }
         if let v = (CloudSync.object(forKey: "player_hide_after") as? NSNumber)?.doubleValue,
            Self.hideControlsChoices.contains(v), v != hideControlsAfter { hideControlsAfter = v }
         if let v = CloudSync.object(forKey: "player_show_remaining") as? Bool, v != showsRemainingTime { showsRemainingTime = v }

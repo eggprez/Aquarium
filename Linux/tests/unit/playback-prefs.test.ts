@@ -207,6 +207,14 @@ describe("saveConfigSoon and setLiveSetting", () => {
     expect(saves()).toEqual([{ pic_contrast: 12 }]);
   });
 
+  it("setLiveSetting can send the player another unit than it saves", async () => {
+    const { pb } = await boot();
+    pb.setLiveSetting("sub_font_size", "sub-scale", 57, 1.5);
+    expect(mpv()).toEqual([["set_property", "sub-scale", 1.5]]);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(saves()).toEqual([{ sub_font_size: 57 }]);
+  });
+
   it("setLiveSetting still saves when nothing is playing (the live half fails silently)", async () => {
     const { pb } = await boot();
     onInvoke("player_mpv_command", () => {

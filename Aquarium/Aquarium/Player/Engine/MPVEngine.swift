@@ -234,7 +234,7 @@ final class MPVEngine: @unchecked Sendable {
     let kind: PlaybackEngineKind = .mpv
 
     let capabilities: EngineCapabilities = [
-        .audioDelayOnAnyStream, .pictureAdjust, .zoom, .externalSubtitles, .nightMode,
+        .audioDelayOnAnyStream, .pictureAdjust, .zoom, .externalSubtitles,
         .playsOnWhileReloading, .restartsAudioOutput, .displaySync,
     ]
 
@@ -247,6 +247,8 @@ final class MPVEngine: @unchecked Sendable {
     private let continuation: AsyncStream<EngineEvent>.Continuation
 
     private var handle: OpaquePointer?
+    /// `Tuning.readaheadSeconds`, kept for `takeLinkReading`.
+    private let readaheadSeconds: Int
     private let queue = DispatchQueue(label: "aquarium.mpv.events", qos: .userInitiated)
     /// Read and written only on `queue`. Set before the handle is destroyed so
     /// a wakeup already in flight doesn't read a dead handle.
@@ -260,6 +262,9 @@ final class MPVEngine: @unchecked Sendable {
     private var fileIsOpen = false
     private var sawFirstFrame = false
     private var loadedLive = false
+    private var loadedFromNetwork = false
+    /// The stream's length as mpv last gave it, to tell an end from a drop.
+    private var lastDuration: Double = 0
     /// The layer mpv draws into, kept so a load can wait for it to have a
     /// size — see `load`.
     private let layer: MPVMetalLayer
@@ -304,6 +309,7 @@ final class MPVEngine: @unchecked Sendable {
         (events, continuation) = AsyncStream.makeStream(of: EngineEvent.self)
         guard let h = mpv_create() else { return nil }
         handle = h
+        readaheadSeconds = tuning.readaheadSeconds
         self.layer = layer
         #if os(iOS)
         self.sampleLayer = sampleLayer as? MPVSampleBufferLayer
@@ -528,6 +534,14 @@ final class MPVEngine: @unchecked Sendable {
 
     // MARK: - Streams
 
+    /// mpv's `audio-channels` for a stream. `auto` is as many as the route
+    /// takes; `stereo` folds 5.1 and 7.1 down here, so Downmix surround to
+    /// stereo holds for a file played as it is, not only for one the server
+    /// transcodes (where the device profile's channel cap does it).
+    static func audioChannels(stereoOnly: Bool) -> String {
+        stereoOnly ? "stereo" : "auto"
+    }
+
     func load(_ request: EngineLoadRequest) {
         guard handle != nil else { return }
         command(["change-list", "http-header-fields", "clr", ""])
@@ -540,6 +554,7 @@ final class MPVEngine: @unchecked Sendable {
         // A property rather than a per-file option, because it is simplest to
         // set it every time: `none` for the top.
         setString("start", request.startAt > 0.5 ? String(format: "%.3f", request.startAt) : "none")
+        setString("audio-channels", Self.audioChannels(stereoOnly: request.stereoOnly))
         // `pause` outlives the file: a stream opened over a paused one would
         // start paused, and the model — which begins every stream playing —
         // would never hear otherwise, since the property didn't change.
@@ -548,6 +563,7 @@ final class MPVEngine: @unchecked Sendable {
             fileIsOpen = false
             sawFirstFrame = false
             loadedLive = request.live
+            loadedFromNetwork = !request.url.isFileURL
         }
         // Per-file options go after the index (-1: not placed in a playlist)
         // and lapse with the file.
@@ -802,44 +818,6 @@ final class MPVEngine: @unchecked Sendable {
         }
     }
 
-    /// Dynamic range compression on the sound: quiet dialogue up, explosions
-    /// down, for a room where the volume has to stay low. FFmpeg's
-    /// `dynaudnorm`, through mpv's `lavfi` filter — which the FFmpeg inside
-    /// MPVKit's LGPL build does not carry (its audio filters are `aformat`,
-    /// `aresample`, `atempo`, `volume` and the equalizers), so on that build
-    /// the filter is refused as it is set and the chain is cleared again,
-    /// with `nightModeUnavailableReason` saying so. Never left half-set: a
-    /// filter chain that fails to build silences the sound.
-    var nightMode = false {
-        didSet { applyNightMode() }
-    }
-
-    /// Set against a running audio chain, where a filter the build lacks
-    /// is refused on the spot and cleared again. Before a file is open the
-    /// option would be taken without a word and fail as the chain is built,
-    /// which can leave the sound off — so with no file open the wish waits
-    /// for `MPV_EVENT_FILE_LOADED`, which applies it then.
-    private func applyNightMode() {
-        guard queue.sync(execute: { fileIsOpen }) else { return }
-        if nightMode {
-            if command(["af", "set", Self.nightModeFilter]) < 0 {
-                command(["af", "clr", ""])
-                if nightModeUnavailableReason == nil {
-                    Self.log.notice("night mode refused: this build's FFmpeg has no audio compressor")
-                }
-                nightModeUnavailableReason = Self.noCompressorReason
-            }
-        } else {
-            command(["af", "clr", ""])
-        }
-    }
-
-    private static let nightModeFilter = "lavfi=[dynaudnorm=f=150:g=15:p=0.9]"
-    private static let noCompressorReason = "This build of the mpv engine has no audio compressor (FFmpeg's dynaudnorm is not in MPVKit's LGPL build), so night mode cannot be applied."
-
-    /// Why night mode cannot be applied, once a try has shown it can't.
-    private(set) var nightModeUnavailableReason: String?
-
     /// Which profile is on. Applied on every set, not only on a change: a
     /// fresh handle has neither on, and the model's first set is what puts
     /// one there. The profile on is restored before the other goes on, so
@@ -991,6 +969,22 @@ final class MPVEngine: @unchecked Sendable {
         return facts
     }
 
+    /// The cache's read speed, but only while it is filling flat out. Near
+    /// its read-ahead target mpv sips at the pace the picture plays, and an
+    /// idle cache reads nothing; neither is the line's speed. On a transcode
+    /// the server's encoder can be the slower of the two, which reads low —
+    /// a lower bound, which is the safe side for every use of it.
+    func takeLinkReading() -> Double? {
+        guard isFetching, let speed = getInt("cache-speed"), speed > 0 else { return nil }
+        let ahead = getDouble("demuxer-cache-duration")
+        guard ahead < Double(readaheadSeconds) * 0.75 else { return nil }
+        return Double(speed) * 8
+    }
+
+    var isFetching: Bool {
+        getString("demuxer-cache-idle") == "no"
+    }
+
     /// Anything else, by name — for the debug hook.
     func get(_ name: String) -> String? { getString(name) }
 
@@ -1076,7 +1070,6 @@ final class MPVEngine: @unchecked Sendable {
                 }
             case MPV_EVENT_FILE_LOADED:
                 fileIsOpen = true
-                if nightMode { DispatchQueue.main.async { [weak self] in self?.applyNightMode() } }
                 deliver(.fileLoaded)
                 deliver(.chapters(readChapters()))
             case MPV_EVENT_PLAYBACK_RESTART:
@@ -1108,6 +1101,7 @@ final class MPVEngine: @unchecked Sendable {
         case ("time-pos", MPV_FORMAT_DOUBLE):
             deliverPosition(double(p))
         case ("duration", MPV_FORMAT_DOUBLE):
+            lastDuration = double(p)
             deliver(.duration(double(p)))
         case ("pause", MPV_FORMAT_FLAG):
             #if os(iOS)
@@ -1166,14 +1160,30 @@ final class MPVEngine: @unchecked Sendable {
 
     private func endFile(_ end: mpv_event_end_file) {
         let error = end.error < 0 ? String(cString: mpv_error_string(end.error)) : nil
+        let reachedPosition = lastPosition.value
+        let reachedDuration = lastDuration
         lastPosition = (-1, 0)
+        lastDuration = 0
         let wasOpen = fileIsOpen
         let hadFrame = sawFirstFrame
         fileIsOpen = false
         sawFirstFrame = false
         switch end.reason {
         case MPV_END_FILE_REASON_EOF:
-            deliver(.ended(.finished))
+            // mpv reports a connection lost mid-read as the end of the file,
+            // once what it had buffered has played. A stream that stops well
+            // short of its own length has not finished, and moving on from it
+            // would mark it watched and start the next episode.
+            if !loadedLive, loadedFromNetwork, hadFrame,
+               StreamEnd.stoppedShort(at: reachedPosition, of: reachedDuration) {
+                Self.log.notice("stream ended at \(reachedPosition, format: .fixed(precision: 1)) of \(reachedDuration, format: .fixed(precision: 1)); treating it as a lost connection")
+                deliver(.failed(EngineFailure(
+                    message: "The connection to the server dropped before the end of this stream.",
+                    duringPlayback: true, isSessionLoss: true
+                )))
+            } else {
+                deliver(.ended(.finished))
+            }
         case MPV_END_FILE_REASON_ERROR:
             // A channel that fails to open is reopened as it always was on
             // the Apple TV, where there is no reading of the stream to

@@ -84,4 +84,53 @@ final class SpeedCheckTests: XCTestCase {
         XCTAssertEqual(memory.at, start)
         XCTAssertTrue(memory.isFollowed(by: episode("c", season: 1, episode: 7), interface: .wifi, at: start))
     }
+
+    // MARK: Reading the test download
+
+    /// Chunks of `bytes` every `every` seconds from `from` to `to`.
+    private func chunks(_ bytes: Int, every: Double, from: Double, to: Double) -> [SpeedCheck.Chunk] {
+        stride(from: from, through: to, by: every).map { SpeedCheck.Chunk(at: $0, bytes: bytes) }
+    }
+
+    func testASteadyLineReadsAsItsSpeed() {
+        // 125 kB every 0.1 s is 10 Mbps.
+        let rate = SpeedCheck.rate(of: chunks(125_000, every: 0.1, from: 0.1, to: 1.5))
+        XCTAssertEqual(rate ?? 0, 10_000_000, accuracy: 300_000)
+    }
+
+    func testASlowStartIsLeftOutOfTheReading() {
+        // A far server: the first 0.3 s trickles while the connection gets going.
+        let start = chunks(10_000, every: 0.1, from: 0.1, to: 0.3)
+        let rest = chunks(125_000, every: 0.1, from: 0.4, to: 1.5)
+        let rate = SpeedCheck.rate(of: start + rest) ?? 0
+        XCTAssertEqual(rate, 10_000_000, accuracy: 500_000)
+        let average = Double((start + rest).reduce(0) { $0 + $1.bytes }) * 8 / 1.5
+        XCTAssertLessThan(average, 9_000_000, "a plain average reads it low")
+    }
+
+    func testOneLumpDoesNotSwayTheMedian() {
+        var all = chunks(125_000, every: 0.1, from: 0.1, to: 1.5)
+        all.insert(SpeedCheck.Chunk(at: 0.95, bytes: 2_000_000), at: 9)
+        XCTAssertEqual(SpeedCheck.rate(of: all) ?? 0, 10_000_000, accuracy: 1_000_000)
+    }
+
+    func testSparseChunksOnASlowLineAreSpreadAcrossTheirSlices() {
+        // 64 kB every 0.4 s, about 1.3 Mbps: most slices fall between chunks.
+        let rate = SpeedCheck.rate(of: chunks(64_000, every: 0.4, from: 0.4, to: 3.0)) ?? 0
+        XCTAssertEqual(rate, 1_280_000, accuracy: 200_000)
+    }
+
+    func testADownloadOverTooSoonForSlicesIsOneAverage() {
+        // A very fast line: all 8 MB inside 0.6 s.
+        let fast = chunks(1_000_000, every: 0.075, from: 0.075, to: 0.6)
+        XCTAssertNotNil(SpeedCheck.rate(of: fast))
+        // Over before the warm-up was.
+        let faster = chunks(1_000_000, every: 0.025, from: 0.025, to: 0.2)
+        let expected = Double(faster.count * 1_000_000) * 8 / faster.last!.at
+        XCTAssertEqual(SpeedCheck.rate(of: faster) ?? 0, expected, accuracy: 1)
+    }
+
+    func testNothingToGoOnIsNil() {
+        XCTAssertNil(SpeedCheck.rate(of: []))
+    }
 }

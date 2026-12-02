@@ -1006,6 +1006,10 @@ final class WatchDownloads: NSObject {
     /// How long a phone is given, from its last word, before the watch
     /// tries by itself.
     private static let relayPatience: TimeInterval = 20 * 60
+    /// How long after launch "the phone is away" means anything.
+    private static let phoneSettles: TimeInterval = 60
+    @ObservationIgnored private var launchedAt = Date()
+    @ObservationIgnored private var lookedAgainAfterLaunch = false
     /// How long the phone may be silent on an item before it is asked
     /// again, doubling with each ask up to the longest. The phone can lose
     /// an ask — killed with a send half queued — and a real watch, whose
@@ -1037,9 +1041,22 @@ final class WatchDownloads: NSObject {
         let link = WatchLink.shared
         let canFetchItself = pathKnown && hasNetwork
         if canFetchItself {
+            // The takeback below waits for the phone's word to settle; look
+            // again then, if nothing else has called by that time.
+            if !lookedAgainAfterLaunch, Date().timeIntervalSince(launchedAt) <= Self.phoneSettles {
+                lookedAgainAfterLaunch = true
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(Self.phoneSettles + 1))
+                    self?.pump()
+                }
+            }
             for var r in records where r.status == .downloading && r.relayAskedAt != nil && active != r.itemId {
                 let quiet = Date().timeIntervalSince(r.relayAskedAt!)
-                guard quiet > Self.relayPatience && !link.isPhoneReachable else { continue }
+                // Not on the phone's word in the first moments of a launch:
+                // the session reads "away" until it has settled, and that was
+                // enough to take items back from a phone sitting right there.
+                guard quiet > Self.relayPatience, !link.isPhoneReachable,
+                      Date().timeIntervalSince(launchedAt) > Self.phoneSettles else { continue }
                 WatchLog.note("downloads", "\(r.itemId): the phone has been away \(Int(quiet / 60)) min; fetching it here")
                 link.send(.cancelFetch(itemId: r.itemId))
                 phoneGaveUp[r.itemId] = Date()
@@ -1746,6 +1763,11 @@ extension WatchDownloads {
 
     /// Unit tests only: the network as if the path monitor had said so, and
     /// held there (the monitor's later word is ignored until `testReset`).
+    /// Unit tests only: as if the app had launched just now.
+    func testSetJustLaunched() {
+        launchedAt = Date()
+    }
+
     func testSetNetwork(known: Bool = true, up: Bool, wifi: Bool) {
         testPinsNetwork = true
         pathKnown = known
@@ -1777,6 +1799,9 @@ extension WatchDownloads {
     /// plan, the wants and every note kept about them — and stop holding
     /// the network.
     func testReset() {
+        // Tests run long after the launch moment unless one says otherwise.
+        launchedAt = .distantPast
+        lookedAgainAfterLaunch = true
         cancelActiveTask()
         mirrorTask?.cancel()
         mirrorTask = nil

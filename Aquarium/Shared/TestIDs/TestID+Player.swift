@@ -109,10 +109,15 @@ extension TestID {
         static let subtitlesOffKey = "off"
         static let subtitlesOff = subtitleOption(subtitlesOffKey)
         static let subtitlesEmpty = "player.subtitles.empty"
+        static let subtitlesReopenNote = "player.subtitles.reopenNote"
         static let subtitleLanguagePicker = "player.subtitles.preferredLanguage"
-        /// A download's subtitle file drawn by the app over the picture.
-        /// Present only while one is being drawn; its text is not readable.
+        /// Subtitles drawn by the app over the picture: a text subtitle over
+        /// Apple's player, a download's subtitle file. Present only while
+        /// one is being drawn; its text is read from `subtitleLine`.
         static let subtitleOverlay = "player.subtitles.overlay"
+        /// UI tests only: the line the app is drawing (its label) and the
+        /// player's clock in seconds at that moment (its value).
+        static let subtitleLine = "player.subtitles.line"
 
         // MARK: Quality
 
@@ -231,22 +236,6 @@ extension TestID {
         /// The row that hands the title to the mpv engine (Sync and Picture).
         static let switchToMpv = "player.engine.switchToMpv"
 
-        // MARK: Picture (Apple TV tab)
-
-        /// An adjustment by key: brightness, contrast, saturation, gamma,
-        /// zoom. A slider off a television; on one, the group whose value is
-        /// the setting, with `pictureDecrease` and `pictureIncrease` in it.
-        static func pictureSlider(_ key: String) -> String { "player.picture.slider.\(key)" }
-        static func pictureDecrease(_ key: String) -> String { "player.picture.decrease.\(key)" }
-        static func pictureIncrease(_ key: String) -> String { "player.picture.increase.\(key)" }
-        /// The key for an aspect override: the ratio in hundredths, `0` for
-        /// the file's own, `178` for 16:9.
-        static func aspectKey(_ ratio: Double) -> String { String(Int((ratio * 100).rounded())) }
-        static func pictureAspect(_ key: String) -> String { "player.picture.aspect.\(key)" }
-        static let pictureReset = "player.picture.reset"
-        static let nightMode = "player.picture.nightMode"
-        static let pictureUnavailable = "player.picture.unavailable"
-
         // MARK: Overlays
 
         /// The Apple TV's spinner in the middle of the picture. Elsewhere
@@ -290,8 +279,6 @@ extension TestID {
         static let hudSkip = "player.hud.skip"
         /// The 2× badge while a finger holds the picture.
         static let hudDoubleSpeed = "player.hud.doubleSpeed"
-        static let hudBrightness = "player.hud.brightness"
-        static let hudVolume = "player.hud.volume"
 
         // MARK: Half-folded panel
 

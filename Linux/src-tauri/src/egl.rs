@@ -240,18 +240,6 @@ impl EglContext {
         unsafe { (self.api.make_current)(self.dpy, surface.surface, surface.surface, self.ctx) != 0 }
     }
 
-    /// Release whatever is current on the calling thread.
-    pub fn release(&self) {
-        unsafe {
-            (self.api.make_current)(
-                self.dpy,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            );
-        }
-    }
-
     /// Applies to the surface current on this thread. The video thread sets
     /// 0: mpv paces frames itself, and a swap that waited for the
     /// compositor's frame callback would stall forever on an occluded

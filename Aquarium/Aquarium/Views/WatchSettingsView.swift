@@ -244,7 +244,7 @@ private struct WatchKeptPage: View {
                 }
                 .accessibilityIdentifier(TestID.WatchSettings.keepsBooks)
             } footer: {
-                Text("Every book you're part-way through, sent as you start it. Turning this off leaves those already sent.")
+                Text("The books you're part-way through, up to the 12 most recent, sent as you start them. Turning this off leaves those already sent.")
             }
 
             Section {
