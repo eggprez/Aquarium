@@ -203,6 +203,41 @@ final class PhoneFormattingTests: PhoneUnitTestCase {
         XCTAssertFalse(Languages.matches(preference: "eng", tag: ""))
     }
 
+    /// A file's language tag is whatever its maker typed. Before the
+    /// spellings table "ja" was not Japanese and "en-US" was not English, so
+    /// a download for either fell back to the file's default soundtrack.
+    func testEverySpellingOfALanguageIsThatLanguage() {
+        for tag in ["eng", "en", "EN", "en-US", "en_GB", "English", " eng "] {
+            XCTAssertTrue(Languages.matches(preference: "eng", tag: tag), tag)
+        }
+        for (preference, tag) in [("jpn", "ja"), ("jpn", "Japanese"), ("jpn", "日本語"), ("spa", "es"), ("spa", "es-419"),
+                                  ("spa", "Español"), ("ger,deu", "de"), ("ger,deu", "Deutsch"), ("dut,nld", "nl"),
+                                  ("swe", "sv"), ("pol", "pl"), ("por", "pt-BR"), ("cze,ces", "cs"), ("tur", "tr"),
+                                  ("chi,zho", "zh-Hans"), ("chi,zho", "cmn"), ("nor", "nb"), ("heb", "iw"), ("fre,fra", "fr-CA")] {
+            XCTAssertTrue(Languages.matches(preference: preference, tag: tag), "\(preference) ← \(tag)")
+        }
+        for (preference, tag) in [("eng", "es"), ("spa", "en"), ("jpn", "kor"), ("ita", "is"), ("eng", "und"), ("pol", "pt")] {
+            XCTAssertFalse(Languages.matches(preference: preference, tag: tag), "\(preference) ← \(tag)")
+        }
+    }
+
+    /// A soundtrack with no language tag is known by its name.
+    func testAnUntaggedTrackIsKnownByItsName() {
+        XCTAssertTrue(Languages.matches(preference: "eng", tag: nil, title: "English 5.1"))
+        XCTAssertTrue(Languages.matches(preference: "eng", tag: "und", title: "ENG - AC3 - Stereo"))
+        XCTAssertTrue(Languages.matches(preference: "ger,deu", tag: "", title: "Deutsch (DTS)"))
+        XCTAssertTrue(Languages.matches(preference: "jpn", tag: nil, title: "日本語2.0"))
+        XCTAssertFalse(Languages.matches(preference: "ger,deu", tag: nil, title: "Tour de France"), "two-letter codes are words too")
+        XCTAssertFalse(Languages.matches(preference: "ita", tag: nil, title: "Make It Loud"))
+        XCTAssertFalse(Languages.matches(preference: "eng", tag: "jpn", title: "English dub credits"), "a tag outranks a name")
+        XCTAssertFalse(Languages.matches(preference: "eng", tag: nil, title: "Surround 5.1"))
+        XCTAssertFalse(Languages.matches(preference: "", tag: nil, title: "English"))
+    }
+
+    func testDownloadLanguageChoices() {
+        XCTAssertEqual(Languages.downloadAudioChoices.map(\.code).prefix(3), [Languages.sameAsPlayback, "", "eng"])
+    }
+
     func testLanguageNames() {
         XCTAssertEqual(Languages.name(for: "deu"), "German")
         XCTAssertEqual(Languages.name(for: "ger"), "German")

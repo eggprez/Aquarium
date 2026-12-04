@@ -400,6 +400,11 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Default quality | testDefaultQualityChoices | UI | pass (17) |
 | Autoplay next | PhonePlayerTests.testUpNextCardWithAutoplayOff | UI | pass (17) |
 | About | testAboutShowsTheVersion | UI | pass (17) |
+| About › Save Full Diagnostic Log: saved, then offered to share (moved from Apple Watch › Diagnostics) | testAboutSavesTheDiagnosticLog | UI | new 2026-12-03 |
+| The diagnostic log's text: device, settings, each download with its soundtrack, the log, the latest watch log; one file kept | DiagnosticLogTests (shared) | unit | new 2026-12-03 |
+| Downloads › Audio language: shown, chosen, kept across a relaunch | testEveryPageShowsItsRows, PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | new 2026-12-03 |
+| Download language follows playback until set; "File's choice" overrides the player's language | TrackPreferenceTests.testTheDownloadLanguageFollowsPlaybackUntilSet, testADownloadIsAskedForInItsLanguage | unit | new 2026-12-03 |
+| A language is found however the file spells it (en, en-US, English, 日本語), by a track's name when it has no tag, and a commentary is passed over | PhoneFormattingTests.testEverySpellingOfALanguageIsThatLanguage, testAnUntaggedTrackIsKnownByItsName; TrackPreferenceTests (the "Which soundtrack a language means" tests) | unit | new 2026-12-03 |
 | Library copy delete asks | testLibraryCopyDeleteAsksFirst | UI | skip (R-074a461) |
 | Live TV source | testLiveTVSourceOffersCustomPlaylist | UI | pass (17) |
 | Station mix page | testMusicStationMixPage | UI | pass (17) |

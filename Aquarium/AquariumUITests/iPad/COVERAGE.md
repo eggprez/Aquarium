@@ -327,6 +327,8 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Sub-pages (Sidebar, App Icon, Station mix, …) open in the one-column layout | PadSettingsTests.testSubPagesOpenInTheOneColumnLayout | UI | pass (fixed 2026-11-13) |
 | Account facts; Quick Connect approval field | PadSettingsTests.testAccountPageAndQuickConnectApproval | UI | pass |
 | About | PadSettingsTests.testAboutNamesTheVersionAndEngine | UI | pass |
+| About › Save Full Diagnostic Log: saved, then offered to share | PadSettingsTests.testAboutSavesTheDiagnosticLog | UI | new 2026-12-03 |
+| Downloads › Audio language: chosen and kept across a relaunch (matching and the log's text: shared unit tests, see the iPhone's list) | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | new 2026-12-03 |
 | No engine choice on iPad | PadSettingsTests.testVideoPageHasNoEngineChoiceOnIPad | UI | pass |
 | Sign out | PadSettingsTests.testSignOutGoesToTheSignInScreen | UI | pass |
 | Add Account… sheet starts on the server in use; Cancel | PadSettingsAccountsTests.testAddAccountSheetStartsOnThisServerAndCancels | UI | pass |

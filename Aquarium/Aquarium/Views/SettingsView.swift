@@ -165,6 +165,7 @@ struct SettingsView: View {
                 homeSection
                 nextUpSection
                 cloudSection
+                DiagnosticLogSection()
             }
 
             if shows(.account) {
@@ -776,6 +777,15 @@ struct SettingsView: View {
                 ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
             }
             .accessibilityIdentifier(TestID.Settings.downloadsQuality)
+            Picker(selection: $prefs.downloadAudioLanguage) {
+                ForEach(Languages.downloadAudioChoices, id: \.code) {
+                    Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsAudioLanguage, $0.code)).tag($0.code)
+                }
+            } label: {
+                MacSettingLabel(Copy.downloadAudioLanguage)
+            }
+            .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
+            .note(Copy.downloadAudioLanguage)
             LabeledContent {
                 Stepper(value: $prefs.downloadConcurrency, in: 1...Preferences.maxDownloadConcurrency) {
                     Text("\(prefs.downloadConcurrency)")
@@ -801,7 +811,7 @@ struct SettingsView: View {
         } header: {
             Text("Downloads")
         } footer: {
-            MacSettingFooter(Copy.concurrency, Copy.wifiOnly)
+            MacSettingFooter(Copy.downloadAudioLanguage, Copy.concurrency, Copy.wifiOnly)
         }
     }
 
@@ -1729,6 +1739,20 @@ private struct DownloadsSettingsPage: View {
             }
 
             Section {
+                Picker(Copy.downloadAudioLanguage.name ?? "", selection: $prefs.downloadAudioLanguage) {
+                    ForEach(Languages.downloadAudioChoices, id: \.code) {
+                        Text($0.code.isEmpty ? "File's choice" : $0.name)
+                            .accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsAudioLanguage, $0.code)).tag($0.code)
+                    }
+                }
+                .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
+            } header: {
+                Text("Language")
+            } footer: {
+                SettingsFooter(Copy.downloadAudioLanguage)
+            }
+
+            Section {
                 Stepper(value: $prefs.downloadConcurrency, in: 1...Preferences.maxDownloadConcurrency) {
                     HStack {
                         Text(Copy.concurrency.name ?? "")
@@ -1839,6 +1863,7 @@ private struct AboutSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.playbackEngine)
             }
+            DiagnosticLogSection()
             Section {
                 Text(Copy.about.text)
                     .font(.caption)
@@ -2683,6 +2708,10 @@ enum SettingsCopy {
         name: "Show time remaining",
         text: "Whether the time at the right of the timeline counts down to the end or shows the whole length. Tapping it in the player flips this too."
     )
+    static let downloadAudioLanguage = SettingNote(
+        name: "Audio language",
+        text: "The soundtrack a download is made with, when a file has more than one. A transcoded download carries a single soundtrack and can't be switched afterwards, so it is chosen here: Same as playback follows the Audio language the player uses. Files label their languages every which way — eng, en, en-US, English, or nothing but a track called “English 5.1” — and all of them are read; a commentary is passed over for the film's own sound. A show whose language you changed in the player keeps that choice. Original keeps every soundtrack the file has."
+    )
     static let concurrency = SettingNote(
         name: "Parallel downloads",
         text: "How many transfers run at once. One at a time is kindest to a server that has to transcode each of them."
@@ -2726,6 +2755,19 @@ enum SettingsCopy {
     static let cloudUnavailable = SettingNote(
         text: "Not signed in to iCloud on this device, or this build isn't set up for it."
     )
+    #if !os(tvOS)
+    static let diagnosticLog = SettingNote(
+        name: "Save Full Diagnostic Log",
+        text: "Everything the app has logged since it was opened — sign-in, streams, downloads, the player — with this device, its settings and the state of each download at the top\(diagnosticLogWatch). Save it straight after something goes wrong, before closing the app, then share it. It names what you downloaded and may name your server; nothing is sent anywhere until you share it."
+    )
+    private static var diagnosticLogWatch: String {
+        #if os(iOS)
+        ", and the latest log fetched from an Apple Watch at the end"
+        #else
+        ""
+        #endif
+    }
+    #endif
     static let about = SettingNote(
         text: "Built with AI: this app was written with AI assistance (Anthropic's Claude), directed and tested by one developer, and is shared as-is. A lightweight Jellyfin client — the Apple build of the same app that ships for Linux; the two share their behaviour but not their code."
     )
@@ -2898,6 +2940,9 @@ enum SettingsSummary {
 
     static func downloads(_ prefs: Preferences) -> String {
         var parts = [DownloadQualities.named(prefs.downloadQuality).menuLabel]
+        if prefs.downloadAudioLanguage != Languages.sameAsPlayback, !prefs.downloadAudioLanguage.isEmpty {
+            parts.append(Languages.name(for: prefs.downloadAudioLanguage.split(separator: ",").first.map(String.init) ?? ""))
+        }
         if prefs.downloadsWiFiOnly { parts.append("Wi‑Fi only") }
         return parts.joined(separator: " · ")
     }

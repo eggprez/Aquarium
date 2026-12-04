@@ -29,7 +29,6 @@ accessibility identifiers and have no simulator driver in XCUITest.
    come; picking one plays it and returns to Now Playing. Offline, the
    queue opens with the "Offline" alert over it. A song with no mix gets
    the "Couldn't build a mix" alert and no list (2026-11-30).
-
 ## The real iPhone Duo
 
 Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
@@ -482,3 +481,25 @@ as a new launch.
 - [ ] The same on an iPad and on a Duo in each pose.
 - [ ] Turn the phone on its side on Home: the picture stays while a sharper
       one arrives, with no blur in between.
+
+## Download language and the diagnostic log (2026-12-03)
+
+The picker, the matching and the log's text are tested; what a real file
+sounds like and what the share sheet does with the log are not.
+
+- [ ] Settings › Downloads › Audio language set to a language the file's
+      default soundtrack is not in (a film whose first track is Japanese,
+      with English second): download it at a transcoded quality and play it
+      offline. It is in the chosen language, and the player's Audio menu
+      names that track as the one in the download.
+- [ ] The same film with the setting on Same as playback and Settings ›
+      Audio › Audio language set: the download follows the player's language.
+- [ ] A file whose soundtracks have no language tag, only names ("English
+      5.1"): the download still comes in the chosen language.
+- [ ] Settings › About › Save Full Diagnostic Log on a real iPhone after a
+      download: Share Log appears, the share sheet opens with a `.log` file,
+      and the file sent (AirDrop or Mail) lists the device, the settings and
+      the download, then the log. With a watch log fetched earlier, it ends
+      with that log.
+- [ ] Settings › Apple Watch › Diagnostics has Fetch Log from Watch and the
+      list of logs, and no button for the iPhone's own log.

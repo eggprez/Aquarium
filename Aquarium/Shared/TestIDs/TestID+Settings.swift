@@ -183,6 +183,8 @@ extension TestID {
         static let downloadsConcurrency = "settings.downloads.concurrency"
         static let downloadsWifiOnly = "settings.downloads.wifiOnly"
         static let downloadsShowInFinder = "settings.downloads.showInFinder"
+        /// Options keyed by the language code; `same` is Same as playback.
+        static let downloadsAudioLanguage = "settings.downloads.audioLanguage"
 
         // Library copy (Storage on a Mac)
         static let libraryCopyKeep = "settings.libraryCopy.keep"
@@ -198,6 +200,9 @@ extension TestID {
         static let aboutVersion = "settings.about.version"
         static let aboutEngine = "settings.about.engine"
         static let aboutText = "settings.about.text"
+        static let aboutSaveLog = "settings.about.saveLog"
+        static let aboutSaveLogBusy = "settings.about.saveLogBusy"
+        static let aboutShareLog = "settings.about.shareLog"
     }
 
     // MARK: - TVSettings
@@ -291,7 +296,6 @@ extension TestID {
         // Diagnostics
         static let diagnosticsRoot = "watchSettings.diagnostics.root"
         static let fetchWatchLog = "watchSettings.diagnostics.fetchWatchLog"
-        static let savePhoneLog = "watchSettings.diagnostics.savePhoneLog"
         /// A saved log's share row, by file name; its swipe action.
         static func log(_ fileName: String) -> String { "watchSettings.diagnostics.log.\(fileName)" }
         static func logDelete(_ fileName: String) -> String { "watchSettings.diagnostics.logDelete.\(fileName)" }

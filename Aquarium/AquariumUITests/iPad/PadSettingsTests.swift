@@ -167,6 +167,17 @@ final class PadSettingsTests: PadUITestCase {
         XCTAssertFalse(text(version).isEmpty)
     }
 
+    /// The full diagnostic log is saved from About and then offered to share.
+    func testAboutSavesTheDiagnosticLog() {
+        openSettings()
+        app.button(TestID.Settings.pageLink("about")).padTap()
+        let save = app.element(TestID.Settings.aboutSaveLog)
+        XCTAssertTrue(reveal(save))
+        XCTAssertFalse(app.element(TestID.Settings.aboutShareLog).exists, "nothing to share until a log is saved")
+        save.padTap()
+        XCTAssertTrue(app.element(TestID.Settings.aboutShareLog).waitForExistence(timeout: 30), "the saved log is offered to share")
+    }
+
     /// The iPad has no engine choice (pinned to the Apple engine).
     func testVideoPageHasNoEngineChoiceOnIPad() {
         openSettings()

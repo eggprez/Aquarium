@@ -51,6 +51,33 @@ enum TrackPreference {
         return forced.first { (language($0) ?? "").isEmpty || language($0) == "und" }
     }
 
+    /// The soundtrack to play for a language, out of a file's own.
+    ///
+    /// Not simply the first one tagged with it. A file's tracks are named by
+    /// whoever made it, so a track counts when its tag is any spelling of the
+    /// language, or when it has no tag and its name says the language
+    /// (`Languages.matches(preference:tag:title:)`). And of the tracks that
+    /// count, a commentary or a described track is the last resort — a disc's
+    /// director's commentary is tagged English too — with the file's own
+    /// default winning where it is one of them.
+    static func audioPick(_ streams: [MediaStream], language: String, fileDefault: MediaStream? = nil) -> MediaStream? {
+        let candidates = streams.filter {
+            Languages.matches(preference: language, tag: $0.Language, title: $0.Title)
+                || Languages.matches(preference: language, tag: $0.Language, title: $0.DisplayTitle)
+        }
+        let main = candidates.filter { !isSideTrack($0) }
+        let pool = main.isEmpty ? candidates : main
+        return pool.first { $0.Index != nil && $0.Index == fileDefault?.Index } ?? pool.first
+    }
+
+    /// A soundtrack that is not the film's own sound: a commentary, or the
+    /// narration for someone who can't see the picture.
+    static func isSideTrack(_ stream: MediaStream) -> Bool {
+        let name = [stream.Title, stream.DisplayTitle].compactMap { $0?.lowercased() }.joined(separator: " ")
+        return ["commentary", "comentario", "commentaire", "kommentar", "descriptive", "description",
+                "described", "visually impaired", "isolated score"].contains { name.contains($0) }
+    }
+
     static func preferredStreams(
         in source: MediaSource, saved: Preferences.TrackChoice?, settings: Settings
     ) -> (audio: Int?, subtitle: Int?) {
@@ -65,7 +92,7 @@ enum TrackPreference {
         var audio: MediaStream?
         for want in [saved?.audio, settings.audioLanguage] {
             guard let want, !want.isEmpty else { continue }
-            if let match = audioStreams.first(where: { Languages.matches(preference: want, tag: $0.Language) }) {
+            if let match = audioPick(audioStreams, language: want, fileDefault: defaultAudio) {
                 audio = match
                 break
             }
