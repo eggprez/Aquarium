@@ -39,6 +39,7 @@ in a comment.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Window ▸ Aquarium (⌥⌘1) | `MacMenuCommandUITests.testBugMainWindowUnreachableOnceClosed` | UI | built |
+| Settings ▸ Storage ▸ Audio language (downloads) and Settings ▸ General ▸ Save Full Diagnostic Log | `MacSectionsUITests.testStorageHasTheDownloadLanguageAndGeneralTheDiagnosticLog` (matching and the log's text: shared unit tests) | UI, unit | new 2026-12-03, not yet run |
 | Aquarium ▸ About (version, build, engine) | `MacMenuCommandUITests.testAboutPanelShowsVersionAndEngine`, `MacAppShellTests.testAboutPanelHasAVersionAndAnEngine` | UI, unit | built |
 | No File ▸ New Window | `MacMenuCommandUITests.testNoNewWindowCommand` | UI | built |
 | View ▸ Bigger / Smaller / Actual Size (⌘= ⌘- ⌘0), enable states | `MacViewOptionsTests.*` (10), `MacMenuCommandUITests.testBugCommandEqualsZoomedNothing`, `testActualSizeIsDisabledAtActualSize` | unit, UI | built |

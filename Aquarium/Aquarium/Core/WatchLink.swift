@@ -641,34 +641,6 @@ final class WatchLink: NSObject {
         reloadWatchLogs()
     }
 
-    /// This phone's own side of the story — what it logged about the watch
-    /// since launch — as a file beside the watch's, so both halves of a
-    /// transfer can be read together.
-    func exportPhoneLog() async -> URL? {
-        let subsystem = Bundle.main.bundleIdentifier ?? "Aquarium"
-        let lines: [String] = await Task.detached(priority: .utility) {
-            guard let store = try? OSLogStore(scope: .currentProcessIdentifier),
-                  let entries = try? store.getEntries(at: store.position(timeIntervalSinceLatestBoot: 0)) else { return [] }
-            let stamp = ISO8601DateFormatter()
-            stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            var out: [String] = []
-            for case let entry as OSLogEntryLog in entries {
-                let ours = entry.subsystem == subsystem
-                guard ours || entry.level.rawValue >= OSLogEntryLog.Level.error.rawValue else { continue }
-                let level = entry.level == .fault ? "F" : (entry.level == .error ? "E" : "N")
-                out.append("\(stamp.string(from: entry.date)) \(level) [\(entry.subsystem):\(entry.category)] \(entry.composedMessage)")
-            }
-            return out
-        }.value
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd-HHmmss"
-        let url = Self.logsFolder.appendingPathComponent("AquariumPhone-\(f.string(from: Date())).log")
-        let head = "Aquarium iPhone log (this launch), exported \(Date().ISO8601Format())\n\n"
-        guard (try? (head + lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)) != nil else { return nil }
-        reloadWatchLogs()
-        return url
-    }
-
     // MARK: - Watch → phone
 
     func apply(_ dictionary: [String: Any]) {

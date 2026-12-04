@@ -461,7 +461,6 @@ private struct WatchTransfersPage: View {
 
 private struct WatchDiagnosticsPage: View {
     @State private var link = WatchLink.shared
-    @State private var exportingPhone = false
 
     var body: some View {
         Form {
@@ -472,19 +471,11 @@ private struct WatchDiagnosticsPage: View {
                     Label("Fetch Log from Watch", systemImage: "applewatch.radiowaves.left.and.right")
                 }
                 .accessibilityIdentifier(TestID.WatchSettings.fetchWatchLog)
-                Button {
-                    exportingPhone = true
-                    Task { _ = await link.exportPhoneLog(); exportingPhone = false }
-                } label: {
-                    if exportingPhone { ProgressView() } else { Label("Save This iPhone's Log", systemImage: "iphone") }
-                }
-                .disabled(exportingPhone)
-                .accessibilityIdentifier(TestID.WatchSettings.savePhoneLog)
             } footer: {
                 if let at = link.logsRequestedAt, !link.watchLogs.contains(where: { logDate($0) > at }) {
                     Text("Asked \(at.formatted(.relative(presentation: .named))). The watch sends it in the background; it can take a minute, longer when the watch is away.")
                 } else {
-                    Text("The watch keeps a log of what it does: sign-in, downloads, playback, and anything the system reported, with the memory it had left. Fetch it here or send it from the watch under Settings → Send Log to iPhone.")
+                    Text("The watch keeps a log of what it does: sign-in, downloads, playback, and anything the system reported, with the memory it had left. Fetch it here or send it from the watch under Settings → Send Log to iPhone. This iPhone's own log is under Settings → About → Save Full Diagnostic Log, which takes the latest watch log with it.")
                 }
             }
 

@@ -10,7 +10,9 @@ Before starting: install the same build on the iPhone and the watch (from Xcode,
 or TestFlight), sign the iPhone in to the QA server as `suite-watch`
 (`~/Library/Application Support/AquariumQA/suite-accounts.txt`), and run
 `python3 -I suite-reset.py suite-watch` in the QA folder. Logs: on the iPhone,
-Settings › Apple Watch › Diagnostics › Fetch Log from Watch; pull them with
+Settings › Apple Watch › Diagnostics › Fetch Log from Watch (the iPhone's own
+log is Settings › About › Save Full Diagnostic Log, which carries the latest
+watch log at its end); pull them with
 `xcrun devicectl device copy from … --domain-identifier scottai.FellyJin --source Documents/WatchLogs/<file>`
 (see the memory note `watch-network-reality.md`).
 

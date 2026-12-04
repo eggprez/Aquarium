@@ -20,9 +20,9 @@ final class PhoneSettingsTests: PhoneUITestCase {
         "subtitles": [TestID.Settings.subtitlesLanguage],
         "music": [TestID.Settings.musicAutoplay, TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource],
         "liveTV": [TestID.Settings.liveTVSource],
-        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsWifiOnly],
+        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsAudioLanguage, TestID.Settings.downloadsWifiOnly],
         "libraryCopy": [TestID.Settings.libraryCopyKeep],
-        "about": [TestID.Settings.aboutVersion],
+        "about": [TestID.Settings.aboutVersion, TestID.Settings.aboutSaveLog],
     ]
 
     static let titles = ["account": "Account", "appearance": "Appearance", "video": "Video", "audio": "Audio",
@@ -242,6 +242,22 @@ final class PhoneSettingsTests: PhoneUITestCase {
         let version = any(TestID.Settings.aboutVersion)
         version.waitToExist(10)
         XCTAssertFalse(version.label.isEmpty)
+    }
+
+    /// The full diagnostic log is saved from About (it used to be a button on
+    /// the Apple Watch's Diagnostics page), and once saved it can be shared.
+    func testAboutSavesTheDiagnosticLog() throws {
+        try standardOnly()
+        launchHome()
+        openSettings()
+        openPage("about")
+        let save = any(TestID.Settings.aboutSaveLog)
+        app.reveal(save)
+        XCTAssertFalse(any(TestID.Settings.aboutShareLog).exists, "nothing to share until a log is saved")
+        save.tapNow(10)
+        let share = any(TestID.Settings.aboutShareLog)
+        XCTAssertTrue(eventually(timeout: 30) { share.exists }, "the saved log is offered to the share sheet")
+        attachScreenshot("diagnostic log saved")
     }
 
     func testLibraryCopyDeleteAsksFirst() throws {

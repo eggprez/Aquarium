@@ -2624,7 +2624,9 @@ final class JellyfinClient {
                 in: source,
                 saved: item.SeriesId.flatMap { prefs.trackChoice(seriesId: $0) },
                 settings: TrackPreference.Settings(
-                    audioLanguage: prefs.audioLanguage,
+                    // Settings → Downloads → Audio language, which is the
+                    // player's own unless it has been told otherwise.
+                    audioLanguage: prefs.resolvedDownloadAudioLanguage,
                     subtitleLanguage: prefs.subtitleLanguage,
                     forcedSubtitlesOnly: prefs.forcedSubtitlesOnly),
                 reencodesPicture: !quality.original)

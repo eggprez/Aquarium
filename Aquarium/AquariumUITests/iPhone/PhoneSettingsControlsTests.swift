@@ -54,6 +54,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         backToSettingsList()
         openSettingsPage("downloads")
         expected.append(("downloads", TestID.Settings.downloadsWifiOnly, flip(TestID.Settings.downloadsWifiOnly)))
+        choose(TestID.Settings.downloadsAudioLanguage, key: "eng", label: "English")
         attachScreenshot("settings changed")
 
         relaunchKeepingState()
@@ -66,6 +67,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
                 page = row.page
                 if page == "appearance" { assertRow(TestID.Settings.nextUpDays, reads: "1 month", "after a relaunch") }
                 if page == "music" { assertRow(TestID.Settings.musicMixSource, reads: "Jellyfin Instant Mix", "after a relaunch") }
+                if page == "downloads" { assertRow(TestID.Settings.downloadsAudioLanguage, reads: "English", "after a relaunch") }
             }
             assertSwitch(row.id, row.on, "after a relaunch")
         }

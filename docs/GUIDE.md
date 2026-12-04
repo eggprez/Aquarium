@@ -837,6 +837,8 @@ setting's explanation shows beside it when you select it.
 | Tab Bar / Sidebar | Appearance | Choose and order your tabs. |
 | Music settings | Music | Stations, mixes, sound check and lossless on cellular. |
 | Download settings | Downloads | Parallel downloads and Wi-Fi only. |
+| Download audio language | Downloads | The soundtrack a download is made with: **Same as playback**, **File's choice** or a language. A transcoded download holds one soundtrack, so choose before downloading. |
+| Save Full Diagnostic Log | About | Saves what the app has logged since it was opened, with the device, settings and downloads, as a file to share when reporting a problem. |
 | Apple Watch | Apple Watch | What's kept on your watch (iPhone only). |
 
 ### Apple TV only
