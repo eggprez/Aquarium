@@ -521,6 +521,10 @@ struct WatchPlaylistContents: Codable, Sendable {
     var name: String
     var imageTag: String?
     var songs: [BaseItem]
+    /// Sent by the phone's Sync Now: the watch matches the list as its own
+    /// Sync Now would, songs cancelled by hand included. Absent otherwise,
+    /// and from a phone that doesn't know of it.
+    var syncNow: Bool?
 }
 
 /// The books in progress as the phone found them, chapters and all, sent

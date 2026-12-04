@@ -606,7 +606,9 @@ final class WatchDownloads: NSObject {
         // it. One of an album's or an artist's is declined, not the want.
         dropWant("song:\(itemId)", keepingFiles: false, tellPhone: true)
         dropWant("book:\(itemId)", keepingFiles: false, tellPhone: true)
-        if wantContents.values.contains(where: { $0.items.contains { $0.Id == itemId } }) {
+        // So is one of a kept playlist's: the list stays, this song stays off.
+        if wantContents.values.contains(where: { $0.items.contains { $0.Id == itemId } })
+            || playlists.contains(where: { $0.itemIds.contains(itemId) }) {
             declined.insert(itemId)
             persistDeclined()
         }
@@ -680,6 +682,11 @@ final class WatchDownloads: NSObject {
         guard let list = playlists.first(where: { $0.id == playlistId }) else { return }
         withdraw(reason: "playlist:\(playlistId)", from: list.itemIds)
         playlists.removeAll { $0.id == playlistId }
+        // Kept again later, it comes whole: its cancelled songs too.
+        if !declined.isDisjoint(with: list.itemIds) {
+            declined.subtract(list.itemIds)
+            persistDeclined()
+        }
         playlistSyncedAt[playlistId] = nil
         savePlaylists()
         dropped([playlistId], tellPhone: !fromPhone)
@@ -1564,9 +1571,11 @@ final class WatchDownloads: NSObject {
 
     /// One playlist made to match the server's: songs added there are
     /// queued, and songs taken out there leave the watch — unless an album,
-    /// another playlist or a tap of their own still keeps them. A song that
-    /// was already in the list and isn't on the watch (cancelled, or taken
-    /// off by hand) is left off, except by `force`. Nil when the server
+    /// another playlist or a tap of their own still keeps them. A song
+    /// cancelled by hand is left off, except by `force` (Sync Now); any
+    /// other song of the list with no record here is queued — a list can
+    /// be saved with songs whose records never were, when the app is killed
+    /// part-way, and those were once left off for good. Nil when the server
     /// couldn't be asked, or the list went while it was being asked.
     private func syncPlaylist(_ id: String, planned: Bool, force: Bool) async -> Int? {
         let songs: [BaseItem]
@@ -1607,7 +1616,15 @@ final class WatchDownloads: NSObject {
             WatchLog.note("downloads", "playlist \(id): \(gone.count) songs gone from the server's list")
             withdraw(reason: "playlist:\(id)", from: Array(gone))
         }
-        let wanted = force ? audio : audio.filter { !before.contains($0.Id) || record(for: $0.Id) != nil }
+        if force, !declined.isDisjoint(with: now) {
+            declined.subtract(now)
+            persistDeclined()
+        }
+        let wanted = audio.filter { !declined.contains($0.Id) }
+        let missing = wanted.filter { before.contains($0.Id) && record(for: $0.Id) == nil }.count
+        if missing > 0 {
+            WatchLog.note("downloads", "playlist \(id): \(missing) songs of the list had no record here; queued\(force ? " (sync now)" : "")")
+        }
         let added = enqueue(wanted, reason: "playlist:\(id)", automatic: list.automatic)
         if existing != nil, added > 0 || !gone.isEmpty {
             WatchLog.note("downloads", "playlist \(id) matched to the server: \(added) queued, \(gone.count) gone")
@@ -1624,7 +1641,9 @@ final class WatchDownloads: NSObject {
         mirrorTask?.cancel()
         mirrorTask = nil
         mirrorGeneration += 1
-        mirror()
+        // Sync Now on the phone is Sync Now here: songs cancelled by hand
+        // come back too.
+        mirror(force: playlist.syncNow == true)
     }
 
     /// The books in progress as the phone found them: queued from these,
@@ -1781,6 +1800,15 @@ extension WatchDownloads {
         guard let i = byId[itemId] else { return }
         change(&records[i])
         changed()
+    }
+
+    /// Unit tests only: a record gone with its list none the wiser — what a
+    /// kill part-way through queueing a long playlist leaves behind.
+    func testLoseRecord(_ itemId: String) {
+        try? FileManager.default.removeItem(at: Self.folder(itemId))
+        guard let i = byId[itemId] else { return }
+        records.remove(at: i)
+        reindex()
     }
 
     /// Unit tests only: when a want's item was last queued again.

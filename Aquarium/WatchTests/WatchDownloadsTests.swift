@@ -580,6 +580,55 @@ final class WatchDownloadsTests: WatchUnitTestCase {
         XCTAssertEqual(downloads.playlists.first?.itemIds, ["a"])
     }
 
+    /// A real watch held 1,240 of a 1,523-song playlist for weeks: the list
+    /// had been saved whole and 283 records never were (the app killed
+    /// part-way through queueing), and a song "already in the list" with no
+    /// record was taken for one removed by hand and left off at every sync.
+    func testSongsOfAListWithNoRecordAreQueuedAgain() async {
+        let songs = [WX.song("a"), WX.song("b"), WX.song("c")]
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.testLoseRecord("b")
+        downloads.testLoseRecord("c")
+        XCTAssertEqual(downloads.playlists.first?.itemIds, ["a", "b", "c"])
+        XCTAssertNil(downloads.record(for: "b"))
+
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertEqual(downloads.record(for: "b")?.reasons, ["playlist:p"])
+        XCTAssertNotNil(downloads.record(for: "c"))
+    }
+
+    func testASongOfAListCancelledByHandStaysOffUntilSyncNow() async {
+        let songs = [WX.song("a"), WX.song("b")]
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.cancel("b")
+        XCTAssertTrue(downloads.testDeclined.contains("b"))
+
+        // The list as it was, sent again on its own: b stays off.
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertNil(downloads.record(for: "b"))
+
+        // Sent by the phone's Sync Now: everything, b included.
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs, syncNow: true))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertNotNil(downloads.record(for: "b"))
+        XCTAssertFalse(downloads.testDeclined.contains("b"))
+    }
+
+    func testRemovingAListForgetsItsCancelledSongs() async {
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: [WX.song("a"), WX.song("b")]))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.cancel("b")
+        downloads.deletePlaylist("p")
+        XCTAssertTrue(downloads.testDeclined.isEmpty)
+    }
+
     func testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone() async {
         WatchStub.on("/Playlists/p/Items", items: [WX.song("a")])
         WatchStub.on("/Items/p", body: WX.itemJSON(WX.playlist("p", name: "From Server")))
