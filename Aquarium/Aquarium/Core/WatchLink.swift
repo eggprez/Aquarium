@@ -291,6 +291,9 @@ final class WatchLink: NSObject {
     /// unchanged one isn't sent again with every context.
     private var sentPlaylists: [String: Data] = [:]
     private var sentBooks: Data?
+    /// Kept playlists Sync Now asked for and that haven't gone over yet:
+    /// sent marked, so the watch matches them in full.
+    private var forcedPlaylists: Set<String> = []
 
     /// The songs of each kept playlist, looked up here and handed over as a
     /// file. The watch's own way to the server can fail for good — timeouts
@@ -305,18 +308,23 @@ final class WatchLink: NSObject {
                 continue
             }
             let named = try? await client.item(id)
-            let contents = WatchPlaylistContents(
+            var contents = WatchPlaylistContents(
                 id: id,
                 name: named?.title ?? "Playlist",
                 imageTag: named?.ImageTags?["Primary"],
                 songs: songs.filter(\.isAudio).map(\.forWatch)
             )
+            // Compared without Sync Now's mark, so a marked list isn't
+            // taken for a changed one and sent again unmarked.
             guard let data = try? JSONEncoder().encode(contents), sentPlaylists[id] != data else { continue }
-            guard handOver(data, metadata: [
+            if forcedPlaylists.contains(id) { contents.syncNow = true }
+            guard let marked = try? JSONEncoder().encode(contents) else { continue }
+            guard handOver(marked, metadata: [
                 WatchFileTransfer.kindKey: WatchFileTransfer.playlistKind,
                 WatchFileTransfer.playlistKey: id,
             ]) else { continue }
             sentPlaylists[id] = data
+            forcedPlaylists.remove(id)
             Self.log.notice("playlist \(id, privacy: .public) sent to the watch: \(contents.songs.count) songs, \(data.count) bytes")
         }
     }
@@ -366,6 +374,7 @@ final class WatchLink: NSObject {
     /// started again; and listening waiting for the server goes on.
     func syncNow() {
         sentPlaylists = [:]
+        forcedPlaylists = Set(Preferences.shared.watchPlaylistIds)
         sentBooks = nil
         for i in wants.indices { wants[i].lastSentAt = nil }
         persistWants()

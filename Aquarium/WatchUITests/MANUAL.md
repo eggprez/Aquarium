@@ -37,6 +37,14 @@ the unit tests cover what the watch does with a file once it has one
    the watch's queue too, and not asked for again on the next pass.
 5. Kill both apps mid-transfer (swipe away), reopen both. Expect the transfer to
    pick up (the wants list and the relay's resume), not start over or vanish.
+6. A kept playlist short on the watch (iPhone Settings › Apple Watch › Storage
+   on the watch says "N of M songs" with N below M and nothing moving): tap
+   Sync the Watch Now on the iPhone. Expect the watch log to say "playlist …:
+   K songs of the list had no record here; queued (sync now)" and the count to
+   climb. The watch's side is unit-tested
+   (`WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`,
+   `testASongOfAListCancelledByHandStaysOffUntilSyncNow`); the phone marking
+   the list for Sync Now and the file reaching the watch need a real pair.
 
 ## 2. The real watch's network
 

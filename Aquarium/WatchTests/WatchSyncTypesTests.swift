@@ -287,6 +287,13 @@ final class WatchSyncTypesTests: XCTestCase {
         let list = try JSONDecoder().decode(WatchPlaylistContents.self,
                                             from: JSONEncoder().encode(WatchPlaylistContents(id: "p", name: "P", imageTag: "t", songs: songs)))
         XCTAssertEqual(list.songs.map(\.Id), ["a", "b"])
+        XCTAssertNil(list.syncNow)
+        // A list from a phone that knows nothing of Sync Now's mark still reads.
+        let old = try JSONDecoder().decode(WatchPlaylistContents.self, from: Data(#"{"id":"p","name":"P","songs":[]}"#.utf8))
+        XCTAssertNil(old.syncNow)
+        let marked = try JSONDecoder().decode(WatchPlaylistContents.self,
+                                              from: JSONEncoder().encode(WatchPlaylistContents(id: "p", name: "P", imageTag: nil, songs: [], syncNow: true)))
+        XCTAssertEqual(marked.syncNow, true)
         let books = try JSONDecoder().decode(WatchBooksContents.self, from: JSONEncoder().encode(WatchBooksContents(books: [WX.book("k")])))
         XCTAssertEqual(books.books.first?.isAudiobook, true)
         let request = WatchDownloadRequest(kind: .album, id: "a", title: "A")
