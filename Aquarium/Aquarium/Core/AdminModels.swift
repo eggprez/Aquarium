@@ -19,6 +19,8 @@ import SwiftUI
 /// a case here and a row in `groups`, with nothing else to restructure.
 enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable {
     case overview, sessions, activity, logs
+    // Phase 2.
+    case tasks, devices
 
     var id: String { rawValue }
 
@@ -28,6 +30,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .sessions: "Active Sessions"
         case .activity: "Activity"
         case .logs: "Logs"
+        case .tasks: "Scheduled Tasks"
+        case .devices: "Devices"
         }
     }
 
@@ -37,6 +41,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .sessions: "play.tv.fill"
         case .activity: "list.bullet.rectangle.fill"
         case .logs: "doc.text.fill"
+        case .tasks: "clock.arrow.2.circlepath"
+        case .devices: "ipad.and.iphone"
         }
     }
 
@@ -46,6 +52,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .sessions: Color(hex: 0x34A853)
         case .activity: Color(hex: 0xF0742A)
         case .logs: Color(hex: 0x8E8E93)
+        case .tasks: Color(hex: 0x5856D6)
+        case .devices: Color(hex: 0x0A84FF)
         }
     }
 
@@ -56,6 +64,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .sessions: "Who is watching what, and how it's being sent."
         case .activity: "Sign-ins, playback and changes on the server."
         case .logs: "The server's log files."
+        case .tasks: "Library scans and upkeep: when they run, and running them now."
+        case .devices: "Every device that has signed in, and who used it last."
         }
     }
 
@@ -63,6 +73,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
     /// a group (Users; Libraries and Plugins; Configuration) or a page to one.
     static let groups: [[AdminPage]] = [
         [.overview, .sessions, .activity, .logs],
+        [.tasks, .devices],
     ]
 }
 
@@ -221,6 +232,13 @@ struct AdminSession: Decodable, Sendable, Identifiable {
     var RemoteEndPoint: String?
     var LastActivityDate: String?
     var IsActive: Bool?
+    /// True only while the client holds a live connection that commands
+    /// can reach (see `AdminActionModels`).
+    var SupportsRemoteControl: Bool?
+    var SupportsMediaControl: Bool?
+    /// The `GeneralCommandType`s the client takes: "DisplayMessage" for one
+    /// that shows a message.
+    var SupportedCommands: [String]?
     var NowPlayingItem: NowPlaying?
     var PlayState: PlayStatePart?
     var TranscodingInfo: AdminTranscodingInfo?

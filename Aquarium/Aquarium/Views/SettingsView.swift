@@ -147,6 +147,12 @@ struct SettingsView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(JellyfinClient.self) private var client
+
+    /// A Mac tab too tall to fit a small screen: it gets a fixed height and
+    /// scrolls inside it rather than growing the window past the screen.
+    private var scrollsInPane: Bool {
+        pane == .video || (pane == .account && client.isAdministrator)
+    }
     @Environment(Preferences.self) private var prefs
     @Environment(PlayerModel.self) private var player
 
@@ -209,9 +215,11 @@ struct SettingsView: View {
         // As a tab, exactly as tall as its rows, so the window can fit the
         // pane; as the whole page, free to scroll. Video, with the picture,
         // the player and the subtitles on it, is taller than a small Mac's
-        // screen, so it gets a height and scrolls inside it.
-        .fixedSize(horizontal: false, vertical: pane != nil && pane != .video)
-        .frame(height: pane == .video ? 640 : nil)
+        // screen, so it gets a height and scrolls inside it; so does Account
+        // for an administrator, whose Server Dashboard rows (two groups since
+        // phase 2) would otherwise put the window's foot below the screen.
+        .fixedSize(horizontal: false, vertical: pane != nil && !scrollsInPane)
+        .frame(height: scrollsInPane ? 640 : nil)
         .screenTitle(pane?.title ?? "Settings")
         .paletteBar()
         .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
@@ -1125,7 +1133,7 @@ struct SettingsRouteView: View {
         case .syncMeasure: SyncMeasureView()
         case .stationMix: StationMixSettingsPage()
         case .customPlaylist: CustomPlaylistSettingsPage()
-        case .admin, .adminLog: AdminRouteView(route: route)
+        case .admin, .adminLog, .adminTask: AdminRouteView(route: route)
         }
     }
 }

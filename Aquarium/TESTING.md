@@ -265,6 +265,10 @@ Helpers in `AquariumUITests/Shared/`:
   `resetItem`, `userData(id)`, `sessions()`, `waitForPlayback(of:)`.
 - `Elements`: `app.element(id)`, `button(id)`, `elements(prefix:)`,
   `waitToExist`, `waitToVanish`, `tapWhenReady`, `app.scroll(to:)` (iOS, watchOS).
+- `AdminTarget`: a stand-in session for the server dashboard's controls,
+  signed in as suite-admin from its own device with a websocket, so
+  messages and Pause/Stop reach it; `messages`, `playCommands`,
+  `waitFor(message:)`, `customName()`.
 - `Remote` (tvOS): `press(_:times:)`, `select()`, `menu()`, `focused(in:)`,
   `focus(on:in:)`.
 
@@ -273,7 +277,9 @@ Environment for the runner (plans set `AQUARIUM_SUITE`; the rest default):
 `AQUARIUM_QA_USER` + `AQUARIUM_QA_PASSWORD`. Suite accounts: `suite-iphone`,
 `suite-ipad`, `suite-mac`, `suite-tv`, `suite-watch`, plus `suite-spare1/2`,
 `suite-admin` (the one administrator, for the server dashboard tests; shared
-by every platform, read-only use) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
+by every platform; the phase 2 action tests act only on their own stand-in
+session and device, `AdminTarget`, and on harmless tasks, and never confirm
+Restart or Shut Down) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
 disabled…) in `suite-accounts.txt`.
 
 ## Requests (Seerr) and the stand-in server

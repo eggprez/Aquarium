@@ -313,3 +313,26 @@ UI tests sign in as `suite-admin`, the QA server's one administrator.
 | The rows are absent for an ordinary account | `TVAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
 | The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `TVAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
 | Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |
+
+## Server dashboard, phase 2 (added 2026-12-05)
+
+Session controls, Scheduled Tasks, Scan All Libraries, Restart and Shut Down, and Devices (list only).
+UI tests act only on their own stand-in session and device (`AdminTarget`), on
+Keyframe Extractor and on the library scan. Restart and Shut Down are never
+confirmed against the shared QA server: a stub server stands in.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Session controls only for sessions that take commands (websocket + DisplayMessage / something playing); Pause or Resume follows the play state | `AdminActionsTests.testOnlyAConnectedSessionTakesCommands`, `AdminActionsTests.testPauseOrResumeFollowsThePlayState` | unit | pass |
+| Message, Pause/Unpause/Stop requests (path, verb, body); a refusal drops the administrator flag | `AdminActionsTests.testMessageRequest`, `AdminActionsTests.testPlaybackCommands`, `AdminActionsTests.testRefusedActionDropsTheFlag` | unit | pass |
+| Scheduled tasks: decoding, grouping by category, outcomes (Cancelled reads Stopped); run and stop (a 500 on stopping an idle task is swallowed) | `AdminActionsTests.testTasksDecodeAndGroup`, `AdminActionsTests.testTaskOutcomes`, `AdminActionsTests.testRunAndStopTask` | unit | pass |
+| Triggers: the whole list is sent; round trip from the server; each kind sends only its fields; summaries; an unknown type does not crash | `AdminActionsTests.testSetTriggersSendsTheWholeList`, `AdminActionsTests.testTriggersRoundTripFromTheServer`, `AdminActionsTests.testTriggerSendsOnlyWhatItsKindUses`, `AdminActionsTests.testTriggerSummaries`, `AdminActionsTests.testUnknownTriggerTypeReadsAsStartupWithoutCrashing` | unit | pass |
+| Scan All Libraries request | `AdminActionsTests.testScanAllLibraries` | unit | pass |
+| Devices: newest first; rename body (null clears); delete; this device is never deleted | `AdminActionsTests.testDevicesDecodeNewestFirst`, `AdminActionsTests.testRenameDevice`, `AdminActionsTests.testDeleteDevice`, `AdminActionsTests.testThisDeviceIsNeverDeleted` | unit | pass |
+| Restart waited out without the offline screen (and the same failure without a restart does go offline); never back → ordinary rules; too quick to see; 503 is not back; a refused restart changes nothing | `AdminActionsTests.testRestartIsWaitedOutAndNotTakenForTheServerGone`, `AdminActionsTests.testWithoutARestartTheSameFailureGoesOffline`, `AdminActionsTests.testRestartThatNeverComesBackFallsBackToTheOrdinaryRules`, `AdminActionsTests.testRestartTooQuickToSeeSettles`, `AdminActionsTests.testStartingServerAnswering503IsNotBack`, `AdminActionsTests.testRefusedRestartChangesNothing` | unit (stub server) | pass |
+| Shut down said plainly; another server's power state is not this one's | `AdminActionsTests.testShutDownIsSaidPlainly`, `AdminActionsTests.testAnotherServersPowerIsNotThisOnes` | unit (stub server) | pass |
+| Scheduled Tasks lists tasks; a press runs Keyframe Extractor; a press on the running library scan stops it | `TVAdminActionsTests.testTasksRunAndStop` | UI | pass |
+| Devices lists devices, read-only | `TVAdminActionsTests.testDevicesList` | UI | pass |
+| A stand-in session is paused and messaged from its row's menu | `TVAdminActionsTests.testMessageAndPauseASession` | UI | pass |
+| Restart and Shut Down ask first, naming the server; Menu says no and nothing is sent | `TVAdminActionsTests.testPowerActionsAskFirst` | UI | pass |
+| Restart and shut down on a real server; scan progress on a large library; trigger editing is not on the TV | — | manual | MANUAL.md (Server dashboard, phase 2) |

@@ -129,8 +129,8 @@ extension JellyfinClient {
 
     // MARK: - The one door
 
-    private func adminGet<T: Decodable & Sendable>(_ type: T.Type, _ path: String) async throws -> T {
-        let data = try await adminRequest(path)
+    func adminGet<T: Decodable & Sendable>(_ type: T.Type, _ path: String, timeout: TimeInterval? = nil) async throws -> T {
+        let data = try await adminRequest(path, timeout: timeout)
         do {
             return try await Self.decode(T.self, from: data)
         } catch {
@@ -141,10 +141,12 @@ extension JellyfinClient {
     /// An admin request. A refusal drops the flag for the account that made
     /// it, and comes back as `AdminError.notAdministrator`. Admin calls never
     /// count towards going offline: a slow log download is not a dead server.
-    private func adminRequest(_ path: String, timeout: TimeInterval? = nil) async throws -> Data {
+    @discardableResult
+    func adminRequest(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                      timeout: TimeInterval? = nil) async throws -> Data {
         let key = session?.accountKey
         do {
-            return try await request(path, countsForOffline: false, timeout: timeout)
+            return try await request(path, method: method, body: body, countsForOffline: false, timeout: timeout)
         } catch APIError.server(let status, _) where status == 401 || status == 403 {
             if let key, session?.accountKey == key { setAdministrator(false, for: key) }
             throw AdminError.notAdministrator

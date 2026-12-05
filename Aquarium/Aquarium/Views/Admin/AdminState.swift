@@ -64,4 +64,40 @@ enum AdminCopy {
         #endif
     }
     static let storageMissing = "This server doesn't report its storage."
+
+    // Phase 2.
+    static let actionsFooter = "A scan looks for new and changed files in every library. Restarting or shutting down stops playback for everyone."
+    static func restartQuestion(_ name: String) -> String { "Restart \(name)?" }
+    static let restartNote = "Everyone watching or listening is stopped, and the server is gone for a minute or so. Aquarium waits for it and carries on when it's back."
+    static func shutdownQuestion(_ name: String) -> String { "Shut down \(name)?" }
+    static let shutdownNote = "Everyone watching or listening is stopped, and the server stays off until someone starts it again on the computer it runs on. Aquarium can't start it."
+    static func stopQuestion(_ session: AdminSession) -> String {
+        "Stop playback for \(session.who) on \(session.DeviceName ?? "their device")?"
+    }
+    static let stopNote = "What they're watching or listening to stops on their screen."
+    static let tasksEmpty = "The server lists no scheduled tasks."
+    static let triggersFooter = "When the server runs this task by itself. A time limit stops a run that goes on too long."
+    static let devicesEmpty = "No devices have signed in to this server."
+    static func devicesFooter(_ count: Int) -> String {
+        "\(count.formatted()) \(count == 1 ? "device" : "devices"), most recently seen first. Choose one to rename or delete it."
+    }
+    static func deleteDeviceQuestion(_ name: String) -> String { "Delete \(name)?" }
+    static let deleteDeviceNote = "Deleting a device signs it out of the server. It appears again the next time it signs in."
+
+    static let tvSessionPress = "Press to send a message, or to pause or stop what's playing."
+    static let tvTasksNote = "Press a task to run it, or to stop it while it runs. Change when tasks run on an iPhone, an iPad or a Mac."
+    static let tvDevicesNote = "Rename or delete devices on an iPhone, an iPad or a Mac."
+
+    /// The header of a message sent to a session: who it's from.
+    @MainActor
+    static func messageHeader(_ client: JellyfinClient) -> String {
+        if let user = client.session?.userName, !user.isEmpty { return "Message from \(user)" }
+        return "Message from the server administrator"
+    }
+
+    /// An action's failure, in a sentence.
+    static func failure(_ error: any Error) -> String {
+        if let admin = error as? AdminError { return admin.errorDescription ?? "Not allowed." }
+        return "Couldn't do that: \(error.localizedDescription)"
+    }
 }

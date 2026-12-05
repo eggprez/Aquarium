@@ -73,7 +73,7 @@ final class MacAdminDashboardTests: MacUITestCase {
         openDashboardPage("sessions")
         let sessions = prefixed("admin.sessions.session.")
         XCTAssertTrue(eventually(20) { sessions.count > 0 }, "no sessions listed")
-        XCTAssertTrue(sessions.matching(NSPredicate(format: "label CONTAINS %@", admin.name)).firstMatch.waitForExistence(timeout: 10),
+        XCTAssertTrue(sessions.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", admin.name, admin.name)).firstMatch.waitForExistence(timeout: 10),
                       "this Mac's own session isn't listed")
         attachScreenshot("sessions")
 

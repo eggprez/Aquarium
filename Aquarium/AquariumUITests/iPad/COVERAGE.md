@@ -441,3 +441,26 @@ UI tests sign in as `suite-admin`, the QA server's one administrator.
 | The rows are absent for an ordinary account | `PadAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
 | The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `PadAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
 | Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |
+
+## Server dashboard, phase 2 (added 2026-12-05)
+
+Session controls, Scheduled Tasks, Scan All Libraries, Restart and Shut Down, and Devices.
+UI tests act only on their own stand-in session and device (`AdminTarget`), on
+Keyframe Extractor and on the library scan. Restart and Shut Down are never
+confirmed against the shared QA server: a stub server stands in.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Session controls only for sessions that take commands (websocket + DisplayMessage / something playing); Pause or Resume follows the play state | `AdminActionsTests.testOnlyAConnectedSessionTakesCommands`, `AdminActionsTests.testPauseOrResumeFollowsThePlayState` | unit | pass (shared; run on the iPhone sim) |
+| Message, Pause/Unpause/Stop requests (path, verb, body); a refusal drops the administrator flag | `AdminActionsTests.testMessageRequest`, `AdminActionsTests.testPlaybackCommands`, `AdminActionsTests.testRefusedActionDropsTheFlag` | unit | pass (shared; run on the iPhone sim) |
+| Scheduled tasks: decoding, grouping by category, outcomes (Cancelled reads Stopped); run and stop (a 500 on stopping an idle task is swallowed) | `AdminActionsTests.testTasksDecodeAndGroup`, `AdminActionsTests.testTaskOutcomes`, `AdminActionsTests.testRunAndStopTask` | unit | pass (shared; run on the iPhone sim) |
+| Triggers: the whole list is sent; round trip from the server; each kind sends only its fields; summaries; an unknown type does not crash | `AdminActionsTests.testSetTriggersSendsTheWholeList`, `AdminActionsTests.testTriggersRoundTripFromTheServer`, `AdminActionsTests.testTriggerSendsOnlyWhatItsKindUses`, `AdminActionsTests.testTriggerSummaries`, `AdminActionsTests.testUnknownTriggerTypeReadsAsStartupWithoutCrashing` | unit | pass (shared; run on the iPhone sim) |
+| Scan All Libraries request | `AdminActionsTests.testScanAllLibraries` | unit | pass (shared; run on the iPhone sim) |
+| Devices: newest first; rename body (null clears); delete; this device is never deleted | `AdminActionsTests.testDevicesDecodeNewestFirst`, `AdminActionsTests.testRenameDevice`, `AdminActionsTests.testDeleteDevice`, `AdminActionsTests.testThisDeviceIsNeverDeleted` | unit | pass (shared; run on the iPhone sim) |
+| Restart waited out without the offline screen (and the same failure without a restart does go offline); never back → ordinary rules; too quick to see; 503 is not back; a refused restart changes nothing | `AdminActionsTests.testRestartIsWaitedOutAndNotTakenForTheServerGone`, `AdminActionsTests.testWithoutARestartTheSameFailureGoesOffline`, `AdminActionsTests.testRestartThatNeverComesBackFallsBackToTheOrdinaryRules`, `AdminActionsTests.testRestartTooQuickToSeeSettles`, `AdminActionsTests.testStartingServerAnswering503IsNotBack`, `AdminActionsTests.testRefusedRestartChangesNothing` | unit (stub server) | pass (shared; run on the iPhone sim) |
+| Shut down said plainly; another server's power state is not this one's | `AdminActionsTests.testShutDownIsSaidPlainly`, `AdminActionsTests.testAnotherServersPowerIsNotThisOnes` | unit (stub server) | pass (shared; run on the iPhone sim) |
+| A stand-in session is messaged, paused, resumed | `PadAdminActionsTests.testMessageAndPauseASession` | UI | pass |
+| Scheduled Tasks lists tasks; Keyframe Extractor runs; the library scan is started and stopped | `PadAdminActionsTests.testTasksRunAndStop` | UI | pass |
+| The stand-in's device is renamed and named back | `PadAdminActionsTests.testRenameADeviceAndBack` | UI | pass |
+| Restart and Shut Down ask first, naming the server; saying no sends nothing | `PadAdminActionsTests.testPowerActionsAskFirst` | UI | pass |
+| Restart and shut down on a real server (wait and reconnect; "server is off"); deleting a device; trigger kinds other than the one tested | — | manual | MANUAL.md (Server dashboard, phase 2) |

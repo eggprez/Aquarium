@@ -2221,6 +2221,15 @@ struct OfflineState: View {
     var onRetry: () async -> Void
     var onDownloads: (() -> Void)?
     @State private var checking = false
+    @Environment(JellyfinClient.self) private var client
+
+    /// Shut down from the server dashboard: said plainly, rather than as a
+    /// server that has gone missing.
+    private var shutDown: ServerPower? {
+        client.currentServerPower.flatMap { $0.isShutDown ? $0 : nil }
+    }
+    private var title: String { shutDown == nil ? "Server offline" : "Server shut down" }
+    private var message: String { shutDown?.sentence ?? Self.message }
 
     #if os(tvOS)
     // Nothing is downloaded to a television, so there is nothing to offer
@@ -2234,10 +2243,10 @@ struct OfflineState: View {
     var body: some View {
         #if os(macOS)
         ContentUnavailableView {
-            Label("Server Offline", systemImage: "wifi.slash")
+            Label(shutDown == nil ? "Server Offline" : "Server Shut Down", systemImage: shutDown == nil ? "wifi.slash" : "power")
                 .accessibilityIdentifier(TestID.Shell.offlineScreenTitle)
         } description: {
-            Text(Self.message)
+            Text(message)
         } actions: {
             HStack(spacing: 12) {
                 if let onDownloads {
@@ -2254,12 +2263,12 @@ struct OfflineState: View {
         .testAnchor(TestID.Shell.offlineScreen)
         #else
         VStack(spacing: 14) {
-            Image(systemName: "wifi.slash")
+            Image(systemName: shutDown == nil ? "wifi.slash" : "power")
                 .font(.system(size: StateSize.glyph(34)))
                 .foregroundStyle(Theme.warn)
-            Text("Server offline").font(.title2.weight(.semibold))
+            Text(title).font(.title2.weight(.semibold))
                 .accessibilityIdentifier(TestID.Shell.offlineScreenTitle)
-            Text(Self.message)
+            Text(message)
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.textDim)
@@ -2297,6 +2306,7 @@ struct OfflineState: View {
 /// by the shell (`RootView.withOfflineStrip`), so no page has to remember it.
 struct OfflineStrip: View {
     @Environment(AppModel.self) private var app
+    @Environment(JellyfinClient.self) private var client
 
     var body: some View {
         HStack(spacing: 10) {
@@ -2326,7 +2336,9 @@ struct OfflineStrip: View {
 
     @ViewBuilder
     private var status: some View {
-        if app.isCheckingConnection {
+        if let power = client.currentServerPower, power.isShutDown {
+            Text("You shut down \(power.name)")
+        } else if app.isCheckingConnection {
             Text("Looking for your server…")
         } else if let next = app.nextRetryAt {
             TimelineView(.periodic(from: .now, by: 1)) { context in

@@ -48,6 +48,8 @@ struct AdminTVRouteView: View {
             case .admin(.activity): AdminTVActivity()
             case .admin(.logs): AdminTVLogs()
             case .adminLog(let name): AdminTVLogReader(name: name)
+            case .admin(.tasks): AdminTVTasks()
+            case .admin(.devices): AdminTVDevices()
             default: EmptyView()
             }
         }
@@ -58,7 +60,7 @@ struct AdminTVRouteView: View {
 
 /// A dashboard page: the settings columns, with loading, failure and refusal
 /// drawn as rows so there is always something the selector can rest on.
-private struct AdminTVPage<Value, Rows: View>: View {
+struct AdminTVPage<Value, Rows: View>: View {
     let title: String
     let symbol: String
     let note: String
@@ -97,7 +99,7 @@ private struct AdminTVPage<Value, Rows: View>: View {
     }
 }
 
-private extension AdminPage {
+extension AdminPage {
     var root: String { TestID.Admin.pageRoot(rawValue) }
 }
 
@@ -113,6 +115,13 @@ private struct AdminTVOverview: View {
         AdminTVPage(title: page.title, symbol: page.symbol, note: page.note, root: page.root, state: state,
                     retry: { state = .loading; attempt += 1 }) { loaded in
             let (info, storage) = loaded
+            if let power = client.currentServerPower {
+                SettingGroup(nil, symbol: "power") {
+                    SettingButton(power.isRestarting ? "Restarting…" : "Server", value: power.isRestarting ? "" : "OK",
+                                  notes: [SettingNote(text: power.sentence)], isFirst: true) { client.clearServerPower() }
+                        .accessibilityIdentifier(TestID.Admin.powerBanner)
+                }
+            }
             SettingGroup(nil, symbol: page.symbol) {
                 SettingInfo("Name", value: info.ServerName ?? "", notes: [SettingNote(text: "The server's name, as its dashboard sets it.")], isFirst: true)
                     .accessibilityIdentifier(TestID.Admin.overviewServerName)
@@ -140,12 +149,16 @@ private struct AdminTVOverview: View {
                 }
                 .testAnchor(TestID.Admin.overviewStorage)
             }
+            AdminTVServerActions(info: info)
             SettingGroup("Folders", symbol: "folder") {
                 ForEach(info.paths, id: \.name) { entry in
                     SettingInfo(entry.name, value: entry.path, notes: [SettingNote(text: entry.path)])
                         .accessibilityIdentifier(TestID.Admin.overviewPath(TestID.key(entry.name)))
                 }
             }
+        }
+        .onChange(of: client.currentServerPower) { _, power in
+            if case .restarted = power { state = .loading; attempt += 1 }
         }
         .task(id: attempt) {
             let next = await AdminState.load(keeping: state) {
@@ -191,10 +204,18 @@ private struct AdminTVSessions: View {
                         .accessibilityIdentifier(TestID.Admin.sessionsEmpty)
                 }
                 ForEach(Array(sessions.enumerated()), id: \.element.Id) { index, session in
-                    SettingInfo(session.who, value: Self.value(session),
-                                tone: session.method.map { $0 == .transcode ? Theme.warn : Theme.ok },
-                                notes: Self.notes(session), isFirst: index == 0)
-                        .accessibilityIdentifier(TestID.Admin.session(session.Id))
+                    if session.canMessage || session.canControlPlayback {
+                        // One that takes commands: pressed, it offers them.
+                        SettingButton(session.who, value: Self.value(session),
+                                      notes: Self.notes(session) + [SettingNote(text: AdminCopy.tvSessionPress)],
+                                      isFirst: index == 0) { acting = session }
+                            .accessibilityIdentifier(TestID.Admin.session(session.Id))
+                    } else {
+                        SettingInfo(session.who, value: Self.value(session),
+                                    tone: session.method.map { $0 == .transcode ? Theme.warn : Theme.ok },
+                                    notes: Self.notes(session), isFirst: index == 0)
+                            .accessibilityIdentifier(TestID.Admin.session(session.Id))
+                    }
                 }
             }
         }
@@ -203,6 +224,67 @@ private struct AdminTVSessions: View {
                 if let next = await AdminState.load(keeping: state, { try await client.adminSessions() }) { state = next }
                 if state.isNotAllowed { return }
                 try? await Task.sleep(for: AdminTVRefresh.every)
+            }
+        }
+        .confirmationDialog(acting?.who ?? "", isPresented: Binding(get: { acting != nil }, set: { if !$0 { acting = nil } }),
+                            titleVisibility: .visible, presenting: acting) { session in
+            if session.canMessage {
+                Button("Send a Message…") { message = ""; composing = session }
+                    .accessibilityIdentifier(TestID.Admin.sessionMessage(session.Id))
+            }
+            if session.canControlPlayback {
+                let command = session.pauseCommand
+                Button(command == .pause ? "Pause" : "Resume") { send(command, to: session) }
+                    .accessibilityIdentifier(TestID.Admin.sessionPause(session.Id))
+                Button("Stop Playback…", role: .destructive) { stopping = session }
+                    .accessibilityIdentifier(TestID.Admin.sessionStop(session.Id))
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(composing.map { "Message \($0.who)" } ?? "", isPresented: Binding(get: { composing != nil }, set: { if !$0 { composing = nil } }),
+               presenting: composing) { session in
+            TextField("Message", text: $message)
+                .accessibilityIdentifier(TestID.Admin.messageField)
+            Button("Send") { sendMessage(to: session) }
+                .accessibilityIdentifier(TestID.Admin.messageSend)
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert(stopping.map(AdminCopy.stopQuestion) ?? "", isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
+               presenting: stopping) { session in
+            Button("Stop Playback", role: .destructive) { send(.stop, to: session) }
+                .accessibilityIdentifier(TestID.Admin.sessionStopConfirm)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(AdminCopy.stopNote)
+        }
+    }
+
+    @State private var acting: AdminSession?
+    @State private var composing: AdminSession?
+    @State private var stopping: AdminSession?
+    @State private var message = ""
+    @Environment(AppModel.self) private var app
+
+    private func send(_ command: AdminPlayCommand, to session: AdminSession) {
+        Task {
+            do {
+                try await client.adminPlayback(command, session: session.Id)
+                if let next = await AdminState.load(keeping: state, { try await client.adminSessions() }) { state = next }
+            } catch {
+                app.toast(AdminCopy.failure(error), tone: .error)
+            }
+        }
+    }
+
+    private func sendMessage(to session: AdminSession) {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        Task {
+            do {
+                try await client.adminSendMessage(to: session.Id, header: AdminCopy.messageHeader(client), text: text)
+                app.toast("Message sent to \(session.who)", tone: .ok)
+            } catch {
+                app.toast(AdminCopy.failure(error), tone: .error)
             }
         }
     }
@@ -436,6 +518,193 @@ private struct AdminTVBlockStyle: ButtonStyle {
                 )
                 .animation(.easeOut(duration: 0.15), value: isFocused)
         }
+    }
+}
+// MARK: - Overview actions
+
+/// Scan, restart and shut down, as a group of the Overview.
+private struct AdminTVServerActions: View {
+    let info: AdminSystemInfo
+    @Environment(JellyfinClient.self) private var client
+    @Environment(AppModel.self) private var app
+    @State private var scan: AdminTask?
+    @State private var scanAsked = false
+    @State private var confirming: Power?
+
+    enum Power: Identifiable { case restart, shutdown; var id: Self { self } }
+
+    private var name: String { info.ServerName?.isEmpty == false ? info.ServerName! : "the server" }
+    private var scanRunning: Bool { scan.map { $0.state != .idle } ?? false }
+
+    var body: some View {
+        SettingGroup("Actions", symbol: "bolt") {
+            SettingButton(scanRunning ? "Scanning Libraries…" : "Scan All Libraries", value: scan?.statusLine,
+                          notes: [SettingNote(text: AdminCopy.actionsFooter)]) {
+                guard !scanRunning else { return }
+                Task {
+                    do {
+                        try await client.adminScanLibraries()
+                        scanAsked = true
+                        if let task = try? await client.adminLibraryScanTask() { scan = task }
+                    } catch {
+                        app.toast(AdminCopy.failure(error), tone: .error)
+                    }
+                }
+            }
+            .accessibilityIdentifier(TestID.Admin.overviewScan)
+            SettingButton("Restart Server…", notes: [SettingNote(text: AdminCopy.restartNote)]) {
+                if !client.isWaitingOutRestart { confirming = .restart }
+            }
+            .accessibilityIdentifier(TestID.Admin.overviewRestart)
+            SettingButton("Shut Down Server…", role: .destructive, notes: [SettingNote(text: AdminCopy.shutdownNote)]) {
+                if !client.isWaitingOutRestart { confirming = .shutdown }
+            }
+            .accessibilityIdentifier(TestID.Admin.overviewShutdown)
+        }
+        .alert(confirming == .shutdown ? AdminCopy.shutdownQuestion(name) : AdminCopy.restartQuestion(name),
+               isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+               presenting: confirming) { power in
+            switch power {
+            case .restart:
+                Button("Restart \(name)", role: .destructive) { act(restart: true) }
+                    .accessibilityIdentifier(TestID.Admin.restartConfirm)
+            case .shutdown:
+                Button("Shut Down \(name)", role: .destructive) { act(restart: false) }
+                    .accessibilityIdentifier(TestID.Admin.shutdownConfirm)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { power in
+            Text(power == .restart ? AdminCopy.restartNote : AdminCopy.shutdownNote)
+        }
+        .task {
+            while !Task.isCancelled {
+                if let task = try? await client.adminLibraryScanTask() { scan = task }
+                try? await Task.sleep(for: scanRunning || scanAsked ? .seconds(1) : .seconds(10))
+                if scan?.state == .idle { scanAsked = false }
+            }
+        }
+    }
+
+    private func act(restart: Bool) {
+        Task {
+            do {
+                if restart { try await client.adminRestart(name: name) } else { try await client.adminShutdown(name: name) }
+            } catch {
+                app.toast(AdminCopy.failure(error), tone: .error)
+            }
+        }
+    }
+}
+
+// MARK: - Scheduled tasks
+
+/// The tasks by category; pressing one runs it, or stops it while it runs.
+/// Triggers are edited on an iPhone, an iPad or a Mac.
+private struct AdminTVTasks: View {
+    @Environment(JellyfinClient.self) private var client
+    @Environment(AppModel.self) private var app
+    @State private var state: AdminState<[AdminTask]> = .loading
+    @State private var attempt = 0
+
+    var body: some View {
+        let page = AdminPage.tasks
+        AdminTVPage(title: page.title, symbol: page.symbol, note: "\(page.note) \(AdminCopy.tvTasksNote)", root: page.root,
+                    state: state, retry: { state = .loading; attempt += 1 }) { tasks in
+            if tasks.isEmpty {
+                SettingGroup(nil, symbol: page.symbol) {
+                    SettingInfo("No tasks", value: "", notes: [SettingNote(text: AdminCopy.tasksEmpty)], isFirst: true)
+                        .accessibilityIdentifier(TestID.Admin.tasksEmpty)
+                }
+            }
+            ForEach(Array(AdminTask.grouped(tasks).enumerated()), id: \.element.category) { groupIndex, group in
+                SettingGroup(group.category, symbol: page.symbol) {
+                    ForEach(Array(group.tasks.enumerated()), id: \.element.Id) { index, task in
+                        SettingButton(task.name, value: task.statusLine, notes: Self.notes(task),
+                                      isFirst: groupIndex == 0 && index == 0) { toggle(task) }
+                            .accessibilityIdentifier(TestID.Admin.task(task.Key ?? task.Id))
+                    }
+                }
+            }
+        }
+        .task(id: attempt) {
+            while !Task.isCancelled {
+                await load()
+                if state.isNotAllowed { return }
+                let running = state.value?.contains { $0.state != .idle } ?? false
+                try? await Task.sleep(for: running ? .seconds(1) : .seconds(5))
+            }
+        }
+    }
+
+    static func notes(_ task: AdminTask) -> [SettingNote] {
+        var out: [SettingNote] = []
+        if let about = task.Description, !about.isEmpty { out.append(SettingNote(text: about)) }
+        out.append(SettingNote(text: "Schedule: \(task.scheduleLine)."))
+        if let error = task.LastExecutionResult?.ErrorMessage, !error.isEmpty { out.append(SettingNote(text: error)) }
+        out.append(SettingNote(text: task.state == .idle ? "Press to run it now." : "Press to stop it."))
+        return out
+    }
+
+    private func toggle(_ task: AdminTask) {
+        Task {
+            do {
+                if task.state == .idle { try await client.adminRunTask(task.Id) } else { try await client.adminStopTask(task.Id) }
+                await load()
+            } catch {
+                app.toast(AdminCopy.failure(error), tone: .error)
+            }
+        }
+    }
+
+    private func load() async {
+        if let next = await AdminState.load(keeping: state, { try await client.adminTasks() }) { state = next }
+    }
+}
+
+// MARK: - Devices
+
+/// The most recently seen devices, to read; renaming and deleting are on an
+/// iPhone, an iPad or a Mac.
+private struct AdminTVDevices: View {
+    @Environment(JellyfinClient.self) private var client
+    @State private var state: AdminState<[AdminDevice]> = .loading
+    @State private var attempt = 0
+
+    /// Rows on a television, where every one is a press to get past.
+    static let limit = 200
+
+    var body: some View {
+        let page = AdminPage.devices
+        AdminTVPage(title: page.title, symbol: page.symbol, note: page.note, root: page.root, state: state,
+                    retry: { state = .loading; attempt += 1 }) { devices in
+            SettingGroup(devices.count > Self.limit ? "The \(Self.limit) most recent of \(devices.count.formatted())" : nil,
+                         symbol: page.symbol) {
+                if devices.isEmpty {
+                    SettingInfo("None", value: "", notes: [SettingNote(text: AdminCopy.devicesEmpty)], isFirst: true)
+                        .accessibilityIdentifier(TestID.Admin.devicesEmpty)
+                }
+                ForEach(Array(devices.prefix(Self.limit).enumerated()), id: \.element.Id) { index, device in
+                    SettingInfo(device.displayName, value: device.lastSeen?.formatted(.relative(presentation: .named)) ?? "",
+                                tone: device.Id == client.ownDeviceId ? Theme.ok : nil,
+                                notes: Self.notes(device, isThis: device.Id == client.ownDeviceId), isFirst: index == 0)
+                        .accessibilityIdentifier(TestID.Admin.device(device.Id))
+                }
+            }
+        }
+        .task(id: attempt) {
+            if let next = await AdminState.load(keeping: state, { try await client.adminDevices() }) { state = next }
+        }
+    }
+
+    static func notes(_ device: AdminDevice, isThis: Bool) -> [SettingNote] {
+        var lines: [String] = []
+        if isThis { lines.append("This Apple TV.") }
+        if device.hasCustomName, let name = device.Name { lines.append("Reports itself as \(name).") }
+        if let user = device.LastUserName { lines.append("Last used by \(user).") }
+        if !device.clientLine.isEmpty { lines.append(device.clientLine) }
+        if let seen = device.lastSeen { lines.append("Last seen \(seen.formatted(date: .abbreviated, time: .shortened)).") }
+        lines.append(AdminCopy.tvDevicesNote)
+        return lines.map { SettingNote(text: $0) }
     }
 }
 #endif

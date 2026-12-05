@@ -205,6 +205,15 @@ final class JellyfinClient {
     /// can't hold state.
     var administratorAccounts: Set<String> = AdminFlags.load()
 
+    /// A restart or shut down this app asked of the server, and where it
+    /// stands (`JellyfinClient+Admin.swift`). While a restart is waited out,
+    /// failed requests don't take the app offline.
+    var serverPower: ServerPower?
+
+    /// The task waiting out a restart; replaced by the next one.
+    @ObservationIgnored
+    var restartWatch: Task<Void, Never>?
+
     /// How far the server's clock is ahead of this device's, from the `Date`
     /// header of the last answer. The library copy asks "what changed since"
     /// in the server's own time, where a device clock that is a few minutes
@@ -365,6 +374,12 @@ final class JellyfinClient {
     @ObservationIgnored
     var onRequestUnreachable: (@MainActor () -> Void)?
 
+    /// A restart asked for from the server dashboard is over and the server
+    /// is back (`JellyfinClient+AdminActions`); `AppModel` says so and checks
+    /// the connection, which reloads what needs it.
+    @ObservationIgnored
+    var onServerRestarted: (@MainActor () -> Void)?
+
     /// How long the connectivity probe waits. Short, because it decides
     /// whether the whole shell is offline: a server at a home LAN address,
     /// asked from anywhere else, never refuses — it just never answers, and
@@ -500,6 +515,10 @@ final class JellyfinClient {
     private func setOffline(_ v: Bool) {
         if v {
             guard !isOffline else { return }
+            // A restart this app asked for: the server is meant to be gone
+            // for a while, and the watch in `JellyfinClient+Admin` says when
+            // it's back (or that it isn't coming).
+            guard !isWaitingOutRestart else { return }
             offlineDebounceTask?.cancel()
             offlineDebounceTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.offlineGrace)
@@ -510,6 +529,7 @@ final class JellyfinClient {
             offlineDebounceTask?.cancel()
             offlineDebounceTask = nil
             if isOffline != false { isOffline = false }
+            serverAnswered()
         }
     }
 
@@ -647,7 +667,7 @@ final class JellyfinClient {
             // "Can't reach" for a page to put on screen.
             if Self.isCancellation(error) { throw CancellationError() }
             lastTransportFailure = (error as? URLError)?.code
-            if countsForOffline {
+            if countsForOffline, !isWaitingOutRestart {
                 setOffline(true)
                 onRequestUnreachable?()
             }

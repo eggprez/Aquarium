@@ -274,6 +274,29 @@ UI tests sign in as `suite-admin`, the QA server's one administrator.
 | Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it and keeps the session; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testServerErrorKeepsTheFlag` | unit | pass |
 | Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass |
 | Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass |
-| The rows are absent for an ordinary account | `MacAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | built (not run: Aquarium was open on this Mac) |
-| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `MacAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | built (not run: Aquarium was open on this Mac) |
+| The rows are absent for an ordinary account | `MacAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `MacAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
 | Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |
+
+## Server dashboard, phase 2 (added 2026-12-05)
+
+Session controls, Scheduled Tasks, Scan All Libraries, Restart and Shut Down, and Devices.
+UI tests act only on their own stand-in session and device (`AdminTarget`), on
+Keyframe Extractor and on the library scan. Restart and Shut Down are never
+confirmed against the shared QA server: a stub server stands in.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Session controls only for sessions that take commands (websocket + DisplayMessage / something playing); Pause or Resume follows the play state | `AdminActionsTests.testOnlyAConnectedSessionTakesCommands`, `AdminActionsTests.testPauseOrResumeFollowsThePlayState` | unit | pass |
+| Message, Pause/Unpause/Stop requests (path, verb, body); a refusal drops the administrator flag | `AdminActionsTests.testMessageRequest`, `AdminActionsTests.testPlaybackCommands`, `AdminActionsTests.testRefusedActionDropsTheFlag` | unit | pass |
+| Scheduled tasks: decoding, grouping by category, outcomes (Cancelled reads Stopped); run and stop (a 500 on stopping an idle task is swallowed) | `AdminActionsTests.testTasksDecodeAndGroup`, `AdminActionsTests.testTaskOutcomes`, `AdminActionsTests.testRunAndStopTask` | unit | pass |
+| Triggers: the whole list is sent; round trip from the server; each kind sends only its fields; summaries; an unknown type does not crash | `AdminActionsTests.testSetTriggersSendsTheWholeList`, `AdminActionsTests.testTriggersRoundTripFromTheServer`, `AdminActionsTests.testTriggerSendsOnlyWhatItsKindUses`, `AdminActionsTests.testTriggerSummaries`, `AdminActionsTests.testUnknownTriggerTypeReadsAsStartupWithoutCrashing` | unit | pass |
+| Scan All Libraries request | `AdminActionsTests.testScanAllLibraries` | unit | pass |
+| Devices: newest first; rename body (null clears); delete; this device is never deleted | `AdminActionsTests.testDevicesDecodeNewestFirst`, `AdminActionsTests.testRenameDevice`, `AdminActionsTests.testDeleteDevice`, `AdminActionsTests.testThisDeviceIsNeverDeleted` | unit | pass |
+| Restart waited out without the offline screen (and the same failure without a restart does go offline); never back → ordinary rules; too quick to see; 503 is not back; a refused restart changes nothing | `AdminActionsTests.testRestartIsWaitedOutAndNotTakenForTheServerGone`, `AdminActionsTests.testWithoutARestartTheSameFailureGoesOffline`, `AdminActionsTests.testRestartThatNeverComesBackFallsBackToTheOrdinaryRules`, `AdminActionsTests.testRestartTooQuickToSeeSettles`, `AdminActionsTests.testStartingServerAnswering503IsNotBack`, `AdminActionsTests.testRefusedRestartChangesNothing` | unit (stub server) | pass |
+| Shut down said plainly; another server's power state is not this one's | `AdminActionsTests.testShutDownIsSaidPlainly`, `AdminActionsTests.testAnotherServersPowerIsNotThisOnes` | unit (stub server) | pass |
+| A stand-in session is messaged, paused, resumed | `MacAdminActionsTests.testMessageAndPauseASession` | UI | pass |
+| Scheduled Tasks lists tasks; Keyframe Extractor runs; the library scan is started and stopped | `MacAdminActionsTests.testTasksRunAndStop` | UI | pass |
+| The stand-in's device is renamed and named back | `MacAdminActionsTests.testRenameADeviceAndBack` | UI | pass |
+| Restart and Shut Down ask first, naming the server; saying no sends nothing | `MacAdminActionsTests.testPowerActionsAskFirst` | UI | pass |
+| Restart and shut down on a real server (wait and reconnect; "server is off"); deleting a device; trigger kinds other than the one tested | — | manual | MANUAL.md (Server dashboard, phase 2) |

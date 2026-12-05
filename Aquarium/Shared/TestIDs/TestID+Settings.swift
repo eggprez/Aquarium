@@ -536,5 +536,68 @@ extension TestID {
         static let logSave = "admin.log.save"
         static let logToEnd = "admin.log.toEnd"
         static let logTruncated = "admin.log.truncated"
+
+        // Phase 2. Pages "tasks" and "devices" use `pageLink`/`pageRoot`.
+
+        // Session controls, by session id: shown only for a session that
+        // takes commands. The message alert's field and Send; Stop's
+        // confirmation.
+        static func sessionMessage(_ id: String) -> String { "admin.sessions.message.\(id)" }
+        static func sessionPause(_ id: String) -> String { "admin.sessions.pause.\(id)" }
+        static func sessionStop(_ id: String) -> String { "admin.sessions.stop.\(id)" }
+        static let sessionStopConfirm = "admin.sessions.stopConfirm"
+        static let messageField = "admin.message.field"
+        static let messageSend = "admin.message.send"
+
+        // Overview actions; the confirmations' destructive buttons; the
+        // restart / shut-down banner and its OK.
+        static let overviewScan = "admin.overview.scan"
+        static let overviewScanStatus = "admin.overview.scanStatus"
+        static let overviewScanProgress = "admin.overview.scanProgress"
+        static let overviewRestart = "admin.overview.restart"
+        static let overviewShutdown = "admin.overview.shutdown"
+        static let restartConfirm = "admin.overview.restartConfirm"
+        static let shutdownConfirm = "admin.overview.shutdownConfirm"
+        static let powerBanner = "admin.overview.power"
+        static let powerDismiss = "admin.overview.powerDismiss"
+
+        // Scheduled tasks: a row by the task's Key ("RefreshLibrary",
+        // "KeyframeExtraction"; its id when it has none). The task page
+        // (anchor), its state, bar, Run and Stop, its triggers by position,
+        // Add, and the trigger editor (anchor) with its pickers, summary,
+        // Save and Delete.
+        static func task(_ key: String) -> String { "admin.tasks.task.\(key)" }
+        static let tasksEmpty = "admin.tasks.empty"
+        static let taskRoot = "admin.task.root"
+        static let taskStatus = "admin.task.status"
+        static let taskProgress = "admin.task.progress"
+        static let taskRun = "admin.task.run"
+        static let taskStop = "admin.task.stop"
+        static func taskTrigger(_ index: Int) -> String { "admin.task.trigger.\(index)" }
+        static let taskNoTriggers = "admin.task.noTriggers"
+        static let taskAddTrigger = "admin.task.addTrigger"
+        static let triggerEditor = "admin.trigger.root"
+        static let triggerKind = "admin.trigger.kind"
+        static let triggerDay = "admin.trigger.day"
+        static let triggerTime = "admin.trigger.time"
+        static let triggerInterval = "admin.trigger.interval"
+        static let triggerLimit = "admin.trigger.limit"
+        static let triggerSummary = "admin.trigger.summary"
+        static let triggerSave = "admin.trigger.save"
+        static let triggerDelete = "admin.trigger.delete"
+
+        // Devices: a row by device id; "This device" on the app's own; the
+        // row that shows more; the device sheet (anchor), its name field,
+        // Save, Cancel, Delete and Delete's confirmation.
+        static func device(_ id: String) -> String { "admin.devices.device.\(id)" }
+        static let deviceThis = "admin.devices.this"
+        static let devicesEmpty = "admin.devices.empty"
+        static let devicesMore = "admin.devices.more"
+        static let deviceSheet = "admin.device.root"
+        static let deviceName = "admin.device.name"
+        static let deviceSave = "admin.device.save"
+        static let deviceCancel = "admin.device.cancel"
+        static let deviceDelete = "admin.device.delete"
+        static let deviceDeleteConfirm = "admin.device.deleteConfirm"
     }
 }

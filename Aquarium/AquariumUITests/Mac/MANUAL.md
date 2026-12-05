@@ -232,3 +232,44 @@ and each page opening with what the QA server answers, are tested
       codecs, hardware encoder; the list refreshes every few seconds.
 - [ ] Demoted mid-session: open dashboard windows say so and stop
       refreshing; the rows leave the Account pane.
+
+## Server dashboard, phase 2 (2026-12-05)
+
+Session controls, scheduled tasks, the library scan, devices and the
+confirmations are tested against the QA server on the test's own stand-in
+session and device (`*AdminActionsTests`, `AdminTarget`); requests, bodies,
+the trigger model and restart / shut down have unit tests
+(`AquariumTests/Shared/AdminActionsTests.swift`, restart and shut down only
+against a stub transport). Restart and Shut Down are **never confirmed
+against the shared QA server**. Not tested automatically:
+
+- [ ] **Restart, on a server of your own** (not the QA server while other
+      suites run): Overview › Restart Server… names the server; Restart.
+      The Overview says it is restarting; Home and the other tabs do not
+      turn into the offline screen while it is away; within a minute or so
+      a "<name> is back" note shows and the Overview reloads. Stop the
+      server for good during a restart instead: after three minutes the
+      Overview says it hasn't come back and the app goes offline as usual.
+- [ ] **Shut Down, on a server of your own:** Shut Down Server… names the
+      server; Shut Down. The app's offline screen reads "Server shut down"
+      and says you shut it down from the dashboard; start the server again
+      and the app comes back on its own.
+- [ ] Message a real Jellyfin client (the web client in a browser, or
+      another app that takes remote control): the message shows on its
+      screen for about ten seconds. Pause, Resume and Stop act on what it is
+      playing; Stop asks first. A client that doesn't take remote control
+      (Aquarium itself) has no buttons.
+- [ ] Scheduled Tasks while a long task runs (Generate Trickplay Images on
+      a real library): the bar moves every second; Stop ends it and the
+      last result says Stopped. A failed task shows its error.
+- [ ] Each page (Scheduled Tasks, a task, Devices) in its own window; a
+      task's trigger editor and a device's sheet open on that window.
+- [ ] On a small screen (a 13" laptop), signed in as an administrator:
+      Settings › Account fits on screen and scrolls inside the window down
+      to the Scheduled Tasks and Devices rows (before, the window grew past
+      the bottom of the screen); for an ordinary account it is still exactly
+      as tall as its rows.
+- [ ] A task's triggers: add a weekly trigger with a time limit, change it,
+      delete it; the web dashboard shows the same.
+- [ ] Devices on a busy server: loads, search, Show More, rename and delete;
+      this Mac's own row can't be deleted.

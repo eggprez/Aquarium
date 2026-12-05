@@ -938,7 +938,40 @@ the `SettingsRoute.admin`/`.adminLog` routes. Tested in
 `AquariumTests/Shared/AdminDashboardTests.swift` and the
 `*AdminDashboardTests` UI tests (QA server account `suite-admin`).
 
-**To do:** phases 2–5. What phase 1 found about the API (Jellyfin 12.2.0):
+**Today (phase 2 built, 2026-12-05):** the everyday actions, on iPhone,
+iPad, Mac and Apple TV.
+
+- *Active Sessions:* a session that takes commands (one holding a live
+  connection to the server) gets Message, Pause/Resume and Stop; Stop asks
+  first. On the TV the row opens a menu of the same.
+- *Scheduled Tasks:* tasks by category with their state, last run and
+  result, and a bar while one runs (refreshed every second then); run and
+  stop. On iPhone, iPad and Mac a task's page edits its triggers (daily,
+  weekly, interval, at startup, each with an optional time limit); on the
+  TV a press runs or stops a task.
+- *Overview:* Scan All Libraries, with the scan task's progress; Restart and
+  Shut Down, each asking first and naming the server. After a restart the
+  app waits for the server to go and come back (up to three minutes)
+  without falling into the offline screen, then says it's back; after a
+  shut down the offline screen and strip say plainly that it was shut down.
+- *Devices:* every device, newest first, with its last user, app and when
+  it was last seen, searchable, 100 at a time; rename (a name of your own,
+  or back to its own) and delete, which asks first; this device is marked
+  and can't be deleted. The TV lists the 200 most recent, read-only.
+
+Files: `Core/JellyfinClient+AdminActions.swift`, `Core/AdminActionModels.swift`,
+`Views/Admin/AdminActionPages.swift` (iPhone/iPad/Mac), additions to
+`AdminTVPages.swift`, `AdminPages.swift`, the `SettingsRoute.adminTask`
+route, and `JellyfinClient.serverPower`. Tested in
+`AquariumTests/Shared/AdminActionsTests.swift` (requests and bodies, the
+trigger model, restart and shut down against a stub transport) and the
+`*AdminActionsTests` UI tests, which act only on their own stand-in session
+and device (`AquariumUITests/Shared/AdminTarget.swift`). Restart and shut
+down are never confirmed against the shared QA server; MANUAL.md has that
+check.
+
+**To do:** phases 3–5. What phases 1 and 2 found about the API (Jellyfin
+12.2.0):
 
 - `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
   only their own), so they can't tell who is an administrator; the policy
@@ -949,8 +982,14 @@ the `SettingsRoute.admin`/`.adminLog` routes. Tested in
 - `OperatingSystem` / `OperatingSystemDisplayName` are empty on 12.x.
 - A remux is reported as `PlayMethod: Transcode` with `IsVideoDirect` and
   `IsAudioDirect` both true; the app calls that Direct Stream.
-- Phase 2 needs `POST /Sessions/{id}/Playing/Stop`, `/Sessions/{id}/Message`,
-  `/ScheduledTasks` (+ `/Running/{id}`), `/Library/Refresh`,
-  `/System/Restart`, `/System/Shutdown`, `/Devices`. Phase 3:
-  `/Users`, `/Users/New`, `/Users/{id}/Policy`, `/Users/{id}/Password`.
+- Commands to a session without a live connection answer 204 and go
+  nowhere; only `SupportsRemoteControl` tells.
+- `/Devices` has no paging (11,000 devices on the QA server: 4 MB, ten
+  seconds). Deleting a device signs it out.
+- The library scan doesn't honour Stop; stopping an idle task answers 500.
+- Phase 3 on 12.x: `/Users`, `/Users/New`, `DELETE /Users/{id}`,
+  `/Users/{id}/Policy`, and `POST /Users?userId=` and
+  `POST /Users/Password?userId=` (there is no `/Users/{id}/Password`).
+  Phases 4–5: `/Library/VirtualFolders…`, `/Plugins`, `/Packages`,
+  `/Repositories`, `/Auth/Keys`, `/Backup…`, `/System/Configuration[/{key}]`.
   All are in the server's `/api-docs/openapi.json`.

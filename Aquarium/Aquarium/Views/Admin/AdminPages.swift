@@ -41,6 +41,9 @@ struct AdminRouteView: View {
         case .admin(.activity): AdminActivityLogPage()
         case .admin(.logs): AdminLogsPage()
         case .adminLog(let name): AdminLogReader(name: name)
+        case .admin(.tasks): AdminTasksPage()
+        case .adminTask(let id): AdminTaskPage(taskId: id)
+        case .admin(.devices): AdminDevicesPage()
         default: EmptyView()
         }
     }
@@ -50,7 +53,7 @@ extension SettingsRoute {
     /// Whether this route is a dashboard page.
     var isAdmin: Bool {
         switch self {
-        case .admin, .adminLog: true
+        case .admin, .adminLog, .adminTask: true
         default: false
         }
     }
@@ -142,7 +145,7 @@ struct AdminRowLabel: View {
 
 // MARK: - Shared pieces
 
-private extension View {
+extension View {
     /// What a dashboard page wears: its title, and the settings pages' colours.
     func adminPage(_ title: String, root: String) -> some View {
         self
@@ -159,7 +162,7 @@ private extension View {
 }
 
 /// A page's content once loaded, or what stands in for it.
-private struct AdminStateView<Value, Content: View>: View {
+struct AdminStateView<Value, Content: View>: View {
     let state: AdminState<Value>
     var retry: (() -> Void)?
     @ViewBuilder let content: (Value) -> Content
@@ -190,7 +193,7 @@ private struct AdminStateView<Value, Content: View>: View {
 }
 
 /// A fact whose value can be selected and copied.
-private struct AdminFact: View {
+struct AdminFact: View {
     let title: String
     let value: String
     var id: String?
@@ -206,7 +209,7 @@ private struct AdminFact: View {
     }
 }
 
-private enum AdminDates {
+enum AdminDates {
     static func relative(_ date: Date?) -> String {
         guard let date else { return "" }
         if abs(date.timeIntervalSinceNow) < 45 { return "Just now" }
@@ -229,6 +232,9 @@ struct AdminOverviewPage: View {
         AdminStateView(state: state, retry: { state = .loading; attempt += 1 }) { loaded in
             Form {
                 let (info, storage) = loaded
+                if let power = client.currentServerPower {
+                    AdminPowerBanner(power: power) { client.clearServerPower() }
+                }
                 Section("Server") {
                     AdminFact(title: "Name", value: info.ServerName ?? "", id: TestID.Admin.overviewServerName)
                     AdminFact(title: "Version", value: [info.ProductName, info.Version].compactMap { $0 }.joined(separator: " "),
@@ -253,6 +259,7 @@ struct AdminOverviewPage: View {
                 } header: {
                     Text("Status")
                 }
+                AdminServerActions(info: info) { attempt += 1 }
                 if let storage {
                     Section {
                         ForEach(Array(storage.disks.enumerated()), id: \.offset) { _, disk in
@@ -286,6 +293,10 @@ struct AdminOverviewPage: View {
         }
         .adminPage(AdminPage.overview.title, root: TestID.Admin.pageRoot(AdminPage.overview.rawValue))
         .task(id: attempt) { await load() }
+        // Back from a restart: the facts again (the version may be new).
+        .onChange(of: client.currentServerPower) { _, power in
+            if case .restarted = power { state = .loading; attempt += 1 }
+        }
     }
 
     private func load() async {
@@ -358,8 +369,15 @@ struct AdminSessionsPage: View {
                             .testAnchor(TestID.Admin.sessionsEmpty)
                     }
                     ForEach(sessions) { session in
-                        AdminSessionRow(session: session)
-                            .accessibilityIdentifier(TestID.Admin.session(session.Id))
+                        VStack(alignment: .leading, spacing: 8) {
+                            AdminSessionRow(session: session)
+                                .accessibilityIdentifier(TestID.Admin.session(session.Id))
+                            // Apart from the row's combined label, so each
+                            // button is its own control.
+                            if session.canMessage || session.canControlPlayback {
+                                AdminSessionControls(session: session) { Task { await loadOnce() } }
+                            }
+                        }
                     }
                 } footer: {
                     Text(AdminCopy.sessionsFooter)

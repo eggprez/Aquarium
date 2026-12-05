@@ -63,6 +63,9 @@ enum SettingsRoute: Hashable, Sendable, Codable {
     case admin(AdminPage)
     /// One of the server's log files, by name, opened from the Logs page.
     case adminLog(String)
+    /// One scheduled task, by id: its state, run and stop, and its
+    /// triggers (iPhone, iPad, Mac; a TV runs and stops from the list).
+    case adminTask(String)
 }
 
 /// Where the Music tab can go. Its own enum rather than more cases on
@@ -632,6 +635,13 @@ final class AppModel {
             // No connection reset: that would cancel every other page's
             // requests still in flight on a guess.
             Task { await self.refreshConnectivity(resettingConnections: false) }
+        }
+        // A restart from the server dashboard: the server is back, so say so
+        // and check the connection as after any return.
+        client.onServerRestarted = { [weak self] in
+            guard let self else { return }
+            if let name = self.client.currentServerPower?.name { self.toast("\(name) is back", tone: .ok) }
+            Task { await self.refreshConnectivity() }
         }
     }
 
