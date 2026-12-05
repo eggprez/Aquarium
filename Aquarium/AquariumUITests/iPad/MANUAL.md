@@ -396,3 +396,53 @@ Not tested automatically:
       their name alone.
 - [ ] Passwords never appear in the diagnostic log (Save Diagnostic
       Log) or in the console after setting one.
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
+
+Making a library on a folder from the server's browser, adding a second
+folder, renaming and removing it (with the name typed), and making and
+revoking an API key are tested against the QA server on throwaway things the
+test makes itself (`*AdminServerTests`); the options round trip, request
+bodies, key masking and every guard have unit tests
+(`AquariumTests/Shared/AdminServerTests.swift`). Use a throwaway library
+(`aqtest-…`, on an empty folder) for all of these too: never change the QA
+server's own libraries, plugins or keys. Not tested automatically:
+
+- [ ] **Library options:** on a throwaway library, turn Real-Time Monitoring
+      off, choose French and Canada, Every 30 days, Chapter Images on, two
+      subtitle languages; Save says Saved. The web dashboard shows each, and
+      everything not touched (e.g. "Save artwork into media folders") is as it
+      was. Reopen the page: it reads back.
+- [ ] **Fetchers:** on the throwaway library, open Movie metadata, turn The
+      Open Movie Database on and drag it (iPhone/iPad) or move it up (Mac) to
+      the top; Done, Save. The web dashboard shows it first and on.
+- [ ] **Browsing the server's folders by tapping:** Add Folder… lists the
+      server's drives; go into folders, Up a Folder, and choose one. A typed
+      path that isn't there says so and doesn't move. Nothing on this device
+      is offered.
+- [ ] **Scan Library** on a real library with new files: they appear. **Refresh
+      All Metadata…** asks first; afterwards edited metadata is replaced
+      (images kept).
+- [ ] **Remove a folder** from a throwaway library with two: asks first; the
+      last folder can't be removed.
+- [ ] **Plugins, on a server of your own (never the QA server):** install a
+      small plugin from the Catalog (its repository is named, and the warning
+      that plugins run with full access is shown); the page says a restart is
+      needed and Restart Server… restarts it (phase 2's wait and reconnect);
+      afterwards it is Active. Disable it, restart: Disabled. Enable, restart.
+      Uninstall… asks first; after a restart it is gone. An update offered on
+      Plugins installs the newer version.
+- [ ] **Open in Web Dashboard** on a plugin with settings (e.g. TMDb) opens the
+      plugin's page in the browser; a bundled plugin offers no Uninstall.
+- [ ] **Repositories:** add `aqtest` with an https address, see it listed and
+      the catalog still load; remove it (asks first). A bad address is refused
+      in a sentence and nothing is sent.
+- [ ] **API keys:** Copy puts the key on the clipboard (on iPhone and iPad for
+      this device only, and gone after two minutes); paste it somewhere
+      harmless and check it. The key never appears in the diagnostic log or the
+      console after creating, copying or revoking one.
+- [ ] **Backups:** Create Backup… with only the database: a new backup is
+      listed with its date and "Database". The footer says restoring is done in
+      the web dashboard, and no Restore is offered anywhere.
+- [ ] A non-administrator never sees the rows; an administrator demoted while
+      a phase 4 page is open is told so on the next action.

@@ -577,3 +577,31 @@ QA account.
 | A throwaway user is added with a password and one library; Profile's Download off and Access's second library on are saved and read back from the server, each keeping the other; a new password signs in and the old one doesn't; Delete stays off until the exact name is typed, then deletes | `PhoneAdminUsersTests.testCreateEditSetPasswordAndDeleteAUser` | UI | pass |
 | This account is marked You; its page offers no Delete and says why; Administrator and Disabled can't be switched on its Profile | `PhoneAdminUsersTests.testOwnAccountCantBeDeleted` | UI | pass |
 | Parental control and schedules against a real client, the last-administrator guard, a disabled administrator, renaming, Live TV channels, devices on a busy server | — | manual | MANUAL.md (Server dashboard, phase 3) |
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (added 2026-12-05)
+
+Libraries (folders from the server's own browser, rename, scan, options,
+add, remove with the name typed), Plugins (installed, updates, catalog,
+repositories, settings in the web dashboard), API Keys and Backups. UI tests
+act only on a throwaway library on the QA folder's empty `aqtest-folders`
+and a throwaway key they make through the app (`AdminTestItems`,
+`aqtest-ui-<suite>-lib|librn|key-<time>`), removed in tearDown even after a
+failure; they never change the QA server's own libraries, plugins or keys,
+never install or uninstall a plugin and never restore a backup.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Libraries: decoding (by name; mixed when no kind; no item id after a rename); kinds; counts per kind, none asked for a library without an item | `AdminServerTests.testVirtualFoldersDecodeAndOrder`, `AdminServerTests.testLibraryTypes`, `AdminServerTests.testCountsAskPerKindAndSkipALibraryWithoutAnItem` | unit | pass |
+| Library options round trip: every field the server sent goes back, unknown and nested ones and the folders included, with only the changed ones altered; clearing what was never set is no change | `AdminServerTests.testOptionsRoundTripKeepsEverythingNotChanged`, `AdminServerTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Fetchers: the library's order, the server's defaults for a type with nothing of its own; setting one list leaves the other and the image limits alone; a new library's whole options object from the server's defaults | `AdminServerTests.testFetchersKeepTheLibrarysOrderAndFallBackToDefaults`, `AdminServerTests.testSettingFetchersChangesOnlyThatList`, `AdminServerTests.testNewLibraryOptionsAreWhole` | unit | pass |
+| Requests: create (name trimmed, kind, folders, whole options; mixed sends no kind); rename, remove, add/remove folder; options saved whole with the library's id; scan and full refresh; the server's folder browser (drives, folders only, parent, validate) | `AdminServerTests.testCreateLibrarySendsTheNameKindFoldersAndWholeOptions`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testSaveOptionsSendsTheWholeObjectWithTheLibrarysId`, `AdminServerTests.testScanOneLibrary`, `AdminServerTests.testDirectoryBrowser` | unit | pass |
+| Guards: a name taken in any case (the server would quietly add a 2), blank or with / \\ : *…; rename may change case; remove needs the exact name typed; a folder already in the library; the last folder; no call with a blank library | `AdminServerTests.testLibraryNameGuards`, `AdminServerTests.testDuplicateNameIsRefusedBeforeAnythingIsSent`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testNoCallGoesOutWithoutALibrary` | unit | pass |
+| Plugins: decoding and status (restart needed, problems, bundled); versions compared number by number; updates matched by guid (dashed or not), none for a plugin being removed; catalog search; enable/disable/uninstall/install paths and queries (stub only); no call with a blank plugin; settings link to the web dashboard's page named for the plugin | `AdminServerTests.testPluginsDecodeWithStatus`, `AdminServerTests.testVersionsCompareNumberByNumber`, `AdminServerTests.testUpdatesComeFromTheCatalogByGuid`, `AdminServerTests.testPluginActionsAndInstallGoToTheRightPlaces`, `AdminServerTests.testPluginSettingsOpenInTheWebDashboard` | unit | pass |
+| Repositories: the whole list sent back with one added or taken away; addresses checked (the server takes anything) | `AdminServerTests.testRepositoriesAreSentBackWhole` | unit | pass |
+| API keys: masked to the last four; never in the request log or an error; create finds the new key (the server answers nothing); revoke by key; no call without a key or an app name | `AdminServerTests.testKeysAreMasked`, `AdminServerTests.testKeysAreNeverLogged`, `AdminServerTests.testARefusedRevokeDoesNotCarryTheKey`, `AdminServerTests.testCreateFindsTheNewKeyAndRevokeSendsIt` | unit | pass |
+| Backups: decoding, newest first, contents in words; create always holds the database; restore is never sent | `AdminServerTests.testBackupsDecodeAndCreateAlwaysHoldsTheDatabase` | unit | pass |
+| A refusal closes the dashboard; phase 4 is on iPhone, iPad and Mac, not the Apple TV | `AdminServerTests.testARefusalClosesTheDashboard`, `AdminServerTests.testPhaseFourPagesAreNotOnAppleTV` | unit | pass |
+| Libraries, Plugins (with Repositories and Catalog), API Keys and Backups each open and list what the server has | `PhoneAdminServerTests.testEachPageLoads` | UI | pass |
+| A throwaway library is made on a folder chosen in the server's folder browser (path typed, gone to, chosen), with the whole options object; given a second folder; renamed (folders kept); Remove stays off until the exact name is typed, then removes it; the server's own libraries untouched | `PhoneAdminServerTests.testCreateAddAFolderRenameAndRemoveALibrary` | UI | pass |
+| A throwaway API key is made and shown in full once; Hide masks it to its last four; Revoke asks first, then revokes it; other keys untouched | `PhoneAdminServerTests.testCreateAndRevokeAnAPIKey` | UI | pass |
+| Library options saved against a real library, fetcher order, browsing a server's drives by tapping, scan and metadata refresh, plugin enable/disable/uninstall/install and updates, the restart that follows, repositories added and removed, Copy, creating a backup | — | manual | MANUAL.md (Server dashboard, phase 4) |

@@ -371,3 +371,9 @@ against the shared QA server**. Not tested automatically:
 Users are managed on an iPhone, an iPad or a Mac only. Check that the Apple
 TV's Account page still shows only the phase 1 and 2 dashboard rows (no
 Users) for an administrator.
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
+
+These are managed on an iPhone, an iPad or a Mac only. Check that the Apple
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+Libraries, Plugins, API Keys or Backups) for an administrator.

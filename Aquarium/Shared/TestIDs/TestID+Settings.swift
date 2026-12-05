@@ -670,5 +670,137 @@ extension TestID {
         static let passwordSet = "admin.userPart.passwordSet"
         static let passwordReset = "admin.userPart.passwordReset"
         static let passwordResetConfirm = "admin.userPart.passwordResetConfirm"
+
+        // Phase 4 (iPhone, iPad, Mac). Pages "libraries", "plugins", "apiKeys"
+        // and "backups" use `pageLink`/`pageRoot`. A "restart needed" row with
+        // its Restart button (confirmed with `restartConfirm`), shown on the
+        // plugins pages when a change waits for one.
+        static let restartNeeded = "admin.restartNeeded"
+        static let restartNeededButton = "admin.restartNeeded.restart"
+
+        // Libraries: a library row by name; Add; the new-library sheet
+        // (anchor) with its kind picker, name, Add Folder, a chosen folder by
+        // path, the common options by key, Create, Cancel and the error line.
+        static func library(_ name: String) -> String { "admin.libraries.library.\(name)" }
+        static let libraryAdd = "admin.libraries.add"
+        static let newLibrarySheet = "admin.newLibrary.root"
+        static let newLibraryType = "admin.newLibrary.type"
+        static let newLibraryName = "admin.newLibrary.name"
+        static let newLibraryAddFolder = "admin.newLibrary.addFolder"
+        static func newLibraryFolder(_ path: String) -> String { "admin.newLibrary.folder.\(path)" }
+        static func newLibraryOption(_ key: String) -> String { "admin.newLibrary.option.\(key)" }
+        static let newLibraryCreate = "admin.newLibrary.create"
+        static let newLibraryCancel = "admin.newLibrary.cancel"
+        static let newLibraryError = "admin.newLibrary.error"
+
+        // The server's folder browser (anchor): the folder it is in, a typed
+        // path with Go, Up, a folder by name, Choose and Cancel.
+        static let folderPicker = "admin.folderPicker.root"
+        static let folderPickerCurrent = "admin.folderPicker.current"
+        static let folderPickerPath = "admin.folderPicker.path"
+        static let folderPickerGo = "admin.folderPicker.go"
+        static let folderPickerUp = "admin.folderPicker.up"
+        static func folderPickerEntry(_ name: String) -> String { "admin.folderPicker.entry.\(name)" }
+        static let folderPickerChoose = "admin.folderPicker.choose"
+        static let folderPickerCancel = "admin.folderPicker.cancel"
+        static let folderPickerError = "admin.folderPicker.error"
+
+        // A library's page (anchor): its kind and counts, name with Rename, a
+        // folder by path and its remove button, Add Folder, Scan, Refresh
+        // Metadata (confirmed), the options link, Delete and the typed
+        // confirmation's field and button, and the error line.
+        static let libraryRoot = "admin.library.root"
+        static let libraryName = "admin.library.name"
+        static let libraryRename = "admin.library.rename"
+        static func libraryFolder(_ path: String) -> String { "admin.library.folder.\(path)" }
+        static func libraryFolderRemove(_ path: String) -> String { "admin.library.folderRemove.\(path)" }
+        static let libraryFolderRemoveConfirm = "admin.library.folderRemoveConfirm"
+        static let libraryAddFolder = "admin.library.addFolder"
+        static let libraryScan = "admin.library.scan"
+        static let libraryRefreshMetadata = "admin.library.refreshMetadata"
+        static let libraryRefreshMetadataConfirm = "admin.library.refreshMetadataConfirm"
+        static let libraryOptions = "admin.library.options"
+        static let libraryDelete = "admin.library.delete"
+        static let libraryDeleteSheet = "admin.library.deleteSheet"
+        static let libraryDeleteField = "admin.library.deleteField"
+        static let libraryDeleteConfirm = "admin.library.deleteConfirm"
+        static let libraryDeleteCancel = "admin.library.deleteCancel"
+        static let libraryError = "admin.library.error"
+
+        // A library's options (anchor): Save (its value says "Saved"), a
+        // switch by options key ("Enabled", "EnableRealtimeMonitor"…), the
+        // language, country and refresh pickers, subtitle languages, and a
+        // type's fetchers by type and kind ("Movie", "metadata").
+        static let libraryOptionsRoot = "admin.libraryOptions.root"
+        static let libraryOptionsSave = "admin.libraryOptions.save"
+        static let libraryOptionsError = "admin.libraryOptions.error"
+        static func libraryOption(_ key: String) -> String { "admin.libraryOptions.option.\(key)" }
+        static let libraryLanguage = "admin.libraryOptions.language"
+        static let libraryCountry = "admin.libraryOptions.country"
+        static let libraryRefreshInterval = "admin.libraryOptions.refreshInterval"
+        static let librarySubtitleLanguages = "admin.libraryOptions.subtitleLanguages"
+        static func librarySubtitleLanguage(_ code: String) -> String { "admin.libraryOptions.subtitleLanguage.\(code)" }
+        static func libraryFetchers(_ type: String, _ kind: String) -> String { "admin.libraryOptions.fetchers.\(type).\(kind)" }
+        static func libraryFetcher(_ name: String) -> String { "admin.libraryOptions.fetcher.\(name)" }
+        static let libraryFetchersDone = "admin.libraryOptions.fetchersDone"
+
+        // Plugins: an installed plugin by id, an update by plugin id with its
+        // Update button, the catalog and repositories links. A plugin's page
+        // (anchor) with Enable/Disable, Uninstall (confirmed) and Open in
+        // Web Dashboard. The catalog (anchor) with its search field and a
+        // package by guid; a package's page (anchor) with Install (confirmed)
+        // and its repository line. Repositories (anchor): a repository by URL
+        // with its remove button, Add and the add sheet's fields.
+        static func plugin(_ id: String) -> String { "admin.plugins.plugin.\(id)" }
+        static func pluginUpdate(_ id: String) -> String { "admin.plugins.update.\(id)" }
+        static let pluginsCatalog = "admin.plugins.catalog"
+        static let pluginsRepositories = "admin.plugins.repositories"
+        static let pluginRoot = "admin.plugin.root"
+        static let pluginStatus = "admin.plugin.status"
+        static let pluginToggle = "admin.plugin.toggle"
+        static let pluginUninstall = "admin.plugin.uninstall"
+        static let pluginUninstallConfirm = "admin.plugin.uninstallConfirm"
+        static let pluginSettings = "admin.plugin.settings"
+        static let catalogRoot = "admin.catalog.root"
+        static let catalogSearch = "admin.catalog.search"
+        static func package(_ guid: String) -> String { "admin.catalog.package.\(guid)" }
+        static let packageRoot = "admin.package.root"
+        static let packageRepository = "admin.package.repository"
+        static let packageInstall = "admin.package.install"
+        static let packageInstallConfirm = "admin.package.installConfirm"
+        static let repositoriesRoot = "admin.repositories.root"
+        static func repository(_ url: String) -> String { "admin.repositories.repository.\(url)" }
+        static func repositoryRemove(_ url: String) -> String { "admin.repositories.remove.\(url)" }
+        static let repositoryRemoveConfirm = "admin.repositories.removeConfirm"
+        static let repositoryAdd = "admin.repositories.add"
+        static let repositorySheet = "admin.repositories.sheet"
+        static let repositoryName = "admin.repositories.name"
+        static let repositoryUrl = "admin.repositories.url"
+        static let repositorySave = "admin.repositories.save"
+        static let repositoryError = "admin.repositories.error"
+
+        // API keys: a key by app name (its masked value, Reveal, Copy and
+        // Revoke, confirmed), New Key and its sheet's app name and Create.
+        static func apiKey(_ app: String) -> String { "admin.apiKeys.key.\(app)" }
+        static func apiKeyValue(_ app: String) -> String { "admin.apiKeys.value.\(app)" }
+        static func apiKeyReveal(_ app: String) -> String { "admin.apiKeys.reveal.\(app)" }
+        static func apiKeyCopy(_ app: String) -> String { "admin.apiKeys.copy.\(app)" }
+        static func apiKeyRevoke(_ app: String) -> String { "admin.apiKeys.revoke.\(app)" }
+        static let apiKeyRevokeConfirm = "admin.apiKeys.revokeConfirm"
+        static let apiKeyAdd = "admin.apiKeys.add"
+        static let apiKeySheet = "admin.apiKeys.sheet"
+        static let apiKeyAppName = "admin.apiKeys.appName"
+        static let apiKeyCreate = "admin.apiKeys.create"
+        static let apiKeyError = "admin.apiKeys.error"
+
+        // Backups: a backup by file name, Create Backup and its sheet's
+        // content switches by key ("Metadata", "Subtitles", "Trickplay") and
+        // Create.
+        static func backup(_ file: String) -> String { "admin.backups.backup.\(file)" }
+        static let backupCreate = "admin.backups.create"
+        static let backupSheet = "admin.backups.sheet"
+        static func backupOption(_ key: String) -> String { "admin.backups.option.\(key)" }
+        static let backupCreateConfirm = "admin.backups.createConfirm"
+        static let backupError = "admin.backups.error"
     }
 }

@@ -421,6 +421,14 @@ final class JellyfinClient {
         return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
+    /// A path as it may be logged or shown: no query, and no API key (an
+    /// administrator's `/Auth/Keys/{key}` carries one in the path itself).
+    nonisolated static func loggablePath(_ path: String) -> String {
+        let bare = path.components(separatedBy: "?")[0]
+        if bare.lowercased().hasPrefix("/auth/keys/") { return "/Auth/Keys/…" }
+        return bare
+    }
+
     /// Built once: this runs for every path the app builds.
     private nonisolated static let pathIdAllowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
 
@@ -708,7 +716,7 @@ final class JellyfinClient {
             // too little to hang that on: a reverse proxy having a bad moment
             // sends them, and over plain http so can anyone on the path.
             guard await tokenIsRefused(sentToken, server: base) else {
-                let refused = APIError.server(status: 401, path: path.components(separatedBy: "?")[0])
+                let refused = APIError.server(status: 401, path: Self.loggablePath(path))
                 Self.requestLog.notice("\(refused.technicalDescription, privacy: .public)")
                 throw refused
             }
@@ -716,7 +724,7 @@ final class JellyfinClient {
             throw APIError.auth("Your session has expired — please sign in again")
         }
         guard (200..<300).contains(http.statusCode) else {
-            let refused = APIError.server(status: http.statusCode, path: path.components(separatedBy: "?")[0])
+            let refused = APIError.server(status: http.statusCode, path: Self.loggablePath(path))
             Self.requestLog.notice("\(refused.technicalDescription, privacy: .public)")
             throw refused
         }

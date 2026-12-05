@@ -482,7 +482,7 @@ final class AdminUsersTests: XCTestCase {
         #if os(tvOS)
         XCTAssertFalse(AdminPage.groups.flatMap { $0 }.contains(.users))
         #else
-        XCTAssertEqual(AdminPage.groups.last, [.users])
+        XCTAssertTrue(AdminPage.groups.contains([.users]))
         #endif
     }
 }

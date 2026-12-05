@@ -69,6 +69,16 @@ enum SettingsRoute: Hashable, Sendable, Codable {
     /// One user, by id (iPhone, iPad, Mac), and one part of their settings.
     case adminUser(String)
     case adminUserPart(String, AdminUserPart)
+    /// One library, by name (libraries are named, not numbered: its id
+    /// changes with a rename), and its options page.
+    case adminLibrary(String)
+    case adminLibraryOptions(String)
+    /// One installed plugin, by id; the plugin catalog, a package in it by
+    /// guid; and the catalog's repositories.
+    case adminPlugin(String)
+    case adminCatalog
+    case adminPackage(String)
+    case adminRepositories
 }
 
 /// Where the Music tab can go. Its own enum rather than more cases on

@@ -47,6 +47,16 @@ struct AdminRouteView: View {
         case .admin(.users): AdminUsersPage()
         case .adminUser(let id): AdminUserPage(userId: id)
         case .adminUserPart(let id, let part): AdminUserPartPage(userId: id, part: part)
+        case .admin(.libraries): AdminLibrariesPage()
+        case .adminLibrary(let name): AdminLibraryDetailPage(name: name)
+        case .adminLibraryOptions(let name): AdminLibraryOptionsPage(name: name)
+        case .admin(.plugins): AdminPluginsPage()
+        case .adminPlugin(let id): AdminPluginPage(pluginId: id)
+        case .adminCatalog: AdminCatalogPage()
+        case .adminPackage(let guid): AdminPackagePage(guid: guid)
+        case .adminRepositories: AdminRepositoriesPage()
+        case .admin(.apiKeys): AdminApiKeysPage()
+        case .admin(.backups): AdminBackupsPage()
         default: EmptyView()
         }
     }
@@ -56,7 +66,8 @@ extension SettingsRoute {
     /// Whether this route is a dashboard page.
     var isAdmin: Bool {
         switch self {
-        case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart: true
+        case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart,
+             .adminLibrary, .adminLibraryOptions, .adminPlugin, .adminCatalog, .adminPackage, .adminRepositories: true
         default: false
         }
     }

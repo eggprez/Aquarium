@@ -1002,8 +1002,53 @@ users, policy, guards, bodies), `Core/JellyfinClient+AdminUsers.swift`,
 and the `*AdminUsersTests` UI tests on iPhone, iPad and Mac, which act only
 on a throwaway user they make (`AquariumUITests/Shared/AdminTestUser.swift`).
 
-**To do:** phases 4–5. What phases 1–3 found about the API (Jellyfin
-12.2.0):
+**Today (phase 4 built, 2026-12-05):** Libraries, Plugins, API Keys and
+Backups, on iPhone, iPad and Mac (not the Apple TV).
+
+- *Libraries:* each with its kind, folders and what it holds ("9 films").
+  Add Library: a kind, a name, folders, and the common options (metadata
+  language and country, real-time monitoring, chapter and trickplay
+  images); the whole options object is built from the server's own defaults
+  for that kind, as the web dashboard does. A library's page renames it,
+  adds and removes folders, scans it or fetches all its metadata again
+  (asks first), and removes it once its name is typed (the files stay).
+  Folders are chosen in the server's own folder browser (its drives, then
+  folders, or a typed path the server checks), never this device's files.
+- *A library's options:* enabled, real-time monitoring, metadata language
+  and country, automatic refresh, chapter and trickplay images (and whether
+  during scans), subtitle download languages, internet metadata, and the
+  metadata and image fetchers for each kind of item (on or off, in order).
+  A save sends back the whole options object the server sent with only the
+  changes made.
+- *Plugins:* installed ones with version and state (active, disabled,
+  restart needed, not working), updates from the catalog, enable/disable,
+  uninstall (asks first; not for the server's own). The catalog, searched
+  and grouped, with each plugin's repository and a warning that plugins run
+  on the server with full access; install asks first. Repositories: add
+  (address checked) and remove. A plugin's own settings open in the web
+  dashboard in the browser. When a change waits for a restart, the pages
+  say so and offer phase 2's Restart.
+- *API Keys:* app name and creation date; New Key (an app name); a key is
+  masked to its last four until revealed (a new one is shown once), Copy
+  puts it on the clipboard (on iPhone and iPad for this device only, for two
+  minutes), Revoke asks first. Keys are never written to the request log.
+- *Backups:* date, server version and contents; Create Backup with the
+  server's content choices (the database always). No restore: the footer
+  says restoring is done from the web dashboard.
+
+Files: `Core/AdminServerModels.swift`, `Core/JellyfinClient+AdminServer.swift`,
+`Views/Admin/AdminLibraryPages.swift`, `Views/Admin/AdminPluginPages.swift`,
+the `SettingsRoute.adminLibrary` / `.adminLibraryOptions` / `.adminPlugin` /
+`.adminCatalog` / `.adminPackage` / `.adminRepositories` routes, and
+`JellyfinClient.loggablePath`. Tested in
+`AquariumTests/Shared/AdminServerTests.swift` and the `*AdminServerTests` UI
+tests on iPhone, iPad and Mac, which act only on a throwaway library and key
+they make (`AquariumUITests/Shared/AdminTestItems.swift`); plugin install and
+uninstall are stubbed, with the real check in MANUAL.md.
+
+**To do:** phase 5 (server configuration: general, playback/transcoding,
+networking, branding, Live TV setup). What phases 1–4 found about the API
+(Jellyfin 12.2.0):
 
 - `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
   only their own), so they can't tell who is an administrator; the policy
@@ -1025,6 +1070,15 @@ on a throwaway user they make (`AquariumUITests/Shared/AdminTestUser.swift`).
   sent. `POST /Users/Password` without `userId` changes the caller's own
   password. The server lets an administrator delete or demote themselves;
   only the app stops it. `HasPassword` is true for everyone on 12.x.
-  Phases 4–5: `/Library/VirtualFolders…`, `/Plugins`, `/Packages`,
-  `/Repositories`, `/Auth/Keys`, `/Backup…`, `/System/Configuration[/{key}]`.
-  All are in the server's `/api-docs/openapi.json`.
+- Libraries (phase 4) are named, not numbered; a name already taken is not
+  refused but quietly suffixed ("Movies2"), and the same folder can be added
+  twice, so the app refuses both. `ItemId` goes after a rename until the next
+  scan. Library options, like policies, reset anything left out; a library
+  made with no options gets internet metadata and fetchers off.
+- `POST /Repositories` replaces the whole list and takes any text as an
+  address. `POST /Auth/Keys` answers nothing (the new key is found by
+  listing), every key's `Id` is 0, and revoking an unknown key is a 204.
+  `/Backup/Create` answers the new backup; there is no delete.
+- Phase 5: `/System/Configuration[/{key}]` (e.g. `encoding`, `network`),
+  `/Branding`, `/MetadataOptions/Default`, `/Localization/*`. All are in the
+  server's `/api-docs/openapi.json`.

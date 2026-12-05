@@ -23,6 +23,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
     case tasks, devices
     // Phase 3 (not on Apple TV).
     case users
+    // Phase 4 (not on Apple TV).
+    case libraries, plugins, apiKeys, backups
 
     var id: String { rawValue }
 
@@ -35,6 +37,10 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .tasks: "Scheduled Tasks"
         case .devices: "Devices"
         case .users: "Users"
+        case .libraries: "Libraries"
+        case .plugins: "Plugins"
+        case .apiKeys: "API Keys"
+        case .backups: "Backups"
         }
     }
 
@@ -47,6 +53,10 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .tasks: "clock.arrow.2.circlepath"
         case .devices: "ipad.and.iphone"
         case .users: "person.2.fill"
+        case .libraries: "books.vertical.fill"
+        case .plugins: "puzzlepiece.extension.fill"
+        case .apiKeys: "key.fill"
+        case .backups: "externaldrive.fill.badge.timemachine"
         }
     }
 
@@ -59,6 +69,10 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .tasks: Color(hex: 0x5856D6)
         case .devices: Color(hex: 0x0A84FF)
         case .users: Color(hex: 0xAF52DE)
+        case .libraries: Color(hex: 0xFF9500)
+        case .plugins: Color(hex: 0x30B0C7)
+        case .apiKeys: Color(hex: 0xFFCC00)
+        case .backups: Color(hex: 0x636366)
         }
     }
 
@@ -72,6 +86,10 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .tasks: "Library scans and upkeep: when they run, and running them now."
         case .devices: "Every device that has signed in, and who used it last."
         case .users: "Who can sign in, what they may do and see, and their passwords."
+        case .libraries: "Folders, scans and how each library fetches its details."
+        case .plugins: "What's installed, updates, and the catalog."
+        case .apiKeys: "Keys that let other apps use the server."
+        case .backups: "Copies of the server's database and settings."
         }
     }
 
@@ -86,6 +104,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         ]
         #if !os(tvOS)
         groups.append([.users])
+        groups.append([.libraries, .plugins, .apiKeys, .backups])
         #endif
         return groups
     }()

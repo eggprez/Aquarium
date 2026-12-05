@@ -273,6 +273,11 @@ Helpers in `AquariumUITests/Shared/`:
   `aqtest-ui-<suite>-<time>`; `sweep` clears this suite's leftovers more than
   ten minutes old, `delete(named:)` refuses any name without the prefix,
   `canSignIn` checks a password from a device id of its own.
+- `AdminTestItems`: throwaway libraries and API keys for the phase 4 tests,
+  named `aqtest-ui-<suite>-lib|librn|key-<time>`; libraries point at the QA
+  folder's empty `aqtest-folders/one` and `two` (`folders` makes them if
+  missing); `sweep` clears this suite's leftovers more than ten minutes old;
+  `removeLibrary` and `revokeKeys` refuse any name without the prefix.
 - `Remote` (tvOS): `press(_:times:)`, `select()`, `menu()`, `focused(in:)`,
   `focus(on:in:)`.
 
@@ -284,7 +289,8 @@ Environment for the runner (plans set `AQUARIUM_SUITE`; the rest default):
 by every platform; the phase 2 action tests act only on their own stand-in
 session and device, `AdminTarget`, and on harmless tasks, and never confirm
 Restart or Shut Down; the phase 3 Users tests change only `aqtest-ui-` users
-they make themselves) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
+they make themselves; the phase 4 tests change only `aqtest-ui-` libraries and
+keys they make themselves, and never install or uninstall a plugin) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
 disabled…) in `suite-accounts.txt`.
 
 ## Requests (Seerr) and the stand-in server

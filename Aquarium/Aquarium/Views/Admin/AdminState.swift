@@ -116,6 +116,58 @@ enum AdminCopy {
     static let resetPasswordQuestion = "Take the password away?"
     static let resetPasswordNote = "They can then sign in with their name alone, with no password."
 
+    // Phase 4.
+    static let libraryListFooter = "Choose a library to scan it, change its folders and options, rename it or remove it."
+    static let librariesEmpty = "The server has no libraries."
+    static let newLibraryFoldersFooter = "Folders on the server, not on this device. Choose them from the server's own drives."
+    static let newLibraryOptionsFooter = "More options, and the order metadata is fetched in, are on the library's page once it's made."
+    static let foldersFooter = "Removing a folder takes its items out of the library. The files stay on the server's disk."
+    static let libraryRenamedNote = "Renamed: the library's counts and Scan come back after the server's scan."
+    static let scanStarted = "Scan started"
+    static let refreshMetadataQuestion = "Refresh all metadata?"
+    static let refreshMetadataNote = "Every item's details are fetched again from the internet, replacing what the server has. On a big library it takes a long time."
+    static func removeFolderQuestion(_ path: String) -> String { "Remove \((path as NSString).lastPathComponent)?" }
+    static let removeFolderNote = "Its items leave the library. The folder and its files stay on the server."
+    static func deleteLibraryQuestion(_ name: String) -> String { "Remove \(name)?" }
+    static func deleteLibraryNote(_ name: String) -> String {
+        "\(name) and everything the server knows about its items (watch history, metadata, pictures) are removed from the server. The files stay on its disk. Type \(name) to confirm."
+    }
+    static let optionsFooter = "Saved to the server for everyone. The whole set of options is sent back as the server sent it, with only your changes."
+    static let realtimeNote = "Notice new and changed files as soon as they appear. Some network drives can't tell the server."
+    static let enabledNote = "Turned off, the library is hidden from everyone and not scanned."
+    static let chapterImagesNote = "Pictures for each chapter, shown when skipping through."
+    static let trickplayNote = "Small pictures shown while scrubbing. They take time and space to make."
+    static let duringScanNote = "Make them as part of each library scan, rather than only in the nightly task."
+    static let subtitleLanguagesFooter = "Subtitles in these languages are downloaded when a subtitle plugin is installed."
+    static let fetchersFooter = "On and in order: the server asks the first for each detail, then the next for what's missing."
+    static let folderPickerFooter = "These are the server's folders. Type a path, or go into a folder and choose it."
+    static let pluginsFooter = "Plugins run on the server. Choose one to turn it off, remove it or change its settings."
+    static let pluginsEmpty = "No plugins are installed."
+    static let restartNeeded = "The server needs a restart for plugin changes to take effect."
+    static let pluginBundledNote = "Comes with the server: it can't be removed."
+    static let pluginSettingsNote = "This plugin's settings are a page of the web dashboard. It opens in your browser."
+    static func uninstallQuestion(_ name: String) -> String { "Uninstall \(name)?" }
+    static let uninstallNote = "It's removed when the server next restarts. Its settings may stay on the server."
+    static let catalogWarning = "Plugins run on the server with full access to it, its files and its users. Install only from repositories you trust."
+    static let catalogEmpty = "The catalog is empty. Check the repositories."
+    static func installQuestion(_ name: String, _ version: String) -> String { "Install \(name) \(version)?" }
+    static func installNote(_ repository: String) -> String {
+        "From \(repository). It runs on the server with full access to it, and starts after a restart."
+    }
+    static let repositoriesFooter = "The catalog lists the plugins in these repositories. Add only repositories you trust."
+    static func removeRepositoryQuestion(_ name: String) -> String { "Remove \(name)?" }
+    static let removeRepositoryNote = "Its plugins leave the catalog. Plugins already installed from it stay."
+    static let apiKeysFooter = "A key lets an app use the whole server as an administrator, with no password. Revoke one an app no longer needs."
+    static let apiKeysEmpty = "There are no API keys."
+    static let newKeyFooter = "The name is only for you: it says which app has the key."
+    static func revokeQuestion(_ app: String) -> String { "Revoke \(app)'s key?" }
+    static let revokeNote = "Anything using it is refused from now on. This can't be undone."
+    static let keyCopied = "Key copied"
+    static let backupsFooter = "Backups are kept on the server, in its data folder. Restoring one is done from the web dashboard: it replaces everything on the server."
+    static let backupsEmpty = "No backups yet."
+    static let backupOptionsFooter = "The database and settings are always included. The rest can make a backup much bigger."
+    static let backupCreated = "Backup made"
+
     static let tvSessionPress = "Press to send a message, or to pause or stop what's playing."
     static let tvTasksNote = "Press a task to run it, or to stop it while it runs. Change when tasks run on an iPhone, an iPad or a Mac."
     static let tvDevicesNote = "Rename or delete devices on an iPhone, an iPad or a Mac."
@@ -131,6 +183,7 @@ enum AdminCopy {
     static func failure(_ error: any Error) -> String {
         if let admin = error as? AdminError { return admin.errorDescription ?? "Not allowed." }
         if let refusal = error as? AdminUserRefusal { return refusal.errorDescription ?? "Not allowed." }
+        if let refusal = error as? AdminServerRefusal { return refusal.errorDescription ?? "Not allowed." }
         return "Couldn't do that: \(error.localizedDescription)"
     }
 }
