@@ -81,6 +81,27 @@ final class JellyfinClient {
     /// next signed-in request it takes.
     private(set) var signInRefused = false
     private(set) var lastCheckedAt: Date?
+    /// Lists are being read through the iPhone: the watch's own requests to
+    /// the server are failing, and the phone, in reach, asks for it. Songs
+    /// that are not on the watch still have to come straight from the
+    /// server, so a stream may not start while this is set.
+    private(set) var viaPhone = false
+    /// When the server last answered a request this watch made itself —
+    /// any answer, a refusal included. The one honest sign that the watch's
+    /// own route works: the path monitor says "down" all day on a real one.
+    @ObservationIgnored private(set) var lastDirectAnswerAt: Date?
+    /// While the watch's own route is failing and the phone is answering,
+    /// lists go to the phone first until this time, and then the watch's
+    /// own route is tried once more.
+    @ObservationIgnored private var directDownUntil: Date?
+
+    /// Asks the phone to fetch a path from the server: set by `WatchLink`,
+    /// which knows whether the phone is in reach. Nil answers mean it
+    /// couldn't.
+    @ObservationIgnored var phoneRelay: (@MainActor (_ path: String, _ account: WatchAccount) async -> Data?)?
+    /// Called when the server refuses the token, so the phone can be asked
+    /// for the sign-in again.
+    @ObservationIgnored var onSignInRefused: (@MainActor () -> Void)?
 
     var isSignedIn: Bool { account != nil }
 
@@ -91,6 +112,9 @@ final class JellyfinClient {
     private let defaults = UserDefaults.standard
     private var tokenCache: String?
     private var session: URLSession = JellyfinClient.makeSession()
+    @ObservationIgnored private var sessionProtocols: [AnyClass]?
+    /// How many times the connections have been thrown away and made again.
+    @ObservationIgnored private(set) var connectionResets = 0
 
     private static func makeSession(protocols: [AnyClass]? = nil) -> URLSession {
         let config = URLSessionConfiguration.default
@@ -109,8 +133,26 @@ final class JellyfinClient {
     /// requests only: a POST or DELETE goes to the network. `testTransport`
     /// covers every method.
     func useTestProtocols(_ protocols: [AnyClass]?) {
+        sessionProtocols = protocols
         session = Self.makeSession(protocols: protocols)
     }
+
+    /// Unit tests only: the pause between tries, in place of the real one.
+    @ObservationIgnored var testRetryPause: TimeInterval?
+
+    /// Unit tests only: back to a client that has heard nothing yet.
+    func testResetReach() {
+        isOffline = false
+        viaPhone = false
+        directDownUntil = nil
+        lastDirectAnswerAt = nil
+        signInRefused = false
+        testRetryPause = nil
+        connectionResets = 0
+    }
+
+    /// Unit tests only: the minute of asking the phone first is over.
+    func testExpireDirectDown() { directDownUntil = .distantPast }
 
     /// Unit tests only: when set, every `request` is answered by this in
     /// place of the session (its errors are taken as the network's).
@@ -122,6 +164,89 @@ final class JellyfinClient {
         if let testTransport { return try await testTransport(req) }
         #endif
         return try await session.data(for: req)
+    }
+
+    // MARK: - Holding on to the server
+
+    /// Failures that pass: worth another try before anything is concluded.
+    nonisolated static func isTransient(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .timedOut, .networkConnectionLost, .secureConnectionFailed, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .resourceUnavailable,
+             .internationalRoamingOff, .callIsActive, .dataNotAllowed, .badServerResponse,
+             .cannotLoadFromNetwork:
+            true
+        default:
+            false
+        }
+    }
+
+    /// Failures that a connection kept from before can cause by itself: a
+    /// watch moves between its own Wi‑Fi, the phone's Bluetooth and
+    /// cellular, and a connection opened over one is dead on the next. The
+    /// real watch's log had hours of TLS failures beside a working phone.
+    /// New connections are the cure, so the session is made again.
+    nonisolated static func wantsNewConnections(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .timedOut, .networkConnectionLost, .secureConnectionFailed, .cannotConnectToHost, .badServerResponse:
+            true
+        default:
+            false
+        }
+    }
+
+    /// How long to wait before trying again, or nil to stop. `tries` is how
+    /// many have been made. A second timeout in a row is taken at its word:
+    /// each is twenty seconds of somebody looking at a spinner.
+    nonisolated static func retryDelay(tries: Int, allowed: Int, code: URLError.Code?, elapsed: TimeInterval) -> TimeInterval? {
+        guard tries <= allowed, elapsed < 25 else { return nil }
+        guard let code, isTransient(code) else { return nil }
+        if code == .timedOut, tries >= 2 { return nil }
+        return 0.4 * Double(tries)
+    }
+
+    /// Throw the pooled connections away. Requests in flight finish on the
+    /// old session; the next one opens a fresh connection.
+    func resetConnections() {
+        let old = session
+        session = Self.makeSession(protocols: sessionProtocols)
+        old.finishTasksAndInvalidate()
+        connectionResets += 1
+    }
+
+    /// Whether this watch has had an answer from the server by itself in
+    /// the last `seconds`.
+    func answeredDirectly(within seconds: TimeInterval) -> Bool {
+        lastDirectAnswerAt.map { Date().timeIntervalSince($0) < seconds } ?? false
+    }
+
+    /// One request on the watch's own route, tried again when the failure
+    /// is the passing kind.
+    private func loadWithRetries(_ req: URLRequest, retries: Int, label: String) async throws -> (Data, URLResponse) {
+        let began = Date()
+        var tries = 0
+        while true {
+            tries += 1
+            do {
+                let answer = try await load(req)
+                lastDirectAnswerAt = Date()
+                if tries > 1 { WatchLog.note("client", "\(label) answered on try \(tries)") }
+                return answer
+            } catch {
+                if (error as? URLError)?.code == .cancelled || error is CancellationError { throw CancellationError() }
+                let code = (error as? URLError)?.code
+                if let code, Self.wantsNewConnections(code) { resetConnections() }
+                guard let delay = Self.retryDelay(tries: tries, allowed: retries, code: code, elapsed: Date().timeIntervalSince(began)) else {
+                    WatchLog.error("client", "\(label) failed after \(tries) tr\(tries == 1 ? "y" : "ies"): \(error.localizedDescription) (\(code.map { String($0.rawValue) } ?? "?"))")
+                    throw error
+                }
+                var pause = delay
+                #if DEBUG
+                if let testRetryPause { pause = testRetryPause }
+                #endif
+                try await Task.sleep(for: .seconds(pause))
+            }
+        }
     }
 
     private init() {
@@ -153,6 +278,9 @@ final class JellyfinClient {
             account = next
             defaults.set(try? JSONEncoder().encode(next), forKey: "watch_account")
             isOffline = false
+            viaPhone = false
+            directDownUntil = nil
+            lastDirectAnswerAt = nil
         }
     }
 
@@ -227,10 +355,20 @@ final class JellyfinClient {
         return components.url ?? url
     }
 
+    /// Ask the server.
+    ///
+    /// The watch's own route first, tried again when it fails in a passing
+    /// way (`retries`; by default twice for a GET and not at all for
+    /// anything else, since a POST that landed and lost its answer would
+    /// land twice). When that fails and the phone is in reach, a GET is
+    /// asked through the phone. Only when both fail is the server "out of
+    /// reach". `directOnly` leaves the phone out: for a probe of the watch's
+    /// own route.
     @discardableResult
     func request(
         _ path: String, method: String = "GET", body: (any Encodable)? = nil,
-        countsForOffline: Bool = true, timeout: TimeInterval? = nil
+        countsForOffline: Bool = true, timeout: TimeInterval? = nil,
+        retries: Int? = nil, directOnly: Bool = false
     ) async throws -> Data {
         guard let account else { throw APIError.notConfigured }
         guard let url = URL(string: account.server + path) else { throw APIError.message("Bad server address") }
@@ -243,32 +381,72 @@ final class JellyfinClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONEncoder().encode(AnyEncodable(body))
         }
+        let label = "\(method) \(path.components(separatedBy: "?")[0])"
+        let canRelay = method == "GET" && !directOnly && phoneRelay != nil
+        // The watch's own route failed a moment ago and the phone answered:
+        // the phone first, until it is time to look at the watch's own again.
+        if canRelay, let until = directDownUntil, Date() < until, let data = await phoneRelay?(path, account) {
+            guard self.account == account else { throw CancellationError() }
+            if countsForOffline { isOffline = false }
+            return data
+        }
+        var allowed = retries ?? (method == "GET" ? 2 : 0)
+        if viaPhone, canRelay {
+            // Looking again at a route that was failing: one short try, with
+            // the phone still there to ask.
+            allowed = 0
+            req.timeoutInterval = min(req.timeoutInterval, 8)
+        }
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await load(req)
+            (data, response) = try await loadWithRetries(req, retries: allowed, label: label)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
-            if (error as? URLError)?.code == .cancelled || error is CancellationError { throw CancellationError() }
-            WatchLog.error("client", "\(method) \(path.components(separatedBy: "?")[0]) failed: \(error.localizedDescription)\(countsForOffline ? " — now offline" : "")")
-            if countsForOffline { isOffline = true }
+            if canRelay, let relayed = await phoneRelay?(path, account) {
+                guard self.account == account else { throw CancellationError() }
+                if !viaPhone { WatchLog.note("client", "\(label): reading through the iPhone") }
+                viaPhone = true
+                directDownUntil = Date().addingTimeInterval(60)
+                if countsForOffline { isOffline = false }
+                return relayed
+            }
+            if countsForOffline {
+                if !isOffline { WatchLog.error("client", "\(label): now offline") }
+                isOffline = true
+                viaPhone = false
+                directDownUntil = nil
+            }
             throw APIError.offline("Can't reach the server")
         }
+        if viaPhone { WatchLog.note("client", "\(label): the watch's own route answers again") }
+        viaPhone = false
+        directDownUntil = nil
         if countsForOffline { isOffline = false }
         guard let http = response as? HTTPURLResponse else { throw APIError.message("Malformed response") }
         if http.statusCode == 401 {
-            WatchLog.error("client", "\(method) \(path.components(separatedBy: "?")[0]): 401, sign-in refused")
-            tokenCache = nil
-            signInRefused = true
+            WatchLog.error("client", "\(label): 401, sign-in refused")
+            noteSignInRefused()
             throw APIError.auth("The watch's sign-in has expired. Open Aquarium on your iPhone to send it again.")
         }
         // The public probe answers without looking at the token, so only
         // another path's answer shows the sign-in is taken again.
         if !path.hasPrefix("/System/Info/Public") { signInRefused = false }
         guard (200..<300).contains(http.statusCode) else {
-            WatchLog.error("client", "\(method) \(path.components(separatedBy: "?")[0]): HTTP \(http.statusCode)")
+            WatchLog.error("client", "\(label): HTTP \(http.statusCode)")
             throw APIError.server(status: http.statusCode, path: path.components(separatedBy: "?")[0])
         }
         return data
+    }
+
+    /// The server refused the token — on a request, or on a download, which
+    /// goes by another session. The phone is asked for the sign-in again.
+    func noteSignInRefused() {
+        tokenCache = nil
+        let first = !signInRefused
+        signInRefused = true
+        if first { onSignInRefused?() }
     }
 
     func get<T: Decodable & Sendable>(_ type: T.Type, _ path: String, countsForOffline: Bool = true) async throws -> T {
@@ -286,13 +464,14 @@ final class JellyfinClient {
         try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// Is the server there. A short probe against the public endpoint.
+    /// Is the server there, by the watch's own route or through the phone.
+    /// A short probe against the public endpoint.
     @discardableResult
     func checkOnline() async -> Bool {
         guard account != nil else { return false }
         lastCheckedAt = Date()
         do {
-            _ = try await request("/System/Info/Public", timeout: 6)
+            _ = try await request("/System/Info/Public", timeout: 6, retries: 1)
             return true
         } catch is CancellationError {
             return !isOffline
@@ -300,6 +479,31 @@ final class JellyfinClient {
             isOffline = true
             return false
         }
+    }
+
+    /// Is the server there by the watch's own route — what a stream, a
+    /// download and a listening report need. Says nothing to the screens:
+    /// a list may still be readable through the phone.
+    func checkDirect() async -> Bool {
+        guard account != nil else { return false }
+        do {
+            _ = try await request("/System/Info/Public", countsForOffline: false, timeout: 6, retries: 1, directOnly: true)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// A picture, or any other file small enough to hold: the watch's own
+    /// route, with one more try on fresh connections.
+    func fetchData(_ url: URL, accept: String) async -> Data? {
+        var req = URLRequest(url: url)
+        req.setValue(accept, forHTTPHeaderField: "Accept")
+        for (k, v) in authHeaders() { req.setValue(v, forHTTPHeaderField: k) }
+        guard let (data, response) = try? await loadWithRetries(req, retries: 1, label: "GET \(url.path)"),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true
+        else { return nil }
+        return data
     }
 
     // MARK: - Lists
@@ -592,7 +796,8 @@ final class JellyfinClient {
             ]
         )
         let body = PlaybackInfoBody(UserId: account.userId, MaxStreamingBitrate: cap, DeviceProfile: profile)
-        let data = try await request("/Items/\(Self.pathId(item.Id))/PlaybackInfo", method: "POST", body: body)
+        // Asking twice is harmless: the answer is an address, and nothing starts until it is opened.
+        let data = try await request("/Items/\(Self.pathId(item.Id))/PlaybackInfo", method: "POST", body: body, retries: 2)
         let info = try await Self.decode(PlaybackInfoResponse.self, from: data)
         guard let ms = info.MediaSources?.first else { throw APIError.message("The server offered nothing to play") }
         let playSessionId = info.PlaySessionId ?? UUID().uuidString
@@ -686,7 +891,8 @@ final class JellyfinClient {
     func reportStopped(itemId: String, positionTicks: Int64, mediaSourceId: String? = nil, playSessionId: String? = nil) async throws {
         try await request(
             "/Sessions/Playing/Stopped", method: "POST",
-            body: StoppedReport(ItemId: itemId, PositionTicks: positionTicks, MediaSourceId: mediaSourceId, PlaySessionId: playSessionId)
+            body: StoppedReport(ItemId: itemId, PositionTicks: positionTicks, MediaSourceId: mediaSourceId, PlaySessionId: playSessionId),
+            retries: 1
         )
     }
 

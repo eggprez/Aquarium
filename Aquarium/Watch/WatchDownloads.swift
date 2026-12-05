@@ -307,8 +307,14 @@ final class WatchDownloads: NSObject {
         config.allowsCellularAccess = true
         config.timeoutIntervalForResource = 6 * 60 * 60
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
-        records = Self.loadRecords()
+        // One file, not a folder each: with fifteen hundred songs the scan
+        // was fifteen hundred opens on the main thread at every launch, and
+        // watchOS ended launches that took that long — a watch app that
+        // dies on the way up can't take a file handed to it either.
+        let launch = Self.loadIndex()
+        records = launch?.records ?? Self.loadRecords()
         reindex()
+        checkAgainstFolders(indexedAt: launch?.writtenAt)
         playlists = Self.loadPlaylists()
         if let data = UserDefaults.standard.data(forKey: "watch_tasks"),
            let saved = try? JSONDecoder().decode([Int: String].self, from: data) {
@@ -394,6 +400,139 @@ final class WatchDownloads: NSObject {
         return out.sorted { $0.createdAt > $1.createdAt }
     }
 
+    // MARK: The index
+
+    /// Every record in one file, for launch. The folders stay the truth:
+    /// the index is written a moment after each change and can be behind
+    /// them, so launch reads it and then checks it against the folders off
+    /// the main thread — see `checkAgainstFolders`.
+    private nonisolated static var indexFile: URL { root.appendingPathComponent("records.json") }
+    /// Moved on by each index write asked for, and by a reset: an older
+    /// write still on its way doesn't land over a newer one.
+    private nonisolated static let indexGeneration = OSAllocatedUnfairLock(initialState: 0)
+
+    nonisolated static func loadIndex() -> (records: [WatchRecord], writtenAt: Date)? {
+        let file = indexFile
+        guard let data = try? Data(contentsOf: file),
+              let saved = try? JSONDecoder().decode([WatchRecord].self, from: data),
+              let at = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return nil }
+        return (saved, at)
+    }
+
+    @ObservationIgnored private var indexTask: Task<Void, Never>?
+
+    /// Write the index: a few seconds after the last change, or now.
+    private func writeIndex(now: Bool = false) {
+        indexTask?.cancel()
+        indexTask = Task { [weak self] in
+            if !now { try? await Task.sleep(for: .seconds(3)) }
+            guard !Task.isCancelled, let self else { return }
+            let snapshot = self.records
+            let generation = Self.indexGeneration.withLock { g in g += 1; return g }
+            let file = Self.indexFile
+            await Task.detached(priority: .utility) {
+                guard let data = try? JSONEncoder().encode(snapshot) else { return }
+                Self.indexGeneration.withLock { g in
+                    guard g == generation else { return }
+                    try? data.write(to: file, options: .atomic)
+                }
+            }.value
+        }
+    }
+
+    /// What the folders say that the index didn't: records written after
+    /// it, records it never had, folders that have gone, and finished
+    /// records whose file is no longer there.
+    struct FolderCheck: Sendable {
+        var newer: [WatchRecord] = []
+        var gone: [String] = []
+        var fileMissing: [String] = []
+        var partials: [WatchPartial] = []
+    }
+
+    nonisolated static func checkFolders(against known: [WatchRecord], indexedAt: Date?) -> FolderCheck {
+        let fm = FileManager.default
+        var check = FolderCheck()
+        let dirs = ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        let present = Set(dirs.map(\.lastPathComponent))
+        var knownFolders = Set<String>()
+        for r in known {
+            let dir = folder(r.itemId)
+            knownFolders.insert(dir.lastPathComponent)
+            guard present.contains(dir.lastPathComponent) else { check.gone.append(r.itemId); continue }
+            if r.status == .complete, !fm.fileExists(atPath: dir.appendingPathComponent(r.fileName).path) {
+                check.fileMissing.append(r.itemId)
+            }
+            if r.status == .downloading, r.relayAskedAt != nil, let held = WatchLink.heldSend(in: dir, itemId: r.itemId) {
+                check.partials.append(held)
+            }
+        }
+        // With no index the records came from the folders just now.
+        guard let indexedAt else { return check }
+        for dir in dirs {
+            let meta = dir.appendingPathComponent("meta.json")
+            let written = (try? meta.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            // A few seconds' slack: the index and a record written in the
+            // same breath can carry either order of dates.
+            guard !knownFolders.contains(dir.lastPathComponent) || (written.map { $0 > indexedAt.addingTimeInterval(-5) } ?? false) else { continue }
+            guard let data = try? Data(contentsOf: meta),
+                  let record = try? JSONDecoder().decode(WatchRecord.self, from: data) else { continue }
+            check.newer.append(record)
+        }
+        return check
+    }
+
+    /// After launch, off the main thread: the records are checked against
+    /// the folders and brought into line. Only a record nothing has touched
+    /// since launch is changed — what this run has written is newer than
+    /// anything the folders said when the check began.
+    private func checkAgainstFolders(indexedAt: Date?) {
+        let known = records
+        Task { [weak self] in
+            let check = await Task.detached(priority: .utility) { Self.checkFolders(against: known, indexedAt: indexedAt) }.value
+            self?.apply(check)
+        }
+    }
+
+    func apply(_ check: FolderCheck) {
+        let touched = Self.metaGeneration.withLock { Set($0.keys) }
+        var changedAny = false
+        for record in check.newer where !touched.contains(record.itemId) {
+            if let i = byId[record.itemId] {
+                guard records[i] != record else { continue }
+                records[i] = record
+            } else {
+                records.append(record)
+                byId[record.itemId] = records.count - 1
+            }
+            changedAny = true
+        }
+        let gone = Set(check.gone).subtracting(touched)
+        if !gone.isEmpty {
+            records.removeAll { gone.contains($0.itemId) }
+            changedAny = true
+        }
+        if changedAny {
+            records.sort { $0.createdAt > $1.createdAt }
+            reindex()
+        }
+        for itemId in check.fileMissing where !touched.contains(itemId) {
+            guard let i = byId[itemId], records[i].status == .complete else { continue }
+            var r = records[i]
+            r.status = .error
+            r.errorMessage = "The file is no longer on the watch"
+            r.bytes = 0
+            save(r)
+            changedAny = true
+        }
+        for held in check.partials where partials[held.itemId] == nil { partials[held.itemId] = held }
+        guard changedAny else { return }
+        WatchLog.note("downloads", "the folders differed from the index: \(check.newer.count) newer, \(gone.count) gone, \(check.fileMissing.count) without their file")
+        changed()
+        pump()
+    }
+
     private nonisolated static var wantsFile: URL { root.appendingPathComponent("wants.json") }
 
     private nonisolated static func loadWants() -> [String: WatchDownloadContents] {
@@ -448,7 +587,20 @@ final class WatchDownloads: NSObject {
 
     private func changed() {
         revision &+= 1
+        writeIndex()
         onChange?()
+    }
+
+    /// What this watch holds of the sends in pieces under way, by item:
+    /// told to the phone, which then sends only the rest when a send is
+    /// started again. Filled as pieces arrive, and from the folders at launch.
+    private var partials: [String: WatchPartial] = [:]
+    @ObservationIgnored private var partialsToldAt = Date.distantPast
+
+    /// For the context: the partial sends of items still awaited.
+    var partialsHeld: [WatchPartial] {
+        partials.values.filter { record(for: $0.itemId)?.relayAskedAt != nil }
+            .sorted { $0.itemId < $1.itemId }.prefix(40).map { $0 }
     }
 
     // MARK: - Reading
@@ -589,6 +741,8 @@ final class WatchDownloads: NSObject {
         r.errorMessage = nil
         r.attempts = 0
         r.relayAskedAt = nil
+        ownRetryAt[itemId] = nil
+        ownNetworkFailures[itemId] = nil
         save(r)
         pump()
     }
@@ -912,6 +1066,7 @@ final class WatchDownloads: NSObject {
         }
         pendingItems[itemId] = nil
         liveBytes[itemId] = nil
+        partials[itemId] = nil
         lastReported.withLock { $0[itemId] = nil }
         WatchImages.forget(itemId)
         guard !quiet else { return }
@@ -1027,6 +1182,67 @@ final class WatchDownloads: NSObject {
     /// Items asked of the phone again since launch: how many times, and when last.
     @ObservationIgnored private var relayReasks: [String: (count: Int, at: Date)] = [:]
 
+    /// Whether this watch can fetch by itself. The path monitor's word when
+    /// it says yes — and when it says no, the server's: an answer to one of
+    /// the watch's own requests in the last ten minutes. On a real watch
+    /// the monitor says "down" all day, with requests going through.
+    var ownRouteOpen: Bool {
+        #if DEBUG
+        // A test that pins the network down means it, unless it says the
+        // server's word counts.
+        if testPinsNetwork, !testProbesOwnRoute { return pathKnown && hasNetwork }
+        #endif
+        return (pathKnown && hasNetwork) || JellyfinClient.shared.answeredDirectly(within: Self.ownRouteTrust)
+    }
+    private static let ownRouteTrust: TimeInterval = 10 * 60
+    @ObservationIgnored private var ownRouteProbedAt = Date.distantPast
+    #if DEBUG
+    /// Unit tests only: let a pinned-down network be probed.
+    @ObservationIgnored var testProbesOwnRoute = false
+    #endif
+
+    /// Ask the server whether the watch's own route works, at most every
+    /// five minutes, and run the pump again if it does.
+    private func probeOwnRoute() {
+        #if DEBUG
+        guard !testPinsNetwork || testProbesOwnRoute else { return }
+        #endif
+        guard Date().timeIntervalSince(ownRouteProbedAt) > 5 * 60 else { return }
+        ownRouteProbedAt = Date()
+        Task {
+            guard await JellyfinClient.shared.checkDirect() else { return }
+            WatchLog.note("downloads", "the monitor says no network, but the server answers: fetching here")
+            pump()
+        }
+    }
+
+    /// When a download of the watch's own that failed may be tried again.
+    @ObservationIgnored private var ownRetryAt: [String: Date] = [:]
+    /// Failures of the network kind in a row, per item: they wait longer
+    /// each time and are never the end of it — a watch out of range is a
+    /// queue waiting, not a failed download.
+    @ObservationIgnored private var ownNetworkFailures: [String: Int] = [:]
+    @ObservationIgnored private var ownRetryWake: Task<Void, Never>?
+    /// How many times the server may refuse or cut a download short before
+    /// it is marked failed.
+    static let ownAttempts = 5
+
+    /// The wait before try `n + 1` of a download of the watch's own: half a
+    /// minute, doubling, to half an hour.
+    nonisolated static func ownBackoff(failures n: Int) -> TimeInterval {
+        min(30 * 60, 30 * pow(2, Double(max(0, n - 1))))
+    }
+
+    private func scheduleOwnRetryWake() {
+        guard let due = ownRetryAt.values.min() else { return }
+        ownRetryWake?.cancel()
+        ownRetryWake = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(1, due.timeIntervalSinceNow + 0.5)))
+            guard !Task.isCancelled else { return }
+            self?.pump()
+        }
+    }
+
     /// Start the next transfer, if there is one and something can carry it.
     ///
     /// With a phone app to ask, everything is asked of the phone: it
@@ -1046,7 +1262,18 @@ final class WatchDownloads: NSObject {
     func pump() {
         guard JellyfinClient.shared.isSignedIn else { return }
         let link = WatchLink.shared
-        let canFetchItself = pathKnown && hasNetwork
+        let canFetchItself = ownRouteOpen
+        if !canFetchItself, Date().timeIntervalSince(launchedAt) > Self.phoneSettles,
+           records.contains(where: { r in
+               r.status == .downloading && active != r.itemId && !link.isPhoneReachable
+                   && r.relayAskedAt.map { Date().timeIntervalSince($0) > Self.relayPatience } ?? false
+           }) {
+            // The phone has been away past its patience and the monitor
+            // says there is no network. The monitor says that all day on a
+            // real watch, so the server is asked; if it answers, the pump
+            // runs again and takes these back.
+            probeOwnRoute()
+        }
         if canFetchItself {
             // The takeback below waits for the phone's word to settle; look
             // again then, if nothing else has called by that time.
@@ -1111,13 +1338,23 @@ final class WatchDownloads: NSObject {
         }
         // What is left for this watch: with no phone app to ask, or given
         // up on by the phone.
-        guard canFetchItself, active == nil else { return }
+        let mine = candidates.filter { r in
+            (!link.hasCompanion || phoneGaveUpOn(r.itemId)) && (!r.automatic || isOnWiFi || link.hasCompanion)
+        }
+        guard canFetchItself else {
+            // Work only this watch can do, and a monitor that says no.
+            if !mine.isEmpty { probeOwnRoute() }
+            return
+        }
+        guard active == nil else { return }
         #if DEBUG
         guard !testHoldsOwnTransfers else { return }
         #endif
-        guard let next = candidates.first(where: { r in
-            (!link.hasCompanion || phoneGaveUpOn(r.itemId)) && (!r.automatic || isOnWiFi || link.hasCompanion)
-        }) else { return }
+        // One that failed a moment ago waits its turn out; the others go.
+        guard let next = mine.first(where: { ownRetryAt[$0.itemId].map { $0 <= now } ?? true }) else {
+            scheduleOwnRetryWake()
+            return
+        }
         settling += 1
         Task {
             await start(next)
@@ -1179,6 +1416,9 @@ final class WatchDownloads: NSObject {
     /// the last.
     func handOffToPhone() {
         pump()
+        // Put away, the app may not run again before it is ended: the index
+        // is written now rather than in a few seconds.
+        writeIndex(now: true)
     }
 
     /// Space kept free for watchOS and everything else on the watch.
@@ -1233,9 +1473,31 @@ final class WatchDownloads: NSObject {
 
     /// The phone is still fetching or sending an item: its patience starts
     /// again. Written down at most once a minute.
-    func phoneStillAtIt(_ itemId: String) {
+    ///
+    /// With `partial`, a piece has just arrived and this is what is now
+    /// held of its send. A piece for something no longer awaited — landed
+    /// already, or deleted — is the phone still sending what it needn't:
+    /// what arrived goes, and the phone is told the item is done with.
+    func phoneStillAtIt(_ itemId: String, partial: WatchPartial? = nil) {
+        if partial != nil {
+            let r = record(for: itemId)
+            if r == nil || r?.status == .complete {
+                WatchLink.removeIncoming(in: Self.folder(itemId))
+                partials[itemId] = nil
+                if r != nil { WatchLink.shared.send(.landed(itemId: itemId)) }
+                return
+            }
+        }
         phoneWorking.insert(itemId)
         relayReasks[itemId] = nil
+        if let partial {
+            partials[itemId] = partial
+            // Told to the phone now and then, not with every piece.
+            if Date().timeIntervalSince(partialsToldAt) > 30 {
+                partialsToldAt = Date()
+                WatchLink.shared.publishInventory()
+            }
+        }
         guard var r = record(for: itemId), r.status == .downloading, let asked = r.relayAskedAt,
               Date().timeIntervalSince(asked) > 60 else { return }
         r.relayAskedAt = Date()
@@ -1252,7 +1514,7 @@ final class WatchDownloads: NSObject {
         liveBytes[itemId] = nil
         lastReported.withLock { $0[itemId] = nil }
         phoneGaveUp[itemId] = Date()
-        if pathKnown, hasNetwork, isOnWiFi || !r.automatic {
+        if ownRouteOpen, isOnWiFi || !r.automatic {
             r.status = .queued
             save(r)
             pump()
@@ -1267,14 +1529,18 @@ final class WatchDownloads: NSObject {
     /// link under a name of its own. It takes the audio file's place only
     /// here, once it is wanted.
     func receivedFromPhone(itemId: String, at url: URL, bytes: Int64) async {
+        partials[itemId] = nil
         guard let r = record(for: itemId) else {
             try? FileManager.default.removeItem(at: url)
             return
         }
         if r.status == .complete {
             // Arrived twice — a phone that resent, or a watch that fetched
-            // for itself in the meantime. The file already here stays.
+            // for itself in the meantime. The file already here stays, and
+            // the phone is told again that it has landed: the first word
+            // may be what never arrived.
             try? FileManager.default.removeItem(at: url)
+            WatchLink.shared.send(.landed(itemId: itemId))
             return
         }
         let folder = Self.folder(itemId)
@@ -1293,7 +1559,7 @@ final class WatchDownloads: NSObject {
             return
         }
         relayReasks[itemId] = nil
-        await landed(itemId: itemId, at: destination, bytes: bytes)
+        await landed(itemId: itemId, at: destination, bytes: bytes, fromPhone: true)
     }
 
     private func start(_ record: WatchRecord) async {
@@ -1323,14 +1589,27 @@ final class WatchDownloads: NSObject {
         rec.relayAskedAt = nil
         rec.errorMessage = nil
         save(rec)
-        let task = session.downloadTask(with: request)
+        // Cut off part-way last time, and the system kept what it had: carry
+        // on from there. The data is used once — if it is no good the task
+        // fails at once, and the next try starts from the top.
+        var task = session.downloadTask(with: request)
+        var ext = fileExtension
+        if let kept = Self.resumeDataFile(rec.itemId), let data = try? Data(contentsOf: kept) {
+            let keptExt = kept.pathExtension
+            Self.removeResumeData(rec.itemId)
+            if !keptExt.isEmpty, !data.isEmpty {
+                task = session.downloadTask(withResumeData: data)
+                ext = keptExt
+                WatchLog.note("downloads", "\(rec.itemId): carrying on from where it was cut off")
+            }
+        }
         // Kept on the task, so it survives a relaunch with it.
-        task.taskDescription = fileExtension
+        task.taskDescription = ext
         tasks[task.taskIdentifier] = rec.itemId
         persistTasks()
         liveBytes[rec.itemId] = (0, rec.estimatedBytes)
         task.resume()
-        WatchLog.note("downloads", "downloading \(rec.itemId) attempt \(rec.attempts) as .\(fileExtension)\(fileExtension == "m4a" ? "" : " (the server's file)")")
+        WatchLog.note("downloads", "downloading \(rec.itemId) attempt \(rec.attempts) as .\(ext)\(ext == "m4a" ? "" : " (the server's file)")")
     }
 
     private func cancelActiveTask() {
@@ -1396,7 +1675,12 @@ final class WatchDownloads: NSObject {
     // MARK: - Landing
 
     /// A file has arrived. Opened and measured before it is believed.
-    func landed(itemId: String, at url: URL, bytes: Int64) async {
+    ///
+    /// From the phone, the phone is told how it went: landed, and it lets
+    /// go of its copy; short, and it throws its copy away, since a file
+    /// whose every piece passed its checksum and still measures short was
+    /// short when the phone had it.
+    func landed(itemId: String, at url: URL, bytes: Int64, fromPhone: Bool = false) async {
         settling += 1
         defer { settling -= 1 }
         guard var rec = record(for: itemId) else {
@@ -1411,8 +1695,12 @@ final class WatchDownloads: NSObject {
         if !whole {
             try? FileManager.default.removeItem(at: url)
             WatchLog.error("downloads", "\(itemId) arrived short: \(seconds)s of \(expected)s")
+            if fromPhone {
+                WatchLink.shared.send(.arrivedBad(itemId: itemId, send: nil, piece: nil, reason: "It measured \(Int(seconds))s of \(Int(expected))s on the watch"))
+            }
             rec.relayAskedAt = nil
             rec.attempts += 1
+            Self.removeResumeData(itemId)
             if rec.attempts < 3 {
                 rec.status = .queued
                 rec.errorMessage = nil
@@ -1426,6 +1714,9 @@ final class WatchDownloads: NSObject {
         }
         WatchLog.note("downloads", "\(itemId) landed: \(Int(seconds))s, \(bytes / 1024)KB")
         phoneGaveUp[itemId] = nil
+        ownRetryAt[itemId] = nil
+        ownNetworkFailures[itemId] = nil
+        Self.removeResumeData(itemId)
         rec.fileName = url.lastPathComponent
         rec.status = .complete
         rec.bytes = bytes
@@ -1437,28 +1728,72 @@ final class WatchDownloads: NSObject {
         values.isExcludedFromBackup = true
         try? excluded.setResourceValues(values)
         save(rec)
+        if fromPhone { WatchLink.shared.send(.landed(itemId: itemId)) }
         pendingItems[itemId] = nil
         finishActive(itemId)
         await cacheArt(for: rec)
     }
 
-    func failed(itemId: String, message: String) {
+    /// Why a download of the watch's own ended without a file.
+    enum OwnFailure: Sendable {
+        /// The connection: dropped, timed out, no route. Waited out.
+        case network
+        /// The server answered, and not with the file. Counted.
+        case server
+        /// Asking again would get the same answer.
+        case permanent
+    }
+
+    func failed(itemId: String, message: String, kind: OwnFailure = .server) {
         guard var rec = record(for: itemId) else { finishActive(itemId); return }
-        WatchLog.error("downloads", "\(itemId) failed (attempt \(rec.attempts + 1)): \(message)")
-        rec.attempts += 1
-        if WatchLink.shared.hasCompanion {
+        let hasCompanion = WatchLink.shared.hasCompanion
+        if kind != .network { rec.attempts += 1 }
+        WatchLog.error("downloads", "\(itemId) failed (\(kind), attempt \(rec.attempts)): \(message)")
+        if hasCompanion {
             // This watch couldn't fetch it; the phone gets the next try.
             phoneGaveUp[itemId] = nil
             WatchLog.note("downloads", "\(itemId): asking the phone next")
         }
-        if rec.attempts < 3, hasNetwork || WatchLink.shared.hasCompanion {
-            rec.status = .queued
-        } else {
+        if kind == .permanent || (kind == .server && rec.attempts >= Self.ownAttempts) {
             rec.status = .error
             rec.errorMessage = message
+            ownRetryAt[itemId] = nil
+            ownNetworkFailures[itemId] = nil
+            Self.removeResumeData(itemId)
+        } else {
+            rec.status = .queued
+            if !hasCompanion {
+                // Nobody else to ask: this watch again, after a wait that
+                // grows. A failure of the network is never counted out.
+                let n = kind == .network ? (ownNetworkFailures[itemId] ?? 0) + 1 : rec.attempts
+                if kind == .network { ownNetworkFailures[itemId] = n }
+                ownRetryAt[itemId] = Date().addingTimeInterval(Self.ownBackoff(failures: n))
+                WatchLog.note("downloads", "\(itemId): trying again in \(Int(Self.ownBackoff(failures: n)))s")
+            }
         }
         save(rec)
         finishActive(itemId)
+        scheduleOwnRetryWake()
+    }
+
+    // MARK: Picking a download up where it stopped
+
+    /// What the system hands back when a download is cut off part-way: the
+    /// way to carry on from there. Kept beside the item, named for the
+    /// file's extension.
+    nonisolated static func resumeDataFile(_ itemId: String) -> URL? {
+        ((try? FileManager.default.contentsOfDirectory(at: folder(itemId), includingPropertiesForKeys: nil)) ?? [])
+            .first { $0.lastPathComponent.hasPrefix("resume.") }
+    }
+
+    nonisolated static func keepResumeData(_ data: Data, itemId: String, fileExtension: String) {
+        removeResumeData(itemId)
+        try? FileManager.default.createDirectory(at: folder(itemId), withIntermediateDirectories: true)
+        try? data.write(to: folder(itemId).appendingPathComponent("resume.\(fileExtension)"), options: .atomic)
+    }
+
+    nonisolated static func removeResumeData(_ itemId: String) {
+        if let file = resumeDataFile(itemId) { try? FileManager.default.removeItem(at: file) }
     }
 
     private func finishActive(_ itemId: String) {
@@ -1834,16 +2169,26 @@ extension WatchDownloads {
         mirrorTask?.cancel()
         mirrorTask = nil
         mirrorGeneration += 1
+        indexTask?.cancel()
+        Self.indexGeneration.withLock { $0 += 1 }
+        Self.metaGeneration.withLock { $0 = [:] }
         try? FileManager.default.removeItem(at: Self.root)
         records = []
         reindex()
         playlists = []
         liveBytes = [:]
+        partials = [:]
+        partialsToldAt = .distantPast
         plan = WatchMirrorPlan()
         mirrorNote = nil
         phoneLists = [:]
         phoneBooks = [:]
         phoneGaveUp = [:]
+        ownRetryAt = [:]
+        ownNetworkFailures = [:]
+        ownRetryWake?.cancel()
+        ownRouteProbedAt = .distantPast
+        testProbesOwnRoute = false
         phoneWorking = []
         playlistSyncedAt = [:]
         droppedPlaylists = [:]
@@ -1919,7 +2264,12 @@ extension WatchDownloads: URLSessionDownloadDelegate {
             if moved {
                 await self.landed(itemId: itemId, at: destination, bytes: bytes)
             } else {
-                self.failed(itemId: itemId, message: status == 401 ? "The watch's sign-in was refused" : "Server error \(status)")
+                if status == 401 { JellyfinClient.shared.noteSignInRefused() }
+                self.failed(
+                    itemId: itemId,
+                    message: status == 401 ? "The watch's sign-in was refused" : (status == 404 ? "It is no longer on the server" : "Server error \(status)"),
+                    kind: status == 404 ? .permanent : .server
+                )
             }
         }
     }
@@ -1929,9 +2279,13 @@ extension WatchDownloads: URLSessionDownloadDelegate {
         guard let itemId = taskItem(task) else { return }
         let code = (error as? URLError)?.code
         WatchLog.error("downloads", "\(itemId) task ended: \(error.localizedDescription) (\(code.map { String($0.rawValue) } ?? "?"))")
+        // Cut off part-way, the system may hand back the way to carry on.
+        if code != .cancelled, let resume = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data, !resume.isEmpty {
+            Self.keepResumeData(resume, itemId: itemId, fileExtension: task.taskDescription ?? "m4a")
+        }
         Task { @MainActor in
             if code == .cancelled { self.finishActive(itemId); return }
-            self.failed(itemId: itemId, message: error.localizedDescription)
+            self.failed(itemId: itemId, message: error.localizedDescription, kind: code == nil ? .server : .network)
         }
     }
 

@@ -21,6 +21,7 @@
 //  Compiled into the iOS app and the watch app. Nothing in here imports
 //  WatchConnectivity: it is the vocabulary, not the transport.
 
+import CryptoKit
 import Foundation
 
 enum WatchSync {
@@ -180,9 +181,25 @@ struct WatchContext: Codable, Sendable {
     /// How far each of the plan's `wants` has got on the watch, by
     /// `WatchDownloadRequest.key`. Nil from a watch too old to say.
     var wants: [WatchWantState]?
+    /// Sends in pieces the watch holds part of: what it has of each, so the
+    /// phone sends only the rest when a send is started again. Nil from a
+    /// watch too old to say.
+    var partials: [WatchPartial]?
     /// Whether the watch is signed in to the same account the phone last sent.
     var signedIn: Bool
     var sentAt = Date()
+}
+
+/// What the watch holds of one send in pieces — see `WatchFileTransfer.sendKey`.
+struct WatchPartial: Codable, Hashable, Sendable {
+    var itemId: String
+    var send: String
+    /// Pieces joined in order from the first: 0..<`inPlace` are held.
+    var inPlace: Int
+    /// Later pieces that arrived ahead of their turn and wait beside them.
+    var parked: [Int] = []
+
+    func holds(_ piece: Int) -> Bool { piece < inPlace || parked.contains(piece) }
 }
 
 /// Where one of the plan's wants stands on the watch.
@@ -202,7 +219,7 @@ struct WatchWantState: Codable, Hashable, Sendable, Identifiable {
 }
 
 extension WatchContext {
-    private enum CodingKeys: String, CodingKey { case revision, inventory, awaitingPhone, playlistIds, wants, signedIn, sentAt }
+    private enum CodingKeys: String, CodingKey { case revision, inventory, awaitingPhone, playlistIds, wants, partials, signedIn, sentAt }
 
     /// Key by key, for the same reason as `PhoneContext`.
     init(from decoder: any Decoder) throws {
@@ -212,6 +229,7 @@ extension WatchContext {
         awaitingPhone = try c.decodeIfPresent([String].self, forKey: .awaitingPhone)
         playlistIds = try c.decodeIfPresent([String].self, forKey: .playlistIds)
         wants = try c.decodeIfPresent([WatchWantState].self, forKey: .wants)
+        partials = try c.decodeIfPresent([WatchPartial].self, forKey: .partials)
         signedIn = try c.decode(Bool.self, forKey: .signedIn)
         sentAt = try c.decodeIfPresent(Date.self, forKey: .sentAt) ?? Date()
     }
@@ -334,6 +352,16 @@ enum WatchMessage: Codable, Sendable {
     /// the want (by `WatchDownloadRequest.key`), or the next check would
     /// put it straight back.
     case wantRemoved(key: String)
+    /// A file the phone handed over is on the watch, opened and measured:
+    /// the phone may let go of its copy. Until this, or a context that no
+    /// longer lists the item as awaited, the phone keeps the file, so one
+    /// lost on the way is sent again and not fetched from the server again.
+    case landed(itemId: String)
+    /// A file or a piece from the phone didn't survive the trip: it failed
+    /// its checksum, couldn't be kept, or the whole file measured short.
+    /// With a `piece`, only that piece is sent again; without, and with no
+    /// `send`, the phone's own copy is suspect and it fetches afresh.
+    case arrivedBad(itemId: String, send: String?, piece: Int?, reason: String)
     /// Send me the sign-in and the plan now, in the reply. The application
     /// context is the usual way; this is for a watch that missed it.
     case requestContext
@@ -350,6 +378,39 @@ enum WatchMessage: Codable, Sendable {
     case requestPlayback
     /// Watch → phone: do this to the player.
     case remote(RemoteCommand)
+    /// Watch → phone: read this from the server for me, in the reply. For
+    /// when the watch's own requests to the server are failing and the
+    /// phone is in reach. A GET of a path on the account both are signed in
+    /// to, and nothing else: the phone refuses any other server or user.
+    /// The answer comes LZFSE-compressed in pieces small enough for a
+    /// message; `piece` 0 makes the request, and the rest are asked for by
+    /// the same `id`.
+    case relayGet(path: String, server: String, userId: String, id: String, piece: Int)
+}
+
+/// The sizes of a relayed answer — see `WatchMessage.relayGet`.
+enum WatchRelay {
+    /// The most of a packed answer one reply carries.
+    static let pieceBytes = 40 * 1024
+    /// The most pieces an answer may take; a longer one is refused.
+    static let mostPieces = 16
+
+    static func pack(_ data: Data) -> Data? { try? (data as NSData).compressed(using: .lzfse) as Data }
+    static func unpack(_ data: Data) -> Data? { try? (data as NSData).decompressed(using: .lzfse) as Data }
+
+    /// The paths the phone will read for a watch: the lists and single
+    /// items its screens ask for. Nothing that changes anything, and no
+    /// file, picture or stream.
+    static func allows(_ path: String) -> Bool {
+        guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("..") else { return false }
+        let parts = path.components(separatedBy: "?")[0].split(separator: "/", omittingEmptySubsequences: false).dropFirst().map(String.init)
+        switch parts.count {
+        case 1: return ["Items", "MusicGenres"].contains(parts[0])
+        case 2: return (parts[0] == "Items" && !parts[1].isEmpty) || parts == ["Artists", "AlbumArtists"] || parts == ["UserItems", "Resume"]
+        case 3: return parts == ["System", "Info", "Public"] || (parts[0] == "Playlists" && !parts[1].isEmpty && parts[2] == "Items")
+        default: return false
+        }
+    }
 }
 
 // MARK: - The remote
@@ -510,7 +571,26 @@ enum WatchFileTransfer {
     static let pieceKey = "piece"
     static let piecesKey = "pieces"
     static let pieceBytesKey = "pieceBytes"
-    static let pieceBytes: Int64 = 16 * 1024 * 1024
+    ///
+    /// Four megabytes: a piece lost on the way is sent again alone, so its
+    /// size is what an interruption costs. At sixteen, most songs went as
+    /// one transfer and a book lost a quarter of an hour's sending at a time.
+    static let pieceBytes: Int64 = 4 * 1024 * 1024
+    /// The SHA-256 of this transfer's file — one piece, or a whole file
+    /// that went in one — in hex. Checked on the watch before the file is
+    /// believed; absent from a phone too old to send it.
+    static let shaKey = "sha"
+
+    /// A file's SHA-256 in hex, read a megabyte at a time.
+    static func sha256(of file: URL) -> String? {
+        guard let input = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? input.close() }
+        var hasher = SHA256()
+        while let data = try? input.read(upToCount: 1024 * 1024), !data.isEmpty {
+            hasher.update(data: data)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
 }
 
 /// A kept playlist's songs as the phone found them on the server, sent so
@@ -572,6 +652,10 @@ struct WatchReply: Codable, Sendable {
     /// The answer to `requestPlayback`: nil when nothing is playing, or
     /// from a phone too old to say.
     var playback: PhonePlaybackState?
+    /// The answer to `relayGet`: one piece of the packed body, and how many
+    /// pieces there are in all.
+    var body: Data?
+    var pieces: Int?
 }
 
 // MARK: - Watching rules

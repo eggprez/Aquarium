@@ -449,7 +449,7 @@ private struct WatchTransfersPage: View {
     private var relayRows: [RelayItem] {
         func along(_ r: RelayItem) -> Double { 0.5 * (r.downloadFraction ?? 0) + 0.5 * (r.transferFraction ?? 0) }
         let queue = Dictionary(link.fetchQueue.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-        let moving = link.relayItems.filter { $0.stage == .downloading || $0.stage == .sending }.sorted { along($0) > along($1) }
+        let moving = link.relayItems.filter { $0.stage == .downloading || $0.stage == .sending || $0.stage == .confirming }.sorted { along($0) > along($1) }
         let waiting = link.relayItems.filter { $0.stage == .waiting }
             .sorted { (queue[$0.id] ?? .max, $0.askedAt ?? .distantPast) < (queue[$1.id] ?? .max, $1.askedAt ?? .distantPast) }
         let failed = link.relayItems.filter { $0.stage == .failed }.sorted { $0.updatedAt > $1.updatedAt }
@@ -557,8 +557,18 @@ private struct RelayItemRow: View {
             step("Send to the watch", symbol: "applewatch",
                  fraction: item.transferFraction, active: item.stage == .sending)
             switch item.stage {
+            case .waiting where item.retryAt != nil:
+                // A fetch that failed and is waiting to be tried again.
+                Label {
+                    Text("\(item.failure ?? "It didn't arrive"). Trying again ") + Text(max(item.retryAt ?? now, now), style: .relative)
+                } icon: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .font(.caption).foregroundStyle(Theme.textDim)
             case .waiting:
                 Text("Waiting its turn").font(.caption).foregroundStyle(Theme.textDim)
+            case .confirming:
+                Text("Sent. Waiting for the watch to confirm it.").font(.caption).foregroundStyle(Theme.textDim)
             case .sending where !watchAppInstalled:
                 Label("The watch app isn't installed, so this can't arrive", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(Theme.warn)
@@ -571,6 +581,10 @@ private struct RelayItemRow: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
                 .font(.caption).foregroundStyle(Theme.warn)
+            case .sending where item.note != nil:
+                // Held for room on the watch, or started again by itself.
+                Label(item.note ?? "", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(Theme.textDim)
             case .failed:
                 Label(item.failure ?? "Failed", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(Theme.danger)

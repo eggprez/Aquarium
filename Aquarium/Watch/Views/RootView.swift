@@ -103,10 +103,18 @@ struct LibraryHome: View {
             // Out of reach, the app asks again while it is on screen: nothing
             // else would until it next came to the foreground.
             .task(id: client.isOffline && scenePhase == .active) {
+                // Soon at first — most outages are a moment — then every
+                // half minute.
+                var wait = 5.0
                 while client.isOffline, scenePhase == .active, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(30))
+                    try? await Task.sleep(for: .seconds(wait))
                     guard !Task.isCancelled, client.isOffline else { return }
-                    _ = await client.checkOnline()
+                    if await client.checkOnline() {
+                        // Back: what waited on the server goes now.
+                        downloads.pump()
+                        await WatchSyncQueue.shared.flush()
+                    }
+                    wait = min(30, wait * 2)
                 }
             }
     }
@@ -179,6 +187,12 @@ struct LibraryHome: View {
         } else if client.isOffline {
             Label("Server out of reach — showing what's on the watch", systemImage: "wifi.slash")
                 .accessibilityIdentifier(TestID.Watch.rootOffline)
+                .font(.footnote)
+                .foregroundStyle(WatchTheme.dim)
+                .listRowBackground(Color.clear)
+        } else if client.viaPhone {
+            Label("Browsing through your iPhone. Only what's on the watch may play.", systemImage: "iphone.radiowaves.left.and.right")
+                .accessibilityIdentifier(TestID.Watch.rootViaPhone)
                 .font(.footnote)
                 .foregroundStyle(WatchTheme.dim)
                 .listRowBackground(Color.clear)

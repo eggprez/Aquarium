@@ -30,6 +30,7 @@ struct AquariumWatchApp: App {
     init() {
         WatchLog.launched()
         WatchLink.shared.start()
+        Task.detached(priority: .utility) { WatchImages.trimKept() }
     }
 
     var body: some Scene {
