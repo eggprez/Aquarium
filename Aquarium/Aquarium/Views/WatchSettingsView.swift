@@ -23,7 +23,7 @@ struct WatchSettingsView: View {
                 statusCard
             } footer: {
                 if link.isAvailable {
-                    Text("The watch signs in with this phone's account, browses and plays from the server on its own, and tells the phone what it listened to.")
+                    Text("The watch uses this phone's account and plays from the server on its own.")
                 }
             }
 
@@ -62,7 +62,7 @@ struct WatchSettingsView: View {
                 } header: {
                     Text("Content")
                 } footer: {
-                    Text("Playlists on the watch follow the server. The phone fetches what the watch asks for and hands it across over Bluetooth. Sync sends the kept lists and everything on the Sent list again, asks the watch what it holds, and restarts anything stuck here; it also happens on its own whenever this app or the watch app opens.")
+                    Text("Sync sends anything missing to the watch and restarts stuck transfers. It also happens whenever this app or the watch app opens.")
                 }
 
                 Section {
@@ -231,7 +231,7 @@ private struct WatchKeptPage: View {
                 } header: {
                     Text("Sent to the watch")
                 } footer: {
-                    Text("Everything you've sent with Download to Apple Watch. The list is checked against the watch whenever this app or the watch app opens, and whatever is missing is sent again. Swipe a row to take it off the list and the watch; something deleted on the watch itself comes off the list too.")
+                    Text("Everything sent with Download to Apple Watch. Anything missing is sent again. Swipe a row to remove it from the watch.")
                 }
             }
 
@@ -240,11 +240,11 @@ private struct WatchKeptPage: View {
                     get: { prefs.watchKeepsBooks },
                     set: { on in prefs.watchKeepsBooks = on; link.sendContext() }
                 )) {
-                    Text("Audiobooks in progress")
+                    Text("Send audiobooks in progress")
                 }
                 .accessibilityIdentifier(TestID.WatchSettings.keepsBooks)
             } footer: {
-                Text("The books you're part-way through, up to the 12 most recent, sent as you start them. Turning this off leaves those already sent.")
+                Text("Up to the 12 most recent. Turning this off leaves those already sent.")
             }
 
             Section {
@@ -267,7 +267,7 @@ private struct WatchKeptPage: View {
             } header: {
                 Text("Playlists")
             } footer: {
-                Text("A playlist is on when it is on the watch, whether it was picked here or downloaded on the watch. Playlists on the watch follow the server: songs added there are downloaded, and songs taken out are removed from the watch. Turning a playlist off removes it from the watch.")
+                Text("A playlist that's on stays in step with the server. Turning it off removes it from the watch.")
             }
         }
         .formStyle(.grouped)
@@ -428,7 +428,7 @@ private struct WatchTransfersPage: View {
                         .accessibilityIdentifier(TestID.WatchSettings.transfersClearFailed)
                 }
             } footer: {
-                Text("What the watch asked this phone for: downloaded from the server here, a few at a time, then sent to the watch. Each leaves the list once it is on the watch. Downloads and sends carry on in the background. A send that has stopped moving is said so; Cancel stops it here and on the watch.")
+                Text("Each item is downloaded to this phone, then sent to the watch, and leaves the list when it arrives. Transfers carry on in the background.")
             }
         }
         .formStyle(.grouped)
@@ -473,9 +473,9 @@ private struct WatchDiagnosticsPage: View {
                 .accessibilityIdentifier(TestID.WatchSettings.fetchWatchLog)
             } footer: {
                 if let at = link.logsRequestedAt, !link.watchLogs.contains(where: { logDate($0) > at }) {
-                    Text("Asked \(at.formatted(.relative(presentation: .named))). The watch sends it in the background; it can take a minute, longer when the watch is away.")
+                    Text("Asked \(at.formatted(.relative(presentation: .named))). It can take a minute, longer when the watch is away.")
                 } else {
-                    Text("The watch keeps a log of what it does: sign-in, downloads, playback, and anything the system reported, with the memory it had left. Fetch it here or send it from the watch under Settings → Send Log to iPhone. This iPhone's own log is under Settings → About → Save Full Diagnostic Log, which takes the latest watch log with it.")
+                    Text("Fetch the watch's log here, or send it from the watch under Settings → Send Log to iPhone. This iPhone's own log is under Settings → About → Save Diagnostic Log.")
                 }
             }
 

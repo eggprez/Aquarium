@@ -90,7 +90,7 @@ struct AppIconSettingsView: View {
                     }
                     .testAnchor(TestID.AppIconSettings.shelf(TestID.key(shelf.title)))
                 }
-                Text("Each icon has a dark look and follows the tint you choose for the Home Screen. Holiday icons turn up a month before the day and stay for a month after.")
+                Text("Holiday icons appear a month before the day and stay a month after.")
                     .font(.footnote)
                     .foregroundStyle(Theme.textDim)
             }

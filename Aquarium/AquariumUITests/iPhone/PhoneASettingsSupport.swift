@@ -14,7 +14,7 @@ import Network
 
 class PhoneSettingsDriverCase: PhoneUITestCase {
     static let pageTitles = ["account": "Account", "appearance": "Appearance", "video": "Video", "audio": "Audio",
-                             "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
+                             "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
                              "libraryCopy": "Library copy", "about": "About", "watch": "Apple Watch"]
 
     func any(_ id: String) -> XCUIElement {

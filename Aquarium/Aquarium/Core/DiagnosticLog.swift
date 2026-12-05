@@ -119,7 +119,7 @@ enum DiagnosticLog {
         let settings: [(String, String)] = [
             ("Download quality", prefs.downloadQuality),
             ("Download audio language", prefs.downloadAudioLanguage.isEmpty ? "file's choice" : prefs.downloadAudioLanguage),
-            ("Parallel downloads", String(prefs.downloadConcurrency)),
+            ("Downloads at once", String(prefs.downloadConcurrency)),
             ("Downloads on Wi-Fi only", prefs.downloadsWiFiOnly ? "on" : "off"),
             ("Audio language", prefs.audioLanguage.isEmpty ? "file's choice" : prefs.audioLanguage),
             ("Subtitles", prefs.subtitleLanguage.isEmpty ? "file's choice" : prefs.subtitleLanguage),

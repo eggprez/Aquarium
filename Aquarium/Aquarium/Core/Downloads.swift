@@ -1900,7 +1900,7 @@ final class DownloadManager: NSObject {
         let excess = running.count - max(1, prefs.downloadConcurrency)
         guard excess > 0 else { return }
         for itemId in running.sorted(by: { done($0) < done($1) }).prefix(excess) {
-            setAside(itemId, because: "Parallel downloads lowered")
+            setAside(itemId, because: "Download limit lowered")
         }
     }
 

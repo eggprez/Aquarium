@@ -48,7 +48,7 @@ struct SettingNote: Identifiable {
 /// Downloads and Library copy sharing Storage — which is what the two are both
 /// about: what this Mac keeps on disk.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
-    case general, account, video, audio, subtitles, music, liveTV, storage
+    case general, account, video, audio, music, liveTV, storage
 
     var id: String { rawValue }
 
@@ -58,7 +58,6 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .account: SettingsPage.account.title
         case .video: SettingsPage.video.title
         case .audio: SettingsPage.audio.title
-        case .subtitles: SettingsPage.subtitles.title
         case .music: SettingsPage.music.title
         case .liveTV: SettingsPage.liveTV.title
         case .storage: "Storage"
@@ -71,7 +70,6 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .account: SettingsPage.account.symbol
         case .video: SettingsPage.video.symbol
         case .audio: SettingsPage.audio.symbol
-        case .subtitles: SettingsPage.subtitles.symbol
         case .music: SettingsPage.music.symbol
         case .liveTV: SettingsPage.liveTV.symbol
         case .storage: "internaldrive"
@@ -183,15 +181,12 @@ struct SettingsView: View {
                 playerSection
                 playingSection
                 audioLanguageSection
+                subtitleLanguageSection
+                subtitleAppearanceSection
             }
 
             if shows(.audio) {
                 audioOutputSection
-            }
-
-            if shows(.subtitles) {
-                subtitleLanguageSection
-                subtitleAppearanceSection
             }
 
             if shows(.music), app.hasAudio {
@@ -211,8 +206,11 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         // As a tab, exactly as tall as its rows, so the window can fit the
-        // pane; as the whole page, free to scroll.
-        .fixedSize(horizontal: false, vertical: pane != nil)
+        // pane; as the whole page, free to scroll. Video, with the picture,
+        // the player and the subtitles on it, is taller than a small Mac's
+        // screen, so it gets a height and scrolls inside it.
+        .fixedSize(horizontal: false, vertical: pane != nil && pane != .video)
+        .frame(height: pane == .video ? 640 : nil)
         .screenTitle(pane?.title ?? "Settings")
         .paletteBar()
         .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
@@ -532,7 +530,7 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.audioLanguage)
             .note(Copy.audioLanguage)
         } header: {
-            Text("Language")
+            Text("Audio")
         } footer: {
             MacSettingFooter(Copy.audioLanguage)
         }
@@ -563,7 +561,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Subtitles
+    // MARK: - Subtitles (on the Video tab)
 
     private var subtitleLanguageSection: some View {
         @Bindable var prefs = prefs
@@ -583,7 +581,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
                 .note(Copy.forcedOnly, Copy.trackMemory)
         } header: {
-            Text("Language")
+            Text("Subtitles")
         } footer: {
             MacSettingFooter(Copy.subtitleLanguage, Copy.forcedOnly, Copy.trackMemory)
         }
@@ -625,7 +623,7 @@ struct SettingsView: View {
             .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
             .note(Copy.subtitleBackground)
         } header: {
-            Text("Appearance")
+            Text("Subtitle Appearance")
         } footer: {
             MacSettingFooter(Copy.subtitleSize, Copy.subtitleBackground)
         }
@@ -773,7 +771,7 @@ struct SettingsView: View {
     private var downloadsSection: some View {
         @Bindable var prefs = prefs
         return Section {
-            Picker("Default Quality", selection: $prefs.downloadQuality) {
+            Picker("Download Quality", selection: $prefs.downloadQuality) {
                 ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
             }
             .accessibilityIdentifier(TestID.Settings.downloadsQuality)
@@ -1010,17 +1008,16 @@ private struct SettingsMapRows: View {
         }
 
         Section {
-            row(.appearance, value: prefs.theme.label)
+            row(.appearance)
         }
 
         Section("Playing") {
-            row(.video, value: SettingsSummary.video(prefs))
-            row(.audio, value: SettingsSummary.audio(prefs))
-            row(.subtitles, value: SettingsSummary.subtitles(prefs))
+            row(.video)
+            row(.audio)
             if app.hasAudio {
                 row(.music)
             }
-            row(.liveTV, value: SettingsSummary.liveTV(prefs))
+            row(.liveTV)
         }
 
         Section {
@@ -1047,10 +1044,10 @@ private struct SettingsMapRows: View {
         }
 
         Section("Storage") {
-            row(.downloads, value: SettingsSummary.downloads(prefs))
-            row(.libraryCopy, value: SettingsSummary.libraryCopy(prefs))
+            row(.downloads)
+            row(.libraryCopy)
             if UIDevice.current.userInterfaceIdiom == .phone {
-                row(.watch, value: Self.watchSummary)
+                row(.watch)
             }
         }
 
@@ -1058,13 +1055,13 @@ private struct SettingsMapRows: View {
             Toggle(isOn: SettingsView.cloudSyncBinding) {
                 HStack(spacing: 12) {
                     SettingsTile(page: .about, symbol: "icloud.fill", tint: Color(hex: 0x0EA5E9))
-                    Text("Sync settings with iCloud")
+                    Text(Copy.cloudSync.name ?? "")
                         .foregroundStyle(Theme.text)
                 }
             }
             .accessibilityIdentifier(TestID.Settings.cloudSync)
             .disabled(!prefs.cloudIsAvailable)
-            row(.about, value: Bundle.appVersion)
+            row(.about)
         } header: {
             Text("General")
         } footer: {
@@ -1072,10 +1069,12 @@ private struct SettingsMapRows: View {
         }
     }
 
-    /// A page's row: a link to it, or a selectable row standing for it.
+    /// A page's row: a link to it, or a selectable row standing for it. A
+    /// row is the page's tile and name and nothing else: each page holds too
+    /// much now for a word or two beside its name to stand for it.
     @ViewBuilder
-    private func row(_ page: SettingsPage, value: String? = nil) -> some View {
-        row(page) { SettingsRow(page: page, value: value) }
+    private func row(_ page: SettingsPage) -> some View {
+        row(page) { SettingsRow(page: page) }
     }
 
     @ViewBuilder
@@ -1091,14 +1090,6 @@ private struct SettingsMapRows: View {
             .accessibilityIdentifier(TestID.Settings.pageLink(page.rawValue))
         }
     }
-
-    private static var watchSummary: String {
-        let link = WatchLink.shared
-        guard link.isPaired else { return "Not paired" }
-        guard link.isWatchAppInstalled else { return "Not installed" }
-        guard let inventory = link.inventory else { return "Installed" }
-        return inventory.itemCount == 0 ? "Nothing on it" : "\(inventory.itemCount) item\(inventory.itemCount == 1 ? "" : "s") · \(Format.bytes(inventory.totalBytes))"
-    }
 }
 
 /// The page a first-page row opens.
@@ -1111,7 +1102,6 @@ struct SettingsPageView: View {
         case .appearance: AppearanceSettingsPage()
         case .video: VideoSettingsPage()
         case .audio: AudioSettingsPage()
-        case .subtitles: SubtitlesSettingsPage()
         case .music: MusicSettingsPage()
         case .liveTV: LiveTVSettingsPage()
         case .downloads: DownloadsSettingsPage()
@@ -1295,7 +1285,7 @@ private struct AccountSettingsPage: View {
                         .accessibilityIdentifier(TestID.Settings.accountIdentity)
                     }
                     .note(Copy.identity(pinned: session.serverId != nil))
-                    LabeledContent("Access token") {
+                    LabeledContent(Copy.accessToken.name ?? "") {
                         StatusPill(text: "Keychain", tone: .ok)
                             .accessibilityIdentifier(TestID.Settings.accountAccessToken)
                     }
@@ -1387,8 +1377,8 @@ private struct AppearanceSettingsPage: View {
                 .accessibilityIdentifier(TestID.Settings.tabBar)
             } footer: {
                 Text(app.usesSidebar
-                     ? "The order of the sections in the sidebar."
-                     : "Which sections have a place in the tab bar, and in what order. The rest are listed under More.")
+                     ? "The order of the sidebar."
+                     : "Which tabs show, and in what order. The rest are under More.")
             }
 
             Section {
@@ -1454,6 +1444,20 @@ private struct VideoSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.resume, Copy.autoplayNext)
             }
+
+            Section {
+                Picker("Language", selection: $prefs.subtitleLanguage) {
+                    Text("File's choice").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "")).tag("")
+                    Text("Never").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "off")).tag("off")
+                    Text("Forced only").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, TrackPreference.forcedOnly)).tag(TrackPreference.forcedOnly)
+                    ForEach(Languages.all, id: \.code) { Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, $0.code)).tag($0.code) }
+                }
+                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
+            } header: {
+                Text("Subtitles")
+            } footer: {
+                SettingsFooter(Copy.subtitleLanguage, Copy.trackMemory)
+            }
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("video"))
@@ -1516,31 +1520,6 @@ private struct AudioSettingsPage: View {
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("audio"))
-    }
-}
-
-private struct SubtitlesSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        Form {
-            Section {
-                Picker("Language", selection: $prefs.subtitleLanguage) {
-                    Text("File's choice").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "")).tag("")
-                    Text("Never").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "off")).tag("off")
-                    Text("Forced only").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, TrackPreference.forcedOnly)).tag(TrackPreference.forcedOnly)
-                    ForEach(Languages.all, id: \.code) { Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, $0.code)).tag($0.code) }
-                }
-                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
-            } header: {
-                Text("Language")
-            } footer: {
-                SettingsFooter(Copy.subtitleLanguage, Copy.trackMemory)
-            }
-        }
-        .formStyle(.grouped)
-        .testAnchor(TestID.Settings.pageRoot("subtitles"))
     }
 }
 
@@ -1630,7 +1609,7 @@ private struct LiveTVSettingsPage: View {
                         Text("Last read: " + SettingsView.playlistSummary(summary) + ".")
                             .accessibilityIdentifier(TestID.Settings.liveTVPlaylistSummary)
                     } else {
-                        Text("The playlist and guide addresses, how often they are re-read, and a check on the channel artwork.")
+                        Text("The playlist and guide addresses, and how often they refresh.")
                     }
                 }
             }
@@ -1728,14 +1707,14 @@ private struct DownloadsSettingsPage: View {
         @Bindable var prefs = prefs
         Form {
             Section {
-                Picker("Default quality", selection: $prefs.downloadQuality) {
+                Picker("Download quality", selection: $prefs.downloadQuality) {
                     ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
                 }
                 .accessibilityIdentifier(TestID.Settings.downloadsQuality)
             } header: {
                 Text("Quality")
             } footer: {
-                Text("What a download is asked for. Original keeps the file as it is on the server; the rest are transcoded to fit.")
+                Text("Original keeps the server's file. The rest are converted to fit.")
             }
 
             Section {
@@ -1970,7 +1949,7 @@ struct AccountsSection: View {
                         .frame(width: 14, height: 14)
                 }
                 .disabled(selectedAccount == nil || selectedAccount.map(isCurrent) == true)
-                .help("Sign Out of This Mac — forgets the selected account here, without touching the one in use.")
+                .help("Sign the selected account out of this Mac.")
                 .accessibilityLabel("Remove Account")
                 .accessibilityIdentifier(TestID.Settings.removeSelectedAccount)
                 Spacer()
@@ -1978,7 +1957,7 @@ struct AccountsSection: View {
                     if let account = selectedAccount { switchTo(account) }
                 }
                 .disabled(selectedAccount == nil || selectedAccount.map(isCurrent) == true || app.switchingTo != nil)
-                .help("Sign in as the selected account. Switching is instant and needs no password.")
+                .help("Switch to the selected account. No password needed.")
                 .accessibilityIdentifier(TestID.Settings.switchSelectedAccount)
             }
             .controlSize(.small)
@@ -1990,7 +1969,7 @@ struct AccountsSection: View {
                 Button("Cancel", role: .cancel) {}
                     .accessibilityIdentifier(TestID.Settings.removeAccountCancel)
             } message: { _ in
-                Text("The account's token is removed from this Mac's keychain. Signing in again asks for the password.")
+                Text("Signing in again will ask for the password.")
             }
         } header: {
             Text("Accounts")
@@ -2376,7 +2355,7 @@ extension SettingsView {
     static func playlistSummary(_ summary: LiveTVStore.Summary) -> String {
         var lines = ["\(summary.channels) channel\(summary.channels == 1 ? "" : "s")"]
         if summary.withLogos == 0 {
-            lines.append("no channel artwork — the playlist carries no tvg-logo and the guide no <icon>, so the column shows each channel's lettering instead")
+            lines.append("no channel artwork (the playlist has no tvg-logo and the guide no <icon>)")
         } else if summary.withLogos < summary.channels {
             lines.append("\(summary.withLogos) with artwork")
         } else {
@@ -2438,236 +2417,232 @@ extension Bundle {
     }
 }
 
-/// Every sentence on the page, in one place, because both versions of the page
-/// read them.
+/// Every setting's name and its line of explanation, in one place, because
+/// every version of the page reads them. A name says what the setting does;
+/// the line under it adds only what the name can't.
 enum SettingsCopy {
     static func connection(secure: Bool) -> SettingNote {
         SettingNote(name: "Connection", text: secure
-            ? "Encrypted. Your password and access token are never sent in the clear."
-            : "Unencrypted. Anything on the network path can read your access token and what you watch. Put Jellyfin behind HTTPS if it's reachable from outside your home network.")
+            ? "Encrypted with HTTPS."
+            : "Not encrypted. Anyone on the network can see your sign-in and what you watch.")
     }
     static func identity(pinned: Bool) -> SettingNote {
         SettingNote(name: "Server identity", text: pinned
-            ? "Pinned. If this address ever answers as a different Jellyfin server, Aquarium stops instead of signing in to it."
-            : "Not pinned yet — it will be recorded the next time this server answers.")
+            ? "Aquarium won't sign in if a different server answers at this address."
+            : "Recorded the next time this server answers.")
     }
     static let losslessOnCellular = SettingNote(
-        name: "Lossless on cellular",
-        text: "Off, a lossless file (FLAC, ALAC) is sent as 256 kbps AAC when you're on cellular data. Wi-Fi always gets the original."
+        name: "Stream lossless on cellular",
+        text: "Off, lossless files are sent as 256 kbps AAC on cellular."
     )
     static let musicAutoplay = SettingNote(
-        name: "Keep playing at the end",
-        text: "When the queue runs out, carry on with a mix of the last song, from the source chosen under Mixes."
+        name: "Keep playing when the queue ends",
+        text: "Carries on with a mix based on the last song."
     )
     static let mixSource = SettingNote(
-        name: "Mixes",
-        text: "Whose mix Instant Mix in the player, Start Station and Keep playing at the end use. Aquarium builds its own from what the server finds similar and re-deals it as you skip; Jellyfin Instant Mix plays the server's mix as it is — on a server with the AudioMuse-AI plugin, that's AudioMuse's. Without a connection to the server it's always Aquarium's, from your downloads."
+        name: "Mixes made by",
+        text: "Aquarium builds its own mix and adapts as you skip. Jellyfin Instant Mix plays the server's as it is. Offline, it's always Aquarium's."
     )
     static let musicRomanize = SettingNote(
-        name: "Romanize artist names",
-        text: "Name stations after an artist in Latin letters when the server has a romanized name or the script has a reliable transliteration. Japanese names written in kanji are left as they are."
+        name: "Station names in Latin letters",
+        text: "Names a station after its artist in Latin letters where a reliable spelling exists."
     )
     static let stationMix = SettingNote(
         name: "Station mix",
-        text: "\(MixPoints.budget) points to spend on what stations favour. Every station uses them, autoplay and downloads included, and they follow your iCloud account. Rediscover and Deep Cuts have nothing to be like, so the first three do nothing there."
+        text: "Share the points between what stations favour."
     )
     static let mixPreset = SettingNote(
         name: "Preset",
-        text: "Balanced is how stations have always chosen. Familiar leans on what you star and play most. Discovery leans on what you have never played."
+        text: "Familiar leans on favourites and most played. Discovery leans on songs you've never played."
     )
     static func mixDial(_ dial: MixPoints.Dial) -> SettingNote {
         switch dial {
-        case .artist: SettingNote(name: "Same artist", text: "More songs by the artist the station started from. A genre station has no artist to keep to.")
-        case .genre: SettingNote(name: "Genre", text: "Keeps closer to the genre the station started from.")
-        case .era: SettingNote(name: "Era", text: "Keeps closer to the years the station started from. Artist and genre stations have no era to keep to.")
-        case .favorites: SettingNote(name: "Favourites", text: "Songs you have starred come up more.")
-        case .mostPlayed: SettingNote(name: "Most played", text: "Songs you play a lot come up more.")
-        case .discovery: SettingNote(name: "Discovery", text: "Songs you have never played come up more. Deep Cuts plays nothing else, so these points do nothing there.")
+        case .artist: SettingNote(name: "Same artist", text: "More by the artist the station started from.")
+        case .genre: SettingNote(name: "Same genre", text: "Stays closer to the genre the station started from.")
+        case .era: SettingNote(name: "Same era", text: "Stays closer to the years the station started from.")
+        case .favorites: SettingNote(name: "Favourites", text: "Starred songs come up more.")
+        case .mostPlayed: SettingNote(name: "Most played", text: "Songs you play often come up more.")
+        case .discovery: SettingNote(name: "Never played", text: "Songs you've never played come up more.")
         case .surprise: SettingNote(name: "Surprise", text: "A less predictable order.")
         }
     }
     static func mixPointsLeft(_ points: MixPoints) -> String {
-        "\(points.remaining) of \(MixPoints.budget) points left to spend."
+        "\(points.remaining) of \(MixPoints.budget) points left."
     }
     static let normalizeVolume = SettingNote(
         name: "Sound check",
-        text: "Level tracks against each other using the loudness the server measured, so a quiet album isn't followed by a loud one."
+        text: "Plays quiet and loud tracks at a similar level."
     )
     static let accessToken = SettingNote(
-        name: "Access token",
-        text: "Stored in the system keychain. Never written to a settings file, and never sent in a URL."
+        name: "Sign-in saved in",
+        text: "Your sign-in is kept in the system keychain."
     )
     static let signedInAs = SettingNote(
         name: "Signed in as",
-        text: "The Jellyfin account this device is using. What you watch, resume and favourite here is recorded against it."
+        text: "Watch history and favourites are saved to this account."
     )
     static let server = SettingNote(
         name: "Server",
-        text: "The address Aquarium talks to."
+        text: "Your Jellyfin server's address."
     )
     static let status = SettingNote(
         name: "Status",
-        text: "Whether the server answered the last time Aquarium asked. Offline means the address didn't reply — the server is down, or this device can't reach it from where it is."
+        text: "Offline means the server didn't answer the last time Aquarium asked."
     )
     static let accounts = SettingNote(
         name: "Accounts",
-        text: "Everyone signed in on this device. Switching is instant and needs no password: each account keeps its own token in the keychain, and what you watch is recorded against whichever one is in use. Downloads stay on the device and are shared between them."
+        text: "Switching needs no password. Downloads are shared between accounts."
     )
     static let addAccount = SettingNote(
         name: "Add account",
-        text: "Sign in to another user on this server, or to a different server, without signing this one out."
+        text: "Sign in to another user or server without signing this one out."
     )
     static let signOut = SettingNote(
         name: "Sign out",
-        text: "Forgets this account on this device. If your settings are shared through iCloud, it signs you out on your other devices too."
+        text: "Removes this account from this device. With iCloud sync on, it signs you out on your other devices too."
     )
     static let theme = SettingNote(
         name: "Theme",
-        text: "Match system follows the device's light/dark setting. The player is always dark, wherever this is set."
+        text: "The player is always dark."
     )
     static let powerAwareQuality = SettingNote(
-        name: "Ease off when the device is struggling",
-        text: "Holds the stream to 1080p at 10 Mbps while the device is running hot or in Low Power Mode, and to 720p when it is at its thermal limit — before the picture starts to stutter rather than after. It climbs back the usual way once things settle. Only while the player's Quality is Auto; picking a quality there is choosing it yourself."
+        name: "Lower quality when hot or in Low Power Mode",
+        text: "Caps streams at 1080p, or 720p when the device is at its thermal limit. Auto quality only."
     )
     static let speedCheck = SettingNote(
-        name: "Check the connection first",
-        text: "Away from home, times a short download from the server before a stream opens and starts at the quality the connection carries, rather than at the original and stepping down from there. A stream that stalls later steps straight to what fits. After stepping down, a quick check once playback is steady decides how far it can climb back, instead of waiting five minutes and trying one step; a change of network is checked at once. The next episode reuses what the last one learnt. Only while the player's Quality is Auto."
+        name: "Test connection speed before playing",
+        text: "Away from home, starts at the quality your connection can carry instead of stepping down to it. Auto quality only."
     )
     static let defaultQualityAuto = SettingNote(
-        text: "What a stream opens at. Auto starts at the best the connection allows and steps down by itself when it keeps stalling; a rung holds every stream there until you pick another, here or in the player's Quality card."
+        text: "Auto plays the best quality your connection allows and adjusts as it goes. Any other choice holds every stream there."
     )
     static let defaultQuality = SettingNote(
-        name: "Default quality",
-        text: "What a stream opens at before you change it. Direct Play sends the original file when this device can open it, and asks the server to remux or transcode when it can't."
+        name: "Streaming quality",
+        text: "The quality a stream opens at. You can change it in the player."
     )
     static let resume = SettingNote(
         name: "Resume where I left off",
-        text: "Opens something you have already started at the point you stopped, instead of from the beginning."
+        text: "Off, everything starts from the beginning."
     )
     static let hideContinueWatching = SettingNote(
         name: "Hide Continue Watching",
-        text: "Leaves the row of part-watched episodes and films off Home, keeping Next Up, which lists the next episode of each show you're following. Nothing is forgotten: a title you stopped partway through still resumes from where you left it, and still shows in Jellyfin's other apps."
+        text: "Takes the row off Home. Titles still resume where you stopped."
     )
     static let clearAbandoned = SettingNote(
-        name: "Clear abandoned episodes",
-        text: "Each time Home loads, an episode you left partway through that Next Up has since moved well past — more than one episode behind, and untouched for a month — has its saved position cleared on the server, so it leaves Continue Watching here and in every other Jellyfin app. The episode stays unwatched; nothing is marked played and Next Up does not move."
+        name: "Clear old unfinished episodes",
+        text: "Forgets where you stopped in an episode once you're more than one episode past it and haven't touched it for a month. It stays unwatched."
     )
     static let nextUpDays = SettingNote(
-        name: "Keep shows on Next Up",
-        text: "How long a show stays on Next Up after you last watched anything in it. Past that, the app takes it off Next Up on the server as well, so Jellyfin's other apps stop showing it too; nothing is marked watched. A show you're up to date on comes back when a new episode arrives, but only if you watched it within this limit. Playing an episode or adding the show to Next Up brings any show back, and adding counts as watching it today. Forever keeps a show for as long as it has an episode left and never takes one off. Like the two settings below, this follows you to every Apple device signed in to this account."
+        name: "Keep shows on Next Up for",
+        text: "Counted from when you last watched the show. Applies in other Jellyfin apps too."
     )
     static let nextUpInProgress = SettingNote(
-        name: "Include episodes in progress",
-        text: "Lets Next Up offer an episode you're partway through, as Continue Watching does. Off, a show whose next episode you've started is left to Continue Watching until you finish it."
+        name: "Show part-watched episodes",
+        text: "Off, an episode you've started appears only in Continue Watching."
     )
     static let nextUpRewatching = SettingNote(
-        name: "Include shows you're rewatching",
-        text: "Keeps a show you're watching again on Next Up: after an episode you've already seen, it offers the one after it, watched or not."
+        name: "Show rewatches",
+        text: "Offers the next episode of a show you're watching again, even if you've seen it."
     )
     static let autoplayNext = SettingNote(
-        name: "Play the next episode automatically",
-        text: "The Up Next card appears over the closing stretch of an episode either way — turning this off just means it won't start on its own."
+        name: "Autoplay next episode",
+        text: "Off, the Up Next card still appears but waits for you."
     )
     static let downmix = SettingNote(
-        name: "Downmix surround to stereo",
-        text: "Folds 5.1 and 7.1 down to two channels, whether the file plays as it is or the server converts it. Worth turning on for headphones, AirPods, a laptop or a television's own stereo speakers if dialogue in surround material sounds too quiet — the centre channel it lives on gets mixed in properly rather than dropped. Takes effect from the next title you open."
+        name: "Convert surround to stereo",
+        text: "Helps when dialogue is too quiet on headphones or stereo speakers. Applies from the next title."
     )
     static let audioDelay = SettingNote(
         name: "Audio delay",
-        text: "How far the sound is moved against the picture — the lag a television or soundbar adds, which is the same for everything watched through it. Whatever is settled on is saved here and applied to everything you play. The sound can be moved earlier on any stream; moving it later needs a file the server can send untouched."
+        text: "Corrects the lip-sync lag a television or soundbar adds. Applies to everything you play."
     )
     static let measureSync = SettingNote(
         name: "Measure Apple TV sync",
-        text: "Times the Apple TV's sync clip with this device's camera and microphone and says what to set its Sync tab to. On the Apple TV, open Settings → Audio and press a frame rate; point this camera at the television with the sound up and the whole screen in the picture, and twenty seconds later the number is here. The rate and the delay already in force are read off the code in the corner of the clip, so nothing is typed in and the two devices never need to find each other."
+        text: "Times the Apple TV's sync clip with this device's camera and microphone. On the Apple TV, open Settings → Audio and press a frame rate first."
     )
     #if os(tvOS)
     /// The row for one of the preset rates, each with a sync clip of its own.
     static func audioDelay(_ rate: PlayerModel.DelayRate) -> SettingNote {
         let what: String = switch rate.fps {
-        case 24: "films, and most shows made for streaming, at 23.976 or 24 fps"
-        case 25: "British and European television at 25 fps"
-        case 30: "American television and video at 29.97 or 30 fps"
-        case 50: "European sport and Live TV at 50 fps"
-        default: "sport, Live TV and games at 59.94 or 60 fps, the mode the Home screen runs in — also what a video whose rate isn't known gets"
+        case 24: "films and most streaming shows"
+        case 25: "British and European television"
+        case 30: "American television and video"
+        case 50: "European sport and Live TV"
+        default: "sport, Live TV, games, and video of unknown rate"
         }
-        let clip = rate.fps == 24 ? "23.976" : rate.fps == 30 ? "29.97" : "\(rate.fps)"
         return SettingNote(
             name: "\(rate.name) delay",
-            text: "The offset for \(what). A television does different work at each frame rate, and with Match Frame Rate on in the Apple TV's own Settings it switches modes for one, so each is measured on its own. Press to play a looping \(clip) fps clip: a line sweeps a ruler and a beep plays as it crosses 0. Swipe down for the Sync tab — if the beep comes before the flash, press −; after it, press +. What is settled on is saved here, and the player uses it whenever the video playing is this rate. The Sync tab over a video at any other rate saves a delay for that rate. Or let an iPhone do the judging: Settings → Audio → Measure Apple TV sync in the iPhone app times the beep against the flash through its camera and says what to set here."
+            text: "For \(what). Press to play a test clip and swipe down for the Sync tab: beep before the flash, press −; after, press +. Or use Measure Apple TV sync in the iPhone app."
         )
     }
     #endif
     static let audioLanguage = SettingNote(
         name: "Audio language",
-        text: "Preferred spoken language. When a file has more than one soundtrack, every video opens with the first track in this language — asked of the server before the stream starts, so it holds on a transcode as well as a file played untouched."
+        text: "Used when a video has more than one soundtrack."
     )
     static let subtitleLanguage = SettingNote(
         name: "Subtitles",
-        text: "Which subtitles a video opens with, when the file has them in this language. “Forced only” shows just the track that translates signs and the odd line of foreign dialogue, in the language you're listening in, and nothing when a file has no such track. “Never” is the setting to pick if you don't use subtitles: it stops them being switched on by a file that ships with them enabled, which no other option here can do."
+        text: "Forced only shows just signs and foreign dialogue. Never keeps subtitles off even when a file turns them on."
     )
     static let forcedOnly = SettingNote(
         name: "Forced subtitles only",
-        text: "When the audio is already in your preferred language, show only the forced track — the one that translates signs and the occasional line of foreign dialogue — instead of subtitling the whole thing."
+        text: "When the audio is already in your language, shows only signs and foreign dialogue."
     )
     static let trackMemory = SettingNote(
-        text: "Changing a track during an episode is remembered for that series on its own, and the next episode opens the same way."
+        text: "A track you change during an episode is remembered for that series."
     )
     static let subtitleSize = SettingNote(
-        name: "Size",
-        text: "How large subtitles are drawn, against the size the track asks for."
+        name: "Text size",
+        text: "100% is the size the subtitles ask for."
     )
     static let subtitleBackground = SettingNote(
         name: "Background",
-        text: "An outline disappears into a bright scene now and then. A solid strip behind the text always stays readable, at the cost of covering a band of the picture. Applies to the subtitle tracks the server sends with a stream; anything burnt into the picture is fixed."
+        text: "A solid strip stays readable over bright scenes. Burnt-in subtitles don't change."
     )
     static let liveTVSource = SettingNote(
         name: "Source",
-        text: "Jellyfin is what the tuner and guide data configured on the server provide. Custom playlist bypasses Jellyfin's own Live TV entirely — channels come from an M3U playlist below and tune by playing their stream URL directly, whether or not this server has Live TV set up at all."
+        text: "Jellyfin uses the server's own Live TV. A custom playlist plays its streams directly, without the server."
     )
     static let iptvPlaylist = SettingNote(
         name: "M3U playlist URL",
-        text: "Standard extended M3U — tvg-id, tvg-name, tvg-logo and tvg-chno on each #EXTINF line, if the playlist has them, decide the channel's number and logo."
+        text: "The channel list. Its tvg tags set each channel's number and logo."
     )
     static let iptvGuide = SettingNote(
         name: "XMLTV guide URL",
-        text: "The schedule for the playlist above, matched to each channel by tvg-id. A channel plays fine without one — the guide just shows no programme information for it."
+        text: "Optional. The schedule, matched to channels by tvg-id."
     )
     static let iptvUserAgent = SettingNote(
         name: "User agent",
-        text: "The client string sent when fetching a channel from the playlist. Some stream servers serve different content depending on it. Left empty, a widely supported default is sent. Change it only if the playlist's documentation asks for a specific value."
+        text: "Leave empty unless your provider asks for a specific one."
     )
     static let iptvRefresh = SettingNote(
-        name: "Guide refresh",
-        text: "How often the playlist and guide are re-downloaded while Live TV is open, for an XMLTV feed that regenerates on its own schedule upstream. Doesn't apply to the Jellyfin source, which always asks the server fresh."
+        name: "Auto-refresh",
+        text: "How often the playlist and guide are downloaded again while Live TV is open."
     )
     static let artworkProbe = SettingNote(
         name: "Check channel artwork",
-        text: "Fetches a few channel logos and reports what came back — for when the channel column shows lettering or empty tiles instead of logos, and it isn't clear whether the playlist never named any or they wouldn't load."
+        text: "Fetches a few channel logos and shows what came back, for when logos are missing."
     )
     static let refreshNow = SettingNote(
-        name: "Refresh channel list & guide now",
-        text: "Downloads the channels and the guide again straight away, instead of waiting for the next scheduled refresh."
+        name: "Refresh channels and guide now",
+        text: "Downloads both again straight away."
+    )
+    static let framing = SettingNote(
+        name: "Framing",
+        text: "Fill removes black bars by cropping the edges of the picture."
     )
     #if os(tvOS)
     // The Apple TV plays through mpv alone, so every picture control is
     // live there; the engine row and Battery saver (it is on mains) are not
     // offered.
-    static let framing = SettingNote(
-        name: "Framing",
-        text: "Fill is how you put a 2.35:1 film on a 16:9 screen without watching it between black bars. It does cut the edges of the frame off."
-    )
     static let pictureControls = SettingNote(
         name: "Picture",
-        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own, applied by the player as it draws. The television's own picture settings still apply over them to everything on screen. They apply to what is playing as soon as they change, and to everything you watch after."
+        text: "0 is the file's own picture. Applies at once, to everything you watch."
     )
     #else
-    static let framing = SettingNote(
-        name: "Framing",
-        text: "Fill is how you put a 2.35:1 film on a 16:9 screen without watching it between black bars. It does cut the edges of the frame off. Also reachable from the player itself, so it can be judged against what's on screen."
-    )
     static let pictureControls = SettingNote(
         name: "Picture",
-        text: "Brightness, contrast, saturation and gamma, each from −100 to 100 with 0 as the file's own. They are the mpv engine's: setting any of them switches a title playing on Apple's engine over to mpv. They apply to everything you watch."
+        text: "0 is the file's own picture. Changing any of these plays the title through mpv."
     )
     #endif
     static let pictureBrightness = SettingNote(name: "Brightness", text: pictureControls.text)
@@ -2676,110 +2651,98 @@ enum SettingsCopy {
     static let pictureGamma = SettingNote(name: "Gamma", text: pictureControls.text)
     static let resetPicture = SettingNote(
         name: "Reset picture",
-        text: "Puts the file's own picture back: no adjustment, no zoom, its own shape."
+        text: "Clears every picture adjustment, the zoom and the aspect ratio."
     )
     static let pictureZoom = SettingNote(
         name: "Zoom",
-        text: "Enlarges the picture about its centre, up to 2×, cropping what spills over the edges. The mpv engine's, like the sliders above."
+        text: "Enlarges the picture up to 2×, cropping the edges."
     )
     static let aspectOverride = SettingNote(
         name: "Aspect ratio",
-        text: "Stretches or crops the picture to a shape other than the file's own, for a film letterboxed inside its own frame. The mpv engine's too."
+        text: "Forces a shape other than the file's own."
     )
     #if !os(tvOS)
     static let playbackEngineChoice = SettingNote(
         name: "Playback engine",
-        text: "Automatic plays through Apple's engine and switches a title to mpv only when it needs something Apple's cannot do — picture subtitles, DTS or TrueHD, the picture controls, an audio delay on a transcode, a Matroska download. Apple: hardware decode straight to the screen, Picture in Picture, AirPlay and Watch Together, and the least battery; Matroska and DTS go to the server to convert, and picture subtitles are burned in there. mpv: opens the original file whatever it is and has every control, at a shader pass per frame that costs more battery; Picture in Picture, AirPlay and Watch Together hand the title back to Apple's engine while they run."
+        text: "Automatic uses Apple's player and switches to mpv only when a title needs it. Apple uses the least battery; mpv plays any file without converting it."
     )
     static let batterySaver = SettingNote(
-        name: "Battery saver",
-        text: "How the mpv engine draws. Always: the cheapest chain that still looks right — bilinear scaling, no dithering or debanding, 8-bit intermediates. Never: mpv's full-quality chain. Automatic: the cheap chain on an iPhone or iPad, on a Mac running on its battery or in Low Power Mode, and on any device running hot, which overrides the other two."
+        name: "mpv battery saver",
+        text: "Simpler picture processing in the mpv engine. Automatic uses it on iPhone and iPad, and on a Mac on battery, in Low Power Mode or running hot."
     )
     #endif
     static let skipInterval = SettingNote(
         name: "Skip by",
-        text: "How far the two skip buttons jump, and a double-tap on the left or right of the picture. Taps in a row add up, and the total is shown as they do."
+        text: "For the skip buttons and a double-tap on either side of the picture."
     )
     static let hideControlsAfter = SettingNote(
-        name: "Hide controls after",
-        text: "How long the controls stay up after the last touch while something plays. They never hide while paused, while a panel is open, or while VoiceOver is on."
+        name: "Hide player controls after",
+        text: "They stay up while paused."
     )
     static let showsRemainingTime = SettingNote(
         name: "Show time remaining",
-        text: "Whether the time at the right of the timeline counts down to the end or shows the whole length. Tapping it in the player flips this too."
+        text: "Instead of the total length. Tapping the time in the player switches it too."
     )
     static let downloadAudioLanguage = SettingNote(
         name: "Audio language",
-        text: "The soundtrack a download is made with, when a file has more than one. A transcoded download carries a single soundtrack and can't be switched afterwards, so it is chosen here: Same as playback follows the Audio language the player uses. Files label their languages every which way — eng, en, en-US, English, or nothing but a track called “English 5.1” — and all of them are read; a commentary is passed over for the film's own sound. A show whose language you changed in the player keeps that choice. Original keeps every soundtrack the file has."
+        text: "A converted download keeps one soundtrack, chosen here. Original keeps them all."
     )
     static let concurrency = SettingNote(
-        name: "Parallel downloads",
-        text: "How many transfers run at once. One at a time is kindest to a server that has to transcode each of them."
+        name: "Downloads at once",
+        text: "One at a time is easiest on a server that has to convert each."
     )
     static let wifiOnly = SettingNote(
         name: "Only download on Wi-Fi",
-        text: "Takes effect for transfers started after it changes."
+        text: "Applies to downloads started from now on."
     )
     static let cloudSync = SettingNote(
-        name: "Share settings across my devices",
-        text: "Your server, your sign-in and most of these settings follow you to your other Apple TVs, iPhones, iPads and Macs through iCloud. Signing out anywhere signs out everywhere. What describes this device rather than the account stays here: the volume, the audio delay, the default and Auto quality, how many downloads run at once, whether the library is saved, and this device's identity to the server."
+        name: "Sync settings with iCloud",
+        text: "Your server, sign-in and most settings follow you to your other Apple devices. Signing out on one signs out on all."
     )
     static let libraryCopy: SettingNote = {
-        #if os(iOS)
-        let covers = " Album and audiobook covers are saved too."
-        #else
-        let covers = ""
-        #endif
-        var text = "Saves the details of every film, show, season and episode on this device, with their posters, logos, episode stills and the backdrops the banner at the top of Home shows.\(covers) After the first sync, opening the app only fetches what changed: library pages open straight away, and can still be browsed — banner included — when the server can't be reached. Turning this off deletes the copy."
+        var text = "Pages open straight away and can be browsed offline. Turning this off deletes the copy."
         #if os(tvOS)
-        text += " Apple TV may clear the copy when it runs short of storage; it is rebuilt at the next sync."
+        text += " Apple TV may clear it when storage runs low; the next sync rebuilds it."
         #endif
-        return SettingNote(name: "Keep a copy of my library", text: text)
+        return SettingNote(name: "Save library on this device", text: text)
     }()
     static let libraryCopyStatus = SettingNote(
         name: "Status",
-        text: "What the copy is doing. The first sync reads the whole library and then saves its artwork, which can take a while on a large one; after that a sync only reads what changed."
+        text: "The first sync reads the whole library and can take a while."
     )
     static let libraryCopyContents = SettingNote(
         name: "Saved",
-        text: "How many films, shows, seasons and episodes the copy holds, and the space its artwork — album and audiobook covers included — takes on this device."
+        text: "What the copy holds, and the space its artwork takes."
     )
     static let syncNow = SettingNote(
         name: "Sync now",
-        text: "Asks the server what has changed since the last sync. This also happens by itself when the app opens, when it comes back to the front, and after you finish watching something."
+        text: "Also happens whenever the app opens."
     )
     static let deleteCopy = SettingNote(
-        name: "Delete the copy",
-        text: "Removes the saved details and artwork from this device. With the setting still on, the next sync downloads everything again."
+        name: "Delete saved library",
+        text: "Removes the saved details and artwork from this device. While the setting is on, the next sync downloads them again."
     )
     static let cloudUnavailable = SettingNote(
-        text: "Not signed in to iCloud on this device, or this build isn't set up for it."
+        text: "iCloud isn't available on this device."
     )
     #if !os(tvOS)
     static let diagnosticLog = SettingNote(
-        name: "Save Full Diagnostic Log",
-        text: "Everything the app has logged since it was opened — sign-in, streams, downloads, the player — with this device, its settings and the state of each download at the top\(diagnosticLogWatch). Save it straight after something goes wrong, before closing the app, then share it. It names what you downloaded and may name your server; nothing is sent anywhere until you share it."
+        name: "Save diagnostic log",
+        text: "Everything the app has logged since it opened. Save it right after a problem, before closing the app. It names your downloads and may name your server; nothing is sent until you share it."
     )
-    private static var diagnosticLogWatch: String {
-        #if os(iOS)
-        ", and the latest log fetched from an Apple Watch at the end"
-        #else
-        ""
-        #endif
-    }
     #endif
     static let about = SettingNote(
-        text: "Built with AI: this app was written with AI assistance (Anthropic's Claude), directed and tested by one developer, and is shared as-is. A lightweight Jellyfin client — the Apple build of the same app that ships for Linux; the two share their behaviour but not their code."
+        text: "A Jellyfin client written with AI assistance (Anthropic's Claude), directed and tested by one developer, and shared as-is."
     )
     #if os(tvOS)
     static let playbackEngine = SettingNote(
         name: "Playback engine",
-        text: "mpv, which opens the original file whatever it is — Matroska, DTS and TrueHD included — so the server is rarely asked to convert one, mostly when a lower quality is chosen. The picture is decoded by Apple TV's hardware wherever it takes the codec."
+        text: "mpv plays the original file whatever its format, so the server rarely has to convert one."
     )
     #else
     static let playbackEngine = SettingNote(
         name: "Playback engine",
-        text: "Which engine is playing right now, or which Settings → Video → Playback engine will pick. Apple's AVFoundation is the same media framework the system's own players are built on; mpv is the library the Apple TV and the Linux app play through, and it opens the original file whatever it is."
+        text: "The engine playing now, or the one Settings → Video → Playback engine will pick."
     )
     #endif
 }
@@ -2806,7 +2769,7 @@ extension SettingsView {
 /// Library copy sharing Storage); an Apple TV lists them as rows with the
 /// panel describing each. The tile colour and symbol travel with the page.
 enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
-    case account, appearance, video, audio, subtitles, music, liveTV, downloads, libraryCopy, watch, about
+    case account, appearance, video, audio, music, liveTV, downloads, libraryCopy, watch, about
 
     var id: String { rawValue }
 
@@ -2816,7 +2779,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .appearance: "Appearance"
         case .video: "Video"
         case .audio: "Audio"
-        case .subtitles: "Subtitles"
         case .music: "Music"
         case .liveTV: "Live TV"
         case .downloads: "Downloads"
@@ -2832,7 +2794,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .appearance: "circle.lefthalf.filled"
         case .video: "play.rectangle.fill"
         case .audio: "speaker.wave.2.fill"
-        case .subtitles: "captions.bubble.fill"
         case .music: "music.note"
         case .liveTV: "antenna.radiowaves.left.and.right"
         case .downloads: "arrow.down.circle.fill"
@@ -2850,7 +2811,6 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .appearance: Color(hex: 0xA550A7)
         case .video: Color(hex: 0xE5484D)
         case .audio: Color(hex: 0xF0742A)
-        case .subtitles: Color(hex: 0x2A9D8F)
         case .music: Color(hex: 0xEC4899)
         case .liveTV: Color(hex: 0x34A853)
         case .downloads: Color(hex: 0x5B5BD6)
@@ -2864,99 +2824,39 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     /// selector rests on the row, and the heading beside an iPad's list.
     var note: String {
         switch self {
-        case .account: "Who is signed in and where, how the connection is secured, the other accounts on this device, and signing out."
-        case .appearance: "Light or dark, the icon on the Home Screen, and the order of the tabs."
+        case .account: "Who is signed in, the other accounts on this device, and signing out."
+        case .appearance: "Theme, app icon, tab order, and what Home and Next Up show."
         #if os(tvOS)
-        case .video: "The quality a stream opens at, how a wide picture is framed, what happens at the end of an episode, and the spoken language a video opens with."
+        case .video: "Streaming quality, the picture, autoplay, and audio and subtitle languages."
         #elseif os(iOS)
-        case .video: "The quality a stream opens at, and what happens at the end of an episode."
+        case .video: "Streaming quality, resuming, autoplay, and subtitles."
         #else
-        case .video: "Easing the stream off when the device is struggling, how a wide picture is framed, what happens at the end of an episode, and the spoken language a video opens with."
+        case .video: "Streaming quality, the picture, the player, audio language, and subtitles."
         #endif
         #if os(iOS)
-        case .audio: "The spoken language a video opens with, and measuring the Apple TV's delay."
-        case .subtitles: "Which subtitles a video opens with: a language, the forced track only, or none."
+        case .audio: "The audio language, and measuring an Apple TV's audio delay."
         #else
-        case .audio: "The delay that keeps sound and picture together, and downmixing surround for a stereo setup."
-        case .subtitles: "Which subtitles a video opens with, whether only the forced track shows, and how large they are drawn and on what."
+        case .audio: "Audio delay, and converting surround to stereo."
         #endif
-        case .music: "Keeping the music going, levelling quiet albums against loud ones, lossless over cellular, and how stations choose."
-        case .liveTV: "Where channels and the guide come from — Jellyfin's own Live TV, or an M3U playlist and XMLTV guide of your own."
-        case .downloads: "The quality a download is asked for, how many run at once, and whether they wait for Wi‑Fi."
-        case .libraryCopy: "Keep the whole library, with its posters, on this device, so it opens straight away and only syncs what changed."
-        case .watch: "Audiobooks and music on the watch, what is on its way there, and what it reports back."
-        case .about: "The version of Aquarium on this device, and how it was made."
+        case .music: "Autoplay, volume, lossless on cellular, and stations."
+        case .liveTV: "Channels and guide from Jellyfin, or from your own M3U playlist."
+        case .downloads: "Download quality, audio language, and Wi‑Fi."
+        case .libraryCopy: "Save the library on this device so it opens straight away and can be browsed offline."
+        case .watch: "Audiobooks and music on your Apple Watch."
+        case .about: "The version of Aquarium and its playback engine."
         }
     }
 }
 
-/// The grey value on a first-page row: the one or two things most worth
-/// knowing about the page without opening it. A page left at its defaults says
-/// as little as it can.
+#if os(tvOS)
+/// The grey value on the Apple TV's Account row, which has no card to say who
+/// is signed in. No other first-page row has one: each page holds too much
+/// for a word or two beside its name to stand for it.
 @MainActor
 enum SettingsSummary {
     static func account(_ client: JellyfinClient) -> String {
         guard let session = client.session else { return "Not connected" }
         return "\(session.userName) · \(client.isOffline ? "Offline" : "Connected")"
     }
-
-    static func video(_ prefs: Preferences) -> String {
-        #if os(tvOS)
-        var parts = [prefs.adaptiveQuality ? "Auto" : Quality.shortLabel(for: prefs.defaultBitrate)]
-        #else
-        var parts = [prefs.adaptiveQuality ? "Auto" : prefs.defaultBitrate == nil ? "Direct" : Quality.shortLabel(for: prefs.defaultBitrate)]
-        #endif
-        if prefs.fillScreen { parts.append("Fill") }
-        return parts.joined(separator: " · ")
-    }
-
-    static func audio(_ prefs: Preferences) -> String {
-        #if os(iOS)
-        // The language is all an iPhone or an iPad sets here.
-        return language(prefs.audioLanguage, none: "File's choice")
-        #else
-        var parts = [prefs.audioDelay == 0 ? "In step" : PlayerModel.audioDelayShortName(Int((prefs.audioDelay * 1000).rounded()))]
-        if prefs.stereoDownmix { parts.append("Stereo") }
-        return parts.joined(separator: " · ")
-        #endif
-    }
-
-    static func subtitles(_ prefs: Preferences) -> String {
-        let first: String = switch prefs.subtitleLanguage {
-        case "off": "Never"
-        case TrackPreference.forcedOnly: "Forced only"
-        default: language(prefs.subtitleLanguage, none: "File's choice")
-        }
-        var parts = [first]
-        // The switch below the picker is about a language's own forced track;
-        // with forced only picked above, it would only say the same twice.
-        if prefs.forcedSubtitlesOnly, prefs.subtitleLanguage != TrackPreference.forcedOnly { parts.append("Forced only") }
-        return parts.joined(separator: " · ")
-    }
-
-    static func liveTV(_ prefs: Preferences) -> String {
-        prefs.liveTVSource == .custom ? "Custom playlist" : "Jellyfin"
-    }
-
-    static func downloads(_ prefs: Preferences) -> String {
-        var parts = [DownloadQualities.named(prefs.downloadQuality).menuLabel]
-        if prefs.downloadAudioLanguage != Languages.sameAsPlayback, !prefs.downloadAudioLanguage.isEmpty {
-            parts.append(Languages.name(for: prefs.downloadAudioLanguage.split(separator: ",").first.map(String.init) ?? ""))
-        }
-        if prefs.downloadsWiFiOnly { parts.append("Wi‑Fi only") }
-        return parts.joined(separator: " · ")
-    }
-
-    static func libraryCopy(_ prefs: Preferences) -> String {
-        guard prefs.keepsLibraryCopy else { return "Off" }
-        let count = LibraryIndex.shared.itemCount
-        return count > 0 ? "On · \(count.formatted()) items" : "On"
-    }
-
-    /// A language preference's name, or what an empty one means here.
-    static func language(_ code: String, none: String) -> String {
-        guard !code.isEmpty else { return none }
-        return Languages.all.first { $0.code == code }?.name ?? Languages.name(for: code)
-    }
 }
-
+#endif

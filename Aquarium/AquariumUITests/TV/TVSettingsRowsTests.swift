@@ -124,15 +124,16 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
     }
 
     func testTheFirstPageSaysWhereEachPageStands() {
-        // Each row of the first page carries its page's summary in grey.
+        // Account says who is signed in; no other row summarises its page.
         openSettings()
         let name = QA.account()?.name ?? "suite-tv"
         let account = app.element(TestID.Settings.pageLink("account"))
         XCTAssertTrue(account.label.contains(name), account.label)
         XCTAssertTrue(account.label.contains("Connected"), account.label)
         let about = app.element(TestID.Settings.pageLink("about"))
-        XCTAssertTrue(about.label.range(of: #"\d+\.\d+"#, options: .regularExpression) != nil, "About shows no version: \(about.label)")
-        XCTAssertFalse(app.element(TestID.Settings.pageLink("audio")).label.contains("Stereo"), "no downmix on a clean launch")
+        XCTAssertNil(about.label.range(of: #"\d+\.\d+"#, options: .regularExpression), "About still shows the version on the first page: \(about.label)")
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("video")).label.contains("Auto"), "Video still carries a summary")
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("liveTV")).label.contains("Jellyfin"), "Live TV still carries a summary")
     }
 
     // MARK: Account
@@ -216,8 +217,8 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         pick(TestID.Settings.videoFraming, option: "true", backOn: TestID.Settings.pageRoot("video"))
         waitUntil("the row to read Fill", timeout: 5) { row.label.contains("Fill") }
         back(to: TestID.Settings.root)
-        let link = app.element(TestID.Settings.pageLink("video"))
-        waitUntil("Video's summary to say Fill", timeout: 5) { link.label.contains("Fill") }
+        // The first page's row is the page's name alone.
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("video")).label.contains("Fill"))
     }
 
     func testResumeAndAutoplaySwitchesFlip() {
@@ -276,8 +277,10 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         openPage("audio")
         XCTAssertTrue(flip(TestID.Settings.audioDownmix), "downmix is off on a clean launch")
         back(to: TestID.Settings.root)
-        let link = app.element(TestID.Settings.pageLink("audio"))
-        waitUntil("Audio's summary to say Stereo", timeout: 5) { link.label.contains("Stereo") }
+        // Kept, and not summarised on the first page.
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("audio")).label.contains("Stereo"))
+        openPage("audio")
+        XCTAssertFalse(flip(TestID.Settings.audioDownmix), "downmix was not kept on")
     }
 
     func testEveryDelayRowReadsInStepOnACleanLaunch() {
@@ -295,8 +298,8 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testSubtitleSizeBackgroundLanguageAndForcedOnly() {
         openSettings()
-        openPage("subtitles")
-        let page = TestID.Settings.pageRoot("subtitles")
+        openPage("video")
+        let page = TestID.Settings.pageRoot("video")
         flip(TestID.Settings.subtitlesForcedOnly)
         let size = app.element(TestID.Settings.subtitlesSize)
         choose(TestID.Settings.subtitlesSize)
@@ -318,26 +321,25 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         }
         choose(TestID.TVSettings.choiceOption("off"))
         app.element(page).waitToExist(10)
-        back(to: TestID.Settings.root)
-        let link = app.element(TestID.Settings.pageLink("subtitles"))
-        waitUntil("Subtitles' summary to say Never", timeout: 5) { link.label.contains("Never") }
+        let language = app.element(TestID.Settings.subtitlesLanguage)
+        waitUntil("the language row to say Never", timeout: 5) { language.label.contains("Never") }
     }
 
     func testAChoiceListOpensOnTheCurrentChoice() {
         // `SettingChoiceList.defaultFocus`: the selector starts on the tick,
         // not at the top of the list.
         openSettings()
-        openPage("subtitles")
+        openPage("video")
         let chosen = String(describing: 150.0)
-        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("subtitles"))
+        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("video"))
         choose(TestID.Settings.subtitlesSize)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         let current = app.element(TestID.TVSettings.choiceOption(chosen))
         current.waitToExist(10)
         waitUntil("the list to open on 150%", timeout: 10) { [weak self] in self?.isFocused(on: current) ?? false }
         Remote.menu()
-        app.element(TestID.Settings.pageRoot("subtitles")).waitToExist(10)
-        assertFocusPresent("Subtitles after leaving the list")
+        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
+        assertFocusPresent("Video after leaving the list")
     }
 
     // MARK: Live TV

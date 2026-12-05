@@ -676,7 +676,7 @@ to carry, and reacts at once to a change of network.
   holes, on AVPlayer's and mpv's read-aheads.
 - `Player/PlayerModel+Session.swift`: the mid-stream check
   (`maybeCheckSpeed`, `runSpeedCheck`) and `networkChanged`. Checks follow
-  "Check the connection first" on iPhone, iPad and Mac; always on with Auto
+  "Test connection speed before playing" on iPhone, iPad and Mac; always on with Auto
   on the Apple TV.
 - `Core/SpeedCheck.swift` + `JellyfinClient.measureThroughput`: the test
   download is read as the median of 0.25 s slices after a 0.3 s warm-up, and

@@ -112,7 +112,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         openSettingsPage("audio")
         choose(Settings.audioLanguage, key: "fre,fra", label: "French")
 
-        openSettingsPage("subtitles")
+        openSettingsPage("video")
         choose(Settings.subtitlesLanguage, key: "off", label: "Never")
 
         openSettingsPage("music")
@@ -146,7 +146,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         }
         openSettingsPage("audio")
         assertRow(Settings.audioLanguage, reads: "French")
-        openSettingsPage("subtitles")
+        openSettingsPage("video")
         assertRow(Settings.subtitlesLanguage, reads: "Never")
         attachScreenshot("after the relaunch")
     }
@@ -272,7 +272,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         // edge with it not drawn yet, and once scrolled to it lies in the
         // strip `reveal` counts as off screen (and `reveal` would then scroll
         // back up past it). Scroll down to the end and look for it.
-        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Not signed in to iCloud on this device")).firstMatch
+        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "iCloud isn't available on this device")).firstMatch
         let window = app.windows.firstMatch
         let low = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.72))
         let high = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.32))

@@ -26,6 +26,8 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | App Store export is signed by hand, with a named profile for the app, Live Activities, watch app and watch widgets | PhoneCarPlayConfigTests.testAppStoreExportNamesAProfileForEveryBundle | unit | pass |
 | CarPlay Instant Mix: a mix that was made opens its queue (with the Offline alert over it when from downloads); a failed one alerts and opens nothing | PhoneCarPlayConfigTests | unit | pass |
 | CarPlay Instant Mix: the queue really opens on the car's screen once the mix is ready | — | manual | MANUAL.md (CarPlay, step 5) |
+| Up Next tapped from a list drawn before the queue moved (CarPlay, a re-dealt mix): the same song queued is jumped to; a song dealt away is played next | MusicPlayerQueueTests.testJumpingToAGone… / testJumpingToASongNoLongerQueuedPlaysItNext | unit | pass |
+| CarPlay Up Next follows the queue while open: the top row is what plays next | — | manual | MANUAL.md (CarPlay, step 6) |
 | CarPlay shows no Video tab on HomeView or a video car; the app appears on HomeView at all | — | manual | MANUAL.md (CarPlay, step 2) |
 | The floating bar's wordmark fades and its buttons take glass discs as the page leaves its top (2026-11-22; no blur under it); the bar floats on every phone, foldable included; for the blur still under Search's and Live TV's bar: it uses the untinted variable-blur filter (not the fallback); the blur's mask leaves the bar's row clear over artwork; a blur with nothing above its clear part hides; the blur over artwork is never shorter than its least, so a foldable's front screen and an iPhone SE have one before the page scrolls; the blur is the thin one only at the top of the page and grows to the whole bar over the first 96 points of scrolling, eased, and never faster than half a second on a flick (one blur, its reach and strength blended); the system's glass lies over the blur and fades with it, so the bar follows the Liquid Glass setting (what it looks like at each setting: MANUAL); the bar's layout height follows the fold | PhoneHeroBarUnitTests | unit | pass |
 | `PlayerTime.format/spoken` | PhoneFormattingTests.testPlayerTime | unit | pass |
@@ -68,7 +70,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `SpeedCheck` (incl. the slice median of the test download, 1.7) | SpeedCheckTests (shared) | unit | pass 2026-12-01 |
 | `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings | ThroughputEstimatorTests (shared) | unit | pass 2026-12-01 |
 | Auto on unsteady lines, simulated half an hour each on both engines' read-aheads: wobbling around 10 and 14 Mbps (no flapping), lurching 2–40 Mbps and drifting (no stalls), short holes ridden out, a 1080p·10 stream held or stepped down once | AutoQualityScenarioTests (shared, `AutoQualitySimulation`) | unit | pass 2026-12-01 |
-| Mid-stream checks follow "Check the connection first" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
+| Mid-stream checks follow "Test connection speed before playing" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
 | Engines' line readings, the hand-over on an early step down, Wi-Fi → mobile data | `MANUAL.md`, "Auto quality on a changing line" | manual | manual |
 | A climb whose hand-over gives up stays on the stream playing and is held off | `AdaptiveQualityTests.testAClimbThatCouldNotBeLinedUpIsHeldOffToo` (policy); the player's back-out by scripted run | unit + scripted | pass 2026-12-01 (iPhone 18 Pro Max sim, 3–40 Mbps lurch: "climb not lined up in time; staying at 720p", no stall) |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
@@ -394,6 +396,7 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Account facts | testAccountPageNamesTheAccountAndServer | UI | pass (17) |
 | Approve Quick Connect | testApproveAQuickConnectCode | UI | pass (17) |
 | Theme | testDarkThemeTurnsTheAppDark | UI | pass (17) |
+| Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
 | Hide Continue Watching | testHideContinueWatchingTakesTheRowOffHome | UI | pass (17) |
 | Tab Bar page | testTabBarSettingsReorderAndReset | UI | pass (17) (R-0c2a8e9) |
 | App Icon page | testAppIconPageListsIcons | UI | pass (17) |

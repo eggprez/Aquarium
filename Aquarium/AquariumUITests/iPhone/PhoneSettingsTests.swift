@@ -15,9 +15,9 @@ final class PhoneSettingsTests: PhoneUITestCase {
         "account": [TestID.Settings.accountSignedInAs, TestID.Settings.accountServer, TestID.Settings.signOut],
         "appearance": [TestID.Settings.theme, TestID.Settings.appIcon, TestID.Settings.tabBar, TestID.Settings.hideContinueWatching,
                        TestID.Settings.nextUpDays, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching],
-        "video": [TestID.Settings.videoQuality, TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext],
+        "video": [TestID.Settings.videoQuality, TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext,
+                  TestID.Settings.subtitlesLanguage],
         "audio": [TestID.Settings.audioLanguage],
-        "subtitles": [TestID.Settings.subtitlesLanguage],
         "music": [TestID.Settings.musicAutoplay, TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource],
         "liveTV": [TestID.Settings.liveTVSource],
         "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsAudioLanguage, TestID.Settings.downloadsWifiOnly],
@@ -26,7 +26,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
     ]
 
     static let titles = ["account": "Account", "appearance": "Appearance", "video": "Video", "audio": "Audio",
-                         "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
+                         "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
                          "libraryCopy": "Library copy", "about": "About", "watch": "Apple Watch"]
 
     /// Rows for settings the phone pins (cd76c6f): they must not be shown.
@@ -85,7 +85,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
         launchHome()
         openSettings()
         var missing: [String] = []
-        for page in ["account", "appearance", "video", "audio", "subtitles", "music", "liveTV", "downloads", "libraryCopy", "about"] {
+        for page in ["account", "appearance", "video", "audio", "music", "liveTV", "downloads", "libraryCopy", "about"] {
             openPage(page)
             for row in Self.rows[page] ?? [] {
                 let e = any(row)
