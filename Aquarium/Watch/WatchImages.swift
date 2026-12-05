@@ -1,6 +1,7 @@
 //  Pictures on the watch: fetched with the token in a header, kept in
 //  memory, and read from beside a download when there is a copy there.
 
+import CryptoKit
 import Foundation
 import Observation
 import SwiftUI
@@ -38,19 +39,63 @@ final class WatchImages {
             if url.isFileURL {
                 return (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))
             }
-            var req = URLRequest(url: url)
-            req.setValue("image/*", forHTTPHeaderField: "Accept")
-            for (k, v) in JellyfinClient.shared.authHeaders() { req.setValue(v, forHTTPHeaderField: k) }
-            guard let (data, response) = try? await URLSession.shared.data(for: req),
-                  (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true
-            else { return nil }
-            return UIImage(data: data)
+            // Kept on disk too: a cover seen once is there the next time,
+            // with the server out of reach or the app just launched.
+            let kept = Self.keptFile(for: url)
+            if let data = await Self.read(kept), let image = UIImage(data: data) { return image }
+            guard let data = await JellyfinClient.shared.fetchData(url, accept: "image/*"),
+                  let image = UIImage(data: data) else { return nil }
+            Self.keep(data, at: kept)
+            return image
         }
         inFlight[url] = task
         let image = await task.value
         inFlight[url] = nil
         if let image { cache.setObject(image, forKey: url.absoluteString as NSString) }
         return image
+    }
+
+    // MARK: Kept on disk
+
+    /// The most the kept covers may weigh before the oldest go.
+    nonisolated static let keptLimit: Int64 = 24 * 1024 * 1024
+
+    nonisolated static var keptFolder: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("WatchArt", isDirectory: true)
+    }
+
+    /// One file per address. The address names the server, the item, the
+    /// size and the picture's tag, so a changed cover is a different file.
+    nonisolated static func keptFile(for url: URL) -> URL {
+        keptFolder.appendingPathComponent(SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined())
+    }
+
+    @concurrent
+    private nonisolated static func read(_ file: URL) async -> Data? {
+        try? Data(contentsOf: file)
+    }
+
+    private nonisolated static func keep(_ data: Data, at file: URL) {
+        Task.detached(priority: .utility) {
+            try? FileManager.default.createDirectory(at: keptFolder, withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
+    }
+
+    /// Drop the oldest kept covers until what is left fits. Run at launch.
+    nonisolated static func trimKept(limit: Int64 = keptLimit) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? FileManager.default.contentsOfDirectory(at: keptFolder, includingPropertiesForKeys: Array(keys))) ?? [])
+            .compactMap { url -> (url: URL, size: Int64, at: Date)? in
+                guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
+                return (url, Int64(v.fileSize ?? 0), v.contentModificationDate ?? .distantPast)
+            }
+            .sorted { $0.at > $1.at }
+        var total: Int64 = 0
+        for file in files {
+            total += file.size
+            if total > limit { try? FileManager.default.removeItem(at: file.url) }
+        }
     }
 
     /// The copy beside a download changed or went.

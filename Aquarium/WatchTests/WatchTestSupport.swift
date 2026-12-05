@@ -270,6 +270,10 @@ class WatchUnitTestCase: XCTestCase {
         StubURLProtocol.reset()
         client.useTestProtocols(nil)
         client.testTransport = WatchStub.transport
+        client.testResetReach()
+        // A failure that is tried again is tried again at once.
+        client.testRetryPause = 0.01
+        link.testResetRelay()
         player.testReset()
         downloads.testReset()
         downloads.testSetNetwork(up: false, wifi: false)
@@ -292,6 +296,8 @@ class WatchUnitTestCase: XCTestCase {
         link.testEventReply = nil
         client.signOut()
         client.testTransport = nil
+        client.testResetReach()
+        link.testResetRelay()
         client.useTestProtocols(nil)
         WatchStub.reset()
         StubURLProtocol.reset()
@@ -325,12 +331,15 @@ class WatchUnitTestCase: XCTestCase {
         case .fetchMany(let ids): "fetchMany:\(ids.joined(separator: ","))"
         case .cancelFetch(let id): "cancelFetch:\(id)"
         case .wantRemoved(let key): "wantRemoved:\(key)"
+        case .landed(let id): "landed:\(id)"
+        case .arrivedBad(let id, let send, let piece, _): "arrivedBad:\(id):\(send ?? "-"):\(piece.map(String.init) ?? "-")"
         case .playlistRemoved(let id): "playlistRemoved:\(id)"
         case .progress(let events): "progress:\(events.count)"
         case .requestContext: "requestContext"
         case .requestPlayback: "requestPlayback"
         case .remote(let c): "remote:\(c)"
         case .logs: "logs"
+        case .relayGet(let path, _, _, _, let piece): "relayGet:\(path):\(piece)"
         case .deleteGroup(let kind, let id): "deleteGroup:\(kind.rawValue):\(id)"
         case .deleteAll: "deleteAll"
         case .download(let r): "download:\(r.key)"

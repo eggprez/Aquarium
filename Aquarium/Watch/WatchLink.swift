@@ -104,7 +104,10 @@ final class WatchSyncQueue {
             return
         }
         let client = JellyfinClient.shared
-        guard client.isSignedIn, WatchDownloads.shared.hasNetwork, await client.checkOnline() else { return }
+        // The watch's own route, asked and not assumed: the path monitor
+        // says "down" all day on a real watch, and a list read through the
+        // phone says nothing about whether a report would get through.
+        guard client.isSignedIn, await client.checkDirect() else { return }
         // Another account's events wait for the phone, or for that account.
         for event in batch where event.belongs(to: currentAccountKey) {
             do {
@@ -207,11 +210,97 @@ final class WatchLink: NSObject {
     }
 
     func start() {
+        wireClient()
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self
         session.activate()
         WatchDownloads.shared.onChange = { [weak self] in self?.publishInventory() }
+    }
+
+    /// The client's two ways to the phone: a list read through it when the
+    /// watch's own requests fail, and the sign-in asked for again when the
+    /// server refuses the one it has.
+    func wireClient() {
+        JellyfinClient.shared.phoneRelay = { [weak self] path, account in
+            await self?.relayGet(path, account: account)
+        }
+        JellyfinClient.shared.onSignInRefused = { [weak self] in
+            WatchLog.note("link", "sign-in refused: asking the phone for it again")
+            self?.requestContext()
+        }
+    }
+
+    // MARK: Reading the server through the phone
+
+    #if DEBUG
+    /// Unit tests only: answers a relayed read in place of the phone — the
+    /// message that would have gone, and the reply to it.
+    @ObservationIgnored var testRelay: ((WatchMessage) async -> WatchReply?)?
+    #endif
+    /// Relayed reads that failed in a row. After a few the phone is left
+    /// alone for a while: each is a wait somebody is looking at.
+    @ObservationIgnored private var relayFailures = 0
+    @ObservationIgnored private var relayRestsUntil = Date.distantPast
+    #if DEBUG
+    /// Unit tests only: no relayed read has failed, and nothing answers one.
+    func testResetRelay() {
+        testRelay = nil
+        relayFailures = 0
+        relayRestsUntil = .distantPast
+        wireClient()
+    }
+    #endif
+
+    /// Read a path from the server through the phone, or nil when the phone
+    /// is away, too old to do it, or couldn't either.
+    func relayGet(_ path: String, account: WatchAccount) async -> Data? {
+        guard WatchRelay.allows(path), Date() >= relayRestsUntil else { return nil }
+        let id = UUID().uuidString
+        var packed = Data()
+        var piece = 0
+        var count = 1
+        while piece < count {
+            let message = WatchMessage.relayGet(path: path, server: account.server, userId: account.userId, id: id, piece: piece)
+            guard let reply = await ask(message, patience: piece == 0 ? 15 : 8), reply.ok, let body = reply.body else {
+                relayFailures += 1
+                if relayFailures >= 3 {
+                    relayFailures = 0
+                    relayRestsUntil = Date().addingTimeInterval(120)
+                    WatchLog.note("link", "the phone couldn't read for the watch three times; leaving it be for two minutes")
+                }
+                return nil
+            }
+            packed.append(body)
+            count = min(reply.pieces ?? 1, WatchRelay.mostPieces)
+            piece += 1
+        }
+        relayFailures = 0
+        return WatchRelay.unpack(packed)
+    }
+
+    /// One message that wants an answer, and the answer or nil.
+    private func ask(_ message: WatchMessage, patience: TimeInterval) async -> WatchReply? {
+        #if DEBUG
+        if let testRelay { return await testRelay(message) }
+        #endif
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable else { return nil }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<WatchReply?, Never>) in
+            let done = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func finish(_ reply: WatchReply?) {
+                if done.withLock({ was in if was { return false }; was = true; return true }) { continuation.resume(returning: reply) }
+            }
+            WCSession.default.sendMessage(WatchSync.pack(message), replyHandler: { reply in
+                finish(WatchSync.unpack(WatchReply.self, from: reply))
+            }, errorHandler: { error in
+                WatchLog.error("link", "the phone didn't answer a read: \(error.localizedDescription)")
+                finish(nil)
+            })
+            Task {
+                try? await Task.sleep(for: .seconds(patience))
+                finish(nil)
+            }
+        }
     }
 
     // MARK: Phone → watch
@@ -282,7 +371,7 @@ final class WatchLink: NSObject {
             downloads.cancel(itemId)
         case .phonePlayback(let state):
             take(playback: state)
-        case .progress, .fetch, .fetchMany, .cancelFetch, .playlistRemoved, .wantRemoved, .requestContext, .logs, .requestPlayback, .remote:
+        case .progress, .fetch, .fetchMany, .cancelFetch, .playlistRemoved, .wantRemoved, .landed, .arrivedBad, .requestContext, .logs, .requestPlayback, .remote, .relayGet:
             break
         }
     }
@@ -499,6 +588,7 @@ final class WatchLink: NSObject {
                 awaitingPhone: WatchDownloads.shared.awaitingPhone,
                 playlistIds: WatchDownloads.shared.playlists.map(\.id),
                 wants: WatchDownloads.shared.wantStates(),
+                partials: WatchDownloads.shared.partialsHeld,
                 signedIn: JellyfinClient.shared.isSignedIn
             )
             do {
@@ -622,10 +712,58 @@ extension WatchLink: WCSessionDelegate {
             WatchLog.error("link", "a file with no item id arrived from the phone: \(String(describing: file.metadata))")
             return
         }
-        let folder = WatchDownloads.folder(itemId)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        switch Self.receive(file.fileURL, metadata: file.metadata, itemId: itemId, folder: WatchDownloads.folder(itemId)) {
+        case .whole(let destination, let bytes):
+            Task { @MainActor in
+                await WatchDownloads.shared.receivedFromPhone(itemId: itemId, at: destination, bytes: bytes)
+            }
+        case .waiting(let partial):
+            Task { @MainActor in WatchDownloads.shared.phoneStillAtIt(itemId, partial: partial) }
+        case .bad(let send, let piece, let reason):
+            // Said at once, so the phone sends that much again while the
+            // rest of the send is still coming.
+            Task { @MainActor in
+                WatchDownloads.shared.phoneStillAtIt(itemId)
+                WatchLink.shared.send(.arrivedBad(itemId: itemId, send: send, piece: piece, reason: reason))
+            }
+        }
+    }
+
+    /// What became of a file the phone handed over.
+    enum Arrival: Equatable {
+        /// All of it is here, set down in the item's folder under a name of
+        /// its own, for the store to measure.
+        case whole(URL, bytes: Int64)
+        /// A piece, kept; more are to come.
+        case waiting(WatchPartial?)
+        /// It didn't survive: the wrong checksum, or it couldn't be kept.
+        case bad(send: String?, piece: Int?, reason: String)
+    }
+
+    /// Take one transfer's file — a whole item, or a piece of one — into
+    /// the item's folder. Its checksum is checked first when the phone sent
+    /// one: a piece that changed on the way is refused here, alone, rather
+    /// than joined into a file that then measures wrong and is thrown away
+    /// whole. Apart from the session's delegate so the tests can hand files
+    /// in any order, twice, or spoiled.
+    nonisolated static func receive(_ file: URL, metadata m: [String: Any]?, itemId: String, folder: URL) -> Arrival {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let send = m?[WatchFileTransfer.sendKey] as? String
+        let index = m?[WatchFileTransfer.pieceKey] as? Int
+        if let expected = m?[WatchFileTransfer.shaKey] as? String, !expected.isEmpty {
+            let found = WatchFileTransfer.sha256(of: file)
+            if found != expected {
+                WatchLog.error("link", "\(index.map { "piece \($0 + 1)" } ?? "the file") for \(itemId) arrived changed: checksum \(found?.prefix(8) ?? "unread") not \(expected.prefix(8))")
+                try? fm.removeItem(at: file)
+                // A small file that went whole is piece 0 of one, with no
+                // send: that much goes again. No piece at all is kept for a
+                // whole file that measured short — see `WatchMessage.arrivedBad`.
+                return .bad(send: send, piece: index ?? 0, reason: "It arrived changed")
+            }
+        }
         // The server's own file keeps its type: an .mp3 named .m4a won't open.
-        let ext = (file.metadata?[WatchFileTransfer.extensionKey] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "m4a"
+        let ext = (m?[WatchFileTransfer.extensionKey] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "m4a"
         // Set down beside whatever is already here, not over it: the store
         // decides whether it is wanted, and a song already complete keeps
         // the file it has. Cleared out first, it was left with none.
@@ -633,39 +771,48 @@ extension WatchLink: WCSessionDelegate {
         // remove each other's file before it is moved.
         let destination = folder.appendingPathComponent("received-\(UUID().uuidString).\(ext)")
         let source: URL
-        if let send = file.metadata?[WatchFileTransfer.sendKey] as? String {
-            guard let whole = Self.takePiece(file.fileURL, metadata: file.metadata, send: send, itemId: itemId, folder: folder) else {
-                Task { @MainActor in WatchDownloads.shared.phoneStillAtIt(itemId) }
-                return
+        if let send {
+            switch takePiece(file, metadata: m, send: send, itemId: itemId, folder: folder) {
+            case .whole(let whole): source = whole
+            case .partial(let partial): return .waiting(partial)
+            case .refused(let reason): return .bad(send: send, piece: index ?? 0, reason: reason)
             }
-            source = whole
         } else {
             WatchLog.note("link", "file for \(itemId) arrived from the phone")
-            source = file.fileURL
+            source = file
         }
         do {
-            try FileManager.default.moveItem(at: source, to: destination)
+            try fm.moveItem(at: source, to: destination)
         } catch {
-            WatchLog.error("link", "couldn't keep the phone's file: \(error.localizedDescription)")
-            return
+            WatchLog.error("link", "couldn't keep the phone's file: \(error.localizedDescription), \(WatchLog.disk)")
+            return .bad(send: send, piece: index ?? 0, reason: "The watch couldn't keep it")
         }
-        Self.removeIncoming(in: folder)
-        let bytes = ((try? FileManager.default.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber)?.int64Value ?? 0
-        Task { @MainActor in
-            await WatchDownloads.shared.receivedFromPhone(itemId: itemId, at: destination, bytes: bytes)
-        }
+        removeIncoming(in: folder)
+        let bytes = ((try? fm.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        return .whole(destination, bytes: bytes)
+    }
+
+    enum PieceResult: Equatable {
+        case whole(URL)
+        case partial(WatchPartial?)
+        case refused(String)
     }
 
     /// One piece of a file the phone sent in pieces. It joins the send's
     /// partial file when its turn comes — pieces mostly arrive in order,
     /// and one that doesn't waits beside it — so nothing is copied whole at
     /// the end. The finished file, once the last piece is in.
-    nonisolated static func takePiece(_ file: URL, metadata m: [String: Any]?, send: String, itemId: String, folder: URL) -> URL? {
+    ///
+    /// A send's name is the same each time the phone sends the same file,
+    /// so a send started again carries on into the partial already here: a
+    /// piece that is in place already is dropped, and only what was missing
+    /// has to cross.
+    nonisolated static func takePiece(_ file: URL, metadata m: [String: Any]?, send: String, itemId: String, folder: URL) -> PieceResult {
         guard let index = m?[WatchFileTransfer.pieceKey] as? Int,
-              let count = m?[WatchFileTransfer.piecesKey] as? Int, count > 0,
+              let count = m?[WatchFileTransfer.piecesKey] as? Int, count > 0, index >= 0, index < count,
               let pieceBytes = (m?[WatchFileTransfer.pieceBytesKey] as? NSNumber)?.int64Value, pieceBytes > 0 else {
             WatchLog.error("link", "a piece for \(itemId) arrived without its place: \(String(describing: m))")
-            return nil
+            return .refused("A piece arrived without its place")
         }
         let total = (m?[WatchFileTransfer.bytesKey] as? NSNumber)?.int64Value ?? 0
         let fm = FileManager.default
@@ -678,17 +825,17 @@ extension WatchLink: WCSessionDelegate {
             if Date().timeIntervalSince(at) > 60 * 60 { try? fm.removeItem(at: other) }
         }
         try? fm.createDirectory(at: incoming, withIntermediateDirectories: true)
-        let piece = incoming.appendingPathComponent("\(index).part")
-        try? fm.removeItem(at: piece)
-        do {
-            try fm.moveItem(at: file, to: piece)
-        } catch {
-            WatchLog.error("link", "couldn't keep piece \(index + 1) of \(count) for \(itemId): \(error.localizedDescription)")
-            return nil
+        // The send's shape, kept beside it: what is held can then be told
+        // from the folder alone, after a relaunch.
+        let shape = incoming.appendingPathComponent("shape")
+        if !fm.fileExists(atPath: shape.path) {
+            try? Data("\(pieceBytes) \(count) \(total)".utf8).write(to: shape, options: .atomic)
         }
         let partial = incoming.appendingPathComponent("partial")
         if !fm.fileExists(atPath: partial.path) { fm.createFile(atPath: partial.path, contents: nil) }
-        guard let out = try? FileHandle(forWritingTo: partial) else { return nil }
+        guard let out = try? FileHandle(forWritingTo: partial) else {
+            return .refused("The watch couldn't keep it")
+        }
         defer { try? out.close() }
         // What is in already: whole pieces only. A write cut short by a
         // kill is trimmed back and done again from its piece, which is
@@ -704,6 +851,20 @@ extension WatchLink: WCSessionDelegate {
             }
             next = Int(size / pieceBytes)
         }
+        if index < next {
+            // In place already: this send was started again, or the piece
+            // was sent twice.
+            try? fm.removeItem(at: file)
+        } else {
+            let piece = incoming.appendingPathComponent("\(index).part")
+            try? fm.removeItem(at: piece)
+            do {
+                try fm.moveItem(at: file, to: piece)
+            } catch {
+                WatchLog.error("link", "couldn't keep piece \(index + 1) of \(count) for \(itemId): \(error.localizedDescription), \(WatchLog.disk)")
+                return .refused("The watch couldn't keep it")
+            }
+        }
         while next < count {
             let waiting = incoming.appendingPathComponent("\(next).part")
             guard fm.fileExists(atPath: waiting.path), let input = try? FileHandle(forReadingFrom: waiting) else { break }
@@ -715,13 +876,45 @@ extension WatchLink: WCSessionDelegate {
             guard ok else {
                 try? out.truncate(atOffset: UInt64(Int64(next) * pieceBytes))
                 WatchLog.error("link", "couldn't add piece \(next + 1) of \(count) for \(itemId), \(WatchLog.disk)")
-                return nil
+                // The piece is still here, parked; it joins when there is
+                // room. Nothing for the phone to send again.
+                return .partial(held(in: incoming, itemId: itemId))
             }
             try? fm.removeItem(at: waiting)
             next += 1
         }
         WatchLog.note("link", "piece \(index + 1) of \(count) for \(itemId) arrived, \(next) in place, \(WatchLog.memory)")
-        return next == count ? partial : nil
+        return next == count ? .whole(partial) : .partial(held(in: incoming, itemId: itemId))
+    }
+
+    /// What a send's folder holds, read from the folder alone.
+    nonisolated static func held(in incoming: URL, itemId: String) -> WatchPartial? {
+        let name = incoming.lastPathComponent
+        guard name.hasPrefix("incoming-") else { return nil }
+        let fm = FileManager.default
+        guard let shape = try? String(contentsOf: incoming.appendingPathComponent("shape"), encoding: .utf8) else { return nil }
+        let numbers = shape.split(separator: " ").compactMap { Int64($0) }
+        guard numbers.count == 3, numbers[0] > 0 else { return nil }
+        let size = ((try? fm.attributesOfItem(atPath: incoming.appendingPathComponent("partial").path))?[.size] as? NSNumber)?.int64Value ?? 0
+        let inPlace = numbers[2] > 0 && size == numbers[2] ? Int(numbers[1]) : Int(size / numbers[0])
+        let parked = ((try? fm.contentsOfDirectory(atPath: incoming.path)) ?? [])
+            .filter { $0.hasSuffix(".part") }
+            .compactMap { Int($0.dropLast(5)) }
+            .filter { $0 >= inPlace }
+            .sorted()
+        return WatchPartial(itemId: itemId, send: String(name.dropFirst("incoming-".count)), inPlace: inPlace, parked: parked)
+    }
+
+    /// The newest send in pieces an item's folder holds part of, if any.
+    nonisolated static func heldSend(in folder: URL, itemId: String) -> WatchPartial? {
+        let dirs = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("incoming-") }
+        let newest = dirs.max { a, b in
+            let x = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let y = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return x < y
+        }
+        return newest.flatMap { held(in: $0, itemId: itemId) }
     }
 
     /// Whatever sends in pieces an item still has on the go.

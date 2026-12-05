@@ -281,22 +281,29 @@ final class WatchDownloadsTests: WatchUnitTestCase {
 
     // MARK: Failure and retry
 
-    func testAFailedTransferIsTriedThreeTimes() {
+    func testAServerFailureIsTriedFiveTimes() {
         downloads.testSetNetwork(up: true, wifi: true)
         downloads.enqueue([WX.song("a")], reason: "song")
         downloads.failed(itemId: "a", message: "Server error 500")
         XCTAssertEqual(status("a"), .queued)
         XCTAssertEqual(downloads.record(for: "a")?.attempts, 1)
-        downloads.failed(itemId: "a", message: "Server error 500")
-        XCTAssertEqual(status("a"), .queued)
+        for _ in 2..<WatchDownloads.ownAttempts {
+            downloads.failed(itemId: "a", message: "Server error 500")
+            XCTAssertEqual(status("a"), .queued)
+        }
         downloads.failed(itemId: "a", message: "Server error 500")
         XCTAssertEqual(status("a"), .error)
         XCTAssertEqual(downloads.record(for: "a")?.errorMessage, "Server error 500")
     }
 
-    func testAFailureWithNoWayToTryAgainIsFailedAtOnce() {
+    /// It used to fail at once with no network in sight. The monitor says
+    /// that all day on a real watch, so it is tried again after a wait
+    /// like any other; only what can't pass fails at once.
+    func testAFailureWithNoNetworkInSightIsStillTriedAgain() {
         downloads.enqueue([WX.song("a")], reason: "song")
         downloads.failed(itemId: "a", message: "The watch's sign-in was refused")
+        XCTAssertEqual(status("a"), .queued)
+        downloads.failed(itemId: "a", message: "It is no longer on the server", kind: .permanent)
         XCTAssertEqual(status("a"), .error)
     }
 

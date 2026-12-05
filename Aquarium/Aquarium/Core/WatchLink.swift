@@ -14,6 +14,7 @@
 #if os(iOS)
 
 import AVFoundation
+import BackgroundTasks
 import Foundation
 import Observation
 import WatchConnectivity
@@ -130,6 +131,57 @@ final class WatchLink: NSObject {
     /// The send in pieces running for each item, so a piece of an earlier
     /// one, cancelled or overtaken, can't finish or fail the current one.
     private var currentSend: [String: String] = [:]
+    /// Tries at each piece that failed on its way, by "item#piece". A piece
+    /// is sent again alone; only when it keeps failing is the send restarted.
+    private var pieceTries: [String: Int] = [:]
+    private static let pieceTryLimit = 3
+    /// When the watch was last known to be awake: the clock on its newest
+    /// context, or a message from it arriving. A send that hasn't moved
+    /// since before then isn't waiting for a watch out of reach.
+    private(set) var watchHeardAt: Date?
+    /// What the watch says it holds of sends in pieces, by item.
+    private var watchPartials: [String: WatchPartial] = [:]
+    /// Wakes the queue when the next retry falls due.
+    private var retryWake: Task<Void, Never>?
+    /// A send with nothing new for `RelayItem.stuckAfter`, then twice that
+    /// each time it is started again, up to this.
+    private static let stuckLongest: TimeInterval = 2 * 60 * 60
+    /// A send this quiet is started again whether or not the watch has
+    /// been heard from.
+    private static let stuckWhatever: TimeInterval = 12 * 60 * 60
+    /// How many times a fetch that failed for a passing reason — a stall,
+    /// a dropped line, a server error — is tried again before the watch is
+    /// told the phone has given up.
+    private static let fetchRetryLimit = 6
+    /// Files fetched and not yet confirmed on the watch are kept; past
+    /// this many bytes of them, nothing more is fetched until some land.
+    /// A long playlist asked for with the watch away would otherwise fill
+    /// the phone with every song of it.
+    private static let stagingCap: Int64 = 1536 * 1024 * 1024
+    private var saidStagingFull = false
+    /// A row sent and never confirmed is let go after this long.
+    private static let confirmPatience: TimeInterval = 48 * 60 * 60
+    private var catchUpRegistered = false
+    nonisolated static let catchUpIdentifier = "scottai.FellyJin.watchrelay.catchup"
+    /// Phone-only metadata on a transfer: which start of the send it
+    /// belongs to. The send's own name is the same every time a file is
+    /// sent, so the watch can carry on from what it holds; this tells a
+    /// piece of an earlier start, cancelled, from the current one.
+    nonisolated private static let attemptKey = "attempt"
+
+    #if DEBUG
+    /// Unit tests only: while non-nil, files that would be handed to
+    /// WatchConnectivity are kept here instead, to be finished or failed
+    /// by `testFinish`, and sends don't wait for a session.
+    @ObservationIgnored var testTransfers: [(file: URL, metadata: [String: Any])]?
+    /// Unit tests only: messages for the watch, kept instead of sent.
+    @ObservationIgnored var testOutbox: [WatchMessage]?
+    #endif
+
+    /// How long before try `tries + 1`: a minute, doubling, up to an hour.
+    static func backoff(_ tries: Int) -> TimeInterval {
+        min(60 * 60, 60 * pow(2, Double(max(0, tries - 1))))
+    }
     /// Reports how far the files handed to WatchConnectivity have got.
     private var transferProgressTask: Task<Void, Never>?
     /// Watches the running fetch for a download that has stopped moving.
@@ -213,6 +265,7 @@ final class WatchLink: NSObject {
         }
         // The watch's remote — see Core/WatchRemote.swift.
         WatchRemote.shared.start()
+        registerCatchUp()
         Launch.mark("watch started")
     }
 
@@ -259,6 +312,8 @@ final class WatchLink: NSObject {
         // What the watch reported last time it spoke, acted on now in case
         // it says nothing new: a want it had no contents for is sent again.
         reconcileWants()
+        resumeIdleSends()
+        checkStuckSends()
     }
 
     // MARK: - Phone → watch
@@ -385,13 +440,22 @@ final class WatchLink: NSObject {
         Task {
             for want in again { await sendDownload(want.request) }
         }
-        for r in relayItems where r.stage == .failed || (r.stage == .sending && !transferring.contains(r.id)) {
-            Self.log.notice("sync now: \(r.id, privacy: .public) was \(r.stage.rawValue, privacy: .public); asking again")
+        for r in relayItems where r.stage == .failed {
+            Self.log.notice("sync now: \(r.id, privacy: .public) had failed; asking again")
             relayItems.removeAll { $0.id == r.id }
             enqueueFetch(r.id, pumping: false)
         }
+        // Whatever is waiting out a retry goes now.
+        for i in relayItems.indices where relayItems[i].retryAt != nil { relayItems[i].retryAt = nil }
+        persistRelay()
         persistFetches()
         pumpFetches()
+        resumeIdleSends(force: true)
+        // A send that has sat is started again now, whatever the watchdog's
+        // patience says.
+        for r in relayItems where r.isStuck && transferring.contains(r.id) {
+            restartSend(r.id, reason: "Started again by Sync Now", after: 0)
+        }
         forward()
         Self.log.notice("sync now: \(self.wants.count) wants, \(Preferences.shared.watchPlaylistIds.count) playlists sent again")
     }
@@ -439,6 +503,9 @@ final class WatchLink: NSObject {
     /// A message for the watch: delivered now when it is in reach, queued
     /// for its next wake otherwise.
     func send(_ message: WatchMessage) {
+        #if DEBUG
+        if testOutbox != nil { testOutbox?.append(message); return }
+        #endif
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         let payload = WatchSync.pack(message)
         if WCSession.default.isReachable {
@@ -654,6 +721,10 @@ final class WatchLink: NSObject {
             watchPlaylistIds = lists
             UserDefaults.standard.set(Array(lists), forKey: "watch_kept_playlists")
         }
+        if watchHeardAt.map({ $0 < context.sentAt }) ?? true { watchHeardAt = context.sentAt }
+        if let partials = context.partials {
+            watchPartials = Dictionary(partials.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
+        }
         if let awaiting = context.awaitingPhone { keepOnly(Set(awaiting), saidAt: context.sentAt) }
         if let states = context.wants {
             wantStates = Dictionary(states.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -661,6 +732,10 @@ final class WatchLink: NSObject {
             persistWants()
             reconcileWants()
         }
+        // The watch has spoken: a send held for room may fit now, and one
+        // that hasn't moved while the watch was awake is started again.
+        resumeIdleSends()
+        checkStuckSends()
     }
 
     /// Whether a playlist is kept on the watch, as Settings' switch shows
@@ -711,14 +786,64 @@ final class WatchLink: NSObject {
         for id in held where !awaiting.contains(id) {
             let askedAt = relayItems.first { $0.id == id }?.askedAt ?? .distantPast
             guard askedAt < saidAt else { continue }
+            if relayItems.first(where: { $0.id == id })?.stage == .confirming {
+                // Sent, and no longer awaited: it landed. This is the
+                // word of a watch too old to say so outright, and of one
+                // whose `landed` went astray.
+                delivered(id, why: "the watch no longer awaits it")
+                continue
+            }
             Self.log.notice("the watch isn't waiting on \(id, privacy: .public); dropping it")
             cancelFetch(id)
         }
     }
 
+    /// Answers being handed to the watch in pieces, by the watch's id for
+    /// the request.
+    private var relayBodies: [String: (pieces: [Data], at: Date)] = [:]
+
+    /// Read a path from the server for a watch whose own requests are
+    /// failing. Only a GET, only a library path, and only for the account
+    /// this phone is signed in to: the watch says whose it is asking as,
+    /// and anything else is refused.
+    func relay(path: String, server: String, userId: String, id: String, piece: Int) async -> WatchReply {
+        relayBodies = relayBodies.filter { Date().timeIntervalSince($0.value.at) < 120 }
+        if piece > 0 {
+            guard let held = relayBodies[id], held.pieces.indices.contains(piece) else {
+                return WatchReply(ok: false, note: "that answer is gone")
+            }
+            if piece == held.pieces.count - 1 { relayBodies[id] = nil }
+            return WatchReply(ok: true, body: held.pieces[piece], pieces: held.pieces.count)
+        }
+        let client = JellyfinClient.shared
+        guard let session = client.session, session.server == server, session.userId == userId else {
+            return WatchReply(ok: false, note: "another account")
+        }
+        guard WatchRelay.allows(path) else { return WatchReply(ok: false, note: "not a path the phone reads for a watch") }
+        let raw: Data
+        do {
+            raw = try await client.request(path, countsForOffline: false, timeout: 12)
+        } catch {
+            return WatchReply(ok: false, note: error.localizedDescription)
+        }
+        // The phone may have changed accounts while the server was asked.
+        guard client.session?.server == server, client.session?.userId == userId else {
+            return WatchReply(ok: false, note: "another account")
+        }
+        guard let packed = WatchRelay.pack(raw) else { return WatchReply(ok: false, note: "couldn't pack the answer") }
+        let size = WatchRelay.pieceBytes
+        let count = max(1, (packed.count + size - 1) / size)
+        guard count <= WatchRelay.mostPieces else { return WatchReply(ok: false, note: "too large to hand over") }
+        let pieces = (0..<count).map { packed.subdata(in: $0 * size ..< min(($0 + 1) * size, packed.count)) }
+        if count > 1 { relayBodies[id] = (pieces, Date()) }
+        Self.log.notice("read for the watch: \(path.components(separatedBy: "?")[0], privacy: .public), \(packed.count / 1024)KB packed in \(count)")
+        return WatchReply(ok: true, body: pieces[0], pieces: count)
+    }
+
     /// Listening from the watch: queued, then told to the server in order.
     private func handle(_ message: WatchMessage) {
         Self.log.notice("from the watch: \(String(describing: message).prefix(80), privacy: .public)")
+        watchHeardAt = Date()
         switch message {
         case .progress(let events): take(events)
         case .fetch(let itemId): enqueueFetch(itemId)
@@ -726,6 +851,8 @@ final class WatchLink: NSObject {
         case .cancelFetch(let itemId): cancelFetch(itemId)
         case .playlistRemoved(let id): playlistRemovedOnWatch(id)
         case .wantRemoved(let key): forgetWant(key: key)
+        case .landed(let itemId): delivered(itemId, why: "the watch says it landed")
+        case .arrivedBad(let itemId, let send, let piece, let reason): arrivedBad(itemId, send: send, piece: piece, reason: reason)
         case .logs(let chunk): take(chunk)
         case .remote(let command): WatchRemote.shared.handle(command)
         case .requestPlayback: WatchRemote.shared.send(force: true)
@@ -760,13 +887,28 @@ final class WatchLink: NSObject {
 
     // MARK: - Fetching for the watch
 
-    /// Where a fetched file waits for its transfer. Under tmp: nothing
-    /// here is the phone's to keep.
-    nonisolated private static var relayFolder: URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("WatchRelay", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    /// Where a fetched file waits for its transfer, and then for the watch
+    /// to say it landed. Under Application Support, kept out of backups:
+    /// it was under tmp, which iOS clears when it likes while the app
+    /// isn't running — a book fetched for a watch that was away for the
+    /// night could be gone by morning, with the row still saying sending.
+    nonisolated static let relayFolder: URL = {
+        let fm = FileManager.default
+        var url = AppDirectory.url(.applicationSupportDirectory).appendingPathComponent("WatchRelay", isDirectory: true)
+        let old = fm.temporaryDirectory.appendingPathComponent("WatchRelay", isDirectory: true)
+        // What an earlier build left under tmp comes along. A transfer
+        // WatchConnectivity still holds by the old path fails and is sent
+        // again from here.
+        if !fm.fileExists(atPath: url.path), fm.fileExists(atPath: old.path) {
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.moveItem(at: old, to: url)
+        }
+        try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
         return url
-    }
+    }()
 
     nonisolated private static func relayFile(_ itemId: String, ext: String) -> URL {
         relayFolder.appendingPathComponent("\(JellyfinClient.pathId(itemId)).\(ext)")
@@ -822,6 +964,27 @@ final class WatchLink: NSObject {
                let checked = stallCheckedAt, Date().timeIntervalSince(checked) < 60 {
                 restartFetch(itemId, reason: "asked again with nothing new for \(Int(Date().timeIntervalSince(last.at)))s")
             }
+            // Waiting out a retry: the watch asking is reason to try now,
+            // unless it only just failed.
+            if fetchQueue.contains(itemId), let row = relayItems.first(where: { $0.id == itemId }), row.retryAt != nil,
+               Date().timeIntervalSince(row.updatedAt) > 60 {
+                updateRelay(itemId) { $0.retryAt = nil }
+                if pumping { pumpFetches() }
+            }
+            return
+        }
+        // Sent, or held, and asked for again: the watch hasn't got it. The
+        // file is still here and goes again — what the watch says it holds
+        // is left out the first time, and all of it sent after that.
+        if let row = relayItems.first(where: { $0.id == itemId }), row.stage == .confirming || row.stage == .sending,
+           let file = Self.existingRelayFile(itemId) {
+            let again = (row.sendTries ?? 0) + 1
+            Self.log.notice("\(itemId, privacy: .public) asked for again while \(row.stage.rawValue, privacy: .public); sending it again, try \(again + 1)")
+            updateRelay(itemId) { r in
+                r.sendTries = again
+                r.retryAt = nil
+            }
+            handOver(itemId: itemId, file: file, fresh: again >= 2)
             return
         }
         updateRelay(itemId) { r in
@@ -854,12 +1017,11 @@ final class WatchLink: NSObject {
         relayItems.removeAll { $0.id == itemId }
         persistRelay()
         if fetching.contains(itemId) { stopFetching(itemId) }
-        for transfer in WCSession.default.outstandingFileTransfers
-        where transfer.file.metadata?[WatchFileTransfer.itemKey] as? String == itemId {
-            transfer.cancel()
-        }
+        cancelTransfers(itemId)
         transferring.removeAll { $0 == itemId }
         currentSend[itemId] = nil
+        forgetPieceTries(itemId)
+        watchPartials[itemId] = nil
         resumes[itemId] = nil
         Self.removePieces(itemId)
         _ = Self.takeResumeData(itemId)
@@ -1011,6 +1173,7 @@ final class WatchLink: NSObject {
                     self.fetchQueue.insert(r.id, at: 0)
                 }
                 Self.log.notice("relay at launch: \(self.fetchQueue.count) waiting")
+                self.tidyRelay()
                 self.persistFetches()
                 self.pumpFetches()
             }
@@ -1027,6 +1190,191 @@ final class WatchLink: NSObject {
             if Self.isLong(item), fetching.contains(itemId), longFetch == nil { longFetch = itemId }
         }
     }
+
+    // MARK: - Catching up in the background
+
+    /// Rows sent and never confirmed for two days are let go, and files
+    /// in the staging folder that no row accounts for are removed: a row
+    /// cancelled while the app was being ended can leave its file behind.
+    func tidyRelay(now: Date = Date()) {
+        for r in relayItems where r.stage == .confirming && now.timeIntervalSince(r.updatedAt) > Self.confirmPatience {
+            Self.log.notice("\(r.id, privacy: .public) was sent and never confirmed; letting it go")
+            cancelFetch(r.id)
+        }
+        var known = Set(relayItems.map { JellyfinClient.pathId($0.id) })
+        known.formUnion(fetchQueue.map { JellyfinClient.pathId($0) })
+        known.formUnion(fetching.map { JellyfinClient.pathId($0) })
+        let folder = Self.relayFolder
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            for file in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
+                guard (try? file.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true,
+                      !known.contains(file.deletingPathExtension().lastPathComponent) else { continue }
+                try? fm.removeItem(at: file)
+            }
+            let pieces = folder.appendingPathComponent("Pieces", isDirectory: true)
+            for dir in (try? fm.contentsOfDirectory(at: pieces, includingPropertiesForKeys: nil)) ?? []
+            where !known.contains(dir.lastPathComponent) {
+                try? fm.removeItem(at: dir)
+            }
+        }
+    }
+
+    /// Whether anything is still owed to the watch.
+    var hasRelayWork: Bool {
+        relayItems.contains { !$0.stage.isFinished } || !fetchQueue.isEmpty || !pendingEvents.isEmpty
+            || wants.contains { !$0.status(wantStates[$0.id]).done }
+    }
+
+    /// The system's background processing, asked for whenever the app is
+    /// put away with something owed to the watch. The relay otherwise
+    /// moves only when something wakes the app — a download finishing, a
+    /// message from the watch — and a retry that fell due at three in the
+    /// morning, or a send that needed starting again, waited for someone
+    /// to open the app. iOS runs these when the phone is idle, mostly on
+    /// its charger at night, which is when a watch is on its charger too.
+    private func registerCatchUp() {
+        // Registering a name the Info.plist doesn't permit is a crash.
+        let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        guard permitted.contains(Self.catchUpIdentifier) else { return }
+        catchUpRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.catchUpIdentifier, using: .main) { task in
+            nonisolated(unsafe) let task = task
+            MainActor.assumeIsolated { WatchLink.shared.runCatchUp(task) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { WatchLink.shared.scheduleCatchUp() }
+        }
+    }
+
+    func scheduleCatchUp() {
+        guard catchUpRegistered, isAvailable, hasRelayWork else { return }
+        let request = BGProcessingTaskRequest(identifier: Self.catchUpIdentifier)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Self.log.notice("background catch-up not booked: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func runCatchUp(_ task: BGTask) {
+        Self.log.notice("background catch-up: \(self.relayItems.filter { !$0.stage.isFinished }.count) rows, \(self.fetchQueue.count) waiting")
+        scheduleCatchUp()
+        var finished = false
+        let work = Task {
+            await catchUp()
+            guard !finished else { return }
+            finished = true
+            task.setTaskCompleted(success: true)
+        }
+        task.expirationHandler = {
+            MainActor.assumeIsolated {
+                work.cancel()
+                guard !finished else { return }
+                finished = true
+                task.setTaskCompleted(success: false)
+            }
+        }
+    }
+
+    /// Everything that keeps the relay honest, in one pass: retries that
+    /// have fallen due, sends with nothing in flight, sends that have
+    /// stopped, the plan and the wants sent again, listening forwarded.
+    /// Held until what it started has settled.
+    func catchUp() async {
+        tidyRelay()
+        checkWatch()
+        pumpFetches()
+        resumeIdleSends()
+        checkStuckSends()
+        forward()
+        try? await Task.sleep(for: .seconds(2))
+        for _ in 0..<160 where settling > 0 && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(250)) }
+    }
+
+    #if DEBUG
+    // MARK: - Unit-test seams (nothing here runs unless a test calls it)
+
+    /// Forget every relay row, queue and staged file, and keep transfers
+    /// and messages in `testTransfers` and `testOutbox` from here on.
+    func testResetRelay() {
+        retryWake?.cancel()
+        retryWake = nil
+        testTransfers = []
+        testOutbox = []
+        for id in Set(relayItems.map(\.id)).union(fetchQueue).union(fetching).union(transferring) { cancelFetch(id) }
+        relayItems = []
+        fetchQueue = []
+        fetching = []
+        transferring = []
+        currentSend = [:]
+        pieceTries = [:]
+        watchPartials = [:]
+        watchHeardAt = nil
+        inventory = nil
+        inventoryAt = nil
+        saidStagingFull = false
+        try? FileManager.default.removeItem(at: Self.relayFolder)
+        try? FileManager.default.createDirectory(at: Self.relayFolder, withIntermediateDirectories: true)
+        var folder = Self.relayFolder
+        var kept = URLResourceValues()
+        kept.isExcludedFromBackup = true
+        try? folder.setResourceValues(kept)
+        persistRelay()
+        persistFetches()
+        testTransfers = []
+        testOutbox = []
+    }
+
+    /// Stop keeping transfers and messages.
+    func testEndRelay() {
+        testResetRelay()
+        testTransfers = nil
+        testOutbox = nil
+    }
+
+    /// A file as if just fetched for `itemId`, handed over as `fetched` would.
+    @discardableResult
+    func testStage(_ itemId: String, data: Data, ext: String = "m4a", fresh: Bool = false) -> URL {
+        let file = Self.relayFile(itemId, ext: ext)
+        try? data.write(to: file)
+        updateRelay(itemId) { r in
+            r.stage = .downloading
+            r.downloadFraction = 1
+            r.askedAt = Date().addingTimeInterval(-60)
+        }
+        handOver(itemId: itemId, file: file, fresh: fresh)
+        return file
+    }
+
+    /// The transfer at `index` of `testTransfers` finishes, with `error` or
+    /// without, as WatchConnectivity would report it.
+    func testFinish(_ index: Int, error: Error? = nil) {
+        guard let done = testTransfers?.remove(at: index) else { return }
+        let itemId = done.metadata[WatchFileTransfer.itemKey] as? String
+        let attempt = done.metadata[Self.attemptKey] as? String
+        let others = testTransfers?.contains {
+            $0.metadata[WatchFileTransfer.itemKey] as? String == itemId && $0.metadata[Self.attemptKey] as? String == attempt
+        } ?? false
+        finishedTransfer(metadata: done.metadata, file: done.file, error: error, othersHeld: others)
+    }
+
+    /// A message as if from the watch.
+    func testHear(_ message: WatchMessage) { handle(message) }
+
+    /// A fetch as if it had failed.
+    func testFailFetch(_ itemId: String, reason: String, permanent: Bool = false) {
+        updateRelay(itemId) { $0.stage = .downloading }
+        fetchFailed(itemId, reason: reason, permanent: permanent)
+    }
+
+    /// Change a row as time would have.
+    func testUpdateRelay(_ itemId: String, _ change: (inout RelayItem) -> Void) { updateRelay(itemId, change) }
+
+    func testStagedFile(_ itemId: String) -> URL? { Self.existingRelayFile(itemId) }
+    #endif
 
     // MARK: - What Settings shows
 
@@ -1132,12 +1480,47 @@ final class WatchLink: NSObject {
             if !fetchQueue.isEmpty { Self.log.notice("fetch waits: not signed in") }
             return
         }
-        while fetching.count < Self.fetchWindow, let next = fetchQueue.first {
+        // Enough is already fetched and waiting on the watch: no more until
+        // some of it lands, unless nothing at all is on its way.
+        let staged = relayItems.filter { $0.stage == .sending || $0.stage == .confirming }
+        if staged.reduce(Int64(0), { $0 + ($1.bytes ?? 0) }) > Self.stagingCap, !staged.isEmpty {
+            if !saidStagingFull, !fetchQueue.isEmpty {
+                saidStagingFull = true
+                Self.log.notice("fetch waits: \(staged.count) files are already waiting on the watch; \(self.fetchQueue.count) more once some land")
+            }
+            return
+        }
+        saidStagingFull = false
+        // What failed a moment ago waits out its retry; the rest go round it.
+        let now = Date()
+        let notDue = Set(relayItems.filter { ($0.retryAt ?? .distantPast) > now }.map(\.id))
+        while fetching.count < Self.fetchWindow, let index = fetchQueue.firstIndex(where: { !notDue.contains($0) }) {
+            let next = fetchQueue[index]
             if longFetch != nil, let known = fetchItems[next], Self.isLong(known) { break }
-            fetchQueue.removeFirst()
+            fetchQueue.remove(at: index)
             startFetch(next)
         }
         persistFetches()
+        if !notDue.isEmpty { scheduleRetryWake() }
+    }
+
+    /// Wake the queue when the next retry falls due — a fetch waiting out
+    /// a failure, or a send waiting to be started again.
+    private func scheduleRetryWake() {
+        retryWake?.cancel()
+        retryWake = nil
+        let due = relayItems.compactMap { r -> Date? in
+            guard r.stage == .waiting || (r.stage == .sending && !transferring.contains(r.id)) else { return nil }
+            return r.retryAt
+        }.min()
+        guard let due else { return }
+        retryWake = Task {
+            try? await Task.sleep(for: .seconds(max(1, due.timeIntervalSinceNow + 1)))
+            guard !Task.isCancelled else { return }
+            retryWake = nil
+            pumpFetches()
+            resumeIdleSends()
+        }
     }
 
     private func startFetch(_ next: String) {
@@ -1158,6 +1541,8 @@ final class WatchLink: NSObject {
             if item == nil, !client.isOffline { item = try? await client.musicItem(next) }
             guard fetching.contains(next), fetchTokens[next] == token else { return }
             guard let item, let (request, ext) = Self.fetchRequest(for: item, client: client) else {
+                // Not told apart from a lookup that failed on a bad line:
+                // tried again a few times either way.
                 fetchFailed(next, reason: client.isOffline ? "The phone can't reach the server" : "The server doesn't have this item")
                 return
             }
@@ -1241,10 +1626,11 @@ final class WatchLink: NSObject {
     /// While files are on their way over, their progress goes to the watch:
     /// a book is hundreds of megabytes over Bluetooth, and minutes of it.
     private func watchTransfers() {
-        guard transferProgressTask == nil else { return }
+        guard transferProgressTask == nil, !isTestingTransfers else { return }
         transferProgressTask = Task {
             defer { transferProgressTask = nil }
             while !transferring.isEmpty, !Task.isCancelled {
+                checkStuckSends()
                 for (itemId, sent) in Self.sentFractions(WCSession.default.outstandingFileTransfers) {
                     updateRelay(itemId) { r in
                         if abs((r.transferFraction ?? -1) - sent) > 0.0005 || r.movedAt == nil { r.movedAt = Date() }
@@ -1261,17 +1647,47 @@ final class WatchLink: NSObject {
         taskMap.withLock { $0[task.taskIdentifier] }
     }
 
-    private func fetchFailed(_ itemId: String, reason: String) {
-        Self.log.error("fetch for the watch failed: \(itemId, privacy: .public) \(reason, privacy: .public)")
-        updateRelay(itemId) { r in
-            r.stage = .failed
-            r.failure = reason
-        }
+    /// A fetch has failed. For a reason that passes — a stall, a dropped
+    /// line, a server error, a file that came short — it goes to the back
+    /// of the queue and is tried again after a minute, then two, then four,
+    /// the watch none the wiser: told at the first failure, a real watch,
+    /// which can seldom fetch for itself, showed an error and waited an
+    /// hour to ask again. Only when the tries run out, or the reason is one
+    /// that won't pass (the server refusing the sign-in, or not having the
+    /// item), is the watch told the phone has given up.
+    private func fetchFailed(_ itemId: String, reason: String, permanent: Bool = false) {
+        let tries = (relayItems.first { $0.id == itemId }?.tries ?? 0) + 1
         forget(itemId)
         fetchEstimates[itemId] = nil
         resumes[itemId] = nil
+        stallRestarts[itemId] = nil
         _ = Self.takeResumeData(itemId)
         taskMap.withLock { map in map = map.filter { $0.value != itemId } }
+        if !permanent, tries <= Self.fetchRetryLimit {
+            let wait = Self.backoff(tries)
+            Self.log.error("fetch for the watch failed, try \(tries): \(itemId, privacy: .public) \(reason, privacy: .public); again in \(Int(wait / 60)) min")
+            updateRelay(itemId) { r in
+                r.stage = .waiting
+                r.failure = reason
+                r.tries = tries
+                r.retryAt = Date().addingTimeInterval(wait)
+                r.downloadFraction = nil
+                r.transferFraction = nil
+            }
+            persistRelay()
+            if !fetchQueue.contains(itemId) { fetchQueue.append(itemId) }
+            persistFetches()
+            pumpFetches()
+            scheduleRetryWake()
+            return
+        }
+        Self.log.error("fetch for the watch failed for good: \(itemId, privacy: .public) \(reason, privacy: .public)")
+        updateRelay(itemId) { r in
+            r.stage = .failed
+            r.failure = reason
+            r.tries = nil
+            r.retryAt = nil
+        }
         persistFetches()
         send(.fetchFailed(itemId: itemId, reason: reason))
         pumpFetches()
@@ -1289,7 +1705,11 @@ final class WatchLink: NSObject {
         }
         let asset = AVURLAsset(url: url)
         let seconds = (try? await asset.load(.duration))?.seconds ?? 0
-        let whole = seconds.isFinite && seconds > 0 && (expectedSeconds.map { seconds >= $0 * 0.97 } ?? true)
+        // Against the item's own length when it is known: the watch
+        // measures the same way, and a file it would throw away is better
+        // thrown away here than sent across first.
+        let expected = expectedSeconds ?? fetchItems[itemId].map(\.runtimeSeconds).flatMap { $0 > 0 ? $0 : nil }
+        let whole = seconds.isFinite && seconds > 0 && (expected.map { seconds >= $0 * 0.97 } ?? true)
         guard whole else {
             try? FileManager.default.removeItem(at: url)
             fetchFailed(itemId, reason: "The file arrived incomplete")
@@ -1300,7 +1720,12 @@ final class WatchLink: NSObject {
         stallRestarts[itemId] = nil
         resumes[itemId] = nil
         loggedTenth[itemId] = nil
-        updateRelay(itemId) { $0.downloadFraction = 1 }
+        updateRelay(itemId) { r in
+            r.downloadFraction = 1
+            r.tries = nil
+            r.retryAt = nil
+            r.failure = nil
+        }
         fetchEstimates[itemId] = nil
         taskMap.withLock { map in map = map.filter { $0.value != itemId } }
         persistFetches()
@@ -1317,9 +1742,16 @@ final class WatchLink: NSObject {
         lastMovement[itemId] = nil
     }
 
-    private func handOver(itemId: String, file: URL, seconds: Double? = nil) {
-        guard WCSession.isSupported() else { return }
-        guard WCSession.default.activationState == .activated else {
+    /// Hand a fetched file to WatchConnectivity.
+    ///
+    /// Every transfer carries the SHA-256 of what it holds, checked on the
+    /// watch before it is believed. A file past `pieceBytes` goes in
+    /// pieces, under a name that is the same each time this file is sent:
+    /// the watch carries on into what it already holds of that send, and
+    /// unless `fresh`, the pieces it says it holds are not sent again.
+    private func handOver(itemId: String, file: URL, seconds: Double? = nil, fresh: Bool = false) {
+        guard WCSession.isSupported() || isTestingTransfers else { return }
+        guard WCSession.default.activationState == .activated || isTestingTransfers else {
             // Nothing can be queued before the session is up. The row reads
             // as sending with nothing in flight, which is what activation
             // looks for: the file goes over then.
@@ -1331,32 +1763,37 @@ final class WatchLink: NSObject {
             return
         }
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber)?.int64Value ?? 0
-        var metadata: [String: Any] = [
-            WatchFileTransfer.itemKey: itemId,
-            WatchFileTransfer.bytesKey: bytes,
-            WatchFileTransfer.extensionKey: file.pathExtension,
-        ]
-        if let seconds { metadata[WatchFileTransfer.secondsKey] = seconds }
+        if let reason = watchCantTake(bytes) {
+            // Held here rather than handed to a transfer that would sit, or
+            // fail, with nothing to say why. Looked at again whenever the
+            // watch says what it has free.
+            Self.log.notice("\(itemId, privacy: .public) waits: \(reason, privacy: .public)")
+            updateRelay(itemId) { r in
+                r.stage = .sending
+                r.transferFraction = 0
+                r.bytes = bytes
+                r.note = reason
+                r.movedAt = nil
+            }
+            persistRelay()
+            return
+        }
+        let send = Self.sendId(file, bytes: bytes)
+        let attempt = UUID().uuidString
+        let held: Set<Int> = fresh ? [] : watchPartials[itemId].flatMap { p in
+            p.send == send ? Set(0..<p.inPlace).union(p.parked) : nil
+        } ?? []
         updateRelay(itemId) { r in
             r.stage = .sending
             r.transferFraction = 0
             r.movedAt = Date()
+            r.bytes = bytes
+            // A send started again keeps saying why until it is across.
+            if (r.sendTries ?? 0) == 0 { r.note = nil }
         }
+        persistRelay()
         if !transferring.contains(itemId) { transferring.append(itemId) }
-        guard bytes > WatchFileTransfer.pieceBytes else {
-            currentSend[itemId] = nil
-            WCSession.default.transferFile(file, metadata: metadata)
-            watchTransfers()
-            Self.log.notice("handing \(itemId, privacy: .public) to the watch, \(bytes) bytes")
-            return
-        }
-        // Too big for one transfer: cut into pieces off the main thread,
-        // then queued all at once, so the send carries on with the phone
-        // app put away.
-        let send = UUID().uuidString
-        currentSend[itemId] = send
-        metadata[WatchFileTransfer.sendKey] = send
-        metadata[WatchFileTransfer.pieceBytesKey] = WatchFileTransfer.pieceBytes
+        currentSend[itemId] = attempt
         // Cutting a book takes seconds the app may not have once it is put
         // away or was woken for the download; held awake until every piece
         // is queued, or it is suspended halfway with the row left sending.
@@ -1367,27 +1804,350 @@ final class WatchLink: NSObject {
                 settling -= 1
                 hold.end()
             }
-            let pieces = await Task.detached(priority: .utility) {
-                Self.cut(file, into: Self.piecesFolder(itemId, send: send))
+            let folder = Self.piecesFolder(itemId, send: attempt)
+            let prepared = await Task.detached(priority: .utility) {
+                Self.prepare(file, bytes: bytes, into: folder, skipping: held)
             }.value
             // Cancelled, or asked again, while it was being cut.
-            guard currentSend[itemId] == send, transferring.contains(itemId),
+            guard currentSend[itemId] == attempt, transferring.contains(itemId),
                   Self.existingRelayFile(itemId)?.lastPathComponent == file.lastPathComponent else {
-                try? FileManager.default.removeItem(at: Self.piecesFolder(itemId, send: send))
+                try? FileManager.default.removeItem(at: folder)
                 return
             }
-            guard let pieces else {
-                sendFailed(itemId, reason: "The file couldn't be cut into pieces for the watch")
+            guard let prepared else {
+                sendFailed(itemId, reason: "The file couldn't be read for the watch")
                 return
             }
-            for (index, piece) in pieces.enumerated() {
-                var m = metadata
-                m[WatchFileTransfer.pieceKey] = index
-                m[WatchFileTransfer.piecesKey] = pieces.count
-                WCSession.default.transferFile(piece, metadata: m)
+            guard !prepared.isEmpty else {
+                // The watch says it holds every piece and still awaits the
+                // file: its word is out of date. All of it, then.
+                Self.log.notice("\(itemId, privacy: .public): the watch claims every piece; sending it all")
+                handOver(itemId: itemId, file: file, seconds: seconds, fresh: true)
+                return
+            }
+            for outgoing in prepared {
+                transfer(outgoing.file, metadata: Self.transferMetadata(itemId: itemId, file: file, bytes: bytes, seconds: seconds, attempt: attempt, outgoing: outgoing))
             }
             watchTransfers()
-            Self.log.notice("handing \(itemId, privacy: .public) to the watch, \(bytes) bytes in \(pieces.count) pieces")
+            let count = prepared[0].count
+            Self.log.notice("handing \(itemId, privacy: .public) to the watch, \(bytes) bytes\(count > 1 ? " in \(prepared.count) of \(count) pieces" : "", privacy: .public)")
+        }
+    }
+
+    private var isTestingTransfers: Bool {
+        #if DEBUG
+        return testTransfers != nil
+        #else
+        return false
+        #endif
+    }
+
+    /// One file on its way to WatchConnectivity.
+    struct Outgoing: Sendable, Equatable {
+        var file: URL
+        /// Its place, for a piece; nil for a file that goes whole.
+        var piece: Int?
+        var count: Int
+        var sha: String
+    }
+
+    /// A send's name: the same for the same file however often it is sent,
+    /// and new when the file is fetched again.
+    nonisolated static func sendId(_ file: URL, bytes: Int64) -> String {
+        // Asked of the file system each time: a URL remembers the values it
+        // was last asked for, and a file fetched again would read as the old one.
+        let written = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date) ?? .distantPast
+        return "\(bytes)-\(Int(written.timeIntervalSince1970))"
+    }
+
+    private static func transferMetadata(itemId: String, file: URL, bytes: Int64, seconds: Double?, attempt: String, outgoing: Outgoing) -> [String: Any] {
+        var m: [String: Any] = [
+            WatchFileTransfer.itemKey: itemId,
+            WatchFileTransfer.bytesKey: bytes,
+            WatchFileTransfer.extensionKey: file.pathExtension,
+            WatchFileTransfer.shaKey: outgoing.sha,
+            attemptKey: attempt,
+        ]
+        if let seconds { m[WatchFileTransfer.secondsKey] = seconds }
+        if let piece = outgoing.piece {
+            m[WatchFileTransfer.sendKey] = sendId(file, bytes: bytes)
+            m[WatchFileTransfer.pieceKey] = piece
+            m[WatchFileTransfer.piecesKey] = outgoing.count
+            m[WatchFileTransfer.pieceBytesKey] = WatchFileTransfer.pieceBytes
+        }
+        return m
+    }
+
+    /// Hand one file to WatchConnectivity.
+    private func transfer(_ file: URL, metadata: [String: Any]) {
+        #if DEBUG
+        if testTransfers != nil { testTransfers?.append((file, metadata)); return }
+        #endif
+        WCSession.default.transferFile(file, metadata: metadata)
+    }
+
+    private func cancelTransfers(_ itemId: String) {
+        #if DEBUG
+        if testTransfers != nil {
+            testTransfers?.removeAll { $0.metadata[WatchFileTransfer.itemKey] as? String == itemId }
+            return
+        }
+        #endif
+        guard WCSession.isSupported() else { return }
+        for transfer in WCSession.default.outstandingFileTransfers
+        where transfer.file.metadata?[WatchFileTransfer.itemKey] as? String == itemId {
+            transfer.cancel()
+        }
+    }
+
+    private func forgetPieceTries(_ itemId: String) {
+        pieceTries = pieceTries.filter { !$0.key.hasPrefix("\(itemId)#") }
+    }
+
+    /// Why the watch can't be sent this many bytes now, if it can't: it
+    /// has said, lately, that it hasn't the room.
+    private func watchCantTake(_ bytes: Int64) -> String? {
+        guard let free = inventory?.freeBytes, let at = inventoryAt, Date().timeIntervalSince(at) < 6 * 60 * 60,
+              free < bytes + Self.watchSpareBytes else { return nil }
+        return "The watch is out of room: \(ByteCountFormatter.string(fromByteCount: free, countStyle: .file)) free"
+    }
+
+    /// Room left on the watch beyond the file itself: a file in pieces is
+    /// there twice for a moment as it is joined.
+    private static let watchSpareBytes: Int64 = 100 * 1024 * 1024
+
+    // MARK: Keeping a send going
+
+    /// Sends with nothing in flight — held for room, waiting out a retry,
+    /// left over from a launch — handed over again when they may be.
+    func resumeIdleSends(force: Bool = false) {
+        guard isActivated || isTestingTransfers else { return }
+        let now = Date()
+        for r in relayItems where r.stage == .sending && !transferring.contains(r.id) {
+            if !force, let at = r.retryAt, at > now { continue }
+            if let file = Self.existingRelayFile(r.id) {
+                if r.retryAt != nil { updateRelay(r.id) { $0.retryAt = nil } }
+                handOver(itemId: r.id, file: file, fresh: (r.sendTries ?? 0) >= 2)
+            } else {
+                Self.log.notice("send of \(r.id, privacy: .public) has no file left; fetching it again")
+                relayItems.removeAll { $0.id == r.id }
+                enqueueFetch(r.id)
+            }
+        }
+        scheduleRetryWake()
+    }
+
+    /// The watchdog. A send with nothing new for ten minutes was only ever
+    /// labelled: WatchConnectivity never says why a transfer has stopped,
+    /// and one it had dropped sat on the page until somebody pressed Sync
+    /// Now. Now it is cancelled and handed over again — the pieces the
+    /// watch holds left out — when the watch has been heard from since the
+    /// send last moved, which rules out a watch merely out of reach, or
+    /// after half a day whatever. Each restart doubles the wait before the
+    /// next.
+    func checkStuckSends(now: Date = Date()) {
+        for r in relayItems where r.stage == .sending && transferring.contains(r.id) {
+            guard let moved = r.movedAt else { continue }
+            let quiet = now.timeIntervalSince(moved)
+            let limit = min(Self.stuckLongest, RelayItem.stuckAfter * pow(2, Double(r.sendTries ?? 0)))
+            guard quiet > limit else { continue }
+            let awake = watchHeardAt.map { $0 > moved.addingTimeInterval(60) } ?? false
+            guard awake || quiet > Self.stuckWhatever else { continue }
+            if let reason = watchCantTake(r.bytes ?? 0) {
+                if r.note != reason { updateRelay(r.id) { $0.note = reason } }
+                continue
+            }
+            restartSend(r.id, reason: "Nothing reached the watch for \(Int(quiet / 60)) min; sent again", after: 0)
+        }
+    }
+
+    /// Cancel what is in flight of a send and hand it over again, now or
+    /// after a wait. Never a failure: the file is here, and the watch
+    /// still wants it.
+    private func restartSend(_ itemId: String, reason: String, after delay: TimeInterval) {
+        cancelTransfers(itemId)
+        transferring.removeAll { $0 == itemId }
+        currentSend[itemId] = nil
+        forgetPieceTries(itemId)
+        Self.removePieces(itemId)
+        let tries = (relayItems.first { $0.id == itemId }?.sendTries ?? 0) + 1
+        Self.log.error("send of \(itemId, privacy: .public) to the watch started again, try \(tries + 1): \(reason, privacy: .public)")
+        updateRelay(itemId) { r in
+            r.stage = .sending
+            r.sendTries = tries
+            r.note = reason
+            r.movedAt = Date()
+            r.retryAt = delay > 0 ? Date().addingTimeInterval(delay) : nil
+        }
+        persistRelay()
+        if delay > 0 { scheduleRetryWake() } else { resumeIdleSends() }
+    }
+
+    /// One transfer has finished, or failed. A piece that arrived goes
+    /// from here; the whole file stays until the watch says it landed.
+    func finishedTransfer(metadata: [String: Any]?, file: URL, error: Error?, othersHeld: Bool) {
+        guard let itemId = metadata?[WatchFileTransfer.itemKey] as? String else {
+            // A list: a playlist's songs, the books in progress.
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        let piece = metadata?[WatchFileTransfer.pieceKey] as? Int
+        let attempt = metadata?[Self.attemptKey] as? String
+        // After a relaunch nothing is known of the send: whatever
+        // WatchConnectivity still holds is the current one.
+        let stale = attempt != nil && currentSend[itemId] != nil && currentSend[itemId] != attempt
+        guard !stale, transferring.contains(itemId) else {
+            if piece != nil { try? FileManager.default.removeItem(at: file) }
+            return
+        }
+        if let error {
+            pieceFailed(itemId, piece: piece, file: file, metadata: metadata ?? [:], error: error)
+            return
+        }
+        if piece != nil { try? FileManager.default.removeItem(at: file) }
+        pieceTries["\(itemId)#\(piece ?? 0)"] = nil
+        if othersHeld {
+            updateRelay(itemId) { $0.movedAt = Date() }
+            if let piece, let count = metadata?[WatchFileTransfer.piecesKey] as? Int, piece == 0 || piece == count - 1 {
+                Self.log.notice("piece \(piece + 1) of \(count) of \(itemId, privacy: .public) delivered")
+            }
+            return
+        }
+        transferring.removeAll { $0 == itemId }
+        currentSend[itemId] = nil
+        forgetPieceTries(itemId)
+        Self.removePieces(itemId)
+        Self.log.notice("\(itemId, privacy: .public) is across; kept here until the watch says it landed")
+        updateRelay(itemId) { r in
+            r.stage = .confirming
+            r.transferFraction = 1
+            r.movedAt = Date()
+            r.note = nil
+        }
+        lastProgressSentAt[itemId] = nil
+        persistRelay()
+    }
+
+    /// One transfer failed on its way. That much goes again by itself, a
+    /// few times; past that, or with the watch out of room, the send is
+    /// put down and started again later. It used to end the whole send,
+    /// throw the fetched file away and tell the watch the phone had failed.
+    private func pieceFailed(_ itemId: String, piece: Int?, file: URL, metadata: [String: Any], error: Error) {
+        let key = "\(itemId)#\(piece ?? 0)"
+        let tries = (pieceTries[key] ?? 0) + 1
+        pieceTries[key] = tries
+        let ns = error as NSError
+        let what = piece.map { "piece \($0 + 1)" } ?? "the file"
+        Self.log.error("\(what, privacy: .public) of \(itemId, privacy: .public) failed on its way, try \(tries): \(ns.localizedDescription, privacy: .public)")
+        if ns.domain == WCErrorDomain, ns.code == WCError.Code.insufficientSpace.rawValue {
+            restartSend(itemId, reason: "The watch is out of room", after: 30 * 60)
+            return
+        }
+        guard tries <= Self.pieceTryLimit else {
+            let sendTries = (relayItems.first { $0.id == itemId }?.sendTries ?? 0) + 1
+            restartSend(itemId, reason: "The send kept failing: \(ns.localizedDescription)", after: Self.backoff(sendTries))
+            return
+        }
+        let attempt = metadata[Self.attemptKey] as? String
+        let testing = isTestingTransfers
+        Task {
+            if !testing { try? await Task.sleep(for: .seconds(Double(tries) * 2)) }
+            guard transferring.contains(itemId), currentSend[itemId] == nil || currentSend[itemId] == attempt else { return }
+            var again = file
+            if !FileManager.default.fileExists(atPath: file.path) {
+                // The piece has gone; cut from the whole file again.
+                guard let piece, let count = metadata[WatchFileTransfer.piecesKey] as? Int,
+                      let whole = Self.existingRelayFile(itemId) else {
+                    Self.log.error("send of \(itemId, privacy: .public) has no file left; fetching it again")
+                    transferring.removeAll { $0 == itemId }
+                    relayItems.removeAll { $0.id == itemId }
+                    enqueueFetch(itemId)
+                    return
+                }
+                let folder = Self.piecesFolder(itemId, send: attempt ?? "again")
+                guard let cut = await Task.detached(priority: .utility, operation: {
+                    Self.writePiece(of: whole, index: piece, count: count, into: folder)
+                }).value else {
+                    restartSend(itemId, reason: "A piece couldn't be cut again", after: Self.backoff(1))
+                    return
+                }
+                again = cut.file
+            }
+            transfer(again, metadata: metadata)
+            updateRelay(itemId) { $0.movedAt = Date() }
+        }
+    }
+
+    /// The watch has the file: the phone's copy goes, and the row with it.
+    private func delivered(_ itemId: String, why: String) {
+        guard relayItems.contains(where: { $0.id == itemId }) || Self.existingRelayFile(itemId) != nil else { return }
+        Self.log.notice("\(itemId, privacy: .public) delivered to the watch: \(why, privacy: .public)")
+        // Everything a cancel clears, and the queue moves on: room in the
+        // staging folder may be what it was waiting for.
+        cancelFetch(itemId)
+    }
+
+    /// The watch says something from the phone didn't survive the trip.
+    ///
+    /// A piece — or a small file that went whole, which the watch reports
+    /// as piece 0 with no send — failed its checksum or couldn't be kept:
+    /// that much is sent again. No piece at all means the whole file,
+    /// every piece of which passed, measured short on the watch: it was
+    /// short when the phone had it, so the phone's copy goes and the item
+    /// is fetched again.
+    private func arrivedBad(_ itemId: String, send: String?, piece: Int?, reason: String) {
+        guard let row = relayItems.first(where: { $0.id == itemId }), row.stage == .sending || row.stage == .confirming else { return }
+        guard let piece else {
+            cancelTransfers(itemId)
+            transferring.removeAll { $0 == itemId }
+            currentSend[itemId] = nil
+            forgetPieceTries(itemId)
+            Self.removePieces(itemId)
+            if let file = Self.existingRelayFile(itemId) { try? FileManager.default.removeItem(at: file) }
+            fetchFailed(itemId, reason: "It arrived incomplete on the watch")
+            return
+        }
+        guard let whole = Self.existingRelayFile(itemId) else {
+            transferring.removeAll { $0 == itemId }
+            relayItems.removeAll { $0.id == itemId }
+            enqueueFetch(itemId)
+            return
+        }
+        let bytes = ((try? FileManager.default.attributesOfItem(atPath: whole.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        // Of a send this file is no longer part of: nothing to send again.
+        if let send, send != Self.sendId(whole, bytes: bytes) { return }
+        let key = "\(itemId)#\(piece)"
+        let tries = (pieceTries[key] ?? 0) + 1
+        pieceTries[key] = tries
+        guard tries <= Self.pieceTryLimit else {
+            restartSend(itemId, reason: "The watch couldn't keep it: \(reason)", after: Self.backoff((row.sendTries ?? 0) + 1))
+            return
+        }
+        let attempt = currentSend[itemId] ?? UUID().uuidString
+        currentSend[itemId] = attempt
+        if !transferring.contains(itemId) { transferring.append(itemId) }
+        updateRelay(itemId) { r in
+            r.stage = .sending
+            r.movedAt = Date()
+            r.note = nil
+        }
+        let folder = Self.piecesFolder(itemId, send: attempt)
+        let count = Int((bytes + WatchFileTransfer.pieceBytes - 1) / WatchFileTransfer.pieceBytes)
+        Task {
+            let again: Outgoing? = await Task.detached(priority: .utility) {
+                guard bytes > WatchFileTransfer.pieceBytes else {
+                    return WatchFileTransfer.sha256(of: whole).map { Outgoing(file: whole, piece: nil, count: 1, sha: $0) }
+                }
+                return piece < count ? Self.writePiece(of: whole, index: piece, count: count, into: folder) : nil
+            }.value
+            guard transferring.contains(itemId), currentSend[itemId] == attempt else { return }
+            guard let again else {
+                restartSend(itemId, reason: "A piece couldn't be cut again", after: Self.backoff(1))
+                return
+            }
+            Self.log.notice("sending \(again.piece.map { "piece \($0 + 1)" } ?? "the file", privacy: .public) of \(itemId, privacy: .public) again: \(reason, privacy: .public)")
+            transfer(again.file, metadata: Self.transferMetadata(itemId: itemId, file: whole, bytes: bytes, seconds: nil, attempt: attempt, outgoing: again))
+            watchTransfers()
         }
     }
 
@@ -1404,36 +2164,49 @@ final class WatchLink: NSObject {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// The file, as pieces of `WatchFileTransfer.pieceBytes` in order; nil
-    /// if any of it couldn't be written.
-    nonisolated private static func cut(_ file: URL, into folder: URL) -> [URL]? {
+    /// What goes to WatchConnectivity for a file: the file itself when it
+    /// is small enough to go whole, otherwise its pieces of
+    /// `WatchFileTransfer.pieceBytes`, in order, less those `held` on the
+    /// watch already. Each with its checksum. Nil if any of it couldn't be
+    /// read or written.
+    nonisolated static func prepare(_ file: URL, bytes: Int64, into folder: URL, skipping held: Set<Int> = []) -> [Outgoing]? {
+        guard bytes > WatchFileTransfer.pieceBytes else {
+            return WatchFileTransfer.sha256(of: file).map { [Outgoing(file: file, piece: nil, count: 1, sha: $0)] }
+        }
+        let count = Int((bytes + WatchFileTransfer.pieceBytes - 1) / WatchFileTransfer.pieceBytes)
         try? FileManager.default.removeItem(at: folder)
-        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+        var pieces: [Outgoing] = []
+        for index in 0..<count where !held.contains(index) {
+            guard let piece = writePiece(of: file, index: index, count: count, into: folder) else { return nil }
+            pieces.append(piece)
+        }
+        return pieces
+    }
+
+    /// One piece of a file, cut from its place: for the first send, and
+    /// for a piece that has to go again after its own file has gone.
+    nonisolated static func writePiece(of file: URL, index: Int, count: Int, into folder: URL) -> Outgoing? {
+        let fm = FileManager.default
+        guard (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
               let input = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? input.close() }
-        var pieces: [URL] = []
-        let block = 1024 * 1024
-        while true {
-            let piece = folder.appendingPathComponent("\(pieces.count).part")
-            guard FileManager.default.createFile(atPath: piece.path, contents: nil),
-                  let output = try? FileHandle(forWritingTo: piece) else { return nil }
-            var written: Int64 = 0
-            var ended = false
-            while written < WatchFileTransfer.pieceBytes {
-                let want = Int(min(Int64(block), WatchFileTransfer.pieceBytes - written))
-                guard let data = try? input.read(upToCount: want), !data.isEmpty else { ended = true; break }
-                guard (try? output.write(contentsOf: data)) != nil else { try? output.close(); return nil }
-                written += Int64(data.count)
-            }
-            try? output.close()
-            if written == 0 {
-                try? FileManager.default.removeItem(at: piece)
-                break
-            }
-            pieces.append(piece)
-            if ended { break }
+        guard (try? input.seek(toOffset: UInt64(Int64(index) * WatchFileTransfer.pieceBytes))) != nil else { return nil }
+        let piece = folder.appendingPathComponent("\(index).part")
+        try? fm.removeItem(at: piece)
+        guard fm.createFile(atPath: piece.path, contents: nil), let output = try? FileHandle(forWritingTo: piece) else { return nil }
+        var written: Int64 = 0
+        while written < WatchFileTransfer.pieceBytes {
+            let want = Int(min(Int64(1024 * 1024), WatchFileTransfer.pieceBytes - written))
+            guard let data = try? input.read(upToCount: want), !data.isEmpty else { break }
+            guard (try? output.write(contentsOf: data)) != nil else { try? output.close(); return nil }
+            written += Int64(data.count)
         }
-        return pieces.isEmpty ? nil : pieces
+        try? output.close()
+        guard written > 0, let sha = WatchFileTransfer.sha256(of: piece) else {
+            try? fm.removeItem(at: piece)
+            return nil
+        }
+        return Outgoing(file: piece, piece: index, count: count, sha: sha)
     }
 
     /// How far each item's send has got, from what WatchConnectivity still
@@ -1466,10 +2239,8 @@ final class WatchLink: NSObject {
         Self.log.error("transfer to the watch failed: \(itemId, privacy: .public) \(reason, privacy: .public)")
         transferring.removeAll { $0 == itemId }
         currentSend[itemId] = nil
-        for transfer in WCSession.default.outstandingFileTransfers
-        where transfer.file.metadata?[WatchFileTransfer.itemKey] as? String == itemId {
-            transfer.cancel()
-        }
+        cancelTransfers(itemId)
+        forgetPieceTries(itemId)
         Self.removePieces(itemId)
         if let file = Self.existingRelayFile(itemId) { try? FileManager.default.removeItem(at: file) }
         updateRelay(itemId) { r in
@@ -1666,10 +2437,9 @@ extension WatchLink: WCSessionDelegate {
             if activationState == .activated {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(10))
-                    for r in relayItems where r.stage == .sending && !transferring.contains(r.id) {
-                        Self.log.notice("send of \(r.id, privacy: .public) to the watch never got going; trying again")
-                        enqueueFetch(r.id)
-                    }
+                    let idle = relayItems.filter { $0.stage == .sending && !transferring.contains($0.id) }.count
+                    if idle > 0 { Self.log.notice("\(idle) send(s) to the watch with nothing in flight; handing over again") }
+                    resumeIdleSends()
                 }
             }
             isActivated = activationState == .activated
@@ -1742,6 +2512,11 @@ extension WatchLink: WCSessionDelegate {
                 replyHandler(WatchSync.pack(WatchReply(ok: true, playback: playback)))
                 return
             }
+            if case .relayGet(let path, let server, let userId, let id, let piece) = decoded {
+                watchHeardAt = Date()
+                replyHandler(WatchSync.pack(await relay(path: path, server: server, userId: userId, id: id, piece: piece)))
+                return
+            }
             // Listening is answered once it has reached the server, well
             // inside the watch's fifteen-second patience.
             if case .progress(let events) = decoded {
@@ -1768,47 +2543,23 @@ extension WatchLink: WCSessionDelegate {
         Task { @MainActor in handle(decoded) }
     }
 
-    /// A file handed to the watch has arrived there, or not. Either way the
-    /// phone's copy goes; a failure is told to the watch, which asks again
-    /// or fetches for itself.
-    ///
-    /// A piece is one of many: the send is delivered when WatchConnectivity
-    /// holds no other piece of it, and the whole file goes then.
+    /// A file handed to the watch has crossed, or not — see
+    /// `finishedTransfer`. A piece is one of many: the send is across when
+    /// WatchConnectivity holds no other transfer of the same start of it.
     nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         let metadata = fileTransfer.file.metadata
         let itemId = metadata?[WatchFileTransfer.itemKey] as? String
+        let attempt = metadata?[Self.attemptKey] as? String
         let file = fileTransfer.file.fileURL
-        let sendId = metadata?[WatchFileTransfer.sendKey] as? String
-        let piece = metadata?[WatchFileTransfer.pieceKey] as? Int
-        let count = metadata?[WatchFileTransfer.piecesKey] as? Int
-        let othersHeld = sendId.map { id in
-            session.outstandingFileTransfers.contains { $0 !== fileTransfer && $0.file.metadata?[WatchFileTransfer.sendKey] as? String == id }
+        let othersHeld = itemId.map { id in
+            session.outstandingFileTransfers.contains {
+                $0 !== fileTransfer && $0.file.metadata?[WatchFileTransfer.itemKey] as? String == id
+                    && $0.file.metadata?[Self.attemptKey] as? String == attempt
+            }
         } ?? false
+        nonisolated(unsafe) let sent = metadata
         Task { @MainActor in
-            try? FileManager.default.removeItem(at: file)
-            guard let itemId else { return }
-            // After a relaunch nothing is known of the send: whatever
-            // WatchConnectivity still holds is the current one.
-            if let sendId, let current = currentSend[itemId], current != sendId { return }
-            if let error {
-                sendFailed(itemId, reason: "The send to the watch failed: \(error.localizedDescription)")
-                return
-            }
-            if let piece, let count, othersHeld {
-                if piece == 0 || piece == count - 1 { Self.log.notice("piece \(piece + 1) of \(count) of \(itemId, privacy: .public) delivered") }
-                return
-            }
-            transferring.removeAll { $0 == itemId }
-            currentSend[itemId] = nil
-            if sendId != nil {
-                Self.removePieces(itemId)
-                if let whole = Self.existingRelayFile(itemId) { try? FileManager.default.removeItem(at: whole) }
-            }
-            Self.log.notice("\(itemId, privacy: .public) delivered to the watch")
-            // Done with: the row goes by itself.
-            relayItems.removeAll { $0.id == itemId }
-            lastProgressSentAt[itemId] = nil
-            persistRelay()
+            finishedTransfer(metadata: sent, file: file, error: error, othersHeld: othersHeld)
         }
     }
 }
@@ -1856,7 +2607,9 @@ extension WatchLink: URLSessionDownloadDelegate {
             if moved {
                 await fetched(itemId: itemId, at: destination, expectedSeconds: nil)
             } else {
-                fetchFailed(itemId, reason: status == 401 ? "The server refused the sign-in" : "Server error \(status)")
+                // A refusal or a missing item won't pass; a 5xx may.
+                fetchFailed(itemId, reason: status == 401 ? "The server refused the sign-in" : "Server error \(status)",
+                            permanent: [401, 403, 404].contains(status))
             }
         }
     }
@@ -1947,7 +2700,9 @@ struct WatchWant: Codable, Hashable, Identifiable, Sendable {
 
 struct RelayItem: Codable, Hashable, Identifiable, Sendable {
     enum Stage: String, Codable, Sendable {
-        case waiting, downloading, sending, delivered, failed
+        /// `confirming`: every byte has crossed, and the phone keeps its
+        /// copy until the watch says the file landed.
+        case waiting, downloading, sending, confirming, delivered, failed
         var isFinished: Bool { self == .delivered || self == .failed }
     }
 
@@ -1968,6 +2723,16 @@ struct RelayItem: Codable, Hashable, Identifiable, Sendable {
     /// WatchConnectivity itself never says why one has stopped — a watch
     /// out of reach, locked, or out of room all look the same from here.
     var movedAt: Date?
+    /// The fetched file's size, once there is one.
+    var bytes: Int64?
+    /// Fetches that failed for a passing reason, and when the next try is
+    /// due — for a send put down to be started again, when that is.
+    var tries: Int?
+    var retryAt: Date?
+    /// How many times the send has been started again.
+    var sendTries: Int?
+    /// Why a send is being held or was started again, for its row.
+    var note: String?
 
     /// A send that hasn't got anywhere for this long is called stuck.
     static let stuckAfter: TimeInterval = 10 * 60

@@ -35,6 +35,7 @@ extension TestID {
         static let rootSignedOut = "watch.root.signedOut"
         /// The "Server out of reach" line.
         static let rootOffline = "watch.root.offline"
+        static let rootViaPhone = "watch.root.viaPhone"
         /// The row back to the watch's own player.
         static let rootNowPlaying = "watch.root.nowPlaying"
         /// "Now Playing" or "Paused" in that row.
