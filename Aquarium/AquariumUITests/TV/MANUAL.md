@@ -311,3 +311,20 @@ Shared with the iPhone and iPad (`PlayerModel+DrawnSubtitles`); not driven here.
 - [ ] A title playing on Apple's player (Info names the engine) with a text
       subtitle: lines come up as they are spoken, and changing the quality
       or the sound track leaves them right.
+
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically:
+
+- [ ] Signed in as an administrator on a real Apple TV: Settings › Account
+      has the Server Dashboard group; each page opens with focus on its
+      content and Menu goes back to Account, never out of the app.
+- [ ] Active Sessions while another device transcodes: the reasons read
+      under the row's details.
+- [ ] Logs › a large log: opens at its newest lines with focus on them;
+      scrolling up a block at a time with the remote is smooth to the top of
+      the 50,000 lines kept.
+- [ ] Demoted mid-session: the page says so and the group leaves Account.

@@ -426,3 +426,18 @@ engine-rule duplicates of AquariumTests/Shared went).
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+
+## Server dashboard, phase 1 (added 2026-12-05)
+
+Settings › Account's Server Dashboard rows (administrators only) and the
+read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
+UI tests sign in as `suite-admin`, the QA server's one administrator.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it and keeps the session; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testServerErrorKeepsTheFlag` | unit | pass (shared; run on the iPhone sim) |
+| Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass (shared; run on the iPhone sim) |
+| Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass (shared; run on the iPhone sim) |
+| The rows are absent for an ordinary account | `PadAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `PadAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
+| Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |

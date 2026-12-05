@@ -215,3 +215,20 @@ Shared with the iPhone and iPad (`PlayerModel+DrawnSubtitles`); not driven here.
 - [ ] A title playing on Apple's player (Info names the engine) with a text
       subtitle: lines come up as they are spoken, and changing the quality
       or the sound track leaves them right.
+
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically: (and the Mac UI tests are built but not run while Aquarium is open on this Mac)
+
+- [ ] Signed in as an administrator: Settings ▸ Account has Server
+      Dashboard; each row opens its page in a window of its own; opening a
+      row again brings its window forward.
+- [ ] A large log: opens at its newest line, ⌘F / the search field filters,
+      Save writes the whole file where chosen, Share offers the file.
+- [ ] Active Sessions while another device transcodes: Transcoding, reason,
+      codecs, hardware encoder; the list refreshes every few seconds.
+- [ ] Demoted mid-session: open dashboard windows say so and stop
+      refreshing; the rows leave the Account pane.

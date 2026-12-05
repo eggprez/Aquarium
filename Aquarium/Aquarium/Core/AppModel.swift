@@ -57,6 +57,12 @@ enum Route: Hashable, Sendable, Codable {
 enum SettingsRoute: Hashable, Sendable, Codable {
     case page(SettingsPage)
     case appIcon, tabBar, syncMeasure, stationMix, customPlaylist
+    /// A page of the server dashboard, for an administrator: see
+    /// `AdminPage`, and `Views/Admin/`. On a Mac these open in a window of
+    /// their own (`RouteWindow`), since the Settings window has no stack.
+    case admin(AdminPage)
+    /// One of the server's log files, by name, opened from the Logs page.
+    case adminLog(String)
 }
 
 /// Where the Music tab can go. Its own enum rather than more cases on
@@ -1519,6 +1525,10 @@ final class AppModel {
         #endif
         if online {
             stopRetrying()
+            // Whether this account may open the server dashboard: asked on
+            // every check, which is launch, sign-in, a switch of account and
+            // coming back to the foreground. Not waited for.
+            Task { await client.refreshAdministrator() }
             if wasOffline { await cameBackOnline() }
         } else {
             // No toast: the offline strip on every page says it, and a toast

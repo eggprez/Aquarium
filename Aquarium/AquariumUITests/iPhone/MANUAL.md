@@ -509,3 +509,28 @@ sounds like and what the share sheet does with the log are not.
       with that log.
 - [ ] Settings › Apple Watch › Diagnostics has Fetch Log from Watch and the
       list of logs, and no button for the iPhone's own log.
+
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically:
+
+- [ ] Signed in as an administrator on a real server: Settings › Account
+      ends with Server Dashboard (Overview, Active Sessions, Activity, Logs).
+      Signed in as an ordinary user it isn't there.
+- [ ] Active Sessions while another device transcodes (force a low quality
+      there): its row says Transcoding with the reason (for example "the
+      bitrate is over the limit") and the codecs and hardware encoder. A
+      remux reads Direct Stream, a direct play Direct Play.
+- [ ] Logs › a large log (tens of MB, a busy server): it opens without
+      freezing, says only its last 50,000 lines are shown, starts at the
+      newest line, and the filter finds a word. Share opens the share sheet
+      with the whole `.log`; Save puts the whole file in Files.
+- [ ] Demote the account to an ordinary user in the web dashboard while a
+      dashboard page is open: the next refresh says the account isn't an
+      administrator any more, the rows leave the Account page, and nothing
+      keeps retrying.
+- [ ] Switch accounts between an administrator and an ordinary user: the
+      rows follow the account in use.

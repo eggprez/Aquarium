@@ -16,87 +16,87 @@ in a comment.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Variable blur finds the backdrop once AppKit has built it; mask runs opaque to clear | `MacHeroBarBlurTests.testVariableBlurFindsTheBackdropOnceAppKitHasBuiltIt`, `testMaskIsOpaqueAtTheTopAndClearAtTheBottom` | unit | built |
-| Blur is the toolbar's strip at the top of the page and grows past its foot as the page moves | `MacHeroBarBlurTests.testBlurGrowsFromTheToolbarStripAsThePageMoves` | unit | built |
-| Home's hero runs up under the toolbar; Play below the toolbar; Refresh still answers when scrolled | `MacDeepWaterUITests.testHomeHeroRunsUpUnderTheToolbar`, `testHomeHeroBleedsAndCarriesAWhitePlay` | UI | built |
-| A title page's wash reaches the top; the poster starts under the toolbar | `MacDeepWaterUITests.testTitlePageRunsUpUnderTheToolbar` | UI | built |
+| Variable blur finds the backdrop once AppKit has built it; mask runs opaque to clear | `MacHeroBarBlurTests.testVariableBlurFindsTheBackdropOnceAppKitHasBuiltIt`, `testMaskIsOpaqueAtTheTopAndClearAtTheBottom` | unit | built (not run: Aquarium was open on this Mac) |
+| Blur is the toolbar's strip at the top of the page and grows past its foot as the page moves | `MacHeroBarBlurTests.testBlurGrowsFromTheToolbarStripAsThePageMoves` | unit | built (not run: Aquarium was open on this Mac) |
+| Home's hero runs up under the toolbar; Play below the toolbar; Refresh still answers when scrolled | `MacDeepWaterUITests.testHomeHeroRunsUpUnderTheToolbar`, `testHomeHeroBleedsAndCarriesAWhitePlay` | UI | built (not run: Aquarium was open on this Mac) |
+| A title page's wash reaches the top; the poster starts under the toolbar | `MacDeepWaterUITests.testTitlePageRunsUpUnderTheToolbar` | UI | built (not run: Aquarium was open on this Mac) |
 | What the blur looks like (thin at the top of the page, growing as it moves, deeper over the page) | MANUAL T1 | manual | manual |
 
 ## App and Dock — `MacAppDelegate.swift`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Return-to-app refresh, once per 5 min, signed in only | `MacAppShellTests.testBecomingActiveSoonAfterLaunchDoesNotRefresh`, `testReturnAfterFiveMinutesRefreshesOnceWhenSignedIn`, `testReturnUnderFiveMinutesDoesNothing`; MANUAL S5 | unit, manual | built |
-| Dock menu: Continue Watching + Search | `MacAppShellTests.testDockMenuWithNothingToContinueIsJustSearch`, `testDockMenuListsContinueWatchingThenSearch`; MANUAL K1 | unit, manual | built |
+| Return-to-app refresh, once per 5 min, signed in only | `MacAppShellTests.testBecomingActiveSoonAfterLaunchDoesNotRefresh`, `testReturnAfterFiveMinutesRefreshesOnceWhenSignedIn`, `testReturnUnderFiveMinutesDoesNothing`; MANUAL S5 | unit, manual | built (not run: Aquarium was open on this Mac) |
+| Dock menu: Continue Watching + Search | `MacAppShellTests.testDockMenuWithNothingToContinueIsJustSearch`, `testDockMenuListsContinueWatchingThenSearch`; MANUAL K1 | unit, manual | built (not run: Aquarium was open on this Mac) |
 | Dock menu play / search actions | MANUAL K1 (the menu items' @objc targets need a Dock click) | manual | manual |
-| Dock reopen brings the main window back | `MacAppShellTests.testBugDockClickIgnoredWithOtherWindowsOpen`; MANUAL K2 | unit, manual | built |
-| Player window opened when playback starts anywhere | `MacPlayerUITests.testBugPlayerWasTinySheet`, `MacMenuCommandUITests.testCommandReturnPlays` | UI | built |
+| Dock reopen brings the main window back | `MacAppShellTests.testBugDockClickIgnoredWithOtherWindowsOpen`; MANUAL K2 | unit, manual | built (not run: Aquarium was open on this Mac) |
+| Player window opened when playback starts anywhere | `MacPlayerUITests.testBugPlayerWasTinySheet`, `MacMenuCommandUITests.testCommandReturnPlays` | UI | built (not run: Aquarium was open on this Mac) |
 | NSAlert when no window can show an alert | MANUAL K5 | manual | manual |
-| Dock badge = transfers to finish | `MacAppShellTests.testBugDockBadgeMatchesTransfersToFinish`; MANUAL K3 | unit, manual | built |
+| Dock badge = transfers to finish | `MacAppShellTests.testBugDockBadgeMatchesTransfersToFinish`; MANUAL K3 | unit, manual | built (not run: Aquarium was open on this Mac) |
 
 ## Menu bar — `MacCommands.swift`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Window ▸ Aquarium (⌥⌘1) | `MacMenuCommandUITests.testBugMainWindowUnreachableOnceClosed` | UI | built |
+| Window ▸ Aquarium (⌥⌘1) | `MacMenuCommandUITests.testBugMainWindowUnreachableOnceClosed` | UI | built (not run: Aquarium was open on this Mac) |
 | Settings ▸ Storage ▸ Audio language (downloads) and Settings ▸ General ▸ Save Full Diagnostic Log | `MacSectionsUITests.testStorageHasTheDownloadLanguageAndGeneralTheDiagnosticLog` (matching and the log's text: shared unit tests) | UI, unit | new 2026-12-03, not yet run |
-| Aquarium ▸ About (version, build, engine) | `MacMenuCommandUITests.testAboutPanelShowsVersionAndEngine`, `MacAppShellTests.testAboutPanelHasAVersionAndAnEngine` | UI, unit | built |
-| No File ▸ New Window | `MacMenuCommandUITests.testNoNewWindowCommand` | UI | built |
-| View ▸ Bigger / Smaller / Actual Size (⌘= ⌘- ⌘0), enable states | `MacViewOptionsTests.*` (10), `MacMenuCommandUITests.testBugCommandEqualsZoomedNothing`, `testActualSizeIsDisabledAtActualSize` | unit, UI | built |
-| View ▸ sections on ⌘1…⌘9 in sidebar order | `MacSidebarTests.testBugCmdNumberOutOfSidebarOrder`, `testSidebarOrderLeavesSearchOut`, `MacMenuCommandUITests.testCommandNumbersFollowTheSidebar`, `testViewMenuListsTheSections` | unit, UI | built |
-| View ▸ Refresh (⌘R), only the page in front | `MacNavigationTests.testCommandRequestsAreCounters`, `MacMenuCommandUITests.testRefreshKeepsThePage`, `MacNavigationTests.testBugAlertsToastsRefreshHitEveryWindow` | unit, UI | built |
-| Go ▸ Back (⌘[), enable state, title windows | `MacNavigationTests.testBackIsDisabledAtTheTopOfASection`, `testBackPopsOnePageOfTheShownSection`, `testBackInATitleWindowGoesBackThroughItsOwnPages`, `MacMenuCommandUITests.testGoBackAndHome`, `testBackIsDisabledAtTheTop`, `MacWindowsUITests.testTitleWindowHasItsOwnPages` | unit, UI | built |
-| Go ▸ Home (⇧⌘H) / show at top | `MacNavigationTests.testBugGoHomeDoesNothingFromPushedPage`, `testShowAtTopKeepsOtherSectionsPages`, `MacMenuCommandUITests.testGoBackAndHome` | unit, UI | built |
-| Go ▸ Search (⌘F) | `MacMenuCommandUITests.testCommandFPutsTheCursorInSearch` | UI | built |
-| Go ▸ Live TV (⇧⌘L), Downloads (⌥⌘J) | `MacMenuCommandUITests.testGoDownloadsAndLiveTV` | UI | built |
-| Go ▸ Show Downloads in Finder (⌥⌘R) | `MacMenuCommandUITests.testShowDownloadsInFinderIsThere` (enabled only); MANUAL K4 | UI, manual | built |
-| Go ▸ Earlier / Later / Now gate | `MacNavigationTests.testGuideCommandsOnlyWhileTheGuideIsInFront`, `testBugGuideKeysYieldToThePlayerWindow`, `testGuideCommandsOffWithAPageOverTheGuide`, `testGuideCommandsOffWithATitleWindowInFront`, `testGuideCommandsOffElsewhere`, `MacMenuCommandUITests.testGuideCommandsOnlyLiveOnTheGuide` | unit, UI | built |
-| Go ▸ Earlier / Later / Now actions (⌘← ⌘→ ⌘T) | `MacSectionsUITests.testGuideEarlierLaterNow` | UI | built |
-| Item ▸ Play (⌘↩) | `MacMenuCommandUITests.testCommandReturnPlays`, `testBugItemMenuGreyedForGridSelection` | UI | built |
-| Item ▸ Favorites (⌘D), Watched (⇧⌘U), titles | `MacMenuCommandUITests.testItemMenuOnATitlePage`, `testItemMenuDisabledWithNoTitleInFront`, `testBugItemMenuActsOnCoveredLibrarySelection`; `MacNavigationTests.testItemMenuActionsCallThrough` | UI, unit | built |
-| Item ▸ Open in New Window (⌥⌘O) | `MacMenuCommandUITests.testOptionCommandOOpensTheTitleInANewWindow`, `MacWindowsUITests.testSameTitleTwiceIsOneWindow` | UI | built |
-| `FocusSearchOnRequest`, `onMacRefresh` | through the ⌘F and ⌘R UI tests above | UI | built |
-| `MacMainWindow` (find, show, open) | `MacNavigationTests.testMainWindowIsFoundByItsSceneId`, ⌥⌘1 UI test | unit, UI | built |
+| Aquarium ▸ About (version, build, engine) | `MacMenuCommandUITests.testAboutPanelShowsVersionAndEngine`, `MacAppShellTests.testAboutPanelHasAVersionAndAnEngine` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| No File ▸ New Window | `MacMenuCommandUITests.testNoNewWindowCommand` | UI | built (not run: Aquarium was open on this Mac) |
+| View ▸ Bigger / Smaller / Actual Size (⌘= ⌘- ⌘0), enable states | `MacViewOptionsTests.*` (10), `MacMenuCommandUITests.testBugCommandEqualsZoomedNothing`, `testActualSizeIsDisabledAtActualSize` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| View ▸ sections on ⌘1…⌘9 in sidebar order | `MacSidebarTests.testBugCmdNumberOutOfSidebarOrder`, `testSidebarOrderLeavesSearchOut`, `MacMenuCommandUITests.testCommandNumbersFollowTheSidebar`, `testViewMenuListsTheSections` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| View ▸ Refresh (⌘R), only the page in front | `MacNavigationTests.testCommandRequestsAreCounters`, `MacMenuCommandUITests.testRefreshKeepsThePage`, `MacNavigationTests.testBugAlertsToastsRefreshHitEveryWindow` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Back (⌘[), enable state, title windows | `MacNavigationTests.testBackIsDisabledAtTheTopOfASection`, `testBackPopsOnePageOfTheShownSection`, `testBackInATitleWindowGoesBackThroughItsOwnPages`, `MacMenuCommandUITests.testGoBackAndHome`, `testBackIsDisabledAtTheTop`, `MacWindowsUITests.testTitleWindowHasItsOwnPages` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Home (⇧⌘H) / show at top | `MacNavigationTests.testBugGoHomeDoesNothingFromPushedPage`, `testShowAtTopKeepsOtherSectionsPages`, `MacMenuCommandUITests.testGoBackAndHome` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Search (⌘F) | `MacMenuCommandUITests.testCommandFPutsTheCursorInSearch` | UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Live TV (⇧⌘L), Downloads (⌥⌘J) | `MacMenuCommandUITests.testGoDownloadsAndLiveTV` | UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Show Downloads in Finder (⌥⌘R) | `MacMenuCommandUITests.testShowDownloadsInFinderIsThere` (enabled only); MANUAL K4 | UI, manual | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Earlier / Later / Now gate | `MacNavigationTests.testGuideCommandsOnlyWhileTheGuideIsInFront`, `testBugGuideKeysYieldToThePlayerWindow`, `testGuideCommandsOffWithAPageOverTheGuide`, `testGuideCommandsOffWithATitleWindowInFront`, `testGuideCommandsOffElsewhere`, `MacMenuCommandUITests.testGuideCommandsOnlyLiveOnTheGuide` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Go ▸ Earlier / Later / Now actions (⌘← ⌘→ ⌘T) | `MacSectionsUITests.testGuideEarlierLaterNow` | UI | built (not run: Aquarium was open on this Mac) |
+| Item ▸ Play (⌘↩) | `MacMenuCommandUITests.testCommandReturnPlays`, `testBugItemMenuGreyedForGridSelection` | UI | built (not run: Aquarium was open on this Mac) |
+| Item ▸ Favorites (⌘D), Watched (⇧⌘U), titles | `MacMenuCommandUITests.testItemMenuOnATitlePage`, `testItemMenuDisabledWithNoTitleInFront`, `testBugItemMenuActsOnCoveredLibrarySelection`; `MacNavigationTests.testItemMenuActionsCallThrough` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Item ▸ Open in New Window (⌥⌘O) | `MacMenuCommandUITests.testOptionCommandOOpensTheTitleInANewWindow`, `MacWindowsUITests.testSameTitleTwiceIsOneWindow` | UI | built (not run: Aquarium was open on this Mac) |
+| `FocusSearchOnRequest`, `onMacRefresh` | through the ⌘F and ⌘R UI tests above | UI | built (not run: Aquarium was open on this Mac) |
+| `MacMainWindow` (find, show, open) | `MacNavigationTests.testMainWindowIsFoundByItsSceneId`, ⌥⌘1 UI test | unit, UI | built (not run: Aquarium was open on this Mac) |
 
 ## Player — `PlayerWindow.swift`, `PlayerMacMenus.swift`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Player window: own window, ≥ 480×270, titled | `MacPlayerUITests.testBugPlayerWasTinySheet` | UI | built |
-| Window takes the picture's shape | `MacPlayerTests.testWindowTakesThePicturesShapeKeepingWidthAndTop`, `testWindowShrinksBothWaysRatherThanRunOffTheScreen`, `testWindowAlreadyTheRightShapeIsLeftAlone`, `testNoPictureSizeNoChange` | unit | built |
+| Player window: own window, ≥ 480×270, titled | `MacPlayerUITests.testBugPlayerWasTinySheet` | UI | built (not run: Aquarium was open on this Mac) |
+| Window takes the picture's shape | `MacPlayerTests.testWindowTakesThePicturesShapeKeepingWidthAndTop`, `testWindowShrinksBothWaysRatherThanRunOffTheScreen`, `testWindowAlreadyTheRightShapeIsLeftAlone`, `testNoPictureSizeNoChange` | unit | built (not run: Aquarium was open on this Mac) |
 | Closing the window stops; Escape stops / leaves full screen | `MacPlayerUITests.testClosingThePlayerWindowStopsPlayback`, `testEscapeStopsWhenNotFullScreen`, `testBugFullScreenIsThePlayersAndEscapeLeavesIt`; MANUAL A4 | UI, manual | pass (Escape fixed ee0982e; close-window: see Run state) |
 | Restored window with nothing to play dismisses itself | `MacWindowsUITests.testBugRestoredPlayerWindowBlack` | UI | pass (fixed 406fd71) |
-| No Window ▸ Player | `MacPlayerUITests.testBugWindowMenuPlayerOpensBlackWindow` | UI | built |
-| Stream Info inspector (⌘I) | `MacPlayerUITests.testSpeedFromTheMenuAndBrackets`, `MacPlayerTests.testStreamInfoAndPanelRequests` | UI, unit | built |
-| Playback menu items exist / disabled when idle | `MacPlayerUITests.testPlaybackMenuHasEverything`, `testPlaybackMenuIsDisabledWithNothingPlaying` | UI | built |
-| Key gating (bare keys only in the player window, yielded to inspector/error card) | `MacPlayerTests.testKeysAreBoundWhileThePlayerWindowIsInFront`, `testBugSpaceBarPausesWhileTypingSearch`, `testBugCmdArrowSkipsInTextFieldsAndGuide`, `testBugBareKeysStealInspectorAndErrorCard`; `MacPlayerUITests.testBugTypingASpaceInSearchDoesNotPause` | unit, UI | built |
+| No Window ▸ Player | `MacPlayerUITests.testBugWindowMenuPlayerOpensBlackWindow` | UI | built (not run: Aquarium was open on this Mac) |
+| Stream Info inspector (⌘I) | `MacPlayerUITests.testSpeedFromTheMenuAndBrackets`, `MacPlayerTests.testStreamInfoAndPanelRequests` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Playback menu items exist / disabled when idle | `MacPlayerUITests.testPlaybackMenuHasEverything`, `testPlaybackMenuIsDisabledWithNothingPlaying` | UI | built (not run: Aquarium was open on this Mac) |
+| Key gating (bare keys only in the player window, yielded to inspector/error card) | `MacPlayerTests.testKeysAreBoundWhileThePlayerWindowIsInFront`, `testBugSpaceBarPausesWhileTypingSearch`, `testBugCmdArrowSkipsInTextFieldsAndGuide`, `testBugBareKeysStealInspectorAndErrorCard`; `MacPlayerUITests.testBugTypingASpaceInSearchDoesNotPause` | unit, UI | built (not run: Aquarium was open on this Mac) |
 | Space, ⌘← ⌘→ (Go ▸ Earlier / Later give the keys up away from the guide) | `MacPlayerUITests.testSpaceAndArrowKeysWhileThePlayerIsInFront`, `MacSectionsUITests.testGuideEarlierLaterNow` | UI | pass (⌘→ fixed 949c8fe) |
-| [ / ] speed, Speed menu | `MacPlayerTests.testSpeedSteps`, `testSpeedNames`, `MacPlayerUITests.testSpeedFromTheMenuAndBrackets` | unit, UI | built |
-| ↑ / ↓ volume, M mute | `MacPlayerTests.testVolumeStepsFivePercentAndClamps`, `testVolumeUpUnmutesButDownDoesNot`, `testVolumeIsRemembered`, `MacPlayerUITests.testMuteAndVolumeKeys` | unit, UI | built |
-| C toggle subtitles | `MacPlayerTests.testCTurnsOnTheTrackThatWasOnLast` … `testCKeyTogglesOffAndBackToTheSameTrack` (6), `MacPlayerUITests.testCTogglesSubtitles` | unit, UI | built |
-| Audio / Subtitles rows ("(Forced)", "(reopens the stream)") | `MacPlayerTests.testForcedTrackSaysSo`, `testTrackNeedingANewStreamSaysSoWhenStreaming`, `testPlainTrack`, `testTrackIdentifiersUseTheServerIndex` | unit | built |
-| Audio track choice reaches the server | `MacPlayerUITests.testBugAudioTrackChoiceReachesTheServer`, `MacClientTests.testBugTrackChoiceIgnoredWithoutMediaSourceId`, `testEmptyMediaSourceIdIsNotSent` | UI, unit | built |
-| Forced subtitles | `MacPlayerUITests.testForcedSubtitlesAreMarkedAndShown`, `MacPlaybackCoreTests.testBugHLSSubtitlesTenSecondsLate`, `testHEVCOrNoSubtitlesKeepFMP4` | UI, unit | built |
-| Quality menu, change while paused | `MacPlayerUITests.testQualityMenuListsAutoAndTheRungs`, `testBugQualityChangeWhilePausedStaysPaused` | UI | built |
-| Chapters (timeline ticks, scrub preview name) | `MacPlayerTests.testChapterNameAtATime` | unit | built |
-| Skip Intro / Credits (S), segments query | `MacPlayerUITests.testSkipIntroWithS`, `testBugSkipCreditsShows`, `MacClientTests.testBugSkipCreditsNeverShows`, `testSegmentsNotAvailableIsNoSegments` | UI, unit | built |
-| Up Next card and menu, Stop after this | `MacPlayerUITests.testUpNextCardPlaysTheNextEpisode`, `testUpNextMenuListsTheNextEpisodes`, `testBugStopAfterNotOfferedOnAFilm`, `MacPlayerTests.testBugStopAfterOfferedOnFilm`, `testStopAfterWordingFollowsTheItem`, `testDisplayTitleForAnEpisodeNamesTheShow` | UI, unit | built |
-| Sleep timer | `MacPlayerUITests.testSleepTimerSetAndCancel` | UI | built |
-| Fill Screen toggle | `MacPlaybackCoreTests.testFillScreenPreferenceRoundTrips`; menu item in `testPlaybackMenuHasEverything` | unit, UI | built |
+| [ / ] speed, Speed menu | `MacPlayerTests.testSpeedSteps`, `testSpeedNames`, `MacPlayerUITests.testSpeedFromTheMenuAndBrackets` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| ↑ / ↓ volume, M mute | `MacPlayerTests.testVolumeStepsFivePercentAndClamps`, `testVolumeUpUnmutesButDownDoesNot`, `testVolumeIsRemembered`, `MacPlayerUITests.testMuteAndVolumeKeys` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| C toggle subtitles | `MacPlayerTests.testCTurnsOnTheTrackThatWasOnLast` … `testCKeyTogglesOffAndBackToTheSameTrack` (6), `MacPlayerUITests.testCTogglesSubtitles` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Audio / Subtitles rows ("(Forced)", "(reopens the stream)") | `MacPlayerTests.testForcedTrackSaysSo`, `testTrackNeedingANewStreamSaysSoWhenStreaming`, `testPlainTrack`, `testTrackIdentifiersUseTheServerIndex` | unit | built (not run: Aquarium was open on this Mac) |
+| Audio track choice reaches the server | `MacPlayerUITests.testBugAudioTrackChoiceReachesTheServer`, `MacClientTests.testBugTrackChoiceIgnoredWithoutMediaSourceId`, `testEmptyMediaSourceIdIsNotSent` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Forced subtitles | `MacPlayerUITests.testForcedSubtitlesAreMarkedAndShown`, `MacPlaybackCoreTests.testBugHLSSubtitlesTenSecondsLate`, `testHEVCOrNoSubtitlesKeepFMP4` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Quality menu, change while paused | `MacPlayerUITests.testQualityMenuListsAutoAndTheRungs`, `testBugQualityChangeWhilePausedStaysPaused` | UI | built (not run: Aquarium was open on this Mac) |
+| Chapters (timeline ticks, scrub preview name) | `MacPlayerTests.testChapterNameAtATime` | unit | built (not run: Aquarium was open on this Mac) |
+| Skip Intro / Credits (S), segments query | `MacPlayerUITests.testSkipIntroWithS`, `testBugSkipCreditsShows`, `MacClientTests.testBugSkipCreditsNeverShows`, `testSegmentsNotAvailableIsNoSegments` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Up Next card and menu, Stop after this | `MacPlayerUITests.testUpNextCardPlaysTheNextEpisode`, `testUpNextMenuListsTheNextEpisodes`, `testBugStopAfterNotOfferedOnAFilm`, `MacPlayerTests.testBugStopAfterOfferedOnFilm`, `testStopAfterWordingFollowsTheItem`, `testDisplayTitleForAnEpisodeNamesTheShow` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Sleep timer | `MacPlayerUITests.testSleepTimerSetAndCancel` | UI | built (not run: Aquarium was open on this Mac) |
+| Fill Screen toggle | `MacPlaybackCoreTests.testFillScreenPreferenceRoundTrips`; menu item in `testPlaybackMenuHasEverything` | unit, UI | built (not run: Aquarium was open on this Mac) |
 | Full screen (F) on the player window only; not while PiP has it | `MacPlayerTests.testBugFullScreenMenuFullScreensMainWindow`, `testBugHiddenForPictureInPictureIsDetected`, `testNoWindowIsNotHiddenForPictureInPicture`, `MacPlayerUITests.testBugFullScreenIsThePlayersAndEscapeLeavesIt` (now checks the window really grows: it passed with no full screen before); MANUAL D6 | unit, UI, manual | pass (fixed cdca18b) |
-| Picture in Picture (P), mpv hand-over | `MacPlayerTests.testPictureInPictureMenuIsOffWithNoController`; MANUAL N3 | unit, manual | built |
+| Picture in Picture (P), mpv hand-over | `MacPlayerTests.testPictureInPictureMenuIsOffWithNoController`; MANUAL N3 | unit, manual | built (not run: Aquarium was open on this Mac) |
 | SharePlay start / leave | MANUAL N5 | manual | manual |
 | SharePlay "Start from whose progress?" in the player window, as a sheet (a Mac alert shows three buttons and dropped Keep Watching Here, found 2026-11-19); the pick moves playback (made-up friends via AQUARIUM_TEST_SHAREPLAY_PROGRESS) | MacSharePlayUITests.testWhoseProgressIsAskedAndThePickIsWherePlayGoes | UI | pass 2026-11-19 |
 | SyncPlay from the "…" card (not in the Playback menu) | MANUAL N5c; logic in SyncPlayWireTests, GroupOrderTests | unit, manual | manual |
-| Show Panel (⌘K) | `MacPlayerUITests.testShowPanelOpensInfo` | UI | built |
-| Stop (⌘.) from any window | `MacPlayerUITests.testStopFromAnyWindow` | UI | built |
-| Picture's right-click menu | `MacPlayerUITests.testRightClickOnThePicture` | UI | built |
-| Controls follow the pointer, hide after the setting | `MacPlayerTests.testPointerLeavingHidesTheControls`, `testControlsHideAfterTheSettingsInterval`, `testMacHidesControlsSoonerThanATouchScreen`, `MacPlayerUITests.testControlsAppearUnderThePointerAndHideAfterwards`, `testBugControlsTakeAClickAsTheyAppear` | unit, UI | built |
-| Transport buttons reach the server | `MacPlayerUITests.testPlayPauseButtonReachesTheServer`, `testSkipButtonsMoveTenSeconds` | UI | built |
-| Resume reported / honoured | `MacPlayerUITests.testResumePositionReportedOnStop`, `testResumeStartsWhereTheServerSays` | UI | built |
-| Engine on the Mac (policy, mpv when asked, DTS → mpv) | `MacPlaybackCoreTests` (8 engine tests), `MacPlayerUITests.testPlaybackRunsOnMPVWhenAsked`, `testDTSFilmPlaysThroughMPVAutomatically` | unit, UI | built |
-| mpv TLS (tls-verify, bundled roots) | `MacPlaybackCoreTests.testBugMpvAcceptsAnyCertificate`, `testTLSRootsShipInTheMacApp`, `testMPVOptionsTheMacKeepsShared`; MANUAL T1–T2 | unit, manual | built |
-| Sidebar Now Playing strip | `MacPlayerUITests.testMainWindowStaysUsableWhilePlaying`, `testSidebarNowPlayingPauses` | UI | built |
+| Show Panel (⌘K) | `MacPlayerUITests.testShowPanelOpensInfo` | UI | built (not run: Aquarium was open on this Mac) |
+| Stop (⌘.) from any window | `MacPlayerUITests.testStopFromAnyWindow` | UI | built (not run: Aquarium was open on this Mac) |
+| Picture's right-click menu | `MacPlayerUITests.testRightClickOnThePicture` | UI | built (not run: Aquarium was open on this Mac) |
+| Controls follow the pointer, hide after the setting | `MacPlayerTests.testPointerLeavingHidesTheControls`, `testControlsHideAfterTheSettingsInterval`, `testMacHidesControlsSoonerThanATouchScreen`, `MacPlayerUITests.testControlsAppearUnderThePointerAndHideAfterwards`, `testBugControlsTakeAClickAsTheyAppear` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Transport buttons reach the server | `MacPlayerUITests.testPlayPauseButtonReachesTheServer`, `testSkipButtonsMoveTenSeconds` | UI | built (not run: Aquarium was open on this Mac) |
+| Resume reported / honoured | `MacPlayerUITests.testResumePositionReportedOnStop`, `testResumeStartsWhereTheServerSays` | UI | built (not run: Aquarium was open on this Mac) |
+| Engine on the Mac (policy, mpv when asked, DTS → mpv) | `MacPlaybackCoreTests` (8 engine tests), `MacPlayerUITests.testPlaybackRunsOnMPVWhenAsked`, `testDTSFilmPlaysThroughMPVAutomatically` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| mpv TLS (tls-verify, bundled roots) | `MacPlaybackCoreTests.testBugMpvAcceptsAnyCertificate`, `testTLSRootsShipInTheMacApp`, `testMPVOptionsTheMacKeepsShared`; MANUAL T1–T2 | unit, manual | built (not run: Aquarium was open on this Mac) |
+| Sidebar Now Playing strip | `MacPlayerUITests.testMainWindowStaysUsableWhilePlaying`, `testSidebarNowPlayingPauses` | UI | built (not run: Aquarium was open on this Mac) |
 | HDR, display moves, hwdec, power profile | MANUAL D1–D7, S3 | manual | manual |
 | Media keys, Now Playing | MANUAL N1–N2 | manual | manual |
 
@@ -104,50 +104,50 @@ in a comment.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| `ItemWindowNavigator` push / back / navigate / binding | `MacNavigationTests.testNavigator…` (5) | unit | built |
-| `isWorkingWindow`, `keyNavigator` routing of push / navigate | `MacNavigationTests.testBugAlertsToastsRefreshHitEveryWindow`, `testPushWithATitleWindowInFrontOpensInThatWindow`, `testNavigateWithATitleWindowInFrontUsesThatWindow` | unit | built |
-| `Route` coding for window restoration | `MacNavigationTests.testRoutesSurviveEncodingForWindowRestoration` | unit | built |
-| Title window, library window, one per title | `MacWindowsUITests.testTitleWindowHasItsOwnPages`, `testSameTitleTwiceIsOneWindow`, `testLibraryWindowFromTheSidebar` | UI | built |
-| Window closes when the account changes | `MacWindowsUITests.testTitleWindowClosesOnSignOut` | UI | built |
-| Alerts on the window being worked in | `MacWindowsUITests.testBugAlertShowsOnTheWindowBeingWorkedIn` | UI | built |
-| Main window minimum size; pages don't grow it | `MacWindowsUITests.testBugMainWindowNoMinimumSize`, `testBugPushedPageGrowsMainWindow` | UI | built |
+| `ItemWindowNavigator` push / back / navigate / binding | `MacNavigationTests.testNavigator…` (5) | unit | built (not run: Aquarium was open on this Mac) |
+| `isWorkingWindow`, `keyNavigator` routing of push / navigate | `MacNavigationTests.testBugAlertsToastsRefreshHitEveryWindow`, `testPushWithATitleWindowInFrontOpensInThatWindow`, `testNavigateWithATitleWindowInFrontUsesThatWindow` | unit | built (not run: Aquarium was open on this Mac) |
+| `Route` coding for window restoration | `MacNavigationTests.testRoutesSurviveEncodingForWindowRestoration` | unit | built (not run: Aquarium was open on this Mac) |
+| Title window, library window, one per title | `MacWindowsUITests.testTitleWindowHasItsOwnPages`, `testSameTitleTwiceIsOneWindow`, `testLibraryWindowFromTheSidebar` | UI | built (not run: Aquarium was open on this Mac) |
+| Window closes when the account changes | `MacWindowsUITests.testTitleWindowClosesOnSignOut` | UI | built (not run: Aquarium was open on this Mac) |
+| Alerts on the window being worked in | `MacWindowsUITests.testBugAlertShowsOnTheWindowBeingWorkedIn` | UI | built (not run: Aquarium was open on this Mac) |
+| Main window minimum size; pages don't grow it | `MacWindowsUITests.testBugMainWindowNoMinimumSize`, `testBugPushedPageGrowsMainWindow` | UI | built (not run: Aquarium was open on this Mac) |
 
 ## Sidebar — `MacSidebar.swift`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Groups (top / Libraries / Live / You) | `MacSidebarTests.testGroups…` (4), `MacDeepWaterTests.testSidebarGroupHeadingsAreDeepWaters`, `MacBrowseUITests.testSidebarHasHomeLibrariesLiveTVFavoritesDownloads` | unit, UI | built |
+| Groups (top / Libraries / Live / You) | `MacSidebarTests.testGroups…` (4), `MacDeepWaterTests.testSidebarGroupHeadingsAreDeepWaters`, `MacBrowseUITests.testSidebarHasHomeLibrariesLiveTVFavoritesDownloads` | unit, UI | built (not run: Aquarium was open on this Mac) |
 | Re-click goes to the top; the selecting click doesn't | `MacSidebarTests.testClickThatMovedTheSelectionIsNotAReclick`, `testBugSidebarSlowClickResetsSection`, `testTapLongAfterAnArrowKeyMoveIsAReclick`, `testSecondTapOnSelectedRowIsAReclick`, `testBugTapBeforeSelectionStillPairs`, `testSelectionMovedElsewhereDoesNotSwallowAReclick`, `testStaleTapDoesNotPairWithALaterArrowKeyMove` (`SidebarClickRule`), `MacBrowseUITests.testReclickingTheSelectedRowGoesToTheTop` (strict); MANUAL A3 | unit, UI, manual | pass (fixed c528230) |
-| Row menu: Open in New Window, Refresh | `MacSidebarTests.testOpenInNewWindowOnlyForLibrariesFavoritesCollections`, `MacBrowseUITests.testSidebarRowMenuRefreshAndOpenInNewWindow` | unit, UI | built |
-| Downloads badge | `MacSidebarTests.testDownloadsBadgeIsTheTransferCount` | unit | built |
+| Row menu: Open in New Window, Refresh | `MacSidebarTests.testOpenInNewWindowOnlyForLibrariesFavoritesCollections`, `MacBrowseUITests.testSidebarRowMenuRefreshAndOpenInNewWindow` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Downloads badge | `MacSidebarTests.testDownloadsBadgeIsTheTransferCount` | unit | built (not run: Aquarium was open on this Mac) |
 | Footer account menu: add, settings, sign out (confirm / cancel) | `MacSignInUITests.testAccountMenuOffersAddSettingsAndSignOut` (chooses by type-select: the items aren't in XCUITest's tree), `testSignOutAsksFirstAndCancelKeepsYouIn`, `testSignOutReturnsToSignIn`, `testAddAccountOpensTheSignInSheet`; MANUAL A1 | UI, manual | pass |
 | Switch account | not automated: the suite has one Mac account signed in; needs a second saved account (`suite-spare1`) — see "No automated test" | — | — |
-| Mac section symbols, no Settings / Search / Music rows | `MacSidebarTests.testMacSymbols`, `testMacSidebarHasNoSettingsOrSearchRow`, `MacSectionsUITests.testNoMusicSectionOnTheMac` | unit, UI | built |
+| Mac section symbols, no Settings / Search / Music rows | `MacSidebarTests.testMacSymbols`, `testMacSidebarHasNoSettingsOrSearchRow`, `MacSectionsUITests.testNoMusicSectionOnTheMac` | unit, UI | built (not run: Aquarium was open on this Mac) |
 
 ## Mac views — `*+Mac.swift`, `MacStyles.swift`, `MacViewOptions.swift`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| `HeroCarousel` height, turning, chevrons, dots, arrows | `MacViewLogicTests.testHeroIsA2point4To1BandHeldBetween280And520`, `testHeroTurnsWrapAtBothEnds`, `MacBrowseUITests.testMediaBarPagesWithChevronsAndArrowKeys`, `testMediaBarDotsJumpToAPage` | unit, UI | built |
-| `MacHeroButtonStyle` (white Play, glass Details) | `MacDeepWaterUITests.testBugHeroPlayVanishesWhenWindowNotKey`; MANUAL D9–D10 | UI, manual | built |
-| `ShelfLayout.fit`, shelf paging | `MacViewLogicTests.testShelf…` (3) | unit | built |
+| `HeroCarousel` height, turning, chevrons, dots, arrows | `MacViewLogicTests.testHeroIsA2point4To1BandHeldBetween280And520`, `testHeroTurnsWrapAtBothEnds`, `MacBrowseUITests.testMediaBarPagesWithChevronsAndArrowKeys`, `testMediaBarDotsJumpToAPage` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| `MacHeroButtonStyle` (white Play, glass Details) | `MacDeepWaterUITests.testBugHeroPlayVanishesWhenWindowNotKey`; MANUAL D9–D10 | UI, manual | built (not run: Aquarium was open on this Mac) |
+| `ShelfLayout.fit`, shelf paging | `MacViewLogicTests.testShelf…` (3) | unit | built (not run: Aquarium was open on this Mac) |
 | `MacHoverFill`, `PosterHover`, `macMenuAsLabel`, `macSelectable` | MANUAL D8 (hover is visual only) | manual | manual |
-| `macOpensOnReturn` | `MacBrowseUITests.testBugReturnOnEpisodesPlaysTheEarliest` (Return on rows) | UI | built |
-| `macWindowSizedPage` | `MacWindowsUITests.testBugPushedPageGrowsMainWindow` | UI | built |
+| `macOpensOnReturn` | `MacBrowseUITests.testBugReturnOnEpisodesPlaysTheEarliest` (Return on rows) | UI | built (not run: Aquarium was open on this Mac) |
+| `macWindowSizedPage` | `MacWindowsUITests.testBugPushedPageGrowsMainWindow` | UI | built (not run: Aquarium was open on this Mac) |
 | `spaceAlert` (not enough disk) | MANUAL "Things the UI runner can't do" | manual | manual |
-| `MacEpisodeList` play choice, height, anchors, selection menu | `MacViewLogicTests.testBugReturnOnEpisodesPlaysRandomOne`, `testBugEpisodeListClipsLastRow`, `testEpisodeRowAnchors`, `MacBrowseUITests.testBugEpisodeListShowsTheLastEpisode`, `testBugReturnOnEpisodesPlaysTheEarliest` | unit, UI | built |
-| `LibraryFilters` per library | `MacViewLogicTests.testBugLibraryFiltersForgottenBetweenLibraries`, `testDefaultFiltersLeaveNothingBehind`, `testCorruptFiltersLoadAsDefaults`, `MacBrowseUITests.testBugFiltersRememberedPerLibrary` | unit, UI | built |
-| `LibrarySelectionMenu` offers and actions | `MacViewLogicTests.testSelectionMenuOffersOnlyWhatChangesSomething`, `MacBrowseUITests.testLibrarySelectionMenuMarksWatched` | unit, UI | built |
-| `LibraryNoResults` | `MacViewLogicTests.testBugEmptyLibraryBlamesFilters`, `testNoResultsWording`, `MacBrowseUITests.testLibrarySearchFieldNarrowsAndNoResultsClears` | unit, UI | built |
-| Library search request (`/Items?userId=`) | `MacClientTests.testBugMacLibrarySearchOnOldUsersRoute` | unit | built |
-| Library table layout, sort, filters, paging tiebreak | `MacBrowseUITests.testLibraryTableLayout`, `testLibraryGridSortAndFilters`, `MacViewLogicTests.testBugLibraryPagingStopsShort` | UI, unit | built |
-| `MacViewOptions` | `MacViewOptionsTests.*` | unit | built |
-| Guide: type-select, day label, selection, double-click interval, ruler keys | `MacViewLogicTests.testTypeSelect…` (3), `testGuideDayLabel`, `testGuideSelectionIsAValue`, `testDoubleClickIntervalIsTheSystems`, `testGuidePreferenceKeysTakeTheLatest` | unit | built |
-| Guide: ruler position, popover, context menu, play a channel | `MacSectionsUITests.testGuideShowsTheQAChannels`, `testBugGuideRulerRuns90MinAhead`, `testProgrammePopoverAndContextMenu`, `testPlayAChannel`, `testTypeToSelectAChannel` | UI | built |
+| `MacEpisodeList` play choice, height, anchors, selection menu | `MacViewLogicTests.testBugReturnOnEpisodesPlaysRandomOne`, `testBugEpisodeListClipsLastRow`, `testEpisodeRowAnchors`, `MacBrowseUITests.testBugEpisodeListShowsTheLastEpisode`, `testBugReturnOnEpisodesPlaysTheEarliest` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| `LibraryFilters` per library | `MacViewLogicTests.testBugLibraryFiltersForgottenBetweenLibraries`, `testDefaultFiltersLeaveNothingBehind`, `testCorruptFiltersLoadAsDefaults`, `MacBrowseUITests.testBugFiltersRememberedPerLibrary` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| `LibrarySelectionMenu` offers and actions | `MacViewLogicTests.testSelectionMenuOffersOnlyWhatChangesSomething`, `MacBrowseUITests.testLibrarySelectionMenuMarksWatched` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| `LibraryNoResults` | `MacViewLogicTests.testBugEmptyLibraryBlamesFilters`, `testNoResultsWording`, `MacBrowseUITests.testLibrarySearchFieldNarrowsAndNoResultsClears` | unit, UI | built (not run: Aquarium was open on this Mac) |
+| Library search request (`/Items?userId=`) | `MacClientTests.testBugMacLibrarySearchOnOldUsersRoute` | unit | built (not run: Aquarium was open on this Mac) |
+| Library table layout, sort, filters, paging tiebreak | `MacBrowseUITests.testLibraryTableLayout`, `testLibraryGridSortAndFilters`, `MacViewLogicTests.testBugLibraryPagingStopsShort` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| `MacViewOptions` | `MacViewOptionsTests.*` | unit | built (not run: Aquarium was open on this Mac) |
+| Guide: type-select, day label, selection, double-click interval, ruler keys | `MacViewLogicTests.testTypeSelect…` (3), `testGuideDayLabel`, `testGuideSelectionIsAValue`, `testDoubleClickIntervalIsTheSystems`, `testGuidePreferenceKeysTakeTheLatest` | unit | built (not run: Aquarium was open on this Mac) |
+| Guide: ruler position, popover, context menu, play a channel | `MacSectionsUITests.testGuideShowsTheQAChannels`, `testBugGuideRulerRuns90MinAhead`, `testProgrammePopoverAndContextMenu`, `testPlayAChannel`, `testTypeToSelectAChannel` | UI | built (not run: Aquarium was open on this Mac) |
 | Guide ▸ Copy Title (`GuidePasteboard`) | MANUAL (clipboard is shared with the person at the Mac) | manual | manual |
-| Downloads page (`MacDownloadsView`, rows, tiles, menus, delete confirm) | `MacSectionsUITests.testDownloadsPageWhenEmpty`, `testDownloadPlayAndDelete`, `testDownloadsManageMenu` | UI | built |
+| Downloads page (`MacDownloadsView`, rows, tiles, menus, delete confirm) | `MacSectionsUITests.testDownloadsPageWhenEmpty`, `testDownloadPlayAndDelete`, `testDownloadsManageMenu` | UI | built (not run: Aquarium was open on this Mac) |
 | Downloads: Show in Finder (`DownloadManager.reveal`, `revealInFinder`) | MANUAL K4 | manual | manual |
-| Download folders on the Mac, test-mode isolation | `MacPlaybackCoreTests.testDownloadsLiveInTestModesOwnFolder`, `testDownloadFolderPerItemIsDirectlyUnderTheRoot`, `testRootIsMadeWhenAskedFor` | unit | built |
+| Download folders on the Mac, test-mode isolation | `MacPlaybackCoreTests.testDownloadsLiveInTestModesOwnFolder`, `testDownloadFolderPerItemIsDirectlyUnderTheRoot`, `testRootIsMadeWhenAskedFor` | unit | built (not run: Aquarium was open on this Mac) |
 
 ## Shell, Home, browsing (shared views as the Mac draws them)
 
@@ -155,30 +155,30 @@ in a comment.
 |---|---|---|---|
 | Sign-in (password, wrong password, disabled account), Quick Connect, relaunch | `MacSignInUITests.*`; MANUAL A5 (VoiceOver on the Quick Connect code) | UI, manual | pass (Quick Connect crash fixed cb59aa6) |
 | Sign-in shows the one-word wordmark (bubble for the dot on the i), read as "Aquarium" | `MacSignInUITests.testSignInShowsTheWordmark` | UI | new, not yet run |
-| Authorization header ASCII on a Mac | `MacClientTests.testAuthorizationHeaderIsASCIIOnAMac` | unit | built |
-| Avatar URL (`/UserImage`) | `MacClientTests.testBugAvatarOnOldUsersRoute` | unit | built |
-| Home: Continue Watching, Next Up, toolbar, See all | `MacBrowseUITests.testHomeShowsContinueWatchingAndNextUp`, `testToolbarSearchRefreshAndPlayFeatured`, `testShelfHeadingOpensSeeAll` | UI | built |
-| Dock menu items from Home's rows | `MacAppShellTests.testDockMenuItemsDedupeAndStopAtFive`, `testDockMenuEpisodeTitleIsTheShowAndSubtitleTheEpisode`, `testClearDockMenu` | unit | built |
+| Authorization header ASCII on a Mac | `MacClientTests.testAuthorizationHeaderIsASCIIOnAMac` | unit | built (not run: Aquarium was open on this Mac) |
+| Avatar URL (`/UserImage`) | `MacClientTests.testBugAvatarOnOldUsersRoute` | unit | built (not run: Aquarium was open on this Mac) |
+| Home: Continue Watching, Next Up, toolbar, See all | `MacBrowseUITests.testHomeShowsContinueWatchingAndNextUp`, `testToolbarSearchRefreshAndPlayFeatured`, `testShelfHeadingOpensSeeAll` | UI | built (not run: Aquarium was open on this Mac) |
+| Dock menu items from Home's rows | `MacAppShellTests.testDockMenuItemsDedupeAndStopAtFive`, `testDockMenuEpisodeTitleIsTheShowAndSubtitleTheEpisode`, `testClearDockMenu` | unit | built (not run: Aquarium was open on this Mac) |
 | Search (sidebar field, results, recents, Unicode) | `MacBrowseUITests.testSidebarSearchFindsTheFXLongTitles`, `testSearchRemembersRecentTerms`, `testUnicodeTitleOpens`, `MacNavigationTests.testSidebarFieldReturnShowsSearch`, `testSearchStaysTheSelectionOnAMac`; MANUAL A2 | UI, unit, manual | pass (Return fixed ea316c7) |
-| Favorites | `MacBrowseUITests.testFavoritesListsTheBaselineFavourites` | UI | built |
-| Title page (actions, favourite, watched), series, person | `MacBrowseUITests.testFilmPageHasPlayFavoriteWatchedDownload`, `testFavoriteButtonReachesTheServer`, `testBugFavoriteThenWatchedLosesOne`, `testSeriesPageListsSeasonsAndEpisodes`, `testPersonPageFromCast`, `MacClientTests.testFavoriteAndWatchedRequests` | UI, unit | built |
-| Show's Play picks the episode in progress | `MacClientTests.testBugShowPlayOffersS1E1`, `testShowWithNothingInProgressFallsBackToNextUp` | unit | built |
-| Context menus on posters | `MacBrowseUITests.testPosterContextMenuMarksWatchedAndFavorite` | UI | built |
-| Toasts → alerts / silence on a Mac | `MacAppShellTests.testErrorToastBecomesAnAlert`, `testAlertTitles`, `testFooterMessagesAreNotSaid`, `testSignOutFailureIsStillSaid`, `testInfoToastStaysAToast`, `testPresentAlertOnAMacIsAnAlert`, `testASecondAlertReplacesTheFirst` | unit | built |
-| Direct play / Dolby Vision on the Mac | `MacPlaybackCoreTests.testMP4PlaysAsAFileAndMKVDoesNot`, `testBugDolbyVisionGreenPurple` | unit | built |
-| Music | `MacSectionsUITests.testNoMusicSectionOnTheMac` (the Mac has none yet) | UI | built |
-| Live TV row / guide | see Guide above | UI | built |
+| Favorites | `MacBrowseUITests.testFavoritesListsTheBaselineFavourites` | UI | built (not run: Aquarium was open on this Mac) |
+| Title page (actions, favourite, watched), series, person | `MacBrowseUITests.testFilmPageHasPlayFavoriteWatchedDownload`, `testFavoriteButtonReachesTheServer`, `testBugFavoriteThenWatchedLosesOne`, `testSeriesPageListsSeasonsAndEpisodes`, `testPersonPageFromCast`, `MacClientTests.testFavoriteAndWatchedRequests` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Show's Play picks the episode in progress | `MacClientTests.testBugShowPlayOffersS1E1`, `testShowWithNothingInProgressFallsBackToNextUp` | unit | built (not run: Aquarium was open on this Mac) |
+| Context menus on posters | `MacBrowseUITests.testPosterContextMenuMarksWatchedAndFavorite` | UI | built (not run: Aquarium was open on this Mac) |
+| Toasts → alerts / silence on a Mac | `MacAppShellTests.testErrorToastBecomesAnAlert`, `testAlertTitles`, `testFooterMessagesAreNotSaid`, `testSignOutFailureIsStillSaid`, `testInfoToastStaysAToast`, `testPresentAlertOnAMacIsAnAlert`, `testASecondAlertReplacesTheFirst` | unit | built (not run: Aquarium was open on this Mac) |
+| Direct play / Dolby Vision on the Mac | `MacPlaybackCoreTests.testMP4PlaysAsAFileAndMKVDoesNot`, `testBugDolbyVisionGreenPurple` | unit | built (not run: Aquarium was open on this Mac) |
+| Music | `MacSectionsUITests.testNoMusicSectionOnTheMac` (the Mac has none yet) | UI | built (not run: Aquarium was open on this Mac) |
+| Live TV row / guide | see Guide above | UI | built (not run: Aquarium was open on this Mac) |
 
 ## Settings — `MacSettingsWindow`
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| ⌘, opens; every pane | `MacSectionsUITests.testSettingsWindowOpensWithCommandComma`, `testEverySettingsPaneOpens` | UI | built |
-| Video ▸ engine → About shows it | `MacSectionsUITests.testVideoSettingsChangeTheEngine`, `MacPlaybackCoreTests.testEngineDescriptionFollowsTheSetting` | UI, unit | built |
-| Account ▸ Sign Out asks; ▸ + opens the sheet in front | `MacSectionsUITests.testSettingsSignOutAsks`, `testBugAddAccountSheetOpensBehindSettings` | UI | built |
+| ⌘, opens; every pane | `MacSectionsUITests.testSettingsWindowOpensWithCommandComma`, `testEverySettingsPaneOpens` | UI | built (not run: Aquarium was open on this Mac) |
+| Video ▸ engine → About shows it | `MacSectionsUITests.testVideoSettingsChangeTheEngine`, `MacPlaybackCoreTests.testEngineDescriptionFollowsTheSetting` | UI, unit | built (not run: Aquarium was open on this Mac) |
+| Account ▸ Sign Out asks; ▸ + opens the sheet in front | `MacSectionsUITests.testSettingsSignOutAsks`, `testBugAddAccountSheetOpensBehindSettings` | UI | built (not run: Aquarium was open on this Mac) |
 | Video ▸ no Night mode row (neither engine on a Mac can compress the sound) | `MacSectionsUITests.testBugNightModeToggleDoesNothing` | UI | pass (fixed c6eae9a) |
-| Theme | `MacDeepWaterUITests.testScreensInLightAndDark` | UI | built |
-| Preferences kept apart in test mode | `MacViewOptionsTests.testWritesGoToTheTestSuiteNotTheRealDefaults`, `MacPlaybackCoreTests.testTestModeIsOnAndStateIsApart` | unit | built |
+| Theme | `MacDeepWaterUITests.testScreensInLightAndDark` | UI | built (not run: Aquarium was open on this Mac) |
+| Preferences kept apart in test mode | `MacViewOptionsTests.testWritesGoToTheTestSuiteNotTheRealDefaults`, `MacPlaybackCoreTests.testTestModeIsOnAndStateIsApart` | unit | built (not run: Aquarium was open on this Mac) |
 
 ## Requests through Seerr — `Views/Seerr/`
 
@@ -195,9 +195,9 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Tokens (radius 14, Mac metrics, accent/link) | `MacDeepWaterTests.*` (5) | unit | built |
-| Hero bleed, white Play, title page two columns, pinned library header, chips | `MacDeepWaterUITests.*` (6) | UI | built |
-| How it looks, light and dark | screenshots from `MacDeepWaterUITests.testScreensInLightAndDark`; MANUAL D8 | UI, manual | built |
+| Tokens (radius 14, Mac metrics, accent/link) | `MacDeepWaterTests.*` (5) | unit | built (not run: Aquarium was open on this Mac) |
+| Hero bleed, white Play, title page two columns, pinned library header, chips | `MacDeepWaterUITests.*` (6) | UI | built (not run: Aquarium was open on this Mac) |
+| How it looks, light and dark | screenshots from `MacDeepWaterUITests.testScreensInLightAndDark`; MANUAL D8 | UI, manual | built (not run: Aquarium was open on this Mac) |
 
 ## No automated test, and why
 
@@ -262,3 +262,18 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+
+## Server dashboard, phase 1 (added 2026-12-05)
+
+Settings › Account's Server Dashboard rows (administrators only) and the
+read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
+UI tests sign in as `suite-admin`, the QA server's one administrator.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it and keeps the session; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testServerErrorKeepsTheFlag` | unit | pass |
+| Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass |
+| Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass |
+| The rows are absent for an ordinary account | `MacAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | built (not run: Aquarium was open on this Mac) |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `MacAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | built (not run: Aquarium was open on this Mac) |
+| Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |

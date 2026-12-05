@@ -271,8 +271,9 @@ Helpers in `AquariumUITests/Shared/`:
 Environment for the runner (plans set `AQUARIUM_SUITE`; the rest default):
 `AQUARIUM_SUITE`, `AQUARIUM_QA_DIR`, `AQUARIUM_QA_SERVER`, `AQUARIUM_FIXTURES`,
 `AQUARIUM_QA_USER` + `AQUARIUM_QA_PASSWORD`. Suite accounts: `suite-iphone`,
-`suite-ipad`, `suite-mac`, `suite-tv`, `suite-watch`, plus `suite-spare1/2`
-and the `fx-*` accounts (limited, no transcode, no download, kid, language,
+`suite-ipad`, `suite-mac`, `suite-tv`, `suite-watch`, plus `suite-spare1/2`,
+`suite-admin` (the one administrator, for the server dashboard tests; shared
+by every platform, read-only use) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
 disabled…) in `suite-accounts.txt`.
 
 ## Requests (Seerr) and the stand-in server

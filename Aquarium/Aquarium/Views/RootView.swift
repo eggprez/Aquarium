@@ -860,10 +860,13 @@ struct RouteDestination: View {
             #if os(iOS)
             SettingsRouteView(route: route)
             #elseif os(tvOS)
-            // Only Account is pushed by value on a TV — see `TVSettingsView`.
-            if case .page(.account) = route { ServerSettingsPage() } else { EmptyView() }
+            // Only Account and the server dashboard are pushed by value on a
+            // TV — see `TVSettingsView` and `AdminTVPages`.
+            if case .page(.account) = route { ServerSettingsPage() } else { AdminTVRouteView(route: route) }
             #else
-            EmptyView()
+            // The server dashboard's pages, in a window of their own; no
+            // other settings page is a route on a Mac.
+            if route.isAdmin { AdminRouteView(route: route) } else { EmptyView() }
             #endif
         case .request(let kind, let tmdbId):
             RequestTitleView(kind: kind, tmdbId: tmdbId)

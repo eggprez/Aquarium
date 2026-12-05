@@ -482,3 +482,59 @@ extension TestID {
         static let menuCopyTitle = "guide.menu.copyTitle"
     }
 }
+
+// MARK: - The server dashboard
+//
+//  Settings → Account's dashboard rows and the pages they open (iPhone, iPad,
+//  Mac, Apple TV). Keys: a page is `AdminPage.rawValue` ("overview",
+//  "sessions", "activity", "logs"; later phases add theirs), a session its
+//  Jellyfin session id, an activity entry its numeric id, a log file its file
+//  name as the server lists it.
+
+extension TestID {
+    enum Admin {
+        /// A row on the Account page that opens a dashboard page, by page
+        /// key. Absent for an account that isn't an administrator.
+        static func pageLink(_ page: String) -> String { "admin.page.\(page)" }
+        /// A dashboard page, by page key.
+        static func pageRoot(_ page: String) -> String { "admin.\(page).root" }
+
+        /// The sentence a page shows when the server refuses this account.
+        static let notAllowed = "admin.notAllowed"
+        /// A page's load failure, and its Try Again button.
+        static let failed = "admin.failed"
+        static let retry = "admin.retry"
+
+        // Overview: the value of each fact.
+        static let overviewServerName = "admin.overview.serverName"
+        static let overviewVersion = "admin.overview.version"
+        static let overviewOS = "admin.overview.os"
+        static let overviewStatus = "admin.overview.status"
+        /// One of the server's folders, by `TestID.key` of its name.
+        static func overviewPath(_ key: String) -> String { "admin.overview.path.\(key)" }
+        /// The storage group (anchor); absent on a server without storage.
+        static let overviewStorage = "admin.overview.storage"
+
+        // Active sessions.
+        static func session(_ id: String) -> String { "admin.sessions.session.\(id)" }
+        /// The sentence shown when nobody has been active.
+        static let sessionsEmpty = "admin.sessions.empty"
+
+        // Activity.
+        static func activityEntry(_ id: Int64) -> String { "admin.activity.entry.\(id)" }
+        static let activityEmpty = "admin.activity.empty"
+        /// The row at the foot that loads the next page.
+        static let activityMore = "admin.activity.more"
+
+        // Logs.
+        static func logFile(_ name: String) -> String { "admin.logs.file.\(name)" }
+        static let logsEmpty = "admin.logs.empty"
+        /// The reader for one file (anchor), its lines, filter, share and save.
+        static let logReader = "admin.log.root"
+        static func logLine(_ index: Int) -> String { "admin.log.line.\(index)" }
+        static let logShare = "admin.log.share"
+        static let logSave = "admin.log.save"
+        static let logToEnd = "admin.log.toEnd"
+        static let logTruncated = "admin.log.truncated"
+    }
+}

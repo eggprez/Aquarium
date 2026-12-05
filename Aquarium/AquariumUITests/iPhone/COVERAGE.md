@@ -518,3 +518,18 @@ Downloads: with a show and a film on the phone, the grids are headed "Shows" and
 | Not offered in a card's menu to an account that may not delete | `PhoneDetailTests.testFilmCardMenuOffersItsActions` | UI | assertion added 2026-11-26, not yet run (the test iPhone was busy with another run) |
 | Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's More menu has the entry; the dialog offers Jellyfin, Seerr and Both; Seerr alone takes a film off Radarr with its file; Both takes a film off Radarr and a show off Sonarr and out of Jellyfin; also with Seerr's record unlinked (`up.sh --unlinked`) | `PhoneServerDeleteLiveTests` (5 tests, the card menu included; skip when the stack is down) | UI, live | pass 2026-11-26 (standard iPhone) |
 | The entry on the title page (More menu on a phone, the action row elsewhere) | `PhoneServerDeleteLiveTests`, `PadServerDeleteLiveTests`, `MacServerDeleteLiveTests`, `TVServerDeleteLiveTests` | UI, live | pass 2026-11-26 |
+
+## Server dashboard, phase 1 (added 2026-12-05)
+
+Settings › Account's Server Dashboard rows (administrators only) and the
+read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
+UI tests sign in as `suite-admin`, the QA server's one administrator.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it and keeps the session; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testServerErrorKeepsTheFlag` | unit | pass |
+| Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass |
+| Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass |
+| The rows are absent for an ordinary account | `PhoneAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `PhoneAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
+| Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |

@@ -172,6 +172,7 @@ struct SettingsView: View {
                     AccountsSection()
                     SeerrSettingsSection()
                     QuickConnectApproveSection()
+                    AdminMacSection()
                 }
             }
 
@@ -1124,6 +1125,7 @@ struct SettingsRouteView: View {
         case .syncMeasure: SyncMeasureView()
         case .stationMix: StationMixSettingsPage()
         case .customPlaylist: CustomPlaylistSettingsPage()
+        case .admin, .adminLog: AdminRouteView(route: route)
         }
     }
 }
@@ -1308,6 +1310,9 @@ private struct AccountSettingsPage: View {
             if client.session != nil {
                 SeerrSettingsSection()
                 QuickConnectApproveSection()
+                // The server dashboard, for an administrator; nothing for
+                // anyone else. Above Sign out, which stays last.
+                AdminSection()
                 Section {
                     Button(role: .destructive) {
                         confirmSignOut = true

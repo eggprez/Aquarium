@@ -199,6 +199,12 @@ final class JellyfinClient {
 
     var session: SavedSession? { prefs.session }
 
+    /// The saved accounts (`SavedSession.accountKey`) the server last said
+    /// are administrators. Read through `isAdministrator`; kept and changed
+    /// in `JellyfinClient+Admin.swift`. Stored here because an extension
+    /// can't hold state.
+    var administratorAccounts: Set<String> = AdminFlags.load()
+
     /// How far the server's clock is ahead of this device's, from the `Date`
     /// header of the last answer. The library copy asks "what changed since"
     /// in the server's own time, where a device clock that is a few minutes

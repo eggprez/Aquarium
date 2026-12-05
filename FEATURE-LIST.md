@@ -897,3 +897,60 @@ production year, or the year of the premiere date where the server has none
 episode's year off. Tested in `AquariumTests/Shared/ReleaseYearTests.swift`.
 
 The Linux app does the same through `api.releaseYear` (`Linux/src/api.ts`), tested in `api-media`, `views-item` and `main-panels`. **To do:** nothing known.
+
+## Server dashboard (administrators)
+
+### A native Jellyfin admin dashboard, in five phases (started 2026-12-05)
+
+**Wanted:** someone who runs the server can look after it from the app,
+without the web dashboard: see how it is doing and who is watching, then
+act on it, then manage users, libraries and settings. It lives at the foot
+of Settings › Account and only an administrator sees it. iPhone, iPad and
+Mac get every phase; the Apple TV gets phases 1 and 2; the Watch and the
+Linux app get none for now.
+
+1. **Overview, Active Sessions, Activity, Logs** (read-only).
+2. **Acting on the server:** stop or message a session, scheduled tasks
+   (run, stop, see progress), library scans, restart and shut down,
+   devices (rename, remove).
+3. **Users:** list, create, delete, password, policy (administrator,
+   libraries, playback and download rights, parental limits).
+4. **Libraries, plugins, API keys, backups.**
+5. **Server configuration** (general, playback/transcoding, networking).
+
+**Today (phase 1 built, 2026-12-05):** whether the signed-in account is an
+administrator comes from `/Users/Me` (`Policy.IsAdministrator`), kept per
+account and asked again at sign-in, on an account switch and when the app
+comes back to the foreground. A 401 or 403 from any admin call drops the
+flag, closes the dashboard with a plain message and stops asking. Pages:
+Overview (`/System/Info`, `/System/Info/Storage`: version, paths, disks
+and free space), Active Sessions (`/Sessions?activeWithinSeconds=960`,
+refreshed every 5 s: who, device, what's playing, where, and Direct Play,
+Direct Stream or Transcoding with the server's reasons, codecs and
+hardware encoder), Activity (`/System/ActivityLog/Entries`, 50 at a time,
+with severity), Logs (`/System/Logs`, then `/System/Logs/Log?name=`: the
+last 50,000 lines, filterable, opening at the newest, with Share and Save of
+the whole file on iPhone, iPad and Mac). On the Mac each page opens in a
+window of its own. Files: `Core/JellyfinClient+Admin.swift`,
+`Core/AdminModels.swift`, `Views/Admin/` (`AdminPages.swift` for
+iPhone/iPad/Mac, `AdminTVPages.swift` for the Apple TV, `AdminState.swift`),
+the `SettingsRoute.admin`/`.adminLog` routes. Tested in
+`AquariumTests/Shared/AdminDashboardTests.swift` and the
+`*AdminDashboardTests` UI tests (QA server account `suite-admin`).
+
+**To do:** phases 2–5. What phase 1 found about the API (Jellyfin 12.2.0):
+
+- `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
+  only their own), so they can't tell who is an administrator; the policy
+  can. `/System/Info/Storage`, `/System/ActivityLog/Entries`,
+  `/System/Logs` and `/System/Logs/Log` answer 403.
+- `/Sessions` without `activeWithinSeconds` lists every device that ever
+  connected (hundreds of KB on the QA server); the web uses 960.
+- `OperatingSystem` / `OperatingSystemDisplayName` are empty on 12.x.
+- A remux is reported as `PlayMethod: Transcode` with `IsVideoDirect` and
+  `IsAudioDirect` both true; the app calls that Direct Stream.
+- Phase 2 needs `POST /Sessions/{id}/Playing/Stop`, `/Sessions/{id}/Message`,
+  `/ScheduledTasks` (+ `/Running/{id}`), `/Library/Refresh`,
+  `/System/Restart`, `/System/Shutdown`, `/Devices`. Phase 3:
+  `/Users`, `/Users/New`, `/Users/{id}/Policy`, `/Users/{id}/Password`.
+  All are in the server's `/api-docs/openapi.json`.

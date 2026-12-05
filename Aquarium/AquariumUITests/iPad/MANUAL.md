@@ -301,3 +301,20 @@ made together. Not automatable:
       subtitle (known gap); it is back when the window closes.
 - [ ] A title whose only subtitle is ASS or a picture subtitle (PGS) still
       shows it as before.
+
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically:
+
+- [ ] Signed in as an administrator: Settings › Account ends with Server
+      Dashboard; each page opens in the Settings detail column, in landscape
+      and portrait, and Back returns to Account.
+- [ ] Active Sessions while another device transcodes: Transcoding, its
+      reason, codecs and hardware encoder.
+- [ ] A large log: opens at its newest line, filter works, Share and Save
+      hand over the whole file (Save to Files, then open it there).
+- [ ] Demoted mid-session in the web dashboard: the page says so, the rows
+      go, no retry loop.
