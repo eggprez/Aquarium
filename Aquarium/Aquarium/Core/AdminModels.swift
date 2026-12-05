@@ -25,6 +25,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
     case users
     // Phase 4 (not on Apple TV).
     case libraries, plugins, apiKeys, backups
+    // Phase 5 (not on Apple TV).
+    case general, playback, networking, branding, liveTV
 
     var id: String { rawValue }
 
@@ -41,6 +43,11 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .plugins: "Plugins"
         case .apiKeys: "API Keys"
         case .backups: "Backups"
+        case .general: "General"
+        case .playback: "Playback"
+        case .networking: "Networking"
+        case .branding: "Branding"
+        case .liveTV: "Live TV"
         }
     }
 
@@ -57,6 +64,11 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .plugins: "puzzlepiece.extension.fill"
         case .apiKeys: "key.fill"
         case .backups: "externaldrive.fill.badge.timemachine"
+        case .general: "gearshape.fill"
+        case .playback: "play.rectangle.fill"
+        case .networking: "network"
+        case .branding: "paintbrush.fill"
+        case .liveTV: "antenna.radiowaves.left.and.right"
         }
     }
 
@@ -73,6 +85,11 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .plugins: Color(hex: 0x30B0C7)
         case .apiKeys: Color(hex: 0xFFCC00)
         case .backups: Color(hex: 0x636366)
+        case .general: Color(hex: 0x8E8E93)
+        case .playback: Color(hex: 0xFF3B30)
+        case .networking: Color(hex: 0x007AFF)
+        case .branding: Color(hex: 0xFF2D55)
+        case .liveTV: Color(hex: 0x34C759)
         }
     }
 
@@ -90,6 +107,11 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .plugins: "What's installed, updates, and the catalog."
         case .apiKeys: "Keys that let other apps use the server."
         case .backups: "Copies of the server's database and settings."
+        case .general: "The server's name, languages, folders and Quick Connect."
+        case .playback: "Transcoding, hardware acceleration, resume and trickplay."
+        case .networking: "Ports, HTTPS, addresses and remote access."
+        case .branding: "The web client's sign-in message and look."
+        case .liveTV: "Tuners, guide data and recordings."
         }
     }
 
@@ -105,6 +127,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         #if !os(tvOS)
         groups.append([.users])
         groups.append([.libraries, .plugins, .apiKeys, .backups])
+        groups.append([.general, .playback, .networking, .branding, .liveTV])
         #endif
         return groups
     }()

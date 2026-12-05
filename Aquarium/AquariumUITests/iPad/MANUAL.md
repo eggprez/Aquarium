@@ -446,3 +446,69 @@ server's own libraries, plugins or keys. Not tested automatically:
       the web dashboard, and no Restore is offered anywhere.
 - [ ] A non-administrator never sees the rows; an administrator demoted while
       a phase 4 page is open is told so on the next action.
+
+## Server dashboard, phase 5: server configuration (2026-12-05)
+
+Each page loading with the server's values, a bad port being refused, the
+networking warning (cancelled) and the branding sign-in message (changed,
+read back, put back) are tested against the QA server (`*AdminConfigTests`);
+the whole-object round trip of every configuration object, the merge onto a
+fresh copy, every validation rule, the cut-off warnings, restart detection and
+the tuner and guide request bodies have unit tests against a stub transport
+(`AquariumTests/Shared/AdminConfigTests.swift`). **Do every check below on a
+Jellyfin server of your own, never the shared QA server**: every other suite
+depends on its general, transcoding, network and Live TV configuration. Note
+each value before changing it and put it back afterwards. Not tested
+automatically:
+
+- [ ] **General:** change the server name, display language, metadata
+      language and country, Library Scan Fan-out and Quick Connect; the
+      Changes section lists each in a sentence; Save says Saved. The web
+      dashboard's General page shows each, and the plugin catalog
+      (Dashboard › Plugins › Repositories) is still there. Undo Changes before
+      saving puts every field back.
+- [ ] **Paths:** Choose… for the cache path opens the server's folder browser;
+      a folder that isn't on the server is refused in a sentence before
+      anything is sent.
+- [ ] **Playback:** choose a hardware acceleration the server has (e.g.
+      VideoToolbox on a Mac server), turn a decoding codec on, change the
+      encoder preset and H.264 CRF, Throttle Transcodes and the resume
+      percentages; Save. The web dashboard's Playback pages show each and
+      nothing else moved. A transcode afterwards uses the new settings (its
+      session in Active Sessions says so). Minimum resume above the maximum
+      is refused. Show Advanced reveals the rarely touched values.
+- [ ] **Networking, harmless:** add a LAN network (e.g. `10.99.0.0/16`) and
+      Save: the question lists the change and says Aquarium's connection
+      doesn't depend on it; Save Changes sends it; the web dashboard shows it.
+      Put it back. A bad CIDR (`10.0.0.0/40`) is refused.
+- [ ] **Networking, restart:** change the public HTTPS port (or another field
+      bound at start-up) and Save: afterwards the page says the server needs
+      a restart and offers Restart Server…, which restarts it (phase 2's wait
+      and reconnect). Put it back the same way.
+- [ ] **Networking, cut-off:** on a server you can reach on its own computer,
+      change the HTTP port to one Aquarium doesn't use: the question warns
+      "Aquarium will lose the server" naming the port. Save Changes, restart:
+      Aquarium can't reach the server (the usual offline screen). Put the
+      port back in the web dashboard or the server's network.xml on that
+      computer, restart, and Aquarium reconnects. Also try Require HTTPS
+      while connected over http (warned).
+- [ ] **Branding:** turn the splash screen on and type some custom CSS (the
+      monospaced editor; the note says only the web client uses it); Save.
+      The web client's sign-in page shows the splash and the CSS takes effect
+      there. Put both back.
+- [ ] **Live TV tuners:** Add Tuner… with M3U and a playlist URL: the tuner is
+      listed and its channels appear in Live TV after a guide refresh. With an
+      HDHomeRun on the network, Find Tuners fills the form from what it finds.
+      Remove… asks first and the channels go.
+- [ ] **Guide data:** Add XMLTV Guide… with a file path on the server or a URL;
+      the server reads it before adding (a bad path is refused with the
+      server's reason). Refresh Guide Data starts the RefreshGuide task (see
+      Scheduled Tasks); programmes appear. Remove… asks first.
+- [ ] **Recording settings:** change pre-padding to 2 minutes and a recording
+      path; the web dashboard shows 2 minutes (120 seconds stored) and the
+      tuners and guides are unchanged.
+- [ ] **Open in Web Dashboard** on Live TV opens the web dashboard's Live TV
+      page in the browser; the footer says why Schedules Direct and channel
+      mapping are there.
+- [ ] A non-administrator never sees the rows; an administrator demoted while
+      a phase 5 page is open is told so on Save.

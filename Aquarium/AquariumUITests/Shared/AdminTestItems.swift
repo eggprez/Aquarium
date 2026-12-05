@@ -138,8 +138,8 @@ enum AdminTestItems {
             }
         }
         XCTAssertEqual(held(), "", "the field never emptied", file: file, line: line)
-        field.typeText(text)
-        XCTAssertEqual(field.value as? String, text, "the field doesn't hold what was typed", file: file, line: line)
+        if !text.isEmpty { field.typeText(text) }
+        XCTAssertEqual(held(), text, "the field doesn't hold what was typed", file: file, line: line)
     }
     #endif
 

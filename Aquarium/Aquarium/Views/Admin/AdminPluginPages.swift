@@ -28,6 +28,7 @@ import AppKit
 /// names the server. Nothing when no restart is waiting.
 struct AdminRestartNeededSection: View {
     let needed: Bool
+    var message: String = AdminCopy.restartNeeded
 
     @Environment(JellyfinClient.self) private var client
     @Environment(AppModel.self) private var app
@@ -40,7 +41,7 @@ struct AdminRestartNeededSection: View {
             Section {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "arrow.counterclockwise.circle.fill").foregroundStyle(Theme.warn)
-                    Text(client.isWaitingOutRestart ? "Restarting…" : AdminCopy.restartNeeded)
+                    Text(client.isWaitingOutRestart ? "Restarting…" : message)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)

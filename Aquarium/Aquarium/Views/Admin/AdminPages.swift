@@ -57,6 +57,11 @@ struct AdminRouteView: View {
         case .adminRepositories: AdminRepositoriesPage()
         case .admin(.apiKeys): AdminApiKeysPage()
         case .admin(.backups): AdminBackupsPage()
+        case .admin(.general): AdminGeneralConfigPage()
+        case .admin(.playback): AdminPlaybackConfigPage()
+        case .admin(.networking): AdminNetworkConfigPage()
+        case .admin(.branding): AdminBrandingConfigPage()
+        case .admin(.liveTV): AdminLiveTVConfigPage()
         default: EmptyView()
         }
     }

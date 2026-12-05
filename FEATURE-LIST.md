@@ -1046,9 +1046,63 @@ tests on iPhone, iPad and Mac, which act only on a throwaway library and key
 they make (`AquariumUITests/Shared/AdminTestItems.swift`); plugin install and
 uninstall are stubbed, with the real check in MANUAL.md.
 
-**To do:** phase 5 (server configuration: general, playback/transcoding,
-networking, branding, Live TV setup). What phases 1–4 found about the API
-(Jellyfin 12.2.0):
+**Today (phase 5 built, 2026-12-05):** server configuration, on iPhone, iPad
+and Mac (not the Apple TV). Every dashboard phase is now built.
+
+- *General:* server name, display language, metadata language and country,
+  cache, metadata and transcode paths (from the server's folder browser,
+  checked by the server before saving), library scan and image parallelism,
+  Quick Connect, and the other General toggles the web has.
+- *Playback:* hardware acceleration and its device, per-codec decoding,
+  hardware encoding, tone mapping and its parameters, threads, transcode
+  path, preset, CRF, audio boost, throttling, segment deletion, subtitle
+  extraction, resume percentages and duration, remote streaming bitrate
+  limit, trickplay; rarely touched values under Show Advanced.
+- *Networking:* HTTP/HTTPS ports (local and public), HTTPS and certificate
+  path, base URL, bind addresses, LAN networks, known proxies, remote access
+  and IP filter, IPv4/IPv6, auto discovery. Save shows exactly what will
+  change and asks first, warning when Aquarium's own address would stop
+  working ("will" or "may"); a change bound at start-up says the server needs
+  a restart and offers phase 2's Restart.
+- *Branding:* sign-in message, custom CSS (monospaced, with a note that only
+  the web client uses it), splash screen on/off.
+- *Live TV setup:* tuners (add M3U or HDHomeRun with address, name, streams
+  at once and options, or from Find Tuners; remove, asking first), XMLTV
+  guides (a server path or URL, read by the server before adding; remove),
+  Refresh Guide Data (runs the RefreshGuide task), recording paths and
+  padding, and a link to the web dashboard's Live TV page.
+
+Every page loads the object, lists each change in a sentence (a password
+only as None/Set), validates before sending (ports 1–65535 and different,
+addresses, CIDR networks, hosts, base URL, HTTPS needs a certificate,
+resume minimum below maximum, number ranges), and saves by fetching the
+object again and changing only the edited fields on it, so fields the app
+doesn't show (the plugin catalog, published server URIs, anything newer)
+and changes made elsewhere meanwhile are kept. Files:
+`Core/AdminConfigModels.swift` (objects, field catalogue, diff, merge,
+validation, cut-off warnings, tuner and guide models),
+`Core/JellyfinClient+AdminConfig.swift`, `Views/Admin/AdminConfigPages.swift`.
+Tested in `AquariumTests/Shared/AdminConfigTests.swift` (stub transport) and
+the `*AdminConfigTests` UI tests on iPhone, iPad and Mac, which only read the
+QA server's configuration and change only the branding sign-in message.
+
+**Not in the app, on purpose (done in the web dashboard):**
+
+- *Backup restore*: replacing the server's database from a phone is too easy
+  to get badly wrong; backups are listed and created only.
+- *Plugin settings pages*: each plugin draws its own web page; Open in Web
+  Dashboard goes there.
+- *The first-run wizard*: a new server is set up in its web page.
+- *Schedules Direct*: a paid account, a two-step sign-in and a lineup
+  choice that can't be checked here; the Live TV page says so and links to
+  the web.
+- *Channel mapping* (guide channels to tuner channels): left to the web
+  dashboard, linked from Live TV.
+- *Published server URIs, splash image upload*, and any configuration field
+  the pages don't list: kept as they are on every save.
+
+**To do:** nothing planned for the dashboard. What phases 1–5 found about the
+API (Jellyfin 12.2.0):
 
 - `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
   only their own), so they can't tell who is an administrator; the policy
@@ -1079,6 +1133,17 @@ networking, branding, Live TV setup). What phases 1–4 found about the API
   address. `POST /Auth/Keys` answers nothing (the new key is found by
   listing), every key's `Id` is 0, and revoking an unknown key is a 204.
   `/Backup/Create` answers the new backup; there is no delete.
-- Phase 5: `/System/Configuration[/{key}]` (e.g. `encoding`, `network`),
-  `/Branding`, `/MetadataOptions/Default`, `/Localization/*`. All are in the
-  server's `/api-docs/openapi.json`.
+- Configuration (phase 5): `POST /System/Configuration[/{key}]` (`encoding`,
+  `network`, `branding`, `livetv`) replaces the whole object and resets
+  anything left out to its default; the server leaves null fields out when it
+  sends, so the app keeps the raw object. `HasPendingRestart` stays false
+  after a network change that only takes effect on a restart, so the app
+  decides which fields need one. Any signed-in user can read every
+  configuration object, the network one's certificate password included.
+  The branding object is saved as the named `branding` configuration (the
+  web does the same); its file appears on the server's first save. Tuners are
+  `POST /LiveTv/TunerHosts` (the web's whole TunerHostInfo) and
+  `DELETE ?id=`; XMLTV guides `POST /LiveTv/ListingProviders?validateListings=true`
+  built on `/LiveTv/ListingProviders/Default`; there is no guide-refresh
+  endpoint, only the RefreshGuide scheduled task. Folders are checked with
+  `POST /Environment/ValidatePath`.

@@ -802,5 +802,56 @@ extension TestID {
         static func backupOption(_ key: String) -> String { "admin.backups.option.\(key)" }
         static let backupCreateConfirm = "admin.backups.createConfirm"
         static let backupError = "admin.backups.error"
+
+        // Phase 5 (iPhone, iPad, Mac): the server's configuration. Pages
+        // "general", "playback", "networking", "branding" and "liveTV" use
+        // `pageLink`/`pageRoot`. Every value is a field by its path in the
+        // server's object, dots between ("InternalHttpPort",
+        // "TrickplayOptions.Interval", "HardwareDecodingCodecs.vp9"); a
+        // field's problem is shown under it.
+        static func configField(_ id: String) -> String { "admin.config.field.\(id)" }
+        static func configProblem(_ id: String) -> String { "admin.config.problem.\(id)" }
+        static func configChoose(_ id: String) -> String { "admin.config.choose.\(id)" }
+        /// The list of what changed (each by field), Undo, Save (its value
+        /// "Saved" once saved, "Invalid" while a value is refused), and an
+        /// error from the server.
+        static let configChanges = "admin.config.changes"
+        static func configChange(_ id: String) -> String { "admin.config.change.\(id)" }
+        static let configUndo = "admin.config.undo"
+        static let configSave = "admin.config.save"
+        static let configError = "admin.config.error"
+        static let configAdvanced = "admin.config.advanced"
+        /// Networking's check before saving: the changes, each warning, and
+        /// Save Changes / Cancel.
+        static let configConfirm = "admin.config.confirm"
+        static let configWarning = "admin.config.warning"
+        static let configConfirmSave = "admin.config.confirmSave"
+        static let configConfirmCancel = "admin.config.confirmCancel"
+
+        // Live TV setup: tuners and guide providers by id, their Remove (and
+        // its confirmation), the add sheets, Refresh Guide and the web link.
+        static func tuner(_ id: String) -> String { "admin.liveTV.tuner.\(id)" }
+        static func tunerRemove(_ id: String) -> String { "admin.liveTV.tunerRemove.\(id)" }
+        static let tunerRemoveConfirm = "admin.liveTV.tunerRemoveConfirm"
+        static let tunerAdd = "admin.liveTV.tunerAdd"
+        static let tunerSheet = "admin.liveTV.tunerSheet"
+        static let tunerType = "admin.liveTV.tunerType"
+        static let tunerAddress = "admin.liveTV.tunerAddress"
+        static let tunerName = "admin.liveTV.tunerName"
+        static let tunerCount = "admin.liveTV.tunerCount"
+        static let tunerDiscover = "admin.liveTV.tunerDiscover"
+        static func tunerFound(_ address: String) -> String { "admin.liveTV.tunerFound.\(address)" }
+        static let tunerCreate = "admin.liveTV.tunerCreate"
+        static let tunerError = "admin.liveTV.tunerError"
+        static func provider(_ id: String) -> String { "admin.liveTV.provider.\(id)" }
+        static func providerRemove(_ id: String) -> String { "admin.liveTV.providerRemove.\(id)" }
+        static let providerRemoveConfirm = "admin.liveTV.providerRemoveConfirm"
+        static let providerAdd = "admin.liveTV.providerAdd"
+        static let providerSheet = "admin.liveTV.providerSheet"
+        static let providerPath = "admin.liveTV.providerPath"
+        static let providerCreate = "admin.liveTV.providerCreate"
+        static let providerError = "admin.liveTV.providerError"
+        static let refreshGuide = "admin.liveTV.refreshGuide"
+        static let liveTVWeb = "admin.liveTV.web"
     }
 }

@@ -377,3 +377,9 @@ Users) for an administrator.
 These are managed on an iPhone, an iPad or a Mac only. Check that the Apple
 TV's Account page still shows only the phase 1 and 2 dashboard rows (no
 Libraries, Plugins, API Keys or Backups) for an administrator.
+
+## Server dashboard, phase 5: server configuration (2026-12-05)
+
+The server's configuration is changed on an iPhone, an iPad or a Mac only.
+Check that the Apple TV's Account page shows no General, Playback,
+Networking, Branding or Live TV setup rows for an administrator.

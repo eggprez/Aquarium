@@ -278,6 +278,12 @@ Helpers in `AquariumUITests/Shared/`:
   folder's empty `aqtest-folders/one` and `two` (`folders` makes them if
   missing); `sweep` clears this suite's leftovers more than ten minutes old;
   `removeLibrary` and `revokeKeys` refuse any name without the prefix.
+- `AdminTestConfig`: the server's configuration objects for the phase 5
+  tests: `object`/`shown` read them; `Guard` copies the general, encoding,
+  network and livetv objects before a test and in tearDown posts back any
+  that differ (and fails the test); `restoreBranding` puts the branding
+  object back as it was. `freshMessage` is an `aqtest-ui-<suite>-msg-<time>`
+  sign-in message.
 - `Remote` (tvOS): `press(_:times:)`, `select()`, `menu()`, `focused(in:)`,
   `focus(on:in:)`.
 
@@ -290,7 +296,10 @@ by every platform; the phase 2 action tests act only on their own stand-in
 session and device, `AdminTarget`, and on harmless tasks, and never confirm
 Restart or Shut Down; the phase 3 Users tests change only `aqtest-ui-` users
 they make themselves; the phase 4 tests change only `aqtest-ui-` libraries and
-keys they make themselves, and never install or uninstall a plugin) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
+keys they make themselves, and never install or uninstall a plugin; the
+phase 5 tests only read the server's configuration, never confirm a
+networking save or touch tuners and guides, and change only the branding
+sign-in message, put back afterwards) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
 disabled…) in `suite-accounts.txt`.
 
 ## Requests (Seerr) and the stand-in server

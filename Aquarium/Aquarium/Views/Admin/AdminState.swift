@@ -168,6 +168,32 @@ enum AdminCopy {
     static let backupOptionsFooter = "The database and settings are always included. The rest can make a backup much bigger."
     static let backupCreated = "Backup made"
 
+    // Phase 5.
+    static let configChangesFooter = "Only these values are sent. Everything else stays as the server has it."
+    static let configRestartNeeded = "The server needs a restart before some of these changes take effect."
+    static let configSaved = "Saved"
+    static let configAdvancedNote = "Values most servers never need to change."
+    static let networkConfirmTitle = "Save Networking Changes?"
+    static let networkConfirmNote = "A wrong value here can make the server unreachable for every app, Aquarium included, until it's put right on the computer the server runs on."
+    static let networkCutOff = "Aquarium will lose the server"
+    static let networkMayCutOff = "Aquarium may lose the server"
+    static let networkNoWarning = "Aquarium's own connection doesn't depend on these values."
+    static let liveTVTunersFooter = "Tuners bring in the channels. An M3U playlist is a file on the server or a URL; an HDHomeRun is an address on the server's network."
+    static let liveTVProvidersFooter = "Guide data says what's on. An XMLTV guide is a file on the server or a URL."
+    static let liveTVWebNote = "Schedules Direct and matching guide channels to tuner channels are set up in the web dashboard: Schedules Direct's sign-in and lineup choice need its account, and mapping is a long side-by-side list. It opens in your browser."
+    static let tunersEmpty = "No tuners. Add one to watch live TV."
+    static let providersEmpty = "No guide data. Add a guide to see what's on."
+    static func removeTunerQuestion(_ name: String) -> String { "Remove \(name)?" }
+    static let removeTunerNote = "Its channels leave Live TV for everyone, with their guide and any recordings scheduled on them."
+    static func removeProviderQuestion(_ name: String) -> String { "Remove the \(name) guide?" }
+    static let removeProviderNote = "Channels lose the programme details it gave them until another guide is added."
+    static let tunerSheetFooter = "Streams at once: how many channels it can send together. 0 is no limit."
+    static let discoverNote = "Looks for HDHomeRun tuners on the server's network."
+    static let discoverNone = "No new tuners found on the server's network."
+    static let providerSheetFooter = "The full path of an XMLTV file on the server, or its http(s) address. The server reads it before adding it."
+    static let guideRefreshStarted = "Guide refresh started"
+    static let cssNote = "Only the web client uses this. Aquarium and other apps ignore it."
+
     static let tvSessionPress = "Press to send a message, or to pause or stop what's playing."
     static let tvTasksNote = "Press a task to run it, or to stop it while it runs. Change when tasks run on an iPhone, an iPad or a Mac."
     static let tvDevicesNote = "Rename or delete devices on an iPhone, an iPad or a Mac."
@@ -184,6 +210,7 @@ enum AdminCopy {
         if let admin = error as? AdminError { return admin.errorDescription ?? "Not allowed." }
         if let refusal = error as? AdminUserRefusal { return refusal.errorDescription ?? "Not allowed." }
         if let refusal = error as? AdminServerRefusal { return refusal.errorDescription ?? "Not allowed." }
+        if let refusal = error as? AdminConfigRefusal { return refusal.errorDescription ?? "Not allowed." }
         return "Couldn't do that: \(error.localizedDescription)"
     }
 }

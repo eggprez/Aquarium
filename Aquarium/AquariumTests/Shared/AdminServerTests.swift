@@ -615,7 +615,7 @@ final class AdminServerTests: XCTestCase {
         XCTAssertFalse(pages.contains(.libraries))
         XCTAssertFalse(pages.contains(.apiKeys))
         #else
-        XCTAssertEqual(AdminPage.groups.last, [.libraries, .plugins, .apiKeys, .backups])
+        XCTAssertTrue(AdminPage.groups.contains([.libraries, .plugins, .apiKeys, .backups]))
         #endif
     }
 }
