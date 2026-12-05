@@ -29,6 +29,12 @@ accessibility identifiers and have no simulator driver in XCUITest.
    come; picking one plays it and returns to Now Playing. Offline, the
    queue opens with the "Offline" alert over it. A song with no mix gets
    the "Couldn't build a mix" alert and no list (2026-11-30).
+6. Leave Up Next open (after Instant Mix or Shuffle All) while two or three
+   songs play: the list redraws as each one starts, its top row is always
+   the song that plays next, and songs that have played leave it. Tapping a
+   row, even one from a list opened several songs ago, plays that song
+   (2026-12-02).
+
 ## The real iPhone Duo
 
 Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
@@ -131,7 +137,7 @@ iOS cancels every background download when the app is swiped away; a
 1. Queue a season (transcoded) and six songs.
 2. Swipe the app away from the app switcher mid-transfer; reopen.
 3. Every row says "Interrupted — picking it back up" and resumes; nothing
-   vanishes, nothing stays frozen; with Parallel downloads = 1 the queue
+   vanishes, nothing stays frozen; with Downloads at once = 1 the queue
    still moves [ea2920f, `reapGhosts`, `requeueLostRecords`].
 4. Lock the phone unplugged while a stream download runs: it keeps fetching
    segments (not only the playlist) [6f48d40: never discretionary]; an

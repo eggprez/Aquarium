@@ -127,7 +127,7 @@ struct SyncPlayPrompt: ViewModifier {
 
 enum SyncPlayCopy {
     /// What Settings says under its SyncPlay row, and the Apple TV beside it.
-    static let about = "Watch with other people signed in to your Jellyfin server. Everyone’s picture pauses, plays and jumps together, with no FaceTime call. Join a group here, or start one from the player’s Watch Together."
+    static let about = "Watch in step with other people on your Jellyfin server. Join a group here, or start one from the player’s Watch Together."
 
     static func question(groups: Int, playing: Bool) -> String {
         let what = playing

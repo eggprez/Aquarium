@@ -33,7 +33,6 @@ const PANES = [
   ["account", "Account"],
   ["video", "Video"],
   ["audio", "Audio"],
-  ["subtitles", "Subtitles"],
   ["music", "Music"],
   ["livetv", "Live TV"],
   ["storage", "Storage"],
@@ -359,9 +358,9 @@ function audioDelayChoice(cfg: any): HTMLSelectElement {
 }
 
 const FORCED_EXPLAIN =
-  "When the sound is in the same language as the subtitles that would be picked — your subtitle language above, or the file's own choice — show only the forced track, the one that translates signs and the occasional line of foreign dialogue, instead of subtitling every line.";
+  "When the audio is in the same language as the subtitles, shows only the forced subtitles.";
 const FORCED_UNUSED =
-  "Not used with “Never” or “Forced only” above: those already decide which subtitles appear.";
+  "Not used with Never or Forced only above.";
 
 /**
  * The Forced subtitles switch, which only means something when the Subtitles
@@ -402,23 +401,23 @@ function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
   parallel.value = String(getDownloadConcurrency());
   return block("Downloads", [
     row(
-      "Simultaneous downloads",
-      "How many transfers run at once — the Parallel choice on the Downloads page. One at a time is kindest to a server that has to transcode each of them.",
+      "Downloads at once",
+      "One at a time is easiest on a server that has to convert each.",
       parallel
     ),
     row(
       "Only download on unmetered connections",
-      "Downloads wait while the connection is metered — a phone hotspot, mobile broadband, or a network marked metered in GNOME's settings — and carry on from where they stopped when it isn't.",
+      "Downloads pause on a hotspot or any network marked metered, and carry on afterwards.",
       toggle(cfg, "downloads_unmetered_only", changed)
     ),
     row(
-      "Transcode one at a time",
-      "Converted downloads run one after another so the server's encoder isn't shared between them. Original-quality files still download side by side, up to the limit above.",
+      "Convert one download at a time",
+      "Converted downloads run one after another. Original-quality files still download side by side.",
       toggle(cfg, "downloads_transcode_serial", changed)
     ),
     row(
       "Keep the laptop awake while downloading",
-      "Stops the laptop suspending on idle while a download runs. The screen still dims and locks.",
+      "The screen still dims and locks.",
       // On unless turned off, so the switch reads an unset key as on.
       toggle({ downloads_keep_awake: cfg.downloads_keep_awake !== false }, "downloads_keep_awake", changed)
     ),
@@ -532,7 +531,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Appearance", [
       row(
         "Theme",
-        "System follows your desktop's light/dark setting. The video player's own on-screen controls are always dark.",
+        "The player's controls are always dark.",
         segmented<ThemePref>(
           [
             ["auto", "System"],
@@ -549,7 +548,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Home", [
       row(
         "Hide Continue Watching",
-        "Leaves the row of part-watched episodes and films off Home, keeping just Next Up, which lists the next episode of each show you're following. Nothing is forgotten: a title you stopped partway through still resumes from where you left it.",
+        "Takes the row off Home. Titles still resume where you stopped.",
         toggle(cfg, "hide_continue_watching")
       ),
     ]),
@@ -557,8 +556,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     // every Next Up request, so the row follows at once.
     block("Next Up", [
       row(
-        "Keep shows on Next Up",
-        "How long a show stays on Next Up after you last watched anything in it. Past that, Aquarium takes it off Next Up on the server as well, so Jellyfin's other apps stop showing it too; nothing is marked watched. Playing an episode or adding the show to Next Up brings it back. Forever keeps a show for as long as it has an episode left.",
+        "Keep shows on Next Up for",
+        "Counted from when you last watched the show. Applies in other Jellyfin apps too.",
         choice(
           { next_up_days: String(cfg.next_up_days ?? "0") },
           "next_up_days",
@@ -568,19 +567,19 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         )
       ),
       row(
-        "Include episodes in progress",
-        "Lets Next Up offer an episode you're partway through, as Continue Watching does. Off, a show whose next episode you've started is left to Continue Watching until you finish it.",
+        "Show part-watched episodes",
+        "Off, an episode you've started appears only in Continue Watching.",
         toggle({ next_up_in_progress: cfg.next_up_in_progress !== false }, "next_up_in_progress")
       ),
       row(
-        "Include shows you're rewatching",
-        "Keeps a show you're watching again on Next Up: after an episode you've already seen, it offers the one after it, watched or not.",
+        "Show rewatches",
+        "Offers the next episode of a show you're watching again, even if you've seen it.",
         toggle(cfg, "next_up_rewatching")
       ),
     ]),
     block("Keyboard", [
       note(
-        "Video plays embedded in the app window. Shortcuts: Space pause · ←/→ seek · ↑/↓ volume · m mute · [ / ] speed · z / Z subtitle delay · f fullscreen · Esc exit. Media keys on your keyboard control playback too, and the episode appears in your desktop's own media controls. Hover the video for mpv's on-screen controls."
+        "Space pause · ←/→ seek · ↑/↓ volume · m mute · [ / ] speed · z / Z subtitle delay · f fullscreen · Esc exit. Media keys work too."
       ),
     ]),
     block(
@@ -665,7 +664,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       s
         ? row(
             "Status",
-            "Whether the server answered the last time Aquarium asked. Offline means the address didn't reply — the server is down, or this computer can't reach it from where it is.",
+            "Offline means the server didn't answer the last time Aquarium asked.",
             pill(!offline, offline ? "Offline" : "Connected", true)
           )
         : null,
@@ -675,8 +674,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       row(
         "Connection",
         info.server_secure
-          ? "Encrypted (HTTPS). Your password and access token are never sent in the clear."
-          : "Unencrypted (HTTP). Anything on the network path can read your access token and what you watch. Put Jellyfin behind HTTPS if it's reachable from outside your home network.",
+          ? "Encrypted with HTTPS."
+          : "Not encrypted. Anyone on the network can see your sign-in and what you watch.",
         pill(!!info.server_secure, info.server_secure ? "HTTPS" : "HTTP")
       ),
       // The server's own id, recorded at sign-in. Re-checked before the app
@@ -685,18 +684,18 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       row(
         "Server identity",
         info.server_pinned
-          ? "Pinned. If this address ever answers as a different Jellyfin server, Aquarium stops instead of signing in to it."
-          : "Not pinned yet — it will be recorded the next time this server answers.",
+          ? "Aquarium won't sign in if a different server answers at this address."
+          : "Recorded the next time this server answers.",
         pill(!!info.server_pinned, info.server_pinned ? "Pinned" : "Unpinned")
       ),
       // Where the access token actually lives. It used to be written in
       // plaintext into config.json; it now goes to the desktop keyring, and
       // when that isn't available the user deserves to know it fell back.
       row(
-        "Access token",
+        "Sign-in saved in",
         info.token_storage === "keyring"
-          ? "Stored in your desktop keyring (Secret Service). Never written to the config file, and never sent in a URL."
-          : "Your desktop keyring is unavailable, so the token is stored in ~/.config/aquarium/config.json. Unlock or install a keyring (gnome-keyring, KWallet) to secure it.",
+          ? "Your sign-in is kept in the desktop keyring."
+          : "No keyring is available, so your sign-in is in ~/.config/aquarium/config.json. Install or unlock one (gnome-keyring, KWallet) to secure it.",
         pill(info.token_storage === "keyring", info.token_storage === "keyring" ? "Keyring" : "Config file")
       ),
       // A previous sign-out never got confirmed by the server, so that token is
@@ -705,7 +704,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       info.revocation_pending
         ? row(
             "Unfinished sign-out",
-            "A previous sign-out couldn't reach the server, so that session may still be active on it. Aquarium retries at every launch; to end it now, remove this device in Jellyfin → Dashboard → Devices.",
+            "A previous sign-out couldn't reach the server, so that session may still be active. Aquarium retries at every launch; to end it now, remove this device in Jellyfin → Dashboard → Devices.",
             pill(false, "Pending")
           )
         : null,
@@ -760,7 +759,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     accountsBlock.append(
       row(
         "Add Account…",
-        "Sign in to another user on this server, or to a different server, without signing this one out. Switching is instant and needs no password: each account keeps its own token in the keyring.",
+        "Sign in to another user or server without signing this one out.",
         el("button", {
           class: "btn small",
           onClick: () => document.dispatchEvent(new CustomEvent("aquarium-add-account")),
@@ -836,8 +835,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     "account",
     block("Quick Connect", [
       row(
-        "Approve a code",
-        "Another device signing in to this server — a TV, say — can show a code instead of asking for a password. Enter the code here and it is signed in as you.",
+        "Approve a sign-in code",
+        "Enter the code another device shows at sign-in to sign it in as you.",
         el("div", { class: "settings-actions" }, [qcInput, qcButton]),
         qcOutcome
       ),
@@ -896,35 +895,35 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     "video",
     block("Quality", [
       row(
-        "Adapt quality automatically",
-        "Drops to a smaller stream when playback keeps stalling or the machine can't decode fast enough, and climbs back after the connection has been steady for a while. It never goes above the quality you picked, and never touches downloaded files or Live TV. Off keeps your choice.",
+        "Adjust quality automatically",
+        "Steps down when playback keeps stalling and back up when the connection is steady. Never goes above the quality you picked.",
         switchControl(isAdaptiveEnabled(), setAdaptiveEnabled)
       ),
       row(
-        "Check the connection first",
-        "Times a short download from the server before a stream opens and starts at the quality the connection carries, rather than at the original and stepping down from there. Skipped when you have picked a quality yourself, for the next episode in a run, and for Live TV.",
+        "Test connection speed before playing",
+        "Starts at the quality your connection can carry instead of stepping down to it.",
         toggle({ speed_check: speedCheckEnabled() }, "speed_check")
       ),
     ]),
     block("Picture", [
       row(
         "Framing",
-        "Fill is how you put a 2.35:1 film on a 16:9 screen without watching it between black bars. It does cut the edges of the frame off. Also reachable from the player bar, so it can be judged against what's on screen.",
+        "Fill removes black bars by cropping the edges of the picture.",
         framing
       ),
       ...pictureSliders.map((p) => row(p.control.label, "", p.ui.control)),
       row(
         "Aspect ratio",
-        "Override what the file claims. Only needed for material that's tagged wrong — a stretched or squashed picture that no player gets right.",
+        "Forces a shape other than the file's own, for a picture that's stretched or squashed.",
         aspectChoice
       ),
       row(
         "Zoom",
-        "Crops in on the picture about its centre. It does cut the edges of the frame off.",
+        "Enlarges the picture, cropping the edges.",
         zoom.control
       ),
       note(
-        "Picture settings apply immediately, and are also reachable from the player bar while something is playing.",
+        "Also in the player bar while something is playing.",
         el("button", {
           class: "btn",
           onClick: () => {
@@ -943,8 +942,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     ]),
     block("Player", [
       row(
-        "Hardware acceleration",
-        "Decoding video on the GPU instead of the processor. Automatic prefers VAAPI on AMD and Intel and NVDEC on NVIDIA, and falls back to the processor for anything they can't take. Change this only if a particular file plays badly — Vulkan decode is newer and still produces a black picture with some drivers.",
+        "Hardware decoding",
+        "Decodes video on the GPU. Change it only if a file plays badly.",
         choice(cfg, "hwdec", [
           ["auto", "Automatic (recommended)"],
           ["vaapi", "VAAPI — AMD, Intel"],
@@ -956,23 +955,23 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       row(
         "Last decoded with",
         seen
-          ? "What the most recent stream actually used. Software here, with hardware acceleration set to automatic, means no GPU path would take the file — usually an unusual codec, or drivers without the matching decoder installed."
-          : "Play something and this will report which decoder was used, rather than which one was asked for.",
+          ? "What the most recent stream used. Software means no GPU decoder would take the file."
+          : "Play something to see which decoder was used.",
         decoderPill
       ),
       row(
         "Smooth motion",
-        "24fps film shown on a 60Hz screen has to hold every other frame for an extra beat, which is the stutter you see on slow camera pans. This resamples playback onto the display's own refresh rate and blends the frames between — noticeably smoother on panning shots, at the cost of some GPU load. Try turning it off if playback stutters or the fans spin up.",
+        "Blends frames to match the display's refresh rate, for smoother panning shots. Turn it off if playback stutters or the fans spin up.",
         toggle(cfg, "smooth_motion")
       ),
       row(
         "Battery saver rendering",
-        "Draws the picture with the simplest scaler and 8-bit intermediates instead of mpv's default high-quality chain. On a HiDPI screen every scaler pass runs at the panel's full resolution, so this is a real saving on the GPU, and the difference in the picture is hard to see from viewing distance. Automatic switches it on while the computer runs on battery or in power-saver mode, and off again when it doesn't, even partway through a film.",
+        "Simpler picture processing to save power. Automatic uses it on battery or in power-saver mode.",
         batteryRenderChoice(cfg)
       ),
       row(
         "Skip by",
-        "How far the two skip buttons jump, along with ← and → and a double-tap on the left or right of the picture.",
+        "For the skip buttons, ← and →, and a double-tap on either side of the picture.",
         choice({ player_skip_interval: String(cfg.player_skip_interval ?? "10") }, "player_skip_interval", [
           ["10", "10 seconds"],
           ["15", "15 seconds"],
@@ -980,8 +979,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         ])
       ),
       row(
-        "Hide controls after",
-        "How long the controls stay up in fullscreen after the pointer last moved. They never hide while a panel is open or the pointer is over them.",
+        "Hide player controls after",
+        "In fullscreen, after the pointer last moved.",
         choice({ player_hide_after: String(cfg.player_hide_after ?? "2") }, "player_hide_after", [
           ["2", "2 seconds"],
           ["4", "4 seconds"],
@@ -991,19 +990,19 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
       row(
         "Show time remaining",
-        "The time at the right of the timeline counts down to the end; off, it shows the whole length. Clicking it in the player flips this too.",
+        "Instead of the total length. Clicking the time in the player switches it too.",
         toggle(cfg, "player_show_remaining")
       ),
     ]),
     block("Playing", [
       row(
         "Resume where I left off",
-        "Opens something you have already started at the point you stopped, instead of from the beginning.",
+        "Off, everything starts from the beginning.",
         toggle({ resume_playback: cfg.resume_playback !== false }, "resume_playback")
       ),
       row(
-        "Play the next episode automatically",
-        "The Up Next card appears over the closing stretch of an episode either way — turning this off just means it won't start on its own.",
+        "Autoplay next episode",
+        "Off, the Up Next card still appears but waits for you.",
         toggle({ autoplay_next: cfg.autoplay_next !== false }, "autoplay_next")
       ),
     ])
@@ -1035,12 +1034,13 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     { min: 60, max: 100, fallback: 100 },
     (v) => (v >= 99 ? "Bottom" : `${Math.round(100 - v)} up`)
   );
+  // Subtitles are part of Video, after its own blocks: `into` appends.
   into(
-    "subtitles",
-    block("Language", [
+    "video",
+    block("Subtitles", [
       row(
-        "Subtitles",
-        "“Never” is the setting to pick if you don't use subtitles: it stops them being switched on by a file that ships with them enabled, which no other option here can do. “Forced only” shows just the track that translates signs and the odd line of foreign dialogue, whatever language the sound is in.",
+        "Subtitle language",
+        "Forced only shows just signs and foreign dialogue. Never keeps subtitles off even when a file turns them on.",
         choice(cfg, "sub_lang", [
           ["", "Only when the file turns them on"],
           ["off", "Never — no subtitles"],
@@ -1050,23 +1050,23 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
       forcedRow.row,
       note(
-        "Changing a track during an episode is remembered for that series on its own, and the next episode opens the same way."
+        "A track you change during an episode is remembered for that series."
       ),
     ]),
-    block("Appearance", [
+    block("Subtitle appearance", [
       row(
-        "Size",
-        "How large subtitles are drawn, against the size the track asks for — styled subtitles too, which keep their own fonts and colours. Applies as you drag it, so it can be judged against what's playing.",
+        "Text size",
+        "100% is the size the subtitles ask for.",
         subSize.control
       ),
       row(
         "Position",
-        "Lifts subtitles off the bottom edge — useful on a film with burnt-in captions already down there, or when the player bar is in the way.",
+        "Lifts subtitles off the bottom edge.",
         subPos.control
       ),
       row(
         "Background",
-        "An outline is mpv's default and disappears into a bright scene now and then. A solid strip behind the text always stays readable, at the cost of covering a band of the picture.",
+        "A solid strip stays readable over bright scenes.",
         choice(cfg, "sub_bg", [
           ["outline", "Outline"],
           ["shadow", "Drop shadow"],
@@ -1096,7 +1096,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Playing", [
       row(
         "Normalize volume",
-        "Sound Check: level songs against each other using the loudness measured for each (ReplayGain), so a quiet album isn't followed by a loud one. The same switch as Sound Check in the music player.",
+        "Plays quiet and loud tracks at a similar level. The same switch as Sound Check in the music player.",
         switchControl(audio.soundCheckOn(), (on) => {
           void audio.setSoundCheck(on).catch(saveFailed);
         })
@@ -1104,19 +1104,19 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     ]),
     block("Stations", [
       row(
-        "Mixes",
-        "Who builds a mix when you press Instant Mix or start a station. Aquarium's own stations score songs by artist, genre and era (tuned with Station Mix); Jellyfin Instant Mix plays what the server sends, in the server's order.",
+        "Mixes made by",
+        "Aquarium builds its own mix. Jellyfin Instant Mix plays the server's as it is.",
         choice(cfg, "music_mix_source", [
           ["aquarium", "Aquarium"],
           ["jellyfin", "Jellyfin Instant Mix"],
         ]),
         note(
-          "A Jellyfin server running the AudioMuse-AI plugin answers Instant Mix with AudioMuse's similarity automatically. Without a server connection, Aquarium always uses its own mix from your downloads."
+          "Offline, it's always Aquarium's, from your downloads."
         )
       ),
       row(
         "Station mix",
-        "Twenty points to spend on what stations favour — what you star and play most, or what you have never played. Every station uses them.",
+        "Twenty points to share between what stations favour.",
         el("div", { class: "settings-actions" }, [
           mixPreset,
           el("button", {
@@ -1320,27 +1320,27 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
   customRows.append(
     row(
       "M3U playlist",
-      "The channel list, as a URL or a path on this machine. Each channel's tvg-id is what the guide is matched on, and tvg-logo is used for its logo. Streams play straight from the addresses in the file — your Jellyfin server isn't involved and never sees them.",
+      "The channel list, as a URL or a file path. Streams play directly, without your Jellyfin server.",
       m3uInput
     ),
     row(
       "XMLTV guide",
-      "The schedule, as a URL or a path. Optional: without it you get a channel list rather than a guide. Gzipped files are handled, so a .xml.gz address works as-is. Channels are joined on tvg-id, falling back to matching names.",
+      "Optional. The schedule, as a URL or a file path, matched to channels by tvg-id.",
       xmltvInput
     ),
     row(
       "User agent",
-      `Sent when fetching the playlist, the guide and every channel's stream. Some stream servers serve differently — or not at all — depending on the client they see; a channel that stalls here and plays in VLC is usually this. Empty sends ${iptv.DEFAULT_USER_AGENT}.`,
+      `Leave empty unless your provider asks for a specific one. Empty sends ${iptv.DEFAULT_USER_AGENT}.`,
       uaInput
     ),
     row(
-      "Refresh the guide",
-      "How often the playlist and guide are read again while the app is open. Never means only when you press Refresh now or change an address.",
+      "Auto-refresh",
+      "How often the playlist and guide are read again while the app is open.",
       refreshChoice
     ),
     row(
-      "Channel artwork",
-      "Loads every channel's logo the way the guide does and says how many came back, which ones the playlist never named, and which hosts wouldn't serve them.",
+      "Check channel artwork",
+      "Loads every channel's logo and reports which came back.",
       el("button", {
         class: "btn",
         onClick: (ev: Event) => void checkArtwork(ev.currentTarget as HTMLButtonElement),
@@ -1365,13 +1365,13 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Source", [
       row(
         "Source",
-        "Where the Live TV page gets its channels and schedule. Your own playlist replaces Jellyfin's Live TV entirely — the guide, the channel list and playback all come from the two files below.",
+        "Jellyfin uses the server's own Live TV. Your own playlist replaces it entirely.",
         sourceSelect
       ),
       customRows,
       row(
         "Channel list and guide",
-        "Read the channels and schedule again now, rather than waiting for the next refresh.",
+        "Reads both again straight away.",
         el("button", {
           class: "btn",
           onClick: (ev: Event) => void refreshNow(ev.currentTarget as HTMLButtonElement),
@@ -1409,8 +1409,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     "audio",
     block("Language", [
       row(
-        "Audio",
-        "Preferred spoken language. The first track matching it is chosen when a file has more than one; anything without a match opens on whatever the file lists first.",
+        "Audio language",
+        "Used when a video has more than one soundtrack.",
         choice(cfg, "audio_lang", [
           ["", "Whatever the file lists first"],
           ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
@@ -1419,29 +1419,29 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     ]),
     block("Output", [
       row(
-        "Output",
+        "Output device",
         devices.length
-          ? "Which output plays sound — headphones rather than the television, without going through the system settings."
-          : "The player couldn't list this computer's sound outputs just now, so only the system default is offered.",
+          ? "Where sound plays, without going through the system settings."
+          : "The sound outputs couldn't be listed, so only the system default is offered.",
         choice(cfg, "audio_device", deviceOptions)
       ),
       row(
-        "Downmix to stereo",
-        "Fold surround tracks down to two channels. Worth turning on if you listen on headphones or laptop speakers and find dialogue in 5.1 material too quiet — the centre channel it lives on gets mixed in properly rather than dropped.",
+        "Convert surround to stereo",
+        "Helps when dialogue is too quiet on headphones or laptop speakers.",
         toggle(cfg, "stereo_downmix")
       ),
       row(
         "Audio delay",
-        "How far the sound is moved against the picture — the lag a television, soundbar or wireless headset adds, which is the same for everything heard through it. Saved and applied to every film and episode; the player's own delay buttons move this same value. Music and audiobooks have no picture to keep in step with and play without it.",
+        "Corrects the lip-sync lag a television, soundbar or wireless headset adds. Not used for music or audiobooks.",
         audioDelayChoice(cfg)
       ),
       row(
         "Night mode",
-        "Evens out the distance between whispered dialogue and the next explosion, so an action film stays watchable at a volume that won't wake the house. For films and episodes, from the next one that starts; music and audiobooks play as they were mixed.",
+        "Brings quiet dialogue and loud effects closer together. Films and episodes only, from the next one that starts.",
         toggle(cfg, "night_mode")
       ),
       note(
-        "Output and downmix apply to the next thing that starts playing, music included; the delay moves what is playing now as well."
+        "Output and stereo apply from the next thing that plays; the delay applies at once."
       ),
     ])
   );

@@ -587,7 +587,7 @@ struct DownloadsView: View {
 
             @Bindable var prefs = prefs
             HStack {
-                Text("Parallel downloads")
+                Text(SettingsCopy.concurrency.name ?? "")
                     .font(.caption)
                     .foregroundStyle(Theme.textDim)
                 Picker("", selection: $prefs.downloadConcurrency) {

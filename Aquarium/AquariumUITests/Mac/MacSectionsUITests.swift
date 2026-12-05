@@ -181,7 +181,7 @@ final class MacSectionsUITests: MacUITestCase {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
-        for (pane, id) in [("Video", "video"), ("Audio", "audio"), ("Subtitles", "subtitles"),
+        for (pane, id) in [("Video", "video"), ("Audio", "audio"),
                            ("Live TV", "liveTV"), ("Account", "account"), ("General", "general")] {
             settingsWindow.toolbars.buttons[pane].tapWhenReady()
             XCTAssertTrue(app.element(TestID.Settings.pageRoot(id)).waitForExistence(timeout: 10), pane)

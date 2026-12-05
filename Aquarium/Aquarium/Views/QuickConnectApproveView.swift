@@ -108,10 +108,10 @@ struct QuickConnectApproveSection: View {
             Text("Quick Connect")
         } footer: {
             #if os(macOS)
-            Text("Another device signing in to this server — an Apple TV, say — can show a code instead of asking for a password. Enter the code here and it is signed in as you.")
+            Text("Enter the code another device shows at sign-in to sign it in as you.")
                 .foregroundStyle(.secondary)
             #else
-            Text("Another device signing in to this server — an Apple TV, say — can show a code instead of asking for a password. Enter the code here and it is signed in as you.")
+            Text("Enter the code another device shows at sign-in to sign it in as you.")
             #endif
         }
     }

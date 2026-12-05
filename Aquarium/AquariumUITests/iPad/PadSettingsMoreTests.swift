@@ -210,24 +210,26 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Subtitles and audio
 
     func testSubtitlesForcedOnlyIsAChoiceOfTheLanguageRow() {
-        openSettingsPage("subtitles")
+        XCTAssertFalse(app.element(Settings.pageLink("subtitles")).exists, "Subtitles still has a page of its own")
+        openSettingsPage("video")
         XCTAssertFalse(app.element(Settings.subtitlesForcedOnly).exists, "the separate Forced only switch is the Mac's")
         let row = app.element(Settings.subtitlesLanguage)
         XCTAssertTrue(text(row).contains("File's choice"), "reads \(text(row))")
         pick(Settings.subtitlesLanguage, option: "forced", label: "Forced only")
         XCTAssertTrue(waitUntil(5, "Forced only chosen") { [self] in text(row).contains("Forced only") }, "reads \(text(row))")
-        // The first page's row says where the page stands.
+        // The first page's row is the page's name alone.
         goBack()
-        let link = app.element(Settings.pageLink("subtitles"))
-        XCTAssertTrue(waitUntil(10, "the Subtitles row to say so") { [self] in text(link).contains("Forced only") }, "reads \(text(link))")
+        let link = app.element(Settings.pageLink("video"))
+        _ = link.waitForExistence(timeout: 10)
+        XCTAssertFalse(text(link).contains("Forced only"), "reads \(text(link))")
 
         // Kept across a relaunch.
         launch(reset: false)
         app.element(TestID.Home.root).waitToExist(60)
         openSettings()
-        XCTAssertTrue(waitUntil(10, "the Subtitles row after a relaunch") { [self] in text(app.element(Settings.pageLink("subtitles"))).contains("Forced only") },
-                      "reads \(text(app.element(Settings.pageLink("subtitles"))))")
-        openPage("subtitles")
+        openPage("video")
+        XCTAssertTrue(waitUntil(10, "Forced only after a relaunch") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Forced only") },
+                      "reads \(text(app.element(Settings.subtitlesLanguage)))")
         pick(Settings.subtitlesLanguage, option: "off", label: "Never")
         XCTAssertTrue(waitUntil(5, "Never chosen") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Never") })
     }
@@ -242,8 +244,10 @@ final class PadSettingsMoreTests: PadUITestCase {
         pick(Settings.audioLanguage, option: "fre,fra", label: "French")
         XCTAssertTrue(waitUntil(5, "French chosen") { [self] in text(row).contains("French") }, "reads \(text(row))")
         goBack()
+        // The first page's rows name their page and nothing else now.
         let link = app.element(Settings.pageLink("audio"))
-        XCTAssertTrue(waitUntil(10, "the Audio row to say French") { [self] in text(link).contains("French") }, "reads \(text(link))")
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertFalse(text(link).contains("French"), "reads \(text(link))")
     }
 
     // MARK: Station mix
@@ -269,7 +273,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         openStationMix()
         let left = app.element(Settings.stationMixPointsLeft)
         XCTAssertTrue(reveal(left))
-        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left."), "reads \(left.label)")
         XCTAssertFalse(app.elements(prefix: "settings.stationMix.dialWarning.").firstMatch.exists, "no warnings before any station has played")
         let balanced = ["artist": "5", "genre": "6", "era": "3", "favorites": "2", "mostPlayed": "2", "discovery": "0", "surprise": "2"]
         for (dial, points) in balanced {
@@ -292,7 +296,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         artistDown.tap()
         XCTAssertTrue(waitUntil(5, "artist down to 1") { [self] in dialValue("artist") == "1" })
         reveal(left)
-        XCTAssertTrue(left.label.hasPrefix("1 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("1 of 20 points left."), "reads \(left.label)")
         let preset = app.element(Settings.stationMixPreset)
         reveal(preset)
         XCTAssertTrue(text(preset).contains("Custom"), "off a preset it reads Custom: \(text(preset))")
@@ -305,7 +309,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(waitUntil(5, "era up to 3") { [self] in dialValue("era") == "3" })
         XCTAssertFalse(eraUp.isEnabled, "spent again")
         reveal(left)
-        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left."), "reads \(left.label)")
         attachScreenshot("station mix")
 
         // Back to a preset; Music's row follows.
@@ -372,12 +376,13 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(waitUntil(15, "the copy emptied") { contents.label.contains(" 0 items") }, "saved: \(contents.label)")
         XCTAssertTrue(waitUntil(10, "Not synced yet") { status.label.contains("Not synced yet") }, "status: \(status.label)")
 
-        // Off: the rows go, and the first page says so.
+        // Off: the rows go. The first page's row is the page's name alone.
         flip(keep, to: false)
         XCTAssertTrue(status.waitToVanish(10), "no status rows once the copy is off")
         goBack()
         let link = app.element(Settings.pageLink("libraryCopy"))
-        XCTAssertTrue(waitUntil(10, "the Library copy row to say Off") { [self] in text(link).contains("Off") }, "reads \(text(link))")
+        _ = link.waitForExistence(timeout: 10)
+        XCTAssertFalse(text(link).contains("Off"), "reads \(text(link))")
     }
 
     // MARK: About
@@ -390,7 +395,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertGreaterThan(text(engine).count, "Playback engine ".count, "the engine is named: \(text(engine))")
         let about = app.element(Settings.aboutText)
         XCTAssertTrue(reveal(about))
-        XCTAssertTrue(about.label.hasPrefix("Built with AI"), "reads \(about.label)")
+        XCTAssertTrue(about.label.contains("AI assistance"), "reads \(about.label)")
         XCTAssertTrue(about.label.contains("Jellyfin client"), "reads \(about.label)")
         let version = app.element(Settings.aboutVersion)
         XCTAssertTrue(text(version).range(of: #"\d+(\.\d+)* \(\d+\)"#, options: .regularExpression) != nil, "version (build): \(text(version))")

@@ -24,7 +24,7 @@ struct DiagnosticLogSection: View {
                 if saving {
                     ProgressView().accessibilityIdentifier(TestID.Settings.aboutSaveLogBusy)
                 } else {
-                    Label("Save Full Diagnostic Log", systemImage: "doc.text.magnifyingglass")
+                    Label("Save Diagnostic Log", systemImage: "doc.text.magnifyingglass")
                 }
             }
             .disabled(saving)
@@ -48,7 +48,7 @@ struct DiagnosticLogSection: View {
             Text("Diagnostics")
         } footer: {
             Text(failed
-                 ? "The log couldn't be written. Check that this device has space free and try again."
+                 ? "The log couldn't be saved. Free up some space and try again."
                  : SettingsCopy.diagnosticLog.text)
         }
     }

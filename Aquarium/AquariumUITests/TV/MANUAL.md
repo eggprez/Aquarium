@@ -62,7 +62,7 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
 - [ ] Settings → Video → Picture (the player has no Picture tab): brightness,
       contrast and gamma change the picture of the next thing played; Zoom and
       Aspect behave on a 2.39:1 film; Fill crops on a 4:3 source.
-- [ ] Auto quality on a slow line: Settings → Video → Default quality → Auto,
+- [ ] Auto quality on a slow line: Settings → Video → Streaming quality → Auto,
       then play FX Long Direct Play through the 8098 throttle proxy at about
       4 Mbps. It opens at Original, stalls, and steps down by itself with a
       "Network slowed" notice; the Quality tab's Auto card stays ticked and
@@ -74,7 +74,7 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       8098 proxy unthrottled, then drop it to about 4 Mbps (never under 2.6).
       Within about 20 seconds, and before any spinner, the notice reads
       "Connection slowed" and the picture carries on through the switch.
-- [ ] An Apple TV updated from a build without Auto: Default quality still
+- [ ] An Apple TV updated from a build without Auto: Streaming quality still
       reads the rung it had (Original if none was picked), not Auto, and a
       phone on the same iCloud account switching Auto on or off changes
       nothing on the TV.
@@ -100,7 +100,7 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       from the sofa at 2–3 m.
 - [ ] After setting a 24 fps delay, a 23.976 film uses it and a 60 fps clip
       doesn't (per-rate delays).
-- [ ] Downmix surround to stereo on, a 5.1 or 7.1 film played as it is
+- [ ] Convert surround to stereo on, a 5.1 or 7.1 film played as it is
       (not transcoded): the receiver or soundbar shows 2.0 PCM, and the
       dialogue is there. Off again: it shows 5.1/7.1 from the next title.
 

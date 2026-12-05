@@ -2,7 +2,7 @@
 //
 //  Keys used here:
 //  - a settings page: `SettingsPage.rawValue` — "account", "appearance",
-//    "video", "audio", "subtitles", "music", "liveTV", "downloads",
+//    "video", "audio", "music", "liveTV", "downloads",
 //    "libraryCopy", "watch", "about" — plus the pages a page opens,
 //    "stationMix" and "customPlaylist", and the Mac's two tabs with no page of
 //    their own, "general" and "storage" (`MacSettingsPane.rawValue`).

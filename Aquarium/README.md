@@ -75,7 +75,7 @@ Everything the Linux build does, with the exceptions listed further down.
   any film or episode, or a whole season, from its press-and-hold menu. What
   is queued plays ahead of whatever the series would have offered; the Up
   Next entry in the player's menu lists it, plays any row now, or clears it.
-- **Ease off when the device is struggling** — with adaptive quality on, a
+- **Lower quality when hot or in Low Power Mode** — with adaptive quality on, a
   phone that has run hot or is in Low Power Mode is held to 1080p at 10 Mbps,
   and to 720p at its thermal limit, before the frame drops start rather than
   after; it climbs back the usual way once it cools.
@@ -346,7 +346,7 @@ it exists on the Linux build.
 - **Streaming** — the original file (FLAC, ALAC, MP3, AAC, WAV, AIFF, CAF)
   whenever this device can read it, AAC from the server when it can't (Ogg,
   WMA, and the rest). On cellular a lossless file is sent as 256 kbps AAC
-  unless "Lossless on cellular" is on. Play counts, "recently played" and an
+  unless "Stream lossless on cellular" is on. Play counts, "recently played" and an
   audiobook's position are reported to the server the same way video is.
 - **Downloads** — songs, whole albums and audiobooks, always the original
   file, through the same queue as video downloads; they play from Library →

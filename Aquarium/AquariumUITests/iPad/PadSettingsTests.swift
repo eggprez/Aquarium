@@ -52,7 +52,7 @@ final class PadSettingsTests: PadUITestCase {
         splitList.waitToExist(20)
         let title = app.element(TestID.Settings.splitPageTitle)
         let pages: [(String, String)] = [("account", "Account"), ("appearance", "Appearance"), ("video", "Video"),
-                                         ("audio", "Audio"), ("subtitles", "Subtitles"), ("music", "Music"),
+                                         ("audio", "Audio"), ("music", "Music"),
                                          ("liveTV", "Live TV"), ("downloads", "Downloads"),
                                          ("libraryCopy", "Library copy"), ("about", "About")]
         for (key, name) in pages {
