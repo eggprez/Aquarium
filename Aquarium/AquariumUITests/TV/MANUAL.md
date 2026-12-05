@@ -365,3 +365,9 @@ against the shared QA server**. Not tested automatically:
 - [ ] A session's menu (Send a Message…, Pause/Resume, Stop Playback…) with
       the remote; typing a message with the on-screen keyboard; Menu backs
       out of each without sending.
+
+## Server dashboard, phase 3: Users (2026-12-05)
+
+Users are managed on an iPhone, an iPad or a Mac only. Check that the Apple
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+Users) for an administrator.

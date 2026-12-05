@@ -970,7 +970,39 @@ and device (`AquariumUITests/Shared/AdminTarget.swift`). Restart and shut
 down are never confirmed against the shared QA server; MANUAL.md has that
 check.
 
-**To do:** phases 3–5. What phases 1 and 2 found about the API (Jellyfin
+**Today (phase 3 built, 2026-12-05):** Users, on iPhone, iPad and Mac (not
+the Apple TV).
+
+- *Users:* everyone with their picture, Administrator / Disabled / Hidden
+  marks, "You" on this account, and when they were last active. Add User:
+  a name, an optional password, and all libraries or chosen ones.
+- *A user's page* has four parts, grouped as the web dashboard groups them,
+  each with its own Save: **Profile** (name; administrator, disabled, hidden
+  from the sign-in screen; playback, conversion, remote control, downloads,
+  deletion, Live TV and management permissions; SyncPlay; remote access and
+  its bitrate limit; sign-in attempts; sessions at once), **Access** (all
+  libraries or chosen ones; all devices or chosen ones; channels when the
+  server has any), **Parental Control** (highest rating, blocked unrated
+  kinds, allowed and blocked tags, the times they may watch) and
+  **Password** (set a new one in secure fields, or take it away, which asks
+  first). Passwords go only into the request body.
+- *Delete User* asks for the user's name to be typed.
+- *Guards:* an administrator can't delete, disable or take Administrator
+  away from their own account here, or from the last enabled administrator;
+  an administrator can't be disabled (turn Administrator off and save
+  first), since the server answers that with a 403. A save sends the whole
+  policy the server sent with only the changed fields altered, so fields this
+  app doesn't model are kept. Saving your own policy reads the
+  administrator flag again; renaming yourself renames the saved account.
+
+Files: `Core/AdminUserModels.swift` (a JSON value type for the round trip,
+users, policy, guards, bodies), `Core/JellyfinClient+AdminUsers.swift`,
+`Views/Admin/AdminUserPages.swift`, the `SettingsRoute.adminUser` /
+`.adminUserPart` routes. Tested in `AquariumTests/Shared/AdminUsersTests.swift`
+and the `*AdminUsersTests` UI tests on iPhone, iPad and Mac, which act only
+on a throwaway user they make (`AquariumUITests/Shared/AdminTestUser.swift`).
+
+**To do:** phases 4–5. What phases 1–3 found about the API (Jellyfin
 12.2.0):
 
 - `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
@@ -987,9 +1019,12 @@ check.
 - `/Devices` has no paging (11,000 devices on the QA server: 4 MB, ten
   seconds). Deleting a device signs it out.
 - The library scan doesn't honour Stop; stopping an idle task answers 500.
-- Phase 3 on 12.x: `/Users`, `/Users/New`, `DELETE /Users/{id}`,
-  `/Users/{id}/Policy`, and `POST /Users?userId=` and
-  `POST /Users/Password?userId=` (there is no `/Users/{id}/Password`).
+- Users (phase 3): `POST /Users/{id}/Policy` takes the whole policy and
+  resets anything left out to its default; disabling an administrator is a
+  403. `POST /Users?userId=` (rename) also saves the `Configuration` it is
+  sent. `POST /Users/Password` without `userId` changes the caller's own
+  password. The server lets an administrator delete or demote themselves;
+  only the app stops it. `HasPassword` is true for everyone on 12.x.
   Phases 4–5: `/Library/VirtualFolders…`, `/Plugins`, `/Packages`,
   `/Repositories`, `/Auth/Keys`, `/Backup…`, `/System/Configuration[/{key}]`.
   All are in the server's `/api-docs/openapi.json`.

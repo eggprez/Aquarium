@@ -599,5 +599,76 @@ extension TestID {
         static let deviceCancel = "admin.device.cancel"
         static let deviceDelete = "admin.device.delete"
         static let deviceDeleteConfirm = "admin.device.deleteConfirm"
+
+        // Phase 3 (iPhone, iPad, Mac). Page "users" uses `pageLink`/`pageRoot`.
+        // A user row by user id; Add; the add sheet (anchor) with its name,
+        // password, all-libraries switch, a library by id, Create and Cancel.
+        static func user(_ id: String) -> String { "admin.users.user.\(id)" }
+        static let userAdd = "admin.users.add"
+        static let newUserSheet = "admin.newUser.root"
+        static let newUserName = "admin.newUser.name"
+        static let newUserPassword = "admin.newUser.password"
+        static let newUserAllLibraries = "admin.newUser.allLibraries"
+        static func newUserLibrary(_ id: String) -> String { "admin.newUser.library.\(id)" }
+        static let newUserCreate = "admin.newUser.create"
+        static let newUserCancel = "admin.newUser.cancel"
+        static let newUserError = "admin.newUser.error"
+
+        // A user's page (anchor): its marks, a link to each part by
+        // `AdminUserPart.rawValue` ("profile", "access", "parental",
+        // "password"), Delete, and the typed confirmation's field and button.
+        static let userRoot = "admin.user.root"
+        static let userAdminMark = "admin.user.adminMark"
+        static let userDisabledMark = "admin.user.disabledMark"
+        static func userPart(_ part: String) -> String { "admin.user.part.\(part)" }
+        static let userDelete = "admin.user.delete"
+        static let userDeleteSheet = "admin.user.deleteSheet"
+        static let userDeleteField = "admin.user.deleteField"
+        static let userDeleteConfirm = "admin.user.deleteConfirm"
+        static let userDeleteCancel = "admin.user.deleteCancel"
+        /// Why an action isn't offered (own account, last administrator).
+        static let userGuardNote = "admin.user.guardNote"
+
+        // A part's page (anchor, by part), its Save, the error line, and the
+        // controls: profile's name, switches by policy key ("IsAdministrator",
+        // "EnableContentDownloading"…), SyncPlay, bitrate, sign-in attempts and
+        // sessions; access's all-libraries / all-devices / all-channels
+        // switches and a library, device or channel by id; parental's rating,
+        // tags (field, Add, a tag by text), unrated kinds by `UnratedItem`, and
+        // schedules; password's two fields, Set and Reset with its confirm.
+        static func userPartRoot(_ part: String) -> String { "admin.userPart.\(part).root" }
+        static let userSave = "admin.userPart.save"
+        static let userError = "admin.userPart.error"
+        static let userSaved = "admin.userPart.saved"
+        static let userName = "admin.userPart.name"
+        static func userFlag(_ key: String) -> String { "admin.userPart.flag.\(key)" }
+        static let userSyncPlay = "admin.userPart.syncPlay"
+        static let userBitrate = "admin.userPart.bitrate"
+        static let userLoginAttempts = "admin.userPart.loginAttempts"
+        static let userSessions = "admin.userPart.sessions"
+        static let userAllLibraries = "admin.userPart.allLibraries"
+        static func userLibrary(_ id: String) -> String { "admin.userPart.library.\(id)" }
+        static let userAllDevices = "admin.userPart.allDevices"
+        static func userDevice(_ id: String) -> String { "admin.userPart.device.\(id)" }
+        static let userAllChannels = "admin.userPart.allChannels"
+        static func userChannel(_ id: String) -> String { "admin.userPart.channel.\(id)" }
+        static let userRating = "admin.userPart.rating"
+        static func userTagField(_ list: String) -> String { "admin.userPart.tagField.\(list)" }
+        static func userTagAdd(_ list: String) -> String { "admin.userPart.tagAdd.\(list)" }
+        static func userTag(_ list: String, _ tag: String) -> String { "admin.userPart.tag.\(list).\(tag)" }
+        static func userUnrated(_ kind: String) -> String { "admin.userPart.unrated.\(kind)" }
+        static func userSchedule(_ index: Int) -> String { "admin.userPart.schedule.\(index)" }
+        static let userScheduleAdd = "admin.userPart.scheduleAdd"
+        static let scheduleEditor = "admin.schedule.root"
+        static let scheduleDay = "admin.schedule.day"
+        static let scheduleStart = "admin.schedule.start"
+        static let scheduleEnd = "admin.schedule.end"
+        static let scheduleSave = "admin.schedule.save"
+        static let scheduleDelete = "admin.schedule.delete"
+        static let passwordNew = "admin.userPart.passwordNew"
+        static let passwordAgain = "admin.userPart.passwordAgain"
+        static let passwordSet = "admin.userPart.passwordSet"
+        static let passwordReset = "admin.userPart.passwordReset"
+        static let passwordResetConfirm = "admin.userPart.passwordResetConfirm"
     }
 }

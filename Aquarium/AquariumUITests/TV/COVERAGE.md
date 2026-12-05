@@ -336,3 +336,21 @@ confirmed against the shared QA server: a stub server stands in.
 | A stand-in session is paused and messaged from its row's menu | `TVAdminActionsTests.testMessageAndPauseASession` | UI | pass |
 | Restart and Shut Down ask first, naming the server; Menu says no and nothing is sent | `TVAdminActionsTests.testPowerActionsAskFirst` | UI | pass |
 | Restart and shut down on a real server; scan progress on a large library; trigger editing is not on the TV | — | manual | MANUAL.md (Server dashboard, phase 2) |
+
+## Server dashboard, phase 3: Users (added 2026-12-05)
+
+Users are not on the Apple TV (iPhone, iPad and Mac only); the shared model
+and its guards are unit-tested here too. UI tests act only on a throwaway user they create
+through the app (`AdminTestUser`, `aqtest-ui-<suite>-<time>`), deleted in
+tearDown even after a failure; they never change `suite-admin` or any other
+QA account.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Users: decoding (administrators first, disabled last; marks; picture only with a tag); a user without an id fails | `AdminUsersTests.testUsersDecodeAndOrder`, `AdminUsersTests.testAUserWithoutAnIdFailsToDecode` | unit | pass |
+| Policy round trip: every field the server sent goes back, unknown and nested ones included, with only the changed ones altered; whole numbers stay integers; clearing a rating sends null; schedules keep their server ids; clearing what was never set is no change | `AdminUsersTests.testPolicyRoundTripKeepsEverythingNotChanged`, `AdminUsersTests.testRatingAndSchedulesEdit`, `AdminUsersTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Rating choices (grouped by score and sub-score, Unrated left out, the current one kept); bitrate, sign-in attempt and session choices | `AdminUsersTests.testRatingChoices`, `AdminUsersTests.testLimitsAndBitrate` | unit | pass |
+| Guards: never delete, disable or demote this account or the last enabled administrator; never disable an administrator (the server's 403); names (blank, taken ignoring case); Delete needs the exact name typed; the client refuses before sending | `AdminUsersTests.testDeleteGuards`, `AdminUsersTests.testPolicyGuards`, `AdminUsersTests.testNameGuards`, `AdminUsersTests.testDeleteNeedsTheNameTyped`, `AdminUsersTests.testGuardsHoldAtTheClientToo` | unit | pass |
+| Requests: policy sent whole; own policy re-reads the administrator flag; a 403 while still an administrator keeps the dashboard; create (no Password key when blank; chosen libraries as a policy save); rename sends the user back whole and renames this account's saved session; password set/reset always with userId, never in the address; delete; a refused list drops the flag; libraries and channels | `AdminUsersTests.testSavePolicySendsTheWholePolicy`, `AdminUsersTests.testSavingOwnPolicyRefreshesTheAdministratorFlag`, `AdminUsersTests.testAPolicyRefusalWhileStillAnAdministratorKeepsTheDashboard`, `AdminUsersTests.testCreateUser`, `AdminUsersTests.testRenameSendsTheUserBackWhole`, `AdminUsersTests.testPasswordRequests`, `AdminUsersTests.testDeleteUser`, `AdminUsersTests.testRefusedUsersListDropsTheFlag`, `AdminUsersTests.testLibrariesAndChannels` | unit | pass |
+| The Users page is on iPhone, iPad and Mac, not the Apple TV | `AdminUsersTests.testUsersPageIsNotOnAppleTV` | unit | pass |
+| No Users row on the TV | `AdminUsersTests.testUsersPageIsNotOnAppleTV` | unit | pass |

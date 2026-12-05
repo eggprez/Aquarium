@@ -44,6 +44,9 @@ struct AdminRouteView: View {
         case .admin(.tasks): AdminTasksPage()
         case .adminTask(let id): AdminTaskPage(taskId: id)
         case .admin(.devices): AdminDevicesPage()
+        case .admin(.users): AdminUsersPage()
+        case .adminUser(let id): AdminUserPage(userId: id)
+        case .adminUserPart(let id, let part): AdminUserPartPage(userId: id, part: part)
         default: EmptyView()
         }
     }
@@ -53,7 +56,7 @@ extension SettingsRoute {
     /// Whether this route is a dashboard page.
     var isAdmin: Bool {
         switch self {
-        case .admin, .adminLog, .adminTask: true
+        case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart: true
         default: false
         }
     }

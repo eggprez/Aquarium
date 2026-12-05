@@ -1133,7 +1133,7 @@ struct SettingsRouteView: View {
         case .syncMeasure: SyncMeasureView()
         case .stationMix: StationMixSettingsPage()
         case .customPlaylist: CustomPlaylistSettingsPage()
-        case .admin, .adminLog, .adminTask: AdminRouteView(route: route)
+        case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart: AdminRouteView(route: route)
         }
     }
 }

@@ -66,6 +66,9 @@ enum SettingsRoute: Hashable, Sendable, Codable {
     /// One scheduled task, by id: its state, run and stop, and its
     /// triggers (iPhone, iPad, Mac; a TV runs and stops from the list).
     case adminTask(String)
+    /// One user, by id (iPhone, iPad, Mac), and one part of their settings.
+    case adminUser(String)
+    case adminUserPart(String, AdminUserPart)
 }
 
 /// Where the Music tab can go. Its own enum rather than more cases on

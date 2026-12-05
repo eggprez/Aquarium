@@ -571,3 +571,46 @@ against the shared QA server**. Not tested automatically:
       Rename a device, then see the name in the web dashboard and in Active
       Sessions. Delete a device you can sign in again on: it is signed out.
       This phone's own row is marked and its Delete is off.
+
+## Server dashboard, phase 3: Users (2026-12-05)
+
+Adding a user, one permission, library access, a password and Delete (with
+the name typed) are tested against the QA server on a throwaway user the test
+makes itself (`*AdminUsersTests`); the policy round trip, request bodies and
+every guard have unit tests (`AquariumTests/Shared/AdminUsersTests.swift`).
+Use throwaway users for all of these too, never a QA suite or device account.
+Not tested automatically:
+
+- [ ] **Parental control against a real client:** give a throwaway user a
+      highest rating of PG, block unrated Films, and a blocked tag. Sign in as
+      them (the web client or a second device): R-rated and unrated films are
+      gone, as is anything with the tag. Add an allowed tag: they see only
+      tagged items.
+- [ ] **Access schedule:** add a time that excludes now; signing in as the
+      user is refused. Change it to include now; they can sign in. Edit and
+      delete a time (tap it, or swipe it away).
+- [ ] **Last administrator:** on a server of your own with one other
+      administrator who is the only enabled one besides you, sign in as an
+      ordinary admin and open the other: Delete is still offered (you're
+      there too). On a server where you are the only administrator: your own
+      page says why Delete, Administrator and Disabled are off.
+- [ ] **A disabled administrator:** on a throwaway administrator, Disabled is
+      greyed out with a note to turn off Administrator first; turn
+      Administrator off, Save, then Disabled is offered.
+- [ ] **Rename** a throwaway user: the list and the web dashboard show the new
+      name; their own settings (e.g. Hide Played in Latest) are unchanged in
+      the web dashboard. Rename to a name already taken: refused in a
+      sentence, nothing sent.
+- [ ] **Your own account's policy:** turn off something harmless on your own
+      Profile (Share publicly), Save: the dashboard stays. Ask another
+      administrator to take Administrator away from you while the dashboard is
+      open: the next save or reload closes it with a plain message.
+- [ ] **Devices on a busy server:** Access › All devices off lists the
+      devices the user used last; Show Every Device lists and searches the
+      rest (thousands may take ten seconds).
+- [ ] **Channels:** on a server with plugin channels, Access shows a Channels
+      group; on one without (the QA server), it isn't there.
+- [ ] **Take Password Away:** asks first; afterwards the user signs in with
+      their name alone.
+- [ ] Passwords never appear in the diagnostic log (Save Diagnostic
+      Log) or in the console after setting one.

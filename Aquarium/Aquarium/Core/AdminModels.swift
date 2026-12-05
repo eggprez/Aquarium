@@ -21,6 +21,8 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
     case overview, sessions, activity, logs
     // Phase 2.
     case tasks, devices
+    // Phase 3 (not on Apple TV).
+    case users
 
     var id: String { rawValue }
 
@@ -32,6 +34,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .logs: "Logs"
         case .tasks: "Scheduled Tasks"
         case .devices: "Devices"
+        case .users: "Users"
         }
     }
 
@@ -43,6 +46,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .logs: "doc.text.fill"
         case .tasks: "clock.arrow.2.circlepath"
         case .devices: "ipad.and.iphone"
+        case .users: "person.2.fill"
         }
     }
 
@@ -54,6 +58,7 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .logs: Color(hex: 0x8E8E93)
         case .tasks: Color(hex: 0x5856D6)
         case .devices: Color(hex: 0x0A84FF)
+        case .users: Color(hex: 0xAF52DE)
         }
     }
 
@@ -66,15 +71,24 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable, Codable 
         case .logs: "The server's log files."
         case .tasks: "Library scans and upkeep: when they run, and running them now."
         case .devices: "Every device that has signed in, and who used it last."
+        case .users: "Who can sign in, what they may do and see, and their passwords."
         }
     }
 
     /// The groups of rows on the Account page, in order. Later phases add
     /// a group (Users; Libraries and Plugins; Configuration) or a page to one.
-    static let groups: [[AdminPage]] = [
-        [.overview, .sessions, .activity, .logs],
-        [.tasks, .devices],
-    ]
+    ///
+    /// An Apple TV gets phases 1 and 2 only.
+    static let groups: [[AdminPage]] = {
+        var groups: [[AdminPage]] = [
+            [.overview, .sessions, .activity, .logs],
+            [.tasks, .devices],
+        ]
+        #if !os(tvOS)
+        groups.append([.users])
+        #endif
+        return groups
+    }()
 }
 
 // MARK: - /Users/Me
