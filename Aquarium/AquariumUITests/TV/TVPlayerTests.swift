@@ -94,7 +94,7 @@ class TVPlayerTestCase: TVTestCase {
     static func tab(for id: String) -> String? {
         let map = ["player.audio.": "audio", "player.subtitles.": "subtitles", "player.quality.": "quality",
                    "player.speed.": "speed", "player.afterThis.": "info",
-                   "player.sync.": "sync", "player.channels.": "channels",
+                   "player.sync.": "sync", "player.channels.": "channels", "player.programmes.": "upNext",
                    "player.more.syncPlay": "together", "player.more.sharePlay": "together"]
         return map.first { id.hasPrefix($0.key) }?.value
     }
@@ -520,7 +520,10 @@ final class TVPlayerTests: TVPlayerTestCase {
         TVHook.debug("nearEnd")
         let card = app.element(TestID.Player.upNextCard)
         card.waitToExist(60)
-        Remote.select()  // "Click to play now"
+        // No remote hint on the card: Click and Menu are left unsaid.
+        XCTAssertFalse(card.label.contains("Click"), "Up Next card still spells out the remote: \(card.label)")
+        XCTAssertFalse(card.label.contains("Menu"), "Up Next card still spells out the remote: \(card.label)")
+        Remote.select()  // plays now
         XCTAssertNotNil(try api().tvWaitForPlayback(of: e4, timeout: 60), "Up Next didn't start S01E04")
     }
 

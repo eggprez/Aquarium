@@ -2,7 +2,7 @@
 // hero shows, what each control does, the cache-first paint and the guards
 // against painting a page the user has already left. Series pages are in
 // views-item-series.test.ts.
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { flush, jfPaths, invokeCalls, waitFor } from "../helpers/tauri";
 import {
   $,
@@ -38,9 +38,20 @@ vi.mock("../../src/playback", async (importOriginal) => {
     startDownload: vi.fn(async () => {}),
     downloadSeason: vi.fn(async () => ({ queued: 0, skipped: 0, cancelled: false })),
     downloadSeries: vi.fn(async () => ({ queued: 0, skipped: 0, cancelled: false, seasons: 0 })),
+    isDownloadArriving: vi.fn(() => false),
+    arrivingInSeries: vi.fn(() => []),
+    stopDownloads: vi.fn(async (ids: string[]) => ids.length),
+    redownload: vi.fn(async (items: any[]) => ({ queued: 0, skipped: 0, restarted: items.length })),
     queueNext: vi.fn(async (items: any[]) => items.length),
     queueLater: vi.fn(async (items: any[]) => items.length),
   };
+});
+
+afterEach(async () => {
+  // clearAllMocks keeps an implementation a test set: put back "nothing on its way".
+  const pb = await import("../../src/playback");
+  (pb.isDownloadArriving as Mock).mockImplementation(() => false);
+  (pb.arrivingInSeries as Mock).mockImplementation(() => []);
 });
 
 beforeEach(() => {
@@ -349,6 +360,37 @@ describe("film page: download", () => {
     expect(playback.startDownload).toHaveBeenCalledWith(m, q);
     expect($(".menu")).toBeNull();
     expect(toasts()).toEqual([]);
+  });
+
+  it("while it is downloading: a red Stop Downloading first, the warning, then the qualities, which start it over", async () => {
+    const m = movie();
+    const { view, root, playback, api, ui } = await mount({ item: m });
+    (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "m1");
+    await view.renderItem(root, "m1");
+    button("Download", $(".detail-actions", root)!).click();
+    const items = $$<HTMLElement>("button, .menu-label", menu());
+    expect(items[0]!.textContent).toBe("Stop Downloading");
+    expect(items[0]!.classList.contains("danger")).toBe(true);
+    expect(items[1]!.textContent).toBe("Choosing a quality stops the current download and downloads it again");
+    expect(items.slice(2).map((b) => b.textContent)).toEqual(api.DOWNLOAD_QUALITIES.map((q) => ui.downloadLabel(m, q)));
+    button("480p", menu()).click();
+    await waitFor(() => toasts().length > 0);
+    const q = api.DOWNLOAD_QUALITIES[api.DOWNLOAD_QUALITIES.length - 1]!;
+    expect(playback.redownload).toHaveBeenCalledWith([m], q);
+    expect(playback.startDownload).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([`Downloading again · ${q.label}`]);
+  });
+
+  it("Stop Downloading stops it and says so", async () => {
+    const { view, root, playback } = await mount({ item: movie() });
+    (playback.isDownloadArriving as Mock).mockReturnValue(true);
+    await view.renderItem(root, "m1");
+    button("Download", $(".detail-actions", root)!).click();
+    button("Stop Downloading", menu()).click();
+    await waitFor(() => toasts().length > 0);
+    expect(playback.stopDownloads).toHaveBeenCalledWith(["m1"]);
+    expect(toasts()).toEqual(["Download stopped"]);
+    expect($(".menu")).toBeNull();
   });
 
   it("says so when the download fails to start", async () => {

@@ -57,7 +57,8 @@ final class PadPlayerPopoverAnchorTests: PadUnitTestCase {
     func testEachPageHangsOffItsOwnPill() {
         XCTAssertEqual(PlayerChromeState.PanelAnchor.anchor(for: .info), .info)
         XCTAssertEqual(PlayerChromeState.PanelAnchor.anchor(for: .channels), .channels)
-        for tab in PlayerTab.allCases where tab != .info && tab != .channels {
+        XCTAssertEqual(PlayerChromeState.PanelAnchor.anchor(for: .upNext), .upNext)
+        for tab in PlayerTab.allCases where tab != .info && tab != .channels && tab != .upNext {
             XCTAssertEqual(PlayerChromeState.PanelAnchor.anchor(for: tab), .more, "\(tab) hangs off …")
         }
     }

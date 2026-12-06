@@ -16,7 +16,7 @@ import { listen } from "@tauri-apps/api/event";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
-import { downloadSeason, getQueuedDownloads } from "../playback";
+import { downloadSeason, getQueuedDownloads, stopDownloads } from "../playback";
 import { el, clear, toast, emptyState, openActionMenu, type MenuAction } from "../ui";
 import { songList, grid, musicCard, shelf, pageHeader, link, markPlaying, iconButton, mi } from "./musicCommon";
 
@@ -216,6 +216,12 @@ function downloadedIdsOf(item: any): string[] {
     .map((s: any) => s.Id);
 }
 
+/** The songs of an album on their way. */
+function busyIdsOf(album: any): string[] {
+  const meta = readMeta();
+  return [...itemState].filter(([id, st]) => st === "busy" && meta[id]?.AlbumId === album.Id).map(([id]) => id);
+}
+
 /** The download entries for a menu: Download, Downloading… or Remove
  *  Download, by what is already here. With no server there is nothing to
  *  download from, so only removal is offered. */
@@ -223,17 +229,29 @@ export function downloadActions(item: any): MenuAction[] {
   const offline = api.isOffline();
   const remove: MenuAction = { label: "Remove Download", icon: "trash", danger: true, run: () => void removeDownloads(downloadedIdsOf(item)) };
   const busy: MenuAction = { label: "Downloading…", icon: "download", run: () => void (location.hash = "#/downloads") };
+  // Music comes down at the one rung, so there is nothing to start over at:
+  // the way to stop is what was missing.
+  const stop = (ids: string[]): MenuAction => ({
+    label: "Stop Downloading",
+    icon: "close",
+    danger: true,
+    run: () =>
+      void stopDownloads(ids).then((n) => {
+        toast(n === 1 ? "Download stopped" : `Stopped ${n} downloads`, "ok");
+        void refreshDownloadState();
+      }),
+  });
   const get = (label: string): MenuAction => ({ label, icon: "download", run: () => void downloadMusic(item) });
   switch (item?.Type) {
     case "Audio":
     case "AudioBook": {
       const st = itemState.get(item.Id);
       if (st === "done") return [remove];
-      if (st === "busy") return [busy];
+      if (st === "busy") return [busy, stop([item.Id])];
       return offline ? [] : [get("Download")];
     }
     case "MusicAlbum": {
-      if (albumBusy.has(item.Id)) return [busy];
+      if (albumBusy.has(item.Id)) return [busy, stop(busyIdsOf(item))];
       const have = albumHave.get(item.Id) ?? 0;
       const whole = have > 0 && item.ChildCount != null && have >= item.ChildCount;
       const out: MenuAction[] = [];

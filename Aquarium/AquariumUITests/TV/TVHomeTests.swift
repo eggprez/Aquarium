@@ -156,6 +156,20 @@ final class TVHomeTests: TVTestCase {
         }
     }
 
+    func testLogoAndWordmarkSitTopLeft() {
+        launchHome()
+        let brand = app.element(TestID.Common.brand)
+        brand.waitToExist(30)
+        let refresh = app.element(TestID.Home.refresh)
+        refresh.waitToExist(10)
+        let screen = app.windows.firstMatch.frame
+        XCTAssertEqual(brand.label, "Aquarium")
+        XCTAssertGreaterThanOrEqual(brand.frame.minX, 60, "inside the title-safe area")
+        XCTAssertLessThan(brand.frame.maxX, screen.midX / 2, "in the leading corner")
+        XCTAssertLessThan(brand.frame.maxY, screen.height / 3, "at the top")
+        XCTAssertEqual(brand.frame.midY, refresh.frame.midY, accuracy: 20, "level with Refresh")
+    }
+
     func testRefreshKeepsFocusAndRows() {
         launchHome()
         XCTAssertTrue(focusTabStrip())

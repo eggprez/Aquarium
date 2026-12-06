@@ -161,6 +161,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             self?.markPlayingRows()
             self?.configureNowPlaying()
         }
+        track({
+            let player = MusicPlayer.shared
+            _ = player.queue
+            _ = player.currentIndex
+        }) { [weak self] in self?.refreshUpNext() }
     }
 
     @MainActor
@@ -191,6 +196,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // MARK: - Discover
 
     private var listenNow: CPListTemplate?
+    /// The Up Next list, while it is in the car's stack.
+    private var upNextList: CPListTemplate?
     private var listenNowFilledAt = Date.distantPast
     private var isFillingListenNow = false
 
@@ -956,9 +963,31 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     /// The queue as a list: what Up Next opens, and what a finished Instant
-    /// Mix opens by itself.
+    /// Mix opens by itself. It is kept in step with the queue while it is on
+    /// screen (`refreshUpNext`): drawn once, it went on showing songs that had
+    /// already played, and a mix's songs the mix had since dealt away, so
+    /// what played next was never the top row.
     @MainActor
     private func showUpNext(then: (@MainActor () -> Void)? = nil) {
+        let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [upNextSection()])
+        list.emptyViewTitleVariants = ["Nothing queued"]
+        upNextList = list
+        push(list, then: then)
+    }
+
+    /// Up Next again, when the list is still in the car's stack.
+    @MainActor
+    private func refreshUpNext() {
+        guard let list = upNextList else { return }
+        guard interfaceController?.templates.contains(where: { $0 === list }) == true else {
+            upNextList = nil
+            return
+        }
+        list.updateSections([upNextSection()])
+    }
+
+    @MainActor
+    private func upNextSection() -> CPListSection {
         let entries = Array(MusicPlayer.shared.upNext.prefix(CPListTemplate.maximumItemCount))
         let rows = entries.map { entry in
             let row = CPListItem(text: entry.item.title, detailText: entry.item.artistLine,
@@ -973,9 +1002,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        let list = CPListTemplate(title: MusicPlayer.shared.queueTitle ?? "Up Next", sections: [CPListSection(items: rows)])
-        list.emptyViewTitleVariants = ["Nothing queued"]
-        push(list, then: then)
+        return CPListSection(items: rows)
     }
 
     func nowPlayingTemplateAlbumArtistButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {

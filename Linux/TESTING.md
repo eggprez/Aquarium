@@ -259,6 +259,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     or an episode only Jellyfin. With Seerr disconnected, no Manage Requests, or a title Seerr
     never sent to Radarr/Sonarr, only Jellyfin is offered; with no right on either, no entry.
 
+31. **Downloading again (2026-12-05).** Slow the line (or pick a 2160p transcode) so a film stays
+    downloading. Its Download menu shows a red Stop Downloading first, the warning "Choosing a
+    quality stops the current download and downloads it again", then the qualities. A quality
+    restarts it: the Downloads page shows one transfer at the new rung, never two. Stop removes it
+    and its partial file. The same on an episode row, the season bar (warning counts the episodes)
+    and the series bar; a song or album on its way has Stop Downloading in its menu.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -461,6 +468,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | saveQueue | src/playback.ts:1462 | tests/unit/playback-downloads.test.ts | unit | tested via notifyQueueChanged |
 | getQueuedDownloads | src/playback.ts:1495 | tests/unit/playback-downloads.test.ts | unit | tested |
 | cancelQueuedDownload | src/playback.ts:1523 | tests/unit/playback-downloads.test.ts | unit | tested |
+| isDownloadArriving | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | unit, DOM | tested |
+| arrivingInSeries | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item-series.test.ts | unit, DOM | tested |
+| stopDownloads | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item*.test.ts; tests/dom/views-musicDownloads.test.ts | unit, DOM | tested (waiting first, a retry's folder deleted, the running one cancelled and waited for, a silent backend not waited on past 15 s) |
+| cancelAndWait | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested via stopDownloads |
+| redownload | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested (film and season start over; declined space check stops nothing) |
+| redownloadWarning | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested |
+| startOverChoices | src/views/item.ts | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | DOM | tested (film, episode row, season bar, series bar) |
 | queueRetriesFirst | src/playback.ts:1544 | tests/unit/playback-downloads.test.ts | unit | tested via retryDownload, retryFailedDownloads |
 | retryDownload | src/playback.ts:1582 | tests/unit/playback-downloads.test.ts | unit | tested |
 | retryFailedDownloads | src/playback.ts:1605 | tests/unit/playback-downloads.test.ts | unit | tested |

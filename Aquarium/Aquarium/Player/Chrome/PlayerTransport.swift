@@ -608,6 +608,12 @@ struct PlayerTransport: View {
                 pill(symbol: PlayerTab.channels.symbol, title: state ? "Channels" : nil,
                      label: "Channels", tab: .channels, anchor: .channels)
             }
+            // A channel's programmes, where a film has its next episodes
+            // (the Up Next card's pill, further along: never both).
+            if player.panelTabs.contains(.upNext) {
+                pill(symbol: PlayerTab.upNext.symbol, title: plain ? "Up Next" : nil,
+                     label: "Up next on this channel", tab: .upNext, anchor: .upNext)
+            }
             menuPill(.audio, symbol: "speaker.wave.2", title: plain ? "Audio" : nil, label: "Audio tracks")
                 .accessibilityIdentifier(TestID.Player.pillAudio)
             menuPill(.subtitles, symbol: "captions.bubble", title: plain ? "Subtitles" : nil, label: "Subtitles")

@@ -198,7 +198,8 @@ struct PlayerUpNextCard: View {
     private var startsByItself: Bool { player.prefs.autoplayNext }
 
     /// The next episode, counting down to itself: its still beside the
-    /// words, and what the remote does about it.
+    /// words. No hint about the remote: Click plays it and Menu dismisses it,
+    /// as everywhere else on the TV.
     private var television: some View {
         HStack(spacing: 26) {
             if let next {
@@ -217,10 +218,6 @@ struct PlayerUpNextCard: View {
                     EpisodeLine.text(for: next, episode: false, font: .caption)
                         .lineLimit(1)
                 }
-                Text(startsByItself ? "Click to play now · Menu to stop here" : "Click to play now · Menu to dismiss")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textBody)
-                    .padding(.top, 4)
             }
             .frame(width: 420, alignment: .leading)
         }

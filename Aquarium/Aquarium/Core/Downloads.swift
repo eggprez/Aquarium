@@ -500,6 +500,14 @@ final class DownloadManager: NSObject {
     /// "cancelled" would otherwise take.
     @ObservationIgnored
     private var retiredTasks: Set<DownloadTaskKey> = []
+    /// The retired tasks whose download was thrown away — deleted, stopped,
+    /// or started over at another quality — rather than set aside to be
+    /// finished from. What such a task reports it wrote is nobody's: the
+    /// person said so. Without this, a 480p stream started over at 720p
+    /// could, in the moment before the new transfer had a task, hand its
+    /// package to the new record as the one to resume from.
+    @ObservationIgnored
+    private var abandonedTasks: Set<DownloadTaskKey> = []
     /// Tasks whose last word this process has already heard. The relaunch
     /// sweep and the stall sweep list the sessions' tasks and look each one
     /// up by the item id written on it, and that lookup *creates* the
@@ -744,8 +752,38 @@ final class DownloadManager: NSObject {
         return AVAssetDownloadURLSession(
             configuration: cfg,
             assetDownloadDelegate: self,
-            delegateQueue: .main
+            delegateQueue: Self.assetDelegateQueue
         )
+    }
+
+    /// Where the stream sessions deliver: one serial queue of their own, not
+    /// the main one. A stream reports progress per segment, and whatever the
+    /// system held back while the app was away arrives in one go as it comes
+    /// back — on the main queue that was a burst of work in front of the
+    /// first touch. Progress hops to the main actor at most twice a second
+    /// (`progressHopDue`); the few callbacks that must be on the record
+    /// before the task's completion is read do so with `onMainNow`.
+    nonisolated static let assetDelegateQueue: OperationQueue = {
+        let q = OperationQueue()
+        q.name = "aquarium.downloads.streams"
+        q.maxConcurrentOperationCount = 1
+        q.qualityOfService = .utility
+        return q
+    }()
+
+    /// Runs `body` on the main actor before returning. A stream's "finished
+    /// downloading to" has to be written before its completion, which comes
+    /// next on the same serial queue, is handled — a hop that merely queued
+    /// the work could land after the completion's own hop, which then found
+    /// no package on the record (see `didFinishDownloadingTo`). Waiting here
+    /// keeps that order. Main never waits on the stream queue, so this cannot
+    /// deadlock; called on main (unit tests), it runs in place.
+    nonisolated static func onMainNow(_ body: @MainActor () -> Void) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated(body)
+        } else {
+            DispatchQueue.main.sync { MainActor.assumeIsolated(body) }
+        }
     }
 
     /// Every task the three sessions are carrying, each with the session it
@@ -777,6 +815,7 @@ final class DownloadManager: NSObject {
         task.taskDescription = itemId
         completedTasks.remove(key)
         retiredTasks.remove(key)
+        abandonedTasks.remove(key)
         tasks[key] = itemId
         #if canImport(UIKit)
         // Started with the app behind — see `restartDemotedTransfers`.
@@ -798,6 +837,7 @@ final class DownloadManager: NSObject {
     private func noteCompleted(_ key: DownloadTaskKey) {
         tasks[key] = nil
         retiredTasks.remove(key)
+        abandonedTasks.remove(key)
         // A music library is thousands of tasks in one run; the set is only
         // guarding against a listing made in the same instant, so it needn't
         // remember them all.
@@ -868,6 +908,7 @@ final class DownloadManager: NSObject {
         rebuildRecordIndex()
         queue = Self.loadQueue()
         pendingItems = Self.loadPendingItems()
+        Self.emptyDiscarded()
         Launch.mark("downloads loaded: \(records.count) records")
         // Anything the last run left mid-transfer is picked back up; the
         // background session may already be doing it, in which case adopting it
@@ -1039,6 +1080,47 @@ final class DownloadManager: NSObject {
     /// itself is moved by the system between launches.
     nonisolated static func hlsURL(forRelativePath path: String) -> URL {
         URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(path)
+    }
+
+    /// Where thrown-away packages and folders wait to be emptied. Beside the
+    /// downloads, not under them: every folder under the root is read as a
+    /// download.
+    nonisolated static var discardPath: URL {
+        rootPath.deletingLastPathComponent().appendingPathComponent("Discarded", isDirectory: true)
+    }
+
+    /// Throw away a stream package, or any folder of downloaded bytes,
+    /// without waiting for it to go.
+    ///
+    /// A transcoded film is thousands of segment files, and taking them one
+    /// by one was the main thread's work wherever a download was deleted,
+    /// started over or replaced. The worst of them arrived with the app
+    /// coming back from the background: a download started over at another
+    /// quality, the old rung's late "finished" replayed on return, its
+    /// package removed on the spot while the screen waited — on a phone in
+    /// Low Power Mode, a frozen app.
+    ///
+    /// So the folder is moved aside — one rename, which leaves its address
+    /// empty at once, as every caller expects — and emptied off the main
+    /// thread. A rename that fails (another volume, a name already taken)
+    /// falls back to removing it where it is, still off the main thread.
+    nonisolated static func discard(_ url: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return }
+        let bin = discardPath
+        try? fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let aside = bin.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let target = (try? fm.moveItem(at: url, to: aside)) != nil ? aside : url
+        Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: target)
+        }
+    }
+
+    /// Whatever a previous run moved aside and didn't live to empty.
+    nonisolated static func emptyDiscarded() {
+        Task.detached(priority: .background) {
+            try? FileManager.default.removeItem(at: discardPath)
+        }
     }
 
     /// The inverse: a location AVFoundation handed over, as the path relative
@@ -1508,6 +1590,46 @@ final class DownloadManager: NSObject {
         return true
     }
 
+    /// Start again at another quality, for a download that is waiting or
+    /// arriving: the person has come back to the Download menu — they forgot
+    /// it was on its way, or want it at another rung — and chosen one. What
+    /// had come down goes, as a stop would take it, and the item goes to the
+    /// back of the queue at the new rung. False when there was nothing on its
+    /// way to replace, so the caller doesn't say it was.
+    @discardableResult
+    func restart(item: BaseItem, quality: DownloadQuality) -> Bool {
+        guard isQueuedOrRunning(item.Id) else { return false }
+        cancel(item.Id)
+        guard !isQueuedOrRunning(item.Id), completeRecord(matching: item) == nil else { return false }
+        append(item, quality: quality)
+        return true
+    }
+
+    /// The same for a season or a series: the episodes on their way start
+    /// over at `quality`, the ones not asked for yet are queued at it, and the
+    /// downloaded ones are left alone. All go in the order given.
+    @discardableResult
+    func restart(items: [BaseItem], quality: DownloadQuality) -> (restarted: Int, queued: Int) {
+        let arriving = items.filter { isQueuedOrRunning($0.Id) }
+        stop(items: arriving)
+        let result = enqueue(items: items, quality: quality)
+        let restarted = Set(arriving.map(\.Id)).intersection(queue.map(\.itemId)).count
+        return (restarted, result.queued - restarted)
+    }
+
+    /// Stop every episode of a season or a series that is on its way. Returns
+    /// how many there were.
+    @discardableResult
+    func stop(items: [BaseItem]) -> Int {
+        let arriving = items.filter { isQueuedOrRunning($0.Id) }
+        // The waiting ones first: stopping a running one sets the queue going,
+        // and it would start the next of these only for it to be stopped a
+        // moment later.
+        for item in arriving where !active.contains(item.Id) { cancel(item.Id) }
+        for item in arriving where active.contains(item.Id) { cancel(item.Id) }
+        return arriving.count
+    }
+
     /// The queueing itself, for a caller that has already checked the item
     /// isn't downloaded or waiting.
     private func append(_ item: BaseItem, quality: DownloadQuality) {
@@ -1585,6 +1707,26 @@ final class DownloadManager: NSObject {
         } ?? queue.count
     }
 
+    /// iOS cancelling a transfer itself, over and over, with nothing new
+    /// arriving between one cancel and the next — suspected on a phone in Low
+    /// Power Mode that "struggled to get going again" after the background.
+    /// Each was picked back up two seconds later, uncounted, so nothing
+    /// stopped it: cancel, requeue, start, cancel. Never written off for it (a swipe-away
+    /// cancels every download, and those are picked back up — see the
+    /// `.cancelled` case in `didCompleteWithError`), but each go that
+    /// brought nothing waits longer than the last.
+    func interruptionDelay(_ itemId: String, bytes: Int64) -> TimeInterval {
+        let last = systemInterruptions[itemId]
+        let count = last.map { bytes > $0.bytes ? 1 : $0.count + 1 } ?? 1
+        systemInterruptions[itemId] = (count, bytes)
+        return Self.interruptionDelays[min(count, Self.interruptionDelays.count) - 1]
+    }
+
+    static let interruptionDelays: [TimeInterval] = [2, 10, 30, 60]
+
+    @ObservationIgnored
+    private var systemInterruptions: [String: (count: Int, bytes: Int64)] = [:]
+
     /// Put a transfer that stopped through no fault of its own back in the
     /// queue, after a wait — the app's own retry, as against the one behind
     /// the button.
@@ -1604,7 +1746,9 @@ final class DownloadManager: NSObject {
     /// evidence that the download is broken, and counting it would exhaust
     /// the retries on a long train journey. Those wait for the path to come
     /// back rather than for a timer.
-    private func scheduleAutomaticRetry(_ itemId: String, reason: String, countsAsAttempt: Bool) {
+    private func scheduleAutomaticRetry(
+        _ itemId: String, reason: String, countsAsAttempt: Bool, after uncountedDelay: TimeInterval = 2
+    ) {
         // Never a download that has finished: whatever thought it stuck was
         // looking at it from before it landed.
         guard var rec = record(for: itemId), rec.status != .complete, !isQueuedOrRunning(itemId) else { return }
@@ -1634,7 +1778,7 @@ final class DownloadManager: NSObject {
             words = "\(reason) — waiting for a connection"
         } else {
             let attempt = max(0, min(rec.autoRetries - 1, Self.retryDelays.count - 1))
-            delay = countsAsAttempt ? Self.retryDelays[attempt] : 2
+            delay = countsAsAttempt ? Self.retryDelays[attempt] : uncountedDelay
             words = countsAsAttempt ? "\(reason) — trying again" : reason
         }
 
@@ -1953,6 +2097,8 @@ final class DownloadManager: NSObject {
 
     private func stopTransfers(_ itemId: String) {
         removeFromQueue(itemId)
+        abandonedTasks.formUnion(tasks.filter { $0.value == itemId }.keys)
+        systemInterruptions[itemId] = nil
         cancelTasks(for: itemId, keepingProgress: false)
         if resolving.contains(itemId) { cancelledResolves.insert(itemId) }
         active.remove(itemId)
@@ -2004,14 +2150,14 @@ final class DownloadManager: NSObject {
         emptyResumes[itemId] = nil
         stopTransfers(itemId)
         for path in streamPaths {
-            try? FileManager.default.removeItem(at: Self.hlsURL(forRelativePath: path))
+            Self.discard(Self.hlsURL(forRelativePath: path))
         }
         // On the queue meta.json is written on, and waited for: a write still
         // queued (cancelling the transfer just saved the record) otherwise
         // lands while the folder is being removed and leaves it behind, with
         // meta.json in it, to come back as a download at the next launch.
         let folder = Self.folder(for: itemId)
-        Self.metaWriter.sync { try? FileManager.default.removeItem(at: folder) }
+        Self.metaWriter.sync { Self.discard(folder) }
         DownloadArtwork.forget(itemId: itemId)
         records.removeAll { $0.itemId == itemId }
         recordsRevision &+= 1
@@ -2313,7 +2459,7 @@ final class DownloadManager: NSObject {
             if record.partialPath != nil || record.projectedBytes != nil {
                 var fresh = record
                 if let old = fresh.partialPath, old != fresh.hlsPath {
-                    try? FileManager.default.removeItem(at: Self.hlsURL(forRelativePath: old))
+                    Self.discard(Self.hlsURL(forRelativePath: old))
                 }
                 fresh.partialPath = nil
                 fresh.projectedBytes = nil
@@ -2356,7 +2502,7 @@ final class DownloadManager: NSObject {
     private func discardPartialPackage(_ itemId: String) {
         guard var rec = record(for: itemId), rec.hlsPath != nil || rec.partialPath != nil else { return }
         for path in Set([rec.hlsPath, rec.partialPath].compactMap({ $0 })) {
-            try? FileManager.default.removeItem(at: Self.hlsURL(forRelativePath: path))
+            Self.discard(Self.hlsURL(forRelativePath: path))
         }
         rec.hlsPath = nil
         rec.partialPath = nil
@@ -2423,7 +2569,7 @@ final class DownloadManager: NSObject {
         }
         let url = Self.hlsURL(forRelativePath: path)
         guard await Self.isPlayable(url, strict: false) else {
-            try? FileManager.default.removeItem(at: url)
+            Self.discard(url)
             guard var broken = record(for: itemId) else { return }
             broken.hlsPath = nil
             broken.loadedFraction = nil
@@ -2464,7 +2610,7 @@ final class DownloadManager: NSObject {
         guard let current = record(for: itemId), current.hlsPath == path else { return }
         rec = current
         if let partial = rec.partialPath, partial != path {
-            try? FileManager.default.removeItem(at: Self.hlsURL(forRelativePath: partial))
+            Self.discard(Self.hlsURL(forRelativePath: partial))
         }
         rec.partialPath = nil
         rec.projectedBytes = nil
@@ -2858,7 +3004,15 @@ final class DownloadManager: NSObject {
                 save(queued)
             }
         } else {
-            rec.errorMessage = "The file arrived incomplete twice and wouldn't open"
+            // Every byte the server said it had, both times: nothing was lost
+            // on the way, and "incomplete" would send someone looking at
+            // their connection. The file on the server is the broken one — a
+            // damaged FLAC left in a library folder came down whole twice and
+            // was reported as cut short.
+            let whole = size > 0 && size == rec.estimatedBytes
+            rec.errorMessage = whole
+                ? "The file on the server is damaged and won't play"
+                : "The file arrived incomplete twice and wouldn't open"
             save(rec)
             pump()
         }
@@ -3948,7 +4102,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 // off where it stood: missing from every list, and after a
                 // few relaunches nothing was left of a whole batch. Picked
                 // back up instead, like any other interruption.
-                self.scheduleAutomaticRetry(itemId, reason: "Interrupted — picking it back up", countsAsAttempt: false)
+                self.scheduleAutomaticRetry(
+                    itemId, reason: "Interrupted — picking it back up", countsAsAttempt: false,
+                    after: self.interruptionDelay(itemId, bytes: max(rec.receivedBytes, self.measuredStreamBytes[itemId] ?? 0))
+                )
             case .cancelled:
                 // The system's stop button means stop: left alone, the pump
                 // would start the next in the queue and put the activity
@@ -4295,17 +4452,22 @@ extension DownloadManager: AVAssetDownloadDelegate {
         let id = DownloadTaskKey(session, assetDownloadTask)
         let described = assetDownloadTask.taskDescription
         let path = Self.homeRelativePath(location)
-        // Written on the spot rather than from a task hopped onto the main
-        // actor. This session delivers on the main queue, so the hop is
-        // needless — and it was harmful: the completion callback that follows
-        // this one hops the same way, and if its hop landed first the finish
-        // found no path on the record and reported the download as having
-        // "nowhere to put it", with the whole package sitting on disk.
-        MainActor.assumeIsolated {
+        // Written before this returns rather than from a task hopped onto the
+        // main actor. A queued hop was harmful: the completion callback that
+        // follows this one hops the same way, and if its hop landed first the
+        // finish found no path on the record and reported the download as
+        // having "nowhere to put it", with the whole package sitting on disk.
+        Self.onMainNow {
             // A download cancelled on purpose still owns its package while
             // nothing else has started under its item — that is what a
             // Retry resumes from.
             var retiredOwner: String?
+            if self.abandonedTasks.contains(id) {
+                // Thrown away while it was being written: the package goes
+                // with it, whatever is running under the item now.
+                Self.discard(location)
+                return
+            }
             if self.retiredTasks.contains(id), let described, !self.tasks.values.contains(described) {
                 retiredOwner = described
             }
@@ -4319,11 +4481,11 @@ extension DownloadManager: AVAssetDownloadDelegate {
                 // sitting on disk for good, unless the record names it (a
                 // resume of this same package).
                 if let described, self.record(for: described)?.hlsPath == path { return }
-                try? FileManager.default.removeItem(at: location)
+                Self.discard(location)
                 return
             }
             if let old = rec.hlsPath, old != path {
-                try? FileManager.default.removeItem(at: Self.hlsURL(forRelativePath: old))
+                Self.discard(Self.hlsURL(forRelativePath: old))
             }
             rec.hlsPath = path
             self.save(rec)
@@ -4344,9 +4506,8 @@ extension DownloadManager: AVAssetDownloadDelegate {
         let id = DownloadTaskKey(session, assetDownloadTask)
         let described = assetDownloadTask.taskDescription
         let path = Self.homeRelativePath(location)
-        // On the spot, for the same reason as `didFinishDownloadingTo`: this
-        // session delivers on the main queue.
-        MainActor.assumeIsolated {
+        // Before this returns, for the same reason as `didFinishDownloadingTo`.
+        Self.onMainNow {
             guard let itemId = self.itemId(forTask: id, description: described, url: nil),
                   var rec = self.record(for: itemId), rec.status != .complete else { return }
             if rec.partialPath != path {
@@ -4384,7 +4545,7 @@ extension DownloadManager: AVAssetDownloadDelegate {
 }
 
 #if DEBUG
-// Unit tests only (AquariumTests/Shared/Download…Tests.swift): the three
+// Unit tests only (AquariumTests/Shared/Download…Tests.swift): the few
 // things a test cannot bring about from outside. Nothing here does anything
 // the manager doesn't already do for itself.
 extension DownloadManager {
@@ -4396,6 +4557,9 @@ extension DownloadManager {
     }
     /// The once-a-minute stall sweep, now.
     func sweepForTests() async { await sweepStalledTransfers() }
+    /// A requeued entry's wait run out and its transfer taken up again,
+    /// with nobody signed in to start it.
+    func takeUpRetryForTests(_ itemId: String) { removeFromQueue(itemId) }
 }
 #endif
 

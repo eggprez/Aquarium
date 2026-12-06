@@ -158,8 +158,8 @@ final class InfoArtwork {
 
 // MARK: - A channel's schedule
 
-/// What a channel is showing and what comes after, for the Info tab and the
-/// live timeline. The same two roads the guide takes: a custom playlist's
+/// What a channel is showing and what comes after, for the Info and Up Next
+/// tabs and the live timeline. The same two roads the guide takes: a custom playlist's
 /// schedule came down with the playlist, a Jellyfin channel has a server to
 /// ask. Refreshed every twenty minutes while the channel is on.
 @MainActor @Observable
@@ -192,6 +192,12 @@ final class ChannelSchedule {
         return programmes.filter { ($0.programStart ?? .distantPast) > date }
     }
 
+    /// The channel's row of the guide from now on: what is on, then
+    /// everything after it. The Up Next tab draws this.
+    var lineup: [BaseItem] {
+        (now.map { [$0] } ?? []) + upcoming
+    }
+
     private func fetch(_ channel: BaseItem) async {
         let start = Date().addingTimeInterval(-6 * 3600)
         let end = Date().addingTimeInterval(8 * 3600)
@@ -202,7 +208,10 @@ final class ChannelSchedule {
             fetched = (try? await JellyfinClient.shared.programs(channelIds: [channel.Id], start: start, end: end)) ?? []
         }
         guard channelId == channel.Id else { return }
-        programmes = fetched.sorted { ($0.programStart ?? .distantPast) < ($1.programStart ?? .distantPast) }
+        // Laid end to end as the guide lays them, so the two agree on what
+        // is on where a feed overlaps itself.
+        programmes = GuideSchedule.resolved(
+            fetched.sorted { ($0.programStart ?? .distantPast) < ($1.programStart ?? .distantPast) })
     }
 }
 

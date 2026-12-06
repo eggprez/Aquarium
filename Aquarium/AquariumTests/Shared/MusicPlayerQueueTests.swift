@@ -336,9 +336,44 @@ final class MusicPlayerQueueTests: XCTestCase {
         player.skip(to: player.queue[3])
         XCTAssertEqual(player.currentIndex, 3)
         XCTAssertEqual(ids.count, 5)
-        // An entry that isn't in the queue is ignored.
-        player.skip(to: MusicPlayer.Entry(MusicFixture.song("stranger")))
+    }
+
+    /// Regression (2026-12-02, CarPlay): Up Next drawn before a station
+    /// re-dealt held entries that were no longer in the queue, and tapping
+    /// one did nothing. The same song still queued is jumped to.
+    func testJumpingToAGoneEntryFindsTheSameSongInUpNext() {
+        player.play(songs(5), startingAt: 1)
+        let stale = MusicPlayer.Entry(MusicFixture.song("s3"))
+        player.skip(to: stale)
         XCTAssertEqual(player.currentIndex, 3)
+        XCTAssertEqual(player.current?.Id, "s3")
+        XCTAssertEqual(ids, ["s0", "s1", "s2", "s3", "s4"])
+    }
+
+    /// A song dealt away altogether still plays when tapped: put straight
+    /// after the current one, with the rest of Up Next kept behind it.
+    func testJumpingToASongNoLongerQueuedPlaysItNext() {
+        player.play(songs(3))
+        player.skip(to: MusicPlayer.Entry(MusicFixture.song("stranger")))
+        XCTAssertEqual(ids, ["s0", "stranger", "s1", "s2"])
+        XCTAssertEqual(player.currentIndex, 1)
+        XCTAssertEqual(player.current?.Id, "stranger")
+    }
+
+    /// Something that has played already is not reached by going back to it:
+    /// only Up Next is searched, so a stale row for an earlier song queues
+    /// it again rather than rewinding the queue.
+    func testJumpingToAGoneEntryForASongThatPlayedQueuesItAgain() {
+        player.play(songs(4), startingAt: 2)
+        player.skip(to: MusicPlayer.Entry(MusicFixture.song("s0")))
+        XCTAssertEqual(ids, ["s0", "s1", "s2", "s0", "s3"])
+        XCTAssertEqual(player.currentIndex, 3)
+    }
+
+    func testJumpingWithNothingPlayingDoesNothing() {
+        player.skip(to: MusicPlayer.Entry(MusicFixture.song("stranger")))
+        XCTAssertFalse(player.isActive)
+        XCTAssertTrue(player.queue.isEmpty)
     }
 
     func testTheSameSongQueuedTwiceIsTwoPlaces() {

@@ -298,6 +298,7 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Guide: channels and programmes, both orientations | PadLiveTVTests.testGuideListsTheChannelsWithProgrammes | UI | pass |
 | No back button at full width | PadLiveTVTests.testFullWidthLiveTVHasNoBackButton | UI | pass |
 | Tune a channel: channel buttons, Channels pill, line-up popover, change channel | PadLiveTVTests.testTuningAChannelPlaysItWithChannelButtonsAndPill | UI | pass |
+| Up Next pill on a channel: the channel's programmes, "On now" first | PadLiveTVTests.testUpNextPillListsTheChannelsProgrammes | UI | new 2026-12-05 |
 | Next channel wraps | PadLiveTVTests.testNextChannelWraps | UI | pass |
 | Programme cell tunes | PadLiveTVTests.testProgrammeCellTunesItsChannel | UI | pass |
 | Guide density on iPad (5.5 pt/min, 172 pt column) | PadMetricsTests.testGuideKeepsTheIPadDensity | unit | pass |
@@ -426,3 +427,5 @@ engine-rule duplicates of AquariumTests/Shared went).
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Downloading again: an item, season or series on its way starts over at the rung chosen; Stop Downloading takes it away; the warning and menu sizes | DownloadRedoTests, DownloadSizeTests (shared) | unit | pass 2026-12-05 |
+| Download menus while downloading (film, poster menu, season, series, music) | MANUAL.md "Downloading again" | manual | not run |
