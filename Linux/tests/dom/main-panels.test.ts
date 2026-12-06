@@ -728,6 +728,8 @@ describe("quality", () => {
     expect(invokeCalls("player_play").length).toBe(before + 1);
     expect(shell.playback.getQualityState()!.current).toBe(5_000_000);
     // A rung picked by hand is a choice to stay on it.
+    // …for this stream and every one after it, until another is picked.
+    expect(shell.playback.defaultBitrate()).toBe(5_000_000);
     expect(shell.playback.isAdaptiveEnabled()).toBe(false);
     shell.status();
     expect(pill()).toBe("720p");

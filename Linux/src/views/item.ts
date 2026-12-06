@@ -286,7 +286,7 @@ function playButtons(item: any): HTMLElement {
   dBtn.addEventListener("click", () =>
     openMenu(dBtn, (menu) => {
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: async () => {
@@ -435,7 +435,7 @@ function episodeRow(ep: any): HTMLElement {
     ev.stopPropagation();
     openMenu(dlBtn, (menu) => {
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: () => {
@@ -513,7 +513,7 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
   btn.addEventListener("click", () =>
     openMenu(btn, (menu) => {
       menu.append(el("div", { class: "menu-label" }, ["Download all episodes as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         const total = eps.reduce((sum, ep) => {
           const e = api.estimateDownloadSize(ep, api.effectiveDownloadQuality(ep, q));
           return e == null ? sum : sum + e;
@@ -582,7 +582,7 @@ function seriesDownloadBar(item: any, seasons: any[]): HTMLElement {
   btn.addEventListener("click", () =>
     openMenu(btn, (menu) => {
       menu.append(el("div", { class: "menu-label" }, ["Download every episode as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: () => {

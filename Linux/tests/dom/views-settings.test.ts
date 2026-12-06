@@ -12,6 +12,8 @@ vi.mock("../../src/playback", async (importOriginal) => {
     ...real,
     isAdaptiveEnabled: vi.fn(() => true),
     setAdaptiveEnabled: vi.fn(),
+    holdQuality: vi.fn(),
+    defaultBitrate: vi.fn(() => undefined),
     setLiveSetting: vi.fn(),
     downloadPrefsChanged: vi.fn(),
     playerCtl: { ...real.playerCtl, setProp: vi.fn(async () => {}) },
@@ -109,6 +111,11 @@ function rowNamed(label: string, within: ParentNode = root): HTMLElement {
   return lbl.closest(".settings-row") as HTMLElement;
 }
 
+/** Video › Default quality. Storage has a row of the same name, for downloads. */
+function videoQuality(): HTMLSelectElement {
+  return rowNamed("Default quality", pane("video")).querySelector("select")!;
+}
+
 function selectIn(label: string): HTMLSelectElement {
   return rowNamed(label).querySelector("select")!;
 }
@@ -193,11 +200,11 @@ describe("page", () => {
       ["general", "account", "video", "audio", "subtitles", "music", "livetv", "storage"].map((id) => `settings-pane-${id}`)
     );
     expect(blockTitles("general")).toEqual(["Appearance", "Home", "Next Up", "Keyboard", "About"]);
-    expect(blockTitles("account")).toEqual(["Server", "Accounts", "Requests", "Quick Connect"]);
+    expect(blockTitles("account")).toEqual(["Accounts", "Server", "Requests", "Quick Connect", "Sign out"]);
     expect(blockTitles("video")).toEqual(["Quality", "Picture", "Player", "Playing"]);
     expect(blockTitles("audio")).toEqual(["Language", "Output"]);
     expect(blockTitles("subtitles")).toEqual(["Language", "Appearance"]);
-    expect(blockTitles("music")).toEqual(["Playing", "Stations"]);
+    expect(blockTitles("music")).toEqual(["Playing", "Mixes", "Stations"]);
     expect(blockTitles("livetv")).toEqual(["Source"]);
     expect(blockTitles("storage")).toEqual(["Downloads"]);
     // Every block is in a pane.
@@ -208,6 +215,32 @@ describe("page", () => {
     expect(root.querySelector(".about-name .wordmark")!.getAttribute("aria-label")).toBe("Aquarium");
     expect(root.querySelector(".about-name .wordmark .wm-i")).not.toBeNull();
     expect(rowNamed("mpv").textContent).toContain("Running mpv 0.41.0");
+  });
+
+  it("names its rows and choices as the Apple app's Settings does", async () => {
+    await mount();
+    const labels = (id: string): (string | null)[] => [...pane(id).querySelectorAll(".settings-row .lbl")].map((l) => l.textContent);
+    const options = (label: string): (string | null)[] => [...selectIn(label).options].map((o) => o.textContent);
+    // Account: who is signed in first, the connection under it, signing out last.
+    expect(labels("account").slice(-1)).toEqual(["Sign out"]);
+    expect([...block("Server").querySelectorAll(".settings-row .lbl")].map((l) => l.textContent)).toEqual([
+      "Signed in as",
+      "Server",
+      "Connection",
+      "Server identity",
+      "Access token",
+      "Status",
+    ]);
+    expect(labels("audio")).toEqual(["Audio language", "Output", "Downmix surround to stereo", "Audio delay", "Night mode"]);
+    expect(labels("subtitles")).toEqual(["Language", "Forced subtitles only", "Size", "Position", "Background"]);
+    expect(options("Language").slice(0, 3)).toEqual(["File's choice", "Never", "Forced only"]);
+    expect(labels("music")).toEqual(["Sound check", "Keep playing at the end", "Mixes", "Romanize artist names", "Station mix"]);
+    expect(options("Source")).toEqual(["Jellyfin", "Custom playlist (M3U + XMLTV)"]);
+    expect(options("Guide refresh")).toEqual(["Off", "15 minutes", "30 minutes", "1 hour", "3 hours", "6 hours", "12 hours", "24 hours"]);
+    expect(labels("livetv").slice(-1)).toEqual(["Refresh channel list & guide now"]);
+    expect(labels("storage").slice(0, 2)).toEqual(["Default quality", "Parallel downloads"]);
+    expect(labels("video").slice(0, 2)).toEqual(["Default quality", "Check the connection first"]);
+    expect(labels("video")).toContain("Battery saver");
   });
 
   it("still draws when the backend cannot say anything about itself", async () => {
@@ -341,8 +374,8 @@ describe("server", () => {
   it("names the server and the account, and says the link is encrypted, pinned and in the keyring", async () => {
     await mount({ info: { server_secure: true, server_pinned: true, token_storage: "keyring" } });
     const server = block("Server");
-    expect(server.textContent).toContain("http://jf.test:8096");
-    expect(server.textContent).toContain("Signed in as tester");
+    expect(rowNamed("Server", server).querySelector(".settings-value")!.textContent).toBe("http://jf.test:8096");
+    expect(rowNamed("Signed in as", server).querySelector(".settings-value")!.textContent).toBe("tester");
     expect(rowNamed("Connection").querySelector(".sync-pill")!.className).toBe("sync-pill ok");
     expect(rowNamed("Connection").textContent).toContain("HTTPS");
     expect(rowNamed("Server identity").textContent).toContain("Pinned");
@@ -373,7 +406,9 @@ describe("server", () => {
     expect(block("Server").textContent).toContain("Not connected");
     // The Status row and the Seerr block are for a signed-in account only.
     expect(block("Server").textContent).not.toContain("Status");
-    expect(blockTitles("account")).toEqual(["Server", "Accounts", "Quick Connect"]);
+    // Nor is there anything to sign out of.
+    expect(root.textContent).not.toContain("Sign out…");
+    expect(blockTitles("account")).toEqual(["Accounts", "Server", "Quick Connect"]);
   });
 
   it("asks before signing out, and does nothing on Cancel", async () => {
@@ -615,7 +650,7 @@ describe("appearance and Next Up", () => {
     const theme = segments("Theme");
     expect(Object.keys(theme)).toEqual(["auto", "light", "dark"]);
     expect(Object.values(theme).filter((r) => r.checked).map((r) => r.value)).toEqual(["dark"]);
-    expect(Object.values(theme).map((r) => r.closest("label")!.textContent)).toEqual(["System", "Light", "Dark"]);
+    expect(Object.values(theme).map((r) => r.closest("label")!.textContent)).toEqual(["Match system", "Light", "Dark"]);
     theme.light!.click();
     await settle();
     expect(th.setThemePref).toHaveBeenCalledTimes(1);
@@ -679,8 +714,9 @@ describe("playback", () => {
     expect(switchIn("Show time remaining").checked).toBe(false);
     expect(selectIn("Hardware acceleration").value).toBe("auto");
     expect(switchIn("Smooth motion").checked).toBe(false);
-    expect(switchIn("Adapt quality automatically").checked).toBe(true);
+    expect(videoQuality().value).toBe("auto");
     expect(switchIn("Check the connection first").checked).toBe(true);
+    expect(switchIn("Check the connection first").disabled).toBe(false);
   });
 
   it("reflects saved values", async () => {
@@ -693,15 +729,38 @@ describe("playback", () => {
     expect(selectIn("Skip by").value).toBe("30");
     expect(selectIn("Hide controls after").value).toBe("6");
     expect(selectIn("Hardware acceleration").value).toBe("vaapi");
-    expect(switchIn("Adapt quality automatically").checked).toBe(false);
+    // Not Auto, and no rung held: the original.
+    expect(videoQuality().value).toBe("direct");
+    expect(switchIn("Check the connection first").disabled).toBe(true);
   });
 
-  it("turns adaptive quality on and off without a config write of its own", async () => {
+  it("offers Auto, the original and every rung as the default quality, and shows the one held", async () => {
+    pb.isAdaptiveEnabled.mockReturnValue(false);
+    pb.defaultBitrate.mockReturnValue(10_000_000);
     await mount();
-    flip(switchIn("Adapt quality automatically"), false);
-    expect(pb.setAdaptiveEnabled).toHaveBeenLastCalledWith(false);
-    flip(switchIn("Adapt quality automatically"), true);
+    const q = videoQuality();
+    expect([...q.options].map((o) => o.value)).toEqual([
+      "auto",
+      ...playback.QUALITY_CHOICES.map((c) => (c.maxBitrate === undefined ? "direct" : String(c.maxBitrate))),
+    ]);
+    expect([...q.options].slice(0, 2).map((o) => o.textContent)).toEqual(["Auto", "Direct (original)"]);
+    expect(q.value).toBe("10000000");
+    expect(q.selectedOptions[0]!.textContent).toBe(playback.QUALITY_CHOICES.find((c) => c.maxBitrate === 10_000_000)!.label);
+  });
+
+  it("holds a rung or the original for every stream, and goes back to Auto", async () => {
+    await mount();
+    pick(videoQuality(), "10000000");
+    expect(pb.holdQuality).toHaveBeenLastCalledWith(10_000_000);
+    // With a rung held nothing is measured, so that switch is out of reach.
+    expect(switchIn("Check the connection first").disabled).toBe(true);
+    pick(videoQuality(), "direct");
+    expect(pb.holdQuality).toHaveBeenLastCalledWith(undefined);
+    expect(pb.setAdaptiveEnabled).not.toHaveBeenCalled();
+    pick(videoQuality(), "auto");
     expect(pb.setAdaptiveEnabled).toHaveBeenLastCalledWith(true);
+    expect(pb.holdQuality).toHaveBeenCalledTimes(2);
+    expect(switchIn("Check the connection first").disabled).toBe(false);
     await settle();
     expect(saved()).toEqual([]);
   });
@@ -745,9 +804,9 @@ describe("playback", () => {
       ["auto", "auto"],
     ] as const) {
       await mount({ config: stored === undefined ? {} : { battery_render: stored } });
-      expect(selectIn("Battery saver rendering").value, String(stored)).toBe(want);
+      expect(selectIn("Battery saver").value, String(stored)).toBe(want);
     }
-    pick(selectIn("Battery saver rendering"), "on");
+    pick(selectIn("Battery saver"), "on");
     await settle();
     expect(saved().at(-1)).toEqual({ battery_render: "on" });
   });
@@ -799,14 +858,14 @@ describe("Live TV", () => {
 
   it("offers guide refresh intervals with the current one chosen", async () => {
     await mount({ config: { livetv_refresh_min: 60 } });
-    const sel = selectIn("Refresh the guide");
+    const sel = selectIn("Guide refresh");
     expect(sel.value).toBe("60");
     expect(sel.options).toHaveLength(8);
   });
 
   it("says how many channels came from the server, or nothing before they have", async () => {
     await mount();
-    const line = () => rowNamed("Channel list and guide").querySelectorAll(".sub")[1]!.textContent;
+    const line = () => rowNamed("Refresh channel list & guide now").querySelectorAll(".sub")[1]!.textContent;
     expect(line()).toBe("");
     ln.cachedLineup.mockReturnValue([{}, {}]);
     await mount();
@@ -819,7 +878,7 @@ describe("Live TV", () => {
   it("describes the last read of a custom playlist, artwork included", async () => {
     tv.isCustom.mockReturnValue(true);
     await mount();
-    const line = () => rowNamed("Channel list and guide").querySelectorAll(".sub")[1]!.textContent!;
+    const line = () => rowNamed("Refresh channel list & guide now").querySelectorAll(".sub")[1]!.textContent!;
     expect(line()).toBe("Not read yet this session — open Live TV, or Refresh now.");
 
     const at = new Date(2026, 10, 12, 14, 14).getTime();
@@ -850,17 +909,17 @@ describe("Live TV", () => {
     expect(btn.disabled).toBe(false);
     expect(btn.textContent).toBe("Refresh now");
     expect(toasts().at(-1)).toBe("Live TV refreshed");
-    expect(rowNamed("Channel list and guide").textContent).toContain("3 channels from the server.");
+    expect(rowNamed("Refresh channel list & guide now").textContent).toContain("3 channels from the server.");
 
     ln.refreshNow.mockRejectedValueOnce(new Error("guide 500"));
     btn.click();
     await settle();
     expect(toasts().at(-1)).toBe("Couldn't refresh Live TV");
-    expect(rowNamed("Channel list and guide").textContent).toContain("guide 500");
+    expect(rowNamed("Refresh channel list & guide now").textContent).toContain("guide 500");
     ln.refreshNow.mockRejectedValueOnce("plain");
     btn.click();
     await settle();
-    expect(rowNamed("Channel list and guide").textContent).toContain("plain");
+    expect(rowNamed("Refresh channel list & guide now").textContent).toContain("plain");
   });
 
   it("Load sources saves both addresses, loads them and reports what came back", async () => {
@@ -940,7 +999,7 @@ describe("Live TV", () => {
       made[2]!.dispatchEvent(new Event("error"));
       for (const img of made.slice(3)) img.dispatchEvent(new Event("error"));
       await settle();
-      const status = rowNamed("Channel artwork").querySelectorAll(".sub")[1]!;
+      const status = rowNamed("Check channel artwork").querySelectorAll(".sub")[1]!;
       expect(status.textContent).toBe("1 of 7 channel logos loaded · 1 name no logo · 5 wouldn't load (Two, Channel 4, Five, …).");
       expect(btn.textContent).toBe("Check artwork");
       expect(btn.disabled).toBe(false);
@@ -953,11 +1012,11 @@ describe("Live TV", () => {
       ln.loadLineup.mockResolvedValueOnce([{ Name: "Slow", LogoUrl: "http://slow.test/1.png" }]);
       button("Check artwork").click();
       await settle();
-      expect(rowNamed("Channel artwork").querySelectorAll(".sub")[1]!.textContent).toBe("");
+      expect(rowNamed("Check channel artwork").querySelectorAll(".sub")[1]!.textContent).toBe("");
       vi.advanceTimersByTime(8000);
       await settle();
       expect(made).toHaveLength(1);
-      expect(rowNamed("Channel artwork").querySelectorAll(".sub")[1]!.textContent).toBe(
+      expect(rowNamed("Check channel artwork").querySelectorAll(".sub")[1]!.textContent).toBe(
         "0 of 1 channel logos loaded · 1 wouldn't load (Slow)."
       );
     });
@@ -971,7 +1030,7 @@ describe("Live TV", () => {
       Object.defineProperty(made[0]!, "naturalWidth", { value: 1 });
       made[0]!.dispatchEvent(new Event("load"));
       await settle();
-      const status = rowNamed("Channel artwork").querySelectorAll(".sub")[1]!;
+      const status = rowNamed("Check channel artwork").querySelectorAll(".sub")[1]!;
       expect(status.textContent).toBe("Checking 1 of 2…");
       Object.defineProperty(made[1]!, "naturalWidth", { value: 1 });
       made[1]!.dispatchEvent(new Event("load"));
@@ -993,16 +1052,16 @@ describe("Live TV", () => {
 describe("languages, subtitles, audio and music", () => {
   it("offers the language lists, both ISO codes where two are in use", async () => {
     await mount({ config: { audio_lang: "fre,fra", sub_lang: "off" } });
-    const audio = selectIn("Audio");
+    const audio = selectIn("Audio language");
     expect(audio.value).toBe("fre,fra");
-    expect(audio.options[0]!.textContent).toBe("Whatever the file lists first");
-    const subs = selectIn("Subtitles");
+    expect(audio.options[0]!.textContent).toBe("File's choice");
+    const subs = selectIn("Language");
     expect(subs.value).toBe("off");
     expect([...subs.options].slice(0, 2).map((o) => o.value)).toEqual(["", "off"]);
     pick(audio, "jpn");
     await settle();
     expect(saved().at(-1)).toEqual({ audio_lang: "jpn" });
-    expect(switchIn("Forced subtitles").checked).toBe(false);
+    expect(switchIn("Forced subtitles only").checked).toBe(false);
     // Each language is in the pane it belongs to.
     expect(block("Language", "audio").contains(audio)).toBe(true);
     expect(block("Language", "subtitles").contains(subs)).toBe(true);
@@ -1091,7 +1150,7 @@ describe("languages, subtitles, audio and music", () => {
     expect(out.value).toBe("pulse/hdmi");
     expect(rowNamed("Output").textContent).toContain("headphones rather than the television");
     expect(block("Output", "audio").contains(out)).toBe(true);
-    expect(switchIn("Downmix to stereo").checked).toBe(false);
+    expect(switchIn("Downmix surround to stereo").checked).toBe(false);
     // Night mode is an audio filter, so it sits with the audio settings
     // (regression: it was in Video › Picture, and Audio pointed there).
     expect(switchIn("Night mode").checked).toBe(false);
@@ -1122,32 +1181,32 @@ describe("languages, subtitles, audio and music", () => {
 
   it("turns Forced subtitles off where the Subtitles choice leaves it nothing to do", async () => {
     await mount({ config: { sub_lang: "off", subs_forced_only: true } });
-    const forced = switchIn("Forced subtitles");
+    const forced = switchIn("Forced subtitles only");
     expect(forced.disabled).toBe(true);
-    expect(rowNamed("Forced subtitles").textContent).toContain("Not used with “Never” or “Forced only”");
-    pick(selectIn("Subtitles"), "eng");
+    expect(rowNamed("Forced subtitles only").textContent).toContain("Not used with “Never” or “Forced only”");
+    pick(selectIn("Language"), "eng");
     await settle();
     expect(forced.disabled).toBe(false);
     // It applies with no language chosen too (prefs.rs), so the text no longer
     // says a language is needed.
-    expect(rowNamed("Forced subtitles").textContent).toContain("the file's own choice");
-    expect(rowNamed("Forced subtitles").textContent).not.toContain("With a subtitle language chosen");
-    pick(selectIn("Subtitles"), "forced");
+    expect(rowNamed("Forced subtitles only").textContent).toContain("the file's own choice");
+    expect(rowNamed("Forced subtitles only").textContent).not.toContain("With a subtitle language chosen");
+    pick(selectIn("Language"), "forced");
     await settle();
     expect(forced.disabled).toBe(true);
-    pick(selectIn("Subtitles"), "");
+    pick(selectIn("Language"), "");
     await settle();
     expect(forced.disabled).toBe(false);
     await mount({ config: { sub_lang: "forced" } });
-    expect(switchIn("Forced subtitles").disabled).toBe(true);
+    expect(switchIn("Forced subtitles only").disabled).toBe(true);
     await mount();
-    expect(switchIn("Forced subtitles").disabled).toBe(false);
+    expect(switchIn("Forced subtitles only").disabled).toBe(false);
   });
 
   it("picks who builds a music mix", async () => {
     await mount();
     const mixes = selectIn("Mixes");
-    expect(block("Stations", "music").contains(mixes)).toBe(true);
+    expect(block("Mixes", "music").contains(mixes)).toBe(true);
     expect([...mixes.options].map((o) => [o.value, o.textContent])).toEqual([
       ["aquarium", "Aquarium"],
       ["jellyfin", "Jellyfin Instant Mix"],
@@ -1226,6 +1285,31 @@ describe("picture", () => {
   });
 });
 
+describe("music: keep playing and romanized names", () => {
+  it("reads both as on unless turned off, and saves each", async () => {
+    await mount();
+    expect(switchIn("Keep playing at the end").checked).toBe(true);
+    expect(switchIn("Romanize artist names").checked).toBe(true);
+    flip(switchIn("Keep playing at the end"), false);
+    flip(switchIn("Romanize artist names"), false);
+    await settle();
+    expect(saved()).toEqual([{ music_autoplay: false }, { music_romanize: false }]);
+
+    await mount({ config: { music_autoplay: false, music_romanize: false } });
+    expect(switchIn("Keep playing at the end").checked).toBe(false);
+    expect(switchIn("Romanize artist names").checked).toBe(false);
+    flip(switchIn("Keep playing at the end"), true);
+    await settle();
+    expect(saved().slice(-1)).toEqual([{ music_autoplay: true }]);
+  });
+
+  it("puts each in the block the Apple app does", async () => {
+    await mount();
+    expect(rowNamed("Keep playing at the end", block("Playing", "music"))).toBeTruthy();
+    expect(rowNamed("Romanize artist names", block("Stations", "music"))).toBeTruthy();
+  });
+});
+
 describe("downloads", () => {
   it("saves each download setting and tells the queue, reading keep-awake as on unless turned off", async () => {
     await mount({ config: { downloads_unmetered_only: true } });
@@ -1240,5 +1324,27 @@ describe("downloads", () => {
 
     await mount({ config: { downloads_keep_awake: false } });
     expect(switchIn("Keep the laptop awake while downloading").checked).toBe(false);
+  });
+
+  it("offers every download quality as the default, the original until one is picked", async () => {
+    const api = await import("../../src/api");
+    await mount();
+    const q = rowNamed("Default quality", pane("storage")).querySelector("select")!;
+    expect([...q.options].map((o) => o.value)).toEqual(api.DOWNLOAD_QUALITIES.map((d) => d.label));
+    expect(q.value).toBe(api.DOWNLOAD_QUALITIES[0]!.label);
+    const second = api.DOWNLOAD_QUALITIES[1]!.label;
+    pick(q, second);
+    await settle();
+    expect(saved()).toEqual([{ download_quality: second }]);
+
+    // jsdom answers an #id lookup from the document's first match, so the
+    // page before goes before the next is drawn.
+    root.remove();
+    await mount({ config: { download_quality: second } });
+    expect(rowNamed("Default quality", pane("storage")).querySelector("select")!.value).toBe(second);
+    // A label this build doesn't know (an older config) reads as the original.
+    root.remove();
+    await mount({ config: { download_quality: "8K" } });
+    expect(rowNamed("Default quality", pane("storage")).querySelector("select")!.value).toBe(api.DOWNLOAD_QUALITIES[0]!.label);
   });
 });

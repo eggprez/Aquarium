@@ -814,13 +814,24 @@ export async function getHomeSections(): Promise<HomeSection[]> {
  * one, else the first unwatched. Null when the server has nothing queued (a
  * finished show, or one that was never started). Used by the series page's
  * play button.
+ *
+ * The in-progress episode is asked of Resume, not left to Next Up, as the
+ * Apple app does (`seriesNextUp`). Next Up works forward from the last
+ * episode marked *watched*, so someone who joined a show at its latest
+ * season — halfway through S29E3, nothing before it played — was offered
+ * S1E1, and Play started the show over.
  */
 export async function getSeriesNextUp(seriesId: string): Promise<any | null> {
   const s = session!;
-  const r = await api(
-    `/Shows/NextUp?userId=${s.userId}&seriesId=${seriesId}&Limit=1&Fields=${ITEM_FIELDS}&EnableImageTypes=Primary,Backdrop,Thumb,Logo`
-  );
-  return r.Items?.[0] ?? null;
+  const art = `Fields=${ITEM_FIELDS}&EnableImageTypes=Primary,Backdrop,Thumb,Logo`;
+  const [resumed, next] = await Promise.all([
+    api(`/UserItems/Resume?userId=${s.userId}&parentId=${seriesId}&Limit=1&MediaTypes=Video&${art}`).catch(() => null),
+    api(`/Shows/NextUp?userId=${s.userId}&seriesId=${seriesId}&Limit=1&${art}`),
+  ]);
+  // Only an episode of this series: an older server ignoring parentId would
+  // hand back whatever was last left partway, film or show.
+  const inProgress = (resumed?.Items ?? []).find((i: any) => i?.Type === "Episode" && i.SeriesId === seriesId);
+  return inProgress ?? next?.Items?.[0] ?? null;
 }
 
 /**
@@ -1654,6 +1665,48 @@ export const DOWNLOAD_QUALITIES: DownloadQuality[] = [
   { label: "480p · 2 Mbps", name: "480p", videoBitrate: 2_000_000, audioBitrate: 192_000, maxWidth: 854 },
 ];
 
+/** The rung Settings → Storage names as the default: the one every download
+ *  menu offers first. Kept by its label, the key the Apple app uses too. */
+export function defaultDownloadQuality(): DownloadQuality {
+  const label = appConfig.download_quality;
+  return DOWNLOAD_QUALITIES.find((q) => q.label === label) ?? DOWNLOAD_QUALITIES[0]!;
+}
+
+/** The download rungs as a menu lists them: the default first, the rest in
+ *  their own order. */
+export function downloadQualityChoices(): DownloadQuality[] {
+  const first = defaultDownloadQuality();
+  return [first, ...DOWNLOAD_QUALITIES.filter((q) => q !== first)];
+}
+
+/**
+ * The soundtrack a transcoded download should carry, as the server numbers
+ * it, or null to leave it to the server's default. A converted download holds
+ * one soundtrack, so it has to be the one the player would have picked: the
+ * language last chosen for this series while watching it, else the Audio
+ * language setting. Both are mpv language lists ("fre,fra"), tried in order.
+ */
+export function downloadAudioIndex(item: any): number | null {
+  const ms = item?.MediaSources?.[0];
+  const tracks: any[] = (ms?.MediaStreams ?? []).filter((st: any) => st?.Type === "Audio" && Number.isInteger(st.Index));
+  if (tracks.length < 2) return null;
+  let saved = "";
+  try {
+    const raw = item?.SeriesId ? localStorage.getItem(`aquarium.tracks.${item.SeriesId}`) : null;
+    saved = raw ? String(JSON.parse(raw)?.audio ?? "") : "";
+  } catch {
+    // No memory of a choice; the setting decides.
+  }
+  const setting: string = typeof appConfig.audio_lang === "string" ? appConfig.audio_lang : "";
+  for (const list of [saved, setting]) {
+    for (const lang of list.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)) {
+      const hit = tracks.find((st) => String(st.Language ?? "").toLowerCase() === lang);
+      if (hit) return hit.Index === ms.DefaultAudioStreamIndex ? null : hit.Index;
+    }
+  }
+  return null;
+}
+
 /** Audio rate for a rung. Defaulted rather than required so a download queued
  *  by an older version, restored from localStorage, still builds a valid URL. */
 function audioRate(q: DownloadQuality): number {
@@ -1790,6 +1843,8 @@ export function buildDownload(item: any, q: DownloadQuality): { url: string; fil
     deviceId: s.deviceId,
     Context: "Static",
   });
+  const audio = downloadAudioIndex(item);
+  if (audio != null) p.set("AudioStreamIndex", String(audio));
   return {
     url: `${s.server}/Videos/${item.Id}/stream.mkv?${p}`,
     fileName: `${safe} (${q.name ?? `${q.maxWidth}w`}).mkv`,

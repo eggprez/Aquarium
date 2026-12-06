@@ -167,6 +167,44 @@ describe("Listen Now", () => {
     expect(page().querySelector(".state h3")!.textContent).toBe("Nothing to suggest yet");
   });
 
+  it("names an artist's station in Latin letters, from the server's sort name or spelled out", async () => {
+    const kino = { Id: "k", Name: "Кино" };
+    const utada = { Id: "u", Name: "宇多田ヒカル" };
+    const ann = { Id: "a1", Name: "Ann" };
+    const recent = [
+      song("r1", { AlbumArtists: [kino], Genres: [] }),
+      song("r2", { AlbumArtists: [utada], Genres: [] }),
+      song("r3", { AlbumArtists: [ann], Genres: [] }),
+    ];
+    const [items, extra] = discoverServer({ recent });
+    const asked: string[] = [];
+    await boot((q, a) => {
+      if (q.get("Ids")) {
+        asked.push(a.path);
+        return [{ Id: "u", SortName: "Utada, Hikaru" }, { Id: "k", SortName: "Кино" }];
+      }
+      return items(q, a);
+    }, extra);
+    await music.renderMusic(content, "discover");
+    expect(texts(page(), ".mu-station .mu-card-title").sort()).toEqual(["Ann Station", "Hikaru Utada Station", "Kino Station"]);
+    // One request, for the two names that aren't Latin already.
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/^\/Items\?userId=user-1&Ids=(k,u|u,k)&Fields=SortName/);
+  });
+
+  it("leaves station names as written with Romanize artist names off, and asks the server nothing", async () => {
+    const recent = [song("r1", { AlbumArtists: [{ Id: "k", Name: "Кино" }], Genres: [] })];
+    const [items, extra] = discoverServer({ recent });
+    let asked = 0;
+    await boot((q, a) => {
+      if (q.get("Ids")) asked++;
+      return items(q, a);
+    }, extra, { music_romanize: false });
+    await music.renderMusic(content, "discover");
+    expect(texts(page(), ".mu-station .mu-card-title")).toEqual(["Кино Station"]);
+    expect(asked).toBe(0);
+  });
+
   it("still draws when every request fails", async () => {
     await boot(...discoverServer({ fail: true }));
     await music.renderMusic(content, "discover");

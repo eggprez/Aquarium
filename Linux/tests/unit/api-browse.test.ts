@@ -700,13 +700,47 @@ describe("home layout", () => {
 });
 
 describe("getSeriesNextUp", () => {
-  it("asks Next Up for one episode of one show", async () => {
+  const ART = `Fields=${ITEM_FIELDS}&EnableImageTypes=Primary,Backdrop,Thumb,Logo`;
+  /** Answer Resume and Next Up apart: the lookup asks both at once. */
+  function answerBoth(resume: any, next: any): void {
+    onInvoke("jf_request", (a: any) => {
+      const body = String(a.path).startsWith("/UserItems/Resume") ? resume : next;
+      if (body instanceof Error) return Promise.reject(body);
+      return { status: 200, body };
+    });
+  }
+
+  it("asks for the episode in progress and the next one, one of each for one show", async () => {
     const api = await signIn();
-    answer({ Items: [{ Id: "e7" }, { Id: "e8" }] });
+    answerBoth({ Items: [] }, { Items: [{ Id: "e7" }, { Id: "e8" }] });
     await expect(api.getSeriesNextUp("series-1")).resolves.toEqual({ Id: "e7" });
-    expect(jfCalls()[0]!.path).toBe(
-      `/Shows/NextUp?userId=user-1&seriesId=series-1&Limit=1&Fields=${ITEM_FIELDS}&EnableImageTypes=Primary,Backdrop,Thumb,Logo`
-    );
+    expect(jfCalls().map((c) => c.path).sort()).toEqual([
+      `/Shows/NextUp?userId=user-1&seriesId=series-1&Limit=1&${ART}`,
+      `/UserItems/Resume?userId=user-1&parentId=series-1&Limit=1&MediaTypes=Video&${ART}`,
+    ]);
+  });
+
+  // The Apple app's `seriesNextUp`: Next Up names the episode after the last
+  // one finished, so an episode stopped halfway would be skipped past.
+  it("prefers the episode that was stopped partway over the one after it", async () => {
+    const api = await signIn();
+    const half = { Id: "e6", Type: "Episode", SeriesId: "series-1" };
+    answerBoth({ Items: [half] }, { Items: [{ Id: "e7" }] });
+    await expect(api.getSeriesNextUp("series-1")).resolves.toEqual(half);
+  });
+
+  it("ignores a resumable item that isn't an episode of this show", async () => {
+    const api = await signIn();
+    answerBoth({ Items: [{ Id: "x", Type: "Episode", SeriesId: "other" }] }, { Items: [{ Id: "e7" }] });
+    await expect(api.getSeriesNextUp("series-1")).resolves.toEqual({ Id: "e7" });
+    answerBoth({ Items: [{ Id: "m", Type: "Movie", SeriesId: "series-1" }] }, { Items: [{ Id: "e7" }] });
+    await expect(api.getSeriesNextUp("series-1")).resolves.toEqual({ Id: "e7" });
+  });
+
+  it("still answers from Next Up when the resume lookup fails", async () => {
+    const api = await signIn();
+    answerBoth(new Error("down"), { Items: [{ Id: "e7" }] });
+    await expect(api.getSeriesNextUp("series-1")).resolves.toEqual({ Id: "e7" });
   });
 
   it("is null when the server has nothing queued", async () => {

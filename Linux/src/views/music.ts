@@ -9,6 +9,7 @@ import "../music.css";
 //   search/<term> · downloaded · downloaded/album/<key> · downloaded/artist/<name>
 import * as api from "../api";
 import * as m from "../musicApi";
+import { artistName, isLatin, romanizeOn } from "../romanize";
 import * as audio from "../audio";
 import { getCached, setCached, itemSignature } from "../cache";
 import { el, clear, toast, emptyState, errorState, openDialog, skeletonRow, spinner, openActionMenu } from "../ui";
@@ -113,8 +114,13 @@ async function fetchDiscover(): Promise<DiscoverData> {
   const stations: DiscoverData["stations"] = [];
   // A compilation's billing isn't an artist to build a station from.
   const notAnArtist = /^(various( artists)?|va|unknown artist|soundtrack)$/i;
-  for (const { a } of [...artistCount.values()].filter(({ a }) => !notAnArtist.test(String(a.Name ?? "").trim())).sort((x, y) => y.n - x.n).slice(0, 4)) {
-    stations.push({ title: `${a.Name} Station`, sub: "Built from an artist you play", seed: { Id: a.Id, Name: a.Name, Type: "MusicArtist", ImageTags: {} } });
+  const stationArtists = [...artistCount.values()].filter(({ a }) => !notAnArtist.test(String(a.Name ?? "").trim())).sort((x, y) => y.n - x.n).slice(0, 4);
+  // Named in Latin letters where a fair name can be had (Settings → Music →
+  // Romanize artist names). The station and its queue carry that name too.
+  const sortNames = await artistSortNames(stationArtists.map(({ a }) => a));
+  for (const { a } of stationArtists) {
+    const name = artistName(String(a.Name ?? ""), sortNames.get(a.Id));
+    stations.push({ title: `${name} Station`, sub: "Built from an artist you play", seed: { Id: a.Id, Name: name, Type: "MusicArtist", ImageTags: {} } });
   }
   for (const [name] of [...genreCount.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3)) {
     const g = await genreByName(name);
@@ -138,6 +144,23 @@ async function shuffleAllFrom(btn: HTMLButtonElement): Promise<void> {
   } finally {
     btn.disabled = false;
   }
+}
+
+/**
+ * The server's sort names for the artists stations are about to be named
+ * after, when any of them is written in a non-Latin script: a MusicBrainz
+ * sort name is usually the romanised one. One request, and none at all for a
+ * library whose names are Latin already or with the setting off.
+ */
+async function artistSortNames(artists: any[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!romanizeOn()) return out;
+  const ids = artists.filter((a) => a?.Id && !isLatin(String(a.Name ?? ""))).map((a) => a.Id as string);
+  const userId = api.getSession()?.userId;
+  if (!ids.length || !userId) return out;
+  const r = await api.api(`/Items?userId=${userId}&Ids=${ids.join(",")}&Fields=SortName&EnableImages=false&EnableUserData=false`).catch(() => null);
+  for (const i of r?.Items ?? []) if (i?.Id && i.SortName) out.set(i.Id, i.SortName);
+  return out;
 }
 
 function stationTile(s: { title: string; sub: string; seed: any }): HTMLElement {

@@ -816,7 +816,7 @@ export function downloadAction(item: any): MenuAction {
     submenu: {
       label: container ? "Download every episode as" : "Download as",
       items: () =>
-        api.DOWNLOAD_QUALITIES.map((q) => ({
+        api.downloadQualityChoices().map((q) => ({
           label: container ? q.label : downloadLabel(item, q),
           run: async () => {
             try {

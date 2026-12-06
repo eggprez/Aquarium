@@ -252,9 +252,72 @@ async function handDownNext(): Promise<void> {
   await invoke("audio_set_next", { next: next ? trackOf(next) : null }).catch(() => {});
 }
 
+// ---------- Keep playing at the end ----------
+
+/** What a queue is carried on with past its last song. */
+export interface Autoplay {
+  items: any[];
+  /** A station to keep it going after that; null for a mix played as sent. */
+  source: QueueSource | null;
+  offlineMix?: boolean;
+}
+
+/** Builds that mix from the last song. Set once by the music views, which
+ *  know the Mixes setting; this module stays clear of the station builder. */
+let autoplayer: ((last: any) => Promise<Autoplay | null>) | null = null;
+/** The last song a mix was last asked for: once for each, so a queue that
+ *  couldn't be carried on isn't asked again every time its status changes. */
+let autoplayTried: string | null = null;
+
+export function setAutoplayer(fn: ((last: any) => Promise<Autoplay | null>) | null): void {
+  autoplayer = fn;
+}
+
+/** Settings → Music → Keep playing at the end. On unless turned off. */
+export function autoplayOn(): boolean {
+  return api.getConfig()?.music_autoplay !== false;
+}
+
+/**
+ * On the last song of a queue of music, line up a mix of that song behind
+ * it, so the music carries on when it ends (the Apple app's `autoplayMore`).
+ * Done while the song plays rather than when it stops, so mpv has the next
+ * one in hand and there is no gap. Not for audiobooks, a queue that repeats,
+ * or one a station is already feeding.
+ */
+async function keepGoing(): Promise<void> {
+  if (!autoplayer || extending || q.source || q.book || q.repeat !== "off" || !autoplayOn()) return;
+  if (q.index < 0 || q.index !== q.items.length - 1) return;
+  const last = q.items[q.index];
+  if (last?.Type !== "Audio" || autoplayTried === last.Id) return;
+  autoplayTried = last.Id;
+  extending = true;
+  try {
+    const more = await autoplayer(last);
+    const have = new Set(q.items.map((i) => i.Id));
+    const fresh = (more?.items ?? []).filter((i) => i?.Id && !have.has(i.Id));
+    if (fresh.length) await attachLocal(fresh);
+    // The queue moved on while the mix was being built: it isn't wanted now.
+    if (!more || !fresh.length || q.items[q.index] !== last || q.index !== q.items.length - 1 || q.source) return;
+    q.items.push(...fresh);
+    if (q.original) q.original.push(...fresh);
+    q.source = more.source;
+    q.offlineMix = !!more.offlineMix;
+    if (q.title) q.title = "Autoplay";
+    publishQueue();
+    changed();
+    await handDownNext();
+  } catch (e) {
+    console.error("autoplay", e);
+  } finally {
+    extending = false;
+  }
+}
+
 /** A station keeps a few songs ahead of the playhead. */
 async function topUp(): Promise<void> {
-  if (!q.source || extending || q.items.length - q.index > 5) return;
+  if (!q.source) return keepGoing();
+  if (extending || q.items.length - q.index > 5) return;
   extending = true;
   try {
     const more = await q.source.more(q.items, 20);
@@ -306,6 +369,7 @@ export async function play(items: any[], start = 0, opts: PlayOptions = {}): Pro
   const list = items.filter((i) => i && i.Id);
   if (!list.length) return;
   await attachLocal(list);
+  autoplayTried = null;
   q.title = opts.title ?? "";
   q.source = opts.source ?? null;
   q.book = opts.book ?? list[0].Type === "AudioBook";

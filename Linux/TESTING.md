@@ -37,7 +37,7 @@ best-effort smoke run.
   baseline exactly (a few things, such as last-played dates, can't be restored through the API).
 - **Stand-in Seerr.** The requests features talk to a Seerr server, and the QA folder has none, so
   the tests use `../Aquarium/Tools/seerr-mock.py` (one stand-in for both apps, built from Seerr
-  3.5.0's source). Start it with `python3 -I ../Aquarium/Tools/seerr-mock.py`: it listens on
+  3.5.0's source). Start it with `python3 -I ../Aquarium/Tools/seerr-mock.py`: it finds the QA folder the same way, listens on
   `127.0.0.1:8197` and signs users in through the QA Jellyfin on 8196, by Quick Connect, the way
   Seerr does. `AQUARIUM_QA_SEERR` names another address. `tests/helpers/seerr-qa.ts` (TypeScript)
   signs in to it as `suite-linux` and answers the `seerr_*` bridge commands with real requests;
@@ -157,6 +157,17 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
+- [ ] (2026-12-06) Settings that match the Apple app. Settings → Video → Default quality set to
+  5 Mbps · 720p: the next film opens transcoding at 720p with no pause to measure the connection,
+  the Quality pill reads 720p, and "Check the connection first" is greyed out; back on Auto it
+  measures again. A rung picked in the player's Quality card shows in Settings afterwards.
+  Settings → Storage → Default quality set to 720p: every Download menu lists 720p first. With
+  Audio language French, a 720p download of a film whose first track is English plays in French
+  from the downloaded file; an Original quality download still has every track. Play an album's
+  last song with Settings → Music → Keep playing at the end on: before it ends the queue grows
+  with a mix and the music carries on with no gap; with it off the music stops. With an artist
+  whose name is in kana or Cyrillic among the most played, Listen Now names their station in
+  Latin letters, and as written with Romanize artist names off (after the page next redraws).
 - [ ] (2026-12-01) Settings fixes that need a real libmpv. While a film plays, Settings → Video →
   Aspect ratio 4:3 squeezes the picture at once and "As the file says" restores it; with Aspect
   4:3 and Framing Fill set, Reset picture puts the running film back to its own shape and Fit.
@@ -354,7 +365,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | jellyfinDefaultSection | src/api.ts:769 | tests/unit/api-browse.test.ts | unit | tested via HOME_FALLBACK, getHomeSections |
 | HOME_FALLBACK | src/api.ts:773 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
 | getHomeSections | src/api.ts:783 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
-| getSeriesNextUp | src/api.ts:809 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
+| getSeriesNextUp | src/api.ts:809 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested (the episode in progress before the one after it, as the Apple app) |
 | getLatest | src/api.ts:826 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
 | foldEpisodesIntoSeries | src/api.ts:836 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested via getLatest |
 | getLibraryItems | src/api.ts:877 | tests/unit/api-browse.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
@@ -394,6 +405,9 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | estimateDownloadSize | src/api.ts:1499 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested |
 | effectiveDownloadQuality | src/api.ts:1528 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested |
 | buildDownload | src/api.ts:1544 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested (the transcode download address is built, not fetched: it would start an encode) |
+| defaultDownloadQuality | src/api.ts:1670 | tests/unit/api-media.test.ts; tests/dom/views-settings.test.ts | unit, DOM | tested |
+| downloadQualityChoices | src/api.ts:1677 | tests/unit/api-media.test.ts | unit | tested |
+| downloadAudioIndex | src/api.ts:1689 | tests/unit/api-media.test.ts | unit | tested (also via buildDownload) |
 | ticksToText | src/api.ts:1578 | tests/unit/api-media.test.ts | unit | tested |
 | releaseYear | src/api.ts:1817 | tests/unit/api-media.test.ts; tests/dom/views-item.test.ts; tests/dom/main-panels.test.ts | unit, DOM | tested |
 | remainingText | src/api.ts:1591 | tests/unit/api-media.test.ts; tests/integration/api-state.test.ts | unit, integration (QA server) | tested |
@@ -512,6 +526,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | switchToDownload | src/playback.ts:1984 | tests/unit/playback-start.test.ts | unit | tested |
 | isAdaptiveEnabled | src/playback.ts:2016 | tests/unit/playback-prefs.test.ts | unit | tested |
 | setAdaptiveEnabled | src/playback.ts:2020 | tests/unit/playback-prefs.test.ts | unit | tested |
+| defaultBitrate | src/playback.ts:2087 | tests/unit/playback-start.test.ts; tests/dom/main-panels.test.ts | unit, DOM | tested |
+| holdQuality | src/playback.ts:2097 | tests/unit/playback-start.test.ts; tests/unit/playback-next.test.ts; tests/dom/main-panels.test.ts; tests/dom/views-settings.test.ts | unit, DOM | tested |
 | mpvCommand | src/playback.ts:2029 | tests/unit/playback-prefs.test.ts | unit | tested via playerCtl.setProp |
 | openUoscMenu | src/playback.ts:2033 | tests/unit/playback-next.test.ts | unit | tested via showQualityMenu, showEpisodeMenu |
 | showQualityMenu | src/playback.ts:2037 | tests/unit/playback-next.test.ts | unit | tested |
@@ -726,6 +742,17 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | startAt | src/audio.ts:189 | tests/unit/audio.test.ts | unit | tested via play |
 | handDownNext | src/audio.ts:224 | tests/unit/audio.test.ts | unit | tested via play |
 | topUp | src/audio.ts:234 | tests/unit/audio.test.ts | unit | tested via play |
+| setAutoplayer | src/audio.ts:272 | tests/unit/audio.test.ts; tests/dom/views-musicCommon.test.ts | unit, DOM | tested (the mix registered by views/musicCommon.ts is tested there) |
+| autoplayOn | src/audio.ts:277 | tests/unit/audio.test.ts | unit | tested |
+| keepGoing | src/audio.ts:288 | tests/unit/audio.test.ts | unit | tested via play, jump and the audio-track event |
+| romanizeOn | src/romanize.ts:16 | tests/unit/romanize.test.ts | unit | tested |
+| isLatin | src/romanize.ts:22 | tests/unit/romanize.test.ts | unit | tested |
+| kana | src/romanize.ts:46 | tests/unit/romanize.test.ts | unit | tested via artistName |
+| hangul | src/romanize.ts:85 | tests/unit/romanize.test.ts | unit | tested via artistName |
+| letters | src/romanize.ts:109 | tests/unit/romanize.test.ts | unit | tested via artistName |
+| titled | src/romanize.ts:127 | tests/unit/romanize.test.ts | unit | tested via artistName |
+| artistName | src/romanize.ts:135 | tests/unit/romanize.test.ts; tests/dom/views-music.test.ts | unit, DOM | tested |
+| artistSortNames | src/views/music.ts:155 | tests/dom/views-music.test.ts | DOM | tested via Listen Now's stations |
 | attachLocal | src/audio.ts:260 | tests/unit/audio.test.ts | unit | tested via play |
 | play | src/audio.ts:283 | tests/unit/audio.test.ts | unit | tested |
 | replaceUpNext | src/audio.ts:308 | tests/unit/audio.test.ts | unit | tested |

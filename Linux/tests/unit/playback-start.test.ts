@@ -293,6 +293,68 @@ describe("playItem", () => {
       expect(invokeCalls("jf_bitrate_test")).toHaveLength(0);
     });
 
+    // Settings → Video → Default quality, and the player's Quality card.
+    describe("with a default quality held instead of Auto", () => {
+      it("opens every stream at the rung held, without measuring anything", async () => {
+        localStorage.setItem("aquarium.adaptive", "off");
+        const { pb } = await boot({ probe: 100_000_000, config: { default_bitrate: 5_000_000 } });
+        mockServer();
+        expect(pb.defaultBitrate()).toBe(5_000_000);
+        await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
+        expect(invokeCalls("jf_bitrate_test")).toHaveLength(0);
+        expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 5_000_000 });
+        expect(pb.getQualityState()?.current).toBe(5_000_000);
+      });
+
+      it("opens at the original when Direct is held, or nothing is", async () => {
+        localStorage.setItem("aquarium.adaptive", "off");
+        const { pb } = await boot({ probe: 1_000_000 });
+        mockServer();
+        expect(pb.defaultBitrate()).toBeUndefined();
+        await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
+        expect(invokeCalls("jf_bitrate_test")).toHaveLength(0);
+        expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
+      });
+
+      it("reads a bitrate that isn't one of the rungs as the original", async () => {
+        localStorage.setItem("aquarium.adaptive", "off");
+        const { pb } = await boot({ config: { default_bitrate: 1234 } });
+        expect(pb.defaultBitrate()).toBeUndefined();
+      });
+
+      it("is ignored while Quality is Auto: the connection decides", async () => {
+        const { pb } = await boot({ probe: 100_000_000, config: { default_bitrate: 5_000_000 } });
+        mockServer();
+        await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
+        expect(invokeCalls("jf_bitrate_test")).toHaveLength(1);
+        expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
+      });
+
+      it("leaves a bitrate the caller set, and the one a next episode inherits, alone", async () => {
+        localStorage.setItem("aquarium.adaptive", "off");
+        const { pb } = await boot({ config: { default_bitrate: 5_000_000 } });
+        mockServer();
+        await pb.playItem(movie("a"), { maxBitrate: 10_000_000 });
+        expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(10_000_000);
+        await pb.playItem(movie("b"), {}, { inherited: true });
+        expect(playbackInfos().at(-1)!.body.EnableDirectPlay).toBe(true);
+      });
+
+      it("holdQuality turns Auto off and saves the rung; null for the original", async () => {
+        const { pb } = await boot();
+        expect(pb.isAdaptiveEnabled()).toBe(true);
+        pb.holdQuality(10_000_000);
+        await settle();
+        expect(pb.isAdaptiveEnabled()).toBe(false);
+        expect(pb.defaultBitrate()).toBe(10_000_000);
+        expect(invokeCalls("config_save").at(-1)!.args.cfg).toEqual({ default_bitrate: 10_000_000 });
+        pb.holdQuality(undefined);
+        await settle();
+        expect(pb.defaultBitrate()).toBeUndefined();
+        expect(invokeCalls("config_save").at(-1)!.args.cfg).toEqual({ default_bitrate: null });
+      });
+    });
+
     it("shows the Starting toast before the probe has answered", async () => {
       const { pb } = await boot();
       mockServer();
