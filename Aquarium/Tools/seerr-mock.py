@@ -36,7 +36,21 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-QA_DIR = os.environ.get("AQUARIUM_QA_DIR", os.path.expanduser("~/Library/Application Support/AquariumQA"))
+def qa_dir():
+    """The QA folder, found as the Linux tests' helper (tests/helpers/qa.ts)
+    finds it: AQUARIUM_QA_DIR, else the Mac's, else $XDG_DATA_HOME/AquariumQA.
+    Without the last, on Linux the stand-in had no admin token, read an empty
+    library, and the library-title tests failed."""
+    if os.environ.get("AQUARIUM_QA_DIR"):
+        return os.environ["AQUARIUM_QA_DIR"]
+    mac = os.path.expanduser("~/Library/Application Support/AquariumQA")
+    if os.path.isdir(mac):
+        return mac
+    data = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.join(data, "AquariumQA")
+
+
+QA_DIR = qa_dir()
 
 # Titles the QA library does not have, so there is something to ask for.
 # Ids are TMDB's own.
