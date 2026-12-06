@@ -457,6 +457,7 @@ final class AdminUsersTests: XCTestCase {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)
         StubURLProtocol.stub("/Library/MediaFolders", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         do {
             _ = try await client.adminLibraries()
             XCTFail("a refusal should throw")

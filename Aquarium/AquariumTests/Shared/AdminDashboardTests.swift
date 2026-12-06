@@ -77,6 +77,7 @@ final class AdminDashboardTests: XCTestCase {
     func testForbiddenDropsTheFlag() async {
         client.setAdministrator(true, for: key)
         StubURLProtocol.stub("/System/Logs", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         do {
             _ = try await client.adminLogFiles()
             XCTFail("a refusal should throw")
@@ -102,6 +103,58 @@ final class AdminDashboardTests: XCTestCase {
         }
         XCTAssertFalse(client.isAdministrator)
         XCTAssertNotNil(client.session)
+    }
+
+    /// An administrator was turned out of Users on a real server (12.4.0,
+    /// 2026-12-05) by one refused call: a refusal is only believed when
+    /// `/Users/Me` agrees.
+    func testRefusalWhileStillAnAdministratorKeepsTheDashboard() async {
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Users", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: Self.me(admin: true))
+        do {
+            _ = try await client.adminUsers()
+            XCTFail("the call itself still fails")
+        } catch {
+            XCTAssertNotEqual(error as? AdminError, .notAdministrator)
+            XCTAssertEqual(error.localizedDescription, AdminCopy.refusedAnyway)
+        }
+        XCTAssertTrue(client.isAdministrator, "the server still says administrator")
+        XCTAssertTrue(AdminFlags.load().contains(key))
+
+        // A 401 the token survives, the same.
+        StubURLProtocol.stub("/Users", status: 401)
+        _ = try? await client.adminUsers()
+        XCTAssertTrue(client.isAdministrator)
+    }
+
+    func testRefusalWithNoAnswerFromMeKeepsTheDashboard() async {
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Users", status: 403)
+        StubURLProtocol.stub("/Users/Me", status: 502)
+        do {
+            _ = try await client.adminUsers()
+            XCTFail("should throw")
+        } catch {
+            XCTAssertNotEqual(error as? AdminError, .notAdministrator)
+            if case APIError.server(let status, _)? = error as? APIError {
+                XCTAssertEqual(status, 403, "the refusal as it came")
+            } else {
+                XCTFail("expected the server's refusal, got \(error)")
+            }
+        }
+        XCTAssertTrue(client.isAdministrator, "no answer says nothing about the account")
+    }
+
+    func testAQuietCallsRefusalKeepsTheDashboard() async {
+        // A user's Access page reads channels with try?: a refusal there used
+        // to drop the flag with nothing on screen to say why.
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Channels", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: Self.me(admin: true))
+        let channels = (try? await client.adminChannels()) ?? []
+        XCTAssertTrue(channels.isEmpty)
+        XCTAssertTrue(client.isAdministrator)
     }
 
     func testServerErrorKeepsTheFlag() async {

@@ -113,6 +113,7 @@ final class AdminActionsTests: XCTestCase {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)
         StubURLProtocol.stub("/Sessions/abc/Playing/Stop", method: "POST", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         do {
             try await client.adminPlayback(.stop, session: "abc")
             XCTFail("a refusal should throw")
@@ -449,6 +450,7 @@ final class AdminActionsTests: XCTestCase {
 
     func testRefusedRestartChangesNothing() async throws {
         StubURLProtocol.stub("/System/Restart", method: "POST", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         do {
             try await client.adminRestart(name: "Mac-mini")
             XCTFail("refused")

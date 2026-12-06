@@ -7,9 +7,13 @@
 //  per account and on disk, so the Server Dashboard rows are there in the
 //  first frame rather than appearing a beat later.
 //
-//  The server stays the authority. A 401 or 403 on any admin call drops the
-//  flag for this account at once: the rows leave the Account page and an open
-//  page says so in a sentence, rather than failing again on every refresh.
+//  The server stays the authority, but a 401 or 403 on one admin call is not
+//  its verdict: a reverse proxy, a plugin, a token being renewed or a save
+//  the server won't take all answer the same. So a refusal asks `/Users/Me`
+//  again, and only its answer that this account isn't an administrator
+//  drops the flag: the rows leave the Account page and an open page says
+//  so in a sentence. Until 2026-12-05 one refusal closed the dashboard, and
+//  an administrator was turned out of Users on a real server (12.4.0).
 //
 //  Checked against Jellyfin 12.2.0 (2026-12-05). Worth knowing:
 //  - `/System/Info` and `/Sessions` answer an ordinary account too (200):
@@ -147,9 +151,22 @@ extension JellyfinClient {
         let key = session?.accountKey
         do {
             return try await request(path, method: method, body: body, countsForOffline: false, timeout: timeout)
-        } catch APIError.server(let status, _) where status == 401 || status == 403 {
-            if let key, session?.accountKey == key { setAdministrator(false, for: key) }
-            throw AdminError.notAdministrator
+        } catch APIError.server(let status, let refusedPath) where status == 401 || status == 403 {
+            throw await adminRefusal(status: status, path: refusedPath, key: key)
         }
+    }
+
+    /// What a 401 or 403 on an admin call comes to, once `/Users/Me` has
+    /// been asked. Not an administrator: the flag drops and the dashboard
+    /// closes. Still one: the call alone failed, in `stillAdministrator`'s
+    /// words. No answer: the refusal as it came, and the flag as it was.
+    func adminRefusal(status: Int, path: String, key: String?,
+                      stillAdministrator: String = AdminCopy.refusedAnyway) async -> Error {
+        guard let me = try? await get(AdminMe.self, "/Users/Me", countsForOffline: false) else {
+            return APIError.server(status: status, path: path)
+        }
+        if me.isAdministrator { return APIError.message(stillAdministrator) }
+        if let key, session?.accountKey == key { setAdministrator(false, for: key) }
+        return AdminError.notAdministrator
     }
 }

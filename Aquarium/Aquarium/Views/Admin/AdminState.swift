@@ -90,6 +90,7 @@ enum AdminCopy {
     static let newUserFooter = "A password can be added later. Without one, they sign in with the name alone."
     static let newUserLibrariesFooter = "They can see only the libraries chosen here. Change it later under Access."
     static let policyRefused = "The server refused the change."
+    static let refusedAnyway = "The server turned this down, though this account is still an administrator. Try again in a moment."
     static let saved = "Saved"
     static func deleteUserQuestion(_ name: String) -> String { "Delete \(name)?" }
     static func deleteUserNote(_ name: String) -> String {

@@ -122,6 +122,23 @@ final class AdminServerTests: XCTestCase {
         XCTAssertTrue(none.isEmpty, "no ParentId-less question for a library without an item")
     }
 
+    /// An administrator who isn't given every library (the Recordings one,
+    /// on a real 12.4.0 server) was turned out of the dashboard by that
+    /// library's count. A count is the account's own question, not an
+    /// admin one: a refusal leaves it out and nothing else.
+    func testARefusedCountLeavesTheDashboardOpen() async throws {
+        let key = try XCTUnwrap(client.session?.accountKey)
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Items", status: 403)
+        // No answer from /Users/Me (the host app asks it too, so it can't be
+        // a "no" here without racing the test).
+        StubURLProtocol.stub("/Users/Me", status: 500)
+        let counts = await client.adminLibraryCounts(try library())
+        XCTAssertTrue(counts.isEmpty, "no count for a library this account can't see")
+        XCTAssertTrue(client.isAdministrator, "a count is never taken for the server's verdict")
+        XCTAssertNotNil(client.session)
+    }
+
     // MARK: - Libraries: the options round trip
 
     func testOptionsRoundTripKeepsEverythingNotChanged() throws {
@@ -600,6 +617,7 @@ final class AdminServerTests: XCTestCase {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)
         StubURLProtocol.stub("/Library/VirtualFolders", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         do {
             _ = try await client.adminVirtualFolders()
             XCTFail("a refusal should throw")

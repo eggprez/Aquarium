@@ -296,6 +296,7 @@ final class AdminConfigTests: XCTestCase {
         client.setAdministrator(true, for: key)
         StubURLProtocol.stub("/System/Configuration/branding", method: "GET", json: "{}")
         StubURLProtocol.stub("/System/Configuration/branding", method: "POST", status: 403)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":false}}"#) // the server says so
         let original = try set(.branding, "{}")
         var draft = original
         draft.setFlag(try field(AdminConfigFields.branding, "SplashscreenEnabled"), true)

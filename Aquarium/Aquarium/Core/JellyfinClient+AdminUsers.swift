@@ -85,18 +85,14 @@ extension JellyfinClient {
 
     /// `POST /Users/{id}/Policy`. The server answers 403 both to someone who
     /// isn't an administrator and to a save it won't take (disabling an
-    /// administrator), so a 403 here is checked against `/Users/Me` before
-    /// it closes the dashboard.
+    /// administrator), so it says the save was refused when `/Users/Me` still
+    /// answers administrator.
     func adminSendPolicy(_ policy: AdminUserPolicy, for userId: String) async throws {
         let key = session?.accountKey
         do {
             try await request("/Users/\(Self.pathId(userId))/Policy", method: "POST", body: policy, countsForOffline: false)
-        } catch APIError.server(let status, _) where status == 401 || status == 403 {
-            if status == 403, let me = try? await get(AdminMe.self, "/Users/Me", countsForOffline: false), me.isAdministrator {
-                throw APIError.message(AdminCopy.policyRefused)
-            }
-            if let key, session?.accountKey == key { setAdministrator(false, for: key) }
-            throw AdminError.notAdministrator
+        } catch APIError.server(let status, let path) where status == 401 || status == 403 {
+            throw await adminRefusal(status: status, path: path, key: key, stillAdministrator: AdminCopy.policyRefused)
         }
     }
 

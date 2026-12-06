@@ -30,13 +30,19 @@ extension JellyfinClient {
     }
 
     /// How many of each counted kind a library holds, in words ("9 films").
-    /// Empty when the library has no item yet (just renamed or created).
+    /// Empty when the library has no item yet (just renamed or created), or
+    /// when this account can't see it.
+    ///
+    /// Not an admin call: `/Items` answers for the signed-in account's own
+    /// libraries, and an administrator need not be given them all. A refusal
+    /// for one the account isn't given used to go through `adminRequest` and
+    /// close the whole dashboard (2026-12-05, a Recordings library).
     func adminLibraryCounts(_ library: AdminVirtualFolder) async -> [String] {
         guard let itemId = library.ItemId else { return [] }
         var out: [String] = []
         for counted in library.type.counted {
             let q = Self.query(["ParentId": itemId, "Recursive": "true", "IncludeItemTypes": counted.type, "Limit": "0"])
-            guard let page = try? await adminGet(AdminItemCount.self, "/Items?\(q)"),
+            guard let page = try? await get(AdminItemCount.self, "/Items?\(q)", countsForOffline: false),
                   let n = page.TotalRecordCount else { continue }
             if n == 0, !out.isEmpty || library.type.counted.count > 1 { continue }
             out.append("\(n.formatted()) \(n == 1 ? counted.one : counted.many)")
