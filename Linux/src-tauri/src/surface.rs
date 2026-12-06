@@ -1987,6 +1987,69 @@ fn connect_touch_gestures(area: &gtk::Widget, video: Rc<RefCell<Video>>) {
     std::mem::forget(pinch);
 }
 
+
+/// `test_pointer_click` (lib.rs): a left press and release, as GDK events on
+/// the webview at CSS px `(x, y)` from the page's top-left corner, the way a
+/// mouse's arrive. Test builds of the page only; see that command.
+pub fn test_pointer_click(window: &tauri::WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    let gtk_win = window.gtk_window().map_err(|e| format!("no GTK window: {e}"))?;
+    let overlay = gtk_win
+        .child()
+        .and_then(|c| c.downcast::<gtk::Overlay>().ok())
+        .ok_or("window child is not the overlay")?;
+    let webview = overlay.child().ok_or("overlay has no webview")?;
+    let gdk_win = webview.window().ok_or("webview not realized")?;
+    // Without a window of its own the widget's events are in its parent
+    // window's coordinates.
+    let (ox, oy) = if webview.has_window() {
+        (0.0, 0.0)
+    } else {
+        let a = webview.allocation();
+        (a.x() as f64, a.y() as f64)
+    };
+    let pointer = gdk_win
+        .display()
+        .default_seat()
+        .and_then(|s| s.pointer())
+        .ok_or("no pointer device")?;
+    let time = gtk::current_event_time();
+    let motion = {
+        let ev = gdk::Event::new(gdk::EventType::MotionNotify);
+        unsafe {
+            let m = ev.as_ptr() as *mut gdk::ffi::GdkEventMotion;
+            (*m).window = gdk_win.to_glib_full();
+            (*m).send_event = 1;
+            (*m).time = time;
+            (*m).x = x + ox;
+            (*m).y = y + oy;
+        }
+        ev
+    };
+    let mut events = vec![motion];
+    for (ty, state) in [
+        (gdk::EventType::ButtonPress, 0),
+        (gdk::EventType::ButtonRelease, gdk::ffi::GDK_BUTTON1_MASK),
+    ] {
+        let ev = gdk::Event::new(ty);
+        unsafe {
+            let b = ev.as_ptr() as *mut gdk::ffi::GdkEventButton;
+            (*b).window = gdk_win.to_glib_full();
+            (*b).send_event = 1;
+            (*b).time = time;
+            (*b).x = x + ox;
+            (*b).y = y + oy;
+            (*b).button = 1;
+            (*b).state = state;
+        }
+        events.push(ev);
+    }
+    for mut ev in events {
+        ev.set_device(Some(&pointer));
+        webview.event(&ev);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

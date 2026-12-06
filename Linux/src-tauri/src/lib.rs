@@ -605,6 +605,26 @@ fn player_set_card_band(app: AppHandle, player: State<'_, player::Player>, px: u
     Ok(())
 }
 
+/// Test hook: a real left click (GTK press and release) on the page at CSS
+/// px `(x, y)`, for `tests/e2e/playback.py`. Script-dispatched clicks don't
+/// move a range input's thumb, so a slider nobody can click passed every
+/// other test. Refused unless the app was started with AQUARIUM_TEST_POINTER.
+#[tauri::command]
+fn test_pointer_click(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
+    if std::env::var_os("AQUARIUM_TEST_POINTER").is_none() {
+        return Err("test pointer input is off".into());
+    }
+    let win = app.get_webview_window("main").ok_or("no main window")?;
+    let w = win.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    win.run_on_main_thread(move || {
+        let _ = tx.send(surface::test_pointer_click(&w, x, y));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv_timeout(std::time::Duration::from_secs(3))
+        .map_err(|_| "main thread did not answer".to_string())?
+}
+
 /// Move the running video into a small always-on-top window of its own, or
 /// bring it back. Reparents the existing surface, so mpv keeps decoding the
 /// same stream at the same position — nothing restarts and nothing buffers.
@@ -1303,6 +1323,7 @@ pub fn run() {
             audio_devices,
             player_set_viewport,
             player_set_card_band,
+            test_pointer_click,
             take_launch_action,
             search_index_write,
             player_set_pip,
