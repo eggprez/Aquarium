@@ -1680,33 +1680,82 @@ export function downloadQualityChoices(): DownloadQuality[] {
 }
 
 /**
+ * A commentary or described-video soundtrack: one to pick on purpose, never
+ * one to land on because it shares a language with the film's own. Read off
+ * the track's title, from the server (`Title`, `DisplayTitle`) or mpv
+ * (`title`), since neither flags it.
+ */
+export function isCommentaryTrack(st: any): boolean {
+  const text = [st?.Title, st?.DisplayTitle, st?.title].filter((v) => typeof v === "string").join(" ");
+  return /commentary|audio description|descriptive|described video/i.test(text);
+}
+
+/**
+ * The server index of the soundtrack to play or convert, from mpv language
+ * lists ("fre,fra") tried in order. Within a language the film's own track
+ * wins over a commentary, even when the commentary comes first in the file.
+ * With no list matching it is the source's default, or, when that default is
+ * a commentary, the first other track in the same language. Null when the
+ * source has no audio.
+ */
+export function preferredAudioIndex(ms: any, lists: string[]): number | null {
+  const tracks: any[] = (ms?.MediaStreams ?? []).filter((st: any) => st?.Type === "Audio" && Number.isInteger(st.Index));
+  if (!tracks.length) return null;
+  const inLang = (lang: string): any =>
+    tracks.find((st) => String(st.Language ?? "").toLowerCase() === lang && !isCommentaryTrack(st)) ??
+    tracks.find((st) => String(st.Language ?? "").toLowerCase() === lang);
+  for (const list of lists) {
+    for (const lang of list.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)) {
+      const hit = inLang(lang);
+      if (hit) return hit.Index;
+    }
+  }
+  const def = tracks.find((st) => st.Index === ms.DefaultAudioStreamIndex) ?? tracks[0];
+  if (!isCommentaryTrack(def)) return def.Index;
+  const lang = String(def.Language ?? "").toLowerCase();
+  const other = tracks.find((st) => !isCommentaryTrack(st) && String(st.Language ?? "").toLowerCase() === lang) ?? tracks.find((st) => !isCommentaryTrack(st));
+  return (other ?? def).Index;
+}
+
+/** The language last chosen while watching this item's series ("" if none). */
+export function savedSeriesAudio(item: any): string {
+  try {
+    const raw = item?.SeriesId ? localStorage.getItem(`aquarium.tracks.${item.SeriesId}`) : null;
+    return raw ? String(JSON.parse(raw)?.audio ?? "") : "";
+  } catch {
+    // No memory of a choice; the setting decides.
+    return "";
+  }
+}
+
+const configText = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/**
+ * The soundtrack a stream of this item should carry, as the server numbers
+ * it: the language last chosen for its series, else the Audio language
+ * setting, skipping a commentary (`preferredAudioIndex`). What a transcode is
+ * asked for, since it holds only the one track and the server, left to
+ * itself, takes the first track in the user's language, commentary or not.
+ */
+export function streamAudioIndex(item: any): number | null {
+  return preferredAudioIndex(item?.MediaSources?.[0], [savedSeriesAudio(item), configText(appConfig.audio_lang)]);
+}
+
+/**
  * The soundtrack a transcoded download should carry, as the server numbers
  * it, or null to leave it to the server's default. A converted download holds
  * one soundtrack, so it goes by the Download audio language setting when one
  * is set; otherwise it is the one the player would have picked: the language
  * last chosen for this series while watching it, else the Audio language
- * setting. All are mpv language lists ("fre,fra"), tried in order.
+ * setting. All are mpv language lists ("fre,fra"), tried in order, and a
+ * commentary is passed over for the film's own track in the same language.
  */
 export function downloadAudioIndex(item: any): number | null {
   const ms = item?.MediaSources?.[0];
   const tracks: any[] = (ms?.MediaStreams ?? []).filter((st: any) => st?.Type === "Audio" && Number.isInteger(st.Index));
   if (tracks.length < 2) return null;
-  let saved = "";
-  try {
-    const raw = item?.SeriesId ? localStorage.getItem(`aquarium.tracks.${item.SeriesId}`) : null;
-    saved = raw ? String(JSON.parse(raw)?.audio ?? "") : "";
-  } catch {
-    // No memory of a choice; the setting decides.
-  }
-  const text = (v: unknown): string => (typeof v === "string" ? v : "");
-  const setting = text(appConfig.audio_lang);
-  for (const list of [text(appConfig.download_audio_lang), saved, setting]) {
-    for (const lang of list.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)) {
-      const hit = tracks.find((st) => String(st.Language ?? "").toLowerCase() === lang);
-      if (hit) return hit.Index === ms.DefaultAudioStreamIndex ? null : hit.Index;
-    }
-  }
-  return null;
+  const index = preferredAudioIndex(ms, [configText(appConfig.download_audio_lang), savedSeriesAudio(item), configText(appConfig.audio_lang)]);
+  return index == null || index === ms.DefaultAudioStreamIndex ? null : index;
 }
 
 /** Audio rate for a rung. Defaulted rather than required so a download queued

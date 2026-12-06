@@ -253,6 +253,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
 24. **Smaller stream keeps the audio track.** On FX Long Remux Multitrack pick the French track,
     then a lower quality: the transcode plays French (the stream address says
     `AudioStreamIndex=3`).
+24a. **Every soundtrack on a transcode; no commentary by default.** With Audio language `eng`, play a
+    film whose first English track is a commentary (Zootopia on the home server) at a low quality:
+    it opens on the film's own English mix, the Audio card and the picture menu list every track
+    in the file, and picking another restarts the stream on it at the same spot. At Original
+    quality it also opens on the film's mix, not the commentary. A converted download carries the
+    film's mix.
 25. **Seerr: connecting.** With `python3 -I ../Aquarium/Tools/seerr-mock.py` running (or a real
     Seerr 3.4+ beside the Jellyfin server): Settings → Requests → Connect to Seerr…, type
     `127.0.0.1:8197`. The dialog stops at "This connection isn't encrypted" (the stand-in is plain
@@ -422,6 +428,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | defaultDownloadQuality | src/api.ts:1670 | tests/unit/api-media.test.ts; tests/dom/views-settings.test.ts | unit, DOM | tested |
 | downloadQualityChoices | src/api.ts:1677 | tests/unit/api-media.test.ts | unit | tested |
 | downloadAudioIndex | src/api.ts:1689 | tests/unit/api-media.test.ts | unit | tested (also via buildDownload) |
+| isCommentaryTrack | src/api.ts:1688 | tests/unit/api-media.test.ts | unit | tested |
+| preferredAudioIndex | src/api.ts:1701 | tests/unit/api-media.test.ts | unit | tested (also via streamAudioIndex, downloadAudioIndex) |
+| savedSeriesAudio | src/api.ts:1721 | tests/unit/api-media.test.ts | unit | tested via streamAudioIndex, downloadAudioIndex |
+| streamAudioIndex | src/api.ts:1740 | tests/unit/api-media.test.ts; tests/unit/playback-start.test.ts | unit | tested (commentary passed over) |
 | ticksToText | src/api.ts:1578 | tests/unit/api-media.test.ts | unit | tested |
 | releaseYear | src/api.ts:1817 | tests/unit/api-media.test.ts; tests/dom/views-item.test.ts; tests/dom/main-panels.test.ts | unit, DOM | tested |
 | remainingText | src/api.ts:1591 | tests/unit/api-media.test.ts; tests/integration/api-state.test.ts | unit, integration (QA server) | tested |
@@ -473,6 +483,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | readTrackChoice | src/playback.ts:488 | tests/unit/playback-next.test.ts | unit | tested via onTrackList |
 | writeTrackChoice | src/playback.ts:498 | tests/unit/playback-next.test.ts | unit | tested via onTrackList |
 | onTrackList | src/playback.ts:512 | tests/unit/playback-next.test.ts | unit | tested via registerPlayerBridge (player-tracks) |
+| applyFirstTracks | src/playback.ts:548 | tests/unit/playback-start.test.ts; tests/unit/playback-next.test.ts | unit | tested via onTrackList (no commentary on open; transcode's track kept on direct stream) |
+| transcodeAudio | src/playback.ts:585 | tests/unit/playback-start.test.ts | unit | tested via playItem |
+| streamAudioTracks | src/playback.ts:609 | tests/unit/playback-start.test.ts; tests/dom/main-panels.test.ts; tests/dom/main-controls.test.ts | unit, dom | tested |
+| switchStreamAudio | src/playback.ts:633 | tests/unit/playback-start.test.ts; tests/dom/main-panels.test.ts; tests/dom/main-controls.test.ts | unit, dom | tested (also the aquarium-stream-audio message) |
 | getNowPlaying | src/playback.ts:557 | tests/unit/playback-start.test.ts | unit | tested |
 | peekNextEpisode | src/playback.ts:572 | tests/unit/playback-next.test.ts | unit | tested |
 | playNextNow | src/playback.ts:596 | tests/unit/playback-next.test.ts | unit | tested |

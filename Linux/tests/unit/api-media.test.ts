@@ -797,3 +797,76 @@ describe("formatting helpers", () => {
     expect(api.bytesToText(1 << 30)).toBe("1.00 GiB");
   });
 });
+
+// Zootopia (2016) as the user's server has it: the English commentary is the
+// file's first audio track, the film's own English mix second, Italian last
+// and flagged default. Both the player and downloads used to land on the
+// commentary, because "eng" matched it first.
+describe("commentary tracks are never the soundtrack picked by language", () => {
+  const zootopia = (extra: Record<string, any> = {}): any => ({
+    Id: "zoo",
+    Name: "Zootopia",
+    MediaSources: [
+      {
+        Id: "zoo",
+        DefaultAudioStreamIndex: 1,
+        MediaStreams: [
+          { Index: 0, Type: "Video" },
+          { Index: 1, Type: "Audio", Language: "eng", Title: "Commentary - English - Dolby Digital - Stereo" },
+          { Index: 2, Type: "Audio", Language: "eng", Title: "English - FLAC - 7.1" },
+          { Index: 3, Type: "Audio", Language: "ita", Title: "Italian - FLAC - 5.1 - Default", IsDefault: true },
+          { Index: 4, Type: "Subtitle", Language: "eng" },
+        ],
+      },
+    ],
+    ...extra,
+  });
+  const q480 = { label: "480p · 2 Mbps", name: "480p", videoBitrate: 2_000_000, audioBitrate: 192_000, maxWidth: 854 };
+
+  it("knows a commentary or described-video track by its title, from the server or from mpv", async () => {
+    const api = await signIn();
+    expect(api.isCommentaryTrack({ Title: "Commentary - English" })).toBe(true);
+    expect(api.isCommentaryTrack({ DisplayTitle: "Director's commentary - AC3" })).toBe(true);
+    expect(api.isCommentaryTrack({ title: "Audio Description" })).toBe(true);
+    expect(api.isCommentaryTrack({ title: "Descriptive Video Service" })).toBe(true);
+    expect(api.isCommentaryTrack({ Title: "English - FLAC - 7.1" })).toBe(false);
+    expect(api.isCommentaryTrack({})).toBe(false);
+  });
+
+  it("streams the film's own English track, not the commentary listed before it", async () => {
+    const api = await signIn({ audio_lang: "eng" });
+    expect(api.streamAudioIndex(zootopia())).toBe(2);
+  });
+
+  it("downloads the film's own English track, not the commentary", async () => {
+    const api = await signIn({ audio_lang: "eng" });
+    expect(api.downloadAudioIndex(zootopia())).toBe(2);
+    expect(new URL(api.buildDownload(zootopia(), q480).url).searchParams.get("AudioStreamIndex")).toBe("2");
+  });
+
+  it("with no language set, leaves a commentary default for the film's track in the same language", async () => {
+    const api = await signIn();
+    expect(api.streamAudioIndex(zootopia())).toBe(2);
+    expect(api.downloadAudioIndex(zootopia())).toBe(2);
+  });
+
+  it("still gives the commentary when it is the only track in that language", async () => {
+    const api = await signIn({ audio_lang: "eng" });
+    const onlyCommentary = zootopia();
+    onlyCommentary.MediaSources[0].MediaStreams.splice(2, 1);
+    expect(api.streamAudioIndex(onlyCommentary)).toBe(1);
+  });
+
+  it("goes by the language the series was last watched in, the setting after it", async () => {
+    const api = await signIn({ audio_lang: "eng" });
+    localStorage.setItem("aquarium.tracks.show-z", JSON.stringify({ audio: "ita" }));
+    expect(api.streamAudioIndex(zootopia({ SeriesId: "show-z" }))).toBe(3);
+    expect(api.streamAudioIndex(zootopia())).toBe(2);
+  });
+
+  it("has nothing to say about an item without its media sources", async () => {
+    const api = await signIn({ audio_lang: "eng" });
+    expect(api.streamAudioIndex({ Id: "x" })).toBeNull();
+    expect(api.preferredAudioIndex({ MediaStreams: [{ Index: 0, Type: "Video" }] }, ["eng"])).toBeNull();
+  });
+});

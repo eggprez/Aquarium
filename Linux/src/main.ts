@@ -18,6 +18,8 @@ import {
   noteVolume,
   getTracks,
   playerCtl,
+  streamAudioTracks,
+  switchStreamAudio,
   PICTURE_CONTROLS,
   QUALITY_CHOICES,
   registerPlayerBridge,
@@ -1420,6 +1422,23 @@ function trackDetail(t: any): string {
  *  the current one ticked. */
 function toggleAudioPanel(): void {
   toggleBarCard("audio", "Audio", PB_ICONS.audio, "pb-audio", (card) => {
+    // A transcode carries only the track it was asked for; the file's others
+    // come from the server, and picking one restarts the stream on it.
+    const fromServer = streamAudioTracks();
+    if (fromServer) {
+      fromServer.forEach((t, i) => {
+        const shaped = { type: "audio", title: t.title, lang: t.lang, codec: t.codec, "demux-channel-count": t.channels, default: t.default };
+        card.row({
+          title: trackLabel(shaped, i),
+          detail: trackDetail(shaped),
+          selected: t.selected,
+          onClick: () => {
+            if (!t.selected) void switchStreamAudio(t.index).catch((e) => toast(String(e), "error"));
+          },
+        });
+      });
+      return;
+    }
     const tracks = getTracks().filter((t) => t.type === "audio");
     if (!tracks.length) {
       card.note("No audio tracks reported yet.");
@@ -2748,7 +2767,17 @@ function openPictureMenu(): void {
     ],
   });
   const audio = tracks.filter((t) => t.type === "audio");
-  if (audio.length > 1) {
+  const fromServer = streamAudioTracks();
+  if (fromServer && fromServer.length > 1) {
+    items.push({
+      title: "Audio",
+      items: fromServer.map((t, i) => ({
+        title: trackLabel({ title: t.title, lang: t.lang }, i),
+        active: t.selected,
+        value: t.selected ? "ignore" : `script-message aquarium-stream-audio ${t.index}`,
+      })),
+    });
+  } else if (!fromServer && audio.length > 1) {
     items.push({
       title: "Audio",
       items: audio.map((t, i) => ({ title: trackLabel(t, i), active: !!t.selected, value: `set aid ${t.id}` })),
