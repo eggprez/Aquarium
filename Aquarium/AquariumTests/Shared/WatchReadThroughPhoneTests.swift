@@ -24,10 +24,17 @@ final class WatchReadThroughPhoneTests: XCTestCase {
         ClientStub.remove()
     }
 
-    /// The paths the stub was asked for. The host app, signed in to the
-    /// stub, asks things of its own; only these tests' paths are counted.
+    /// How often the stub was asked exactly this — path and query. The host
+    /// app, signed in to the stub, asks things of its own, `/Items` among
+    /// them (with a query) and at times that shift whenever launch does more
+    /// (the administrator check moved them into these tests), so a count by
+    /// path alone failed whichever test they landed in.
     private func asked(_ path: String) -> Int {
-        StubURLProtocol.requests.filter { $0.url?.path == path }.count
+        let wanted = URLComponents(string: path)
+        return StubURLProtocol.requests.filter {
+            guard let url = $0.url, let got = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+            return got.path == wanted?.path && (got.query ?? "") == (wanted?.query ?? "")
+        }.count
     }
 
     private func ask(_ path: String, server: String = ClientStub.server, userId: String = ClientStub.userId,
