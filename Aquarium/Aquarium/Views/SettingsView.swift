@@ -871,8 +871,14 @@ private typealias Copy = SettingsCopy
 /// page stands in grey — and nothing on it is a control, so nothing on it
 /// needs a sentence. The controls are one level down, four to eight to a
 /// page, grouped in short sections with the sentence about each group as its
-/// footer, which is how the system's own Settings reads. The one exception
-/// is iCloud sync, a switch, because a switch is the clearest way to show it.
+/// footer, which is how the system's own Settings reads.
+///
+/// The pages are the Linux app's panes, under the same names and in the same
+/// order — General, Account (the card at the top), Video, Audio, Subtitles,
+/// Music, Live TV, Storage — with the Apple Watch as the one extra. General
+/// is `SettingsPage.appearance` with iCloud and About on it, and Storage is
+/// `SettingsPage.downloads` with the library copy on it; both keep their
+/// case names, which the Apple TV's own list still uses as they are.
 ///
 /// On an iPad with the room, the list is the left column and the chosen page
 /// the right (`SettingsSplitPage`), the way iPadOS Settings works; narrower,
@@ -1036,29 +1042,13 @@ private struct SettingsMapRows: View {
             Text(SyncPlayCopy.about)
         }
 
-        Section("Storage") {
+        // Storage is Downloads and the library copy on one page, and the
+        // watch is the one row with no counterpart in the Linux app's list.
+        Section {
             row(.downloads, value: SettingsSummary.downloads(prefs))
-            row(.libraryCopy, value: SettingsSummary.libraryCopy(prefs))
             if UIDevice.current.userInterfaceIdiom == .phone {
                 row(.watch, value: Self.watchSummary)
             }
-        }
-
-        Section {
-            Toggle(isOn: SettingsView.cloudSyncBinding) {
-                HStack(spacing: 12) {
-                    SettingsTile(page: .about, symbol: "icloud.fill", tint: Color(hex: 0x0EA5E9))
-                    Text("Sync settings with iCloud")
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            .accessibilityIdentifier(TestID.Settings.cloudSync)
-            .disabled(!prefs.cloudIsAvailable)
-            row(.about, value: Bundle.appVersion)
-        } header: {
-            Text("General")
-        } footer: {
-            Text(prefs.cloudIsAvailable ? Copy.cloudSync.summary : Copy.cloudUnavailable.text)
         }
     }
 
@@ -1404,6 +1394,18 @@ private struct AppearanceSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.nextUpDays, Copy.nextUpInProgress, Copy.nextUpRewatching)
             }
+
+            Section {
+                Toggle("Sync settings with iCloud", isOn: SettingsView.cloudSyncBinding)
+                    .accessibilityIdentifier(TestID.Settings.cloudSync)
+                    .disabled(!prefs.cloudIsAvailable)
+            } header: {
+                Text("iCloud")
+            } footer: {
+                Text(prefs.cloudIsAvailable ? Copy.cloudSync.summary : Copy.cloudUnavailable.text)
+            }
+
+            AboutSections(titled: true)
         }
         .formStyle(.grouped)
         .onAppear { iconTitle = AppIconChoice.current.title }
@@ -1747,69 +1749,87 @@ private struct DownloadsSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.concurrency, Copy.wifiOnly)
             }
+
+            LibraryCopySections(titled: true)
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("downloads"))
     }
 }
 
+/// The library copy on a page of its own, for anywhere that still links to it.
 private struct LibraryCopySettingsPage: View {
+    var body: some View {
+        Form {
+            LibraryCopySections()
+        }
+        .formStyle(.grouped)
+        .testAnchor(TestID.Settings.pageRoot("libraryCopy"))
+    }
+}
+
+/// The library copy's sections: the switch, and while it is on, what the copy
+/// is doing and the two things that can be done to it. `titled` gives the
+/// first a heading, for the Storage page, where it follows Downloads.
+private struct LibraryCopySections: View {
     @Environment(Preferences.self) private var prefs
     @State private var confirmDelete = false
+
+    var titled = false
 
     var body: some View {
         @Bindable var prefs = prefs
         let index = LibraryIndex.shared
-        Form {
+        Section {
+            Toggle(Copy.libraryCopy.name ?? "", isOn: $prefs.keepsLibraryCopy)
+                .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
+                .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
+        } header: {
+            if titled { Text("Library copy") }
+        } footer: {
+            SettingsFooter(Copy.libraryCopy)
+        }
+        if prefs.keepsLibraryCopy {
             Section {
-                Toggle(Copy.libraryCopy.name ?? "", isOn: $prefs.keepsLibraryCopy)
-                    .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
-                    .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
+                LabeledContent("Status") {
+                    Text(LibraryCopyText.status(index))
+                        .foregroundStyle(Theme.textDim)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyStatus)
+                }
+                LabeledContent("Saved") {
+                    Text(LibraryCopyText.contents(index))
+                        .foregroundStyle(Theme.textDim)
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyContents)
+                }
             } footer: {
-                SettingsFooter(Copy.libraryCopy)
+                SettingsFooter(Copy.libraryCopyStatus)
             }
-            if prefs.keepsLibraryCopy {
-                Section {
-                    LabeledContent("Status") {
-                        Text(LibraryCopyText.status(index))
-                            .foregroundStyle(Theme.textDim)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityIdentifier(TestID.Settings.libraryCopyStatus)
-                    }
-                    LabeledContent("Saved") {
-                        Text(LibraryCopyText.contents(index))
-                            .foregroundStyle(Theme.textDim)
-                            .accessibilityIdentifier(TestID.Settings.libraryCopyContents)
-                    }
-                } footer: {
-                    SettingsFooter(Copy.libraryCopyStatus)
+            Section {
+                Button(Copy.syncNow.name ?? "") {
+                    Task { await LibraryIndex.shared.sync(force: true) }
                 }
-                Section {
-                    Button(Copy.syncNow.name ?? "") {
-                        Task { await LibraryIndex.shared.sync(force: true) }
-                    }
-                    .accessibilityIdentifier(TestID.Settings.libraryCopySyncNow)
-                    .disabled(index.isSyncing)
-                    Button(Copy.deleteCopy.name ?? "", role: .destructive) {
-                        confirmDelete = true
-                    }
-                    .accessibilityIdentifier(TestID.Settings.libraryCopyDelete)
-                } footer: {
-                    SettingsFooter(Copy.syncNow, Copy.deleteCopy)
+                .accessibilityIdentifier(TestID.Settings.libraryCopySyncNow)
+                .disabled(index.isSyncing)
+                Button(Copy.deleteCopy.name ?? "", role: .destructive) {
+                    confirmDelete = true
                 }
+                .accessibilityIdentifier(TestID.Settings.libraryCopyDelete)
+                // On the button, as Sign out's is, so that it belongs to
+                // these sections whichever page they are on.
+                .confirmationDialog("Delete the saved copy of your library?",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive) { LibraryIndex.shared.wipe() }
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteConfirm)
+                    Button("Cancel", role: .cancel) {}
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteCancel)
+                } message: {
+                    Text(Copy.deleteCopy.text)
+                }
+            } footer: {
+                SettingsFooter(Copy.syncNow, Copy.deleteCopy)
             }
         }
-        .formStyle(.grouped)
-        .confirmationDialog("Delete the saved copy of your library?",
-                            isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { LibraryIndex.shared.wipe() }
-                .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteConfirm)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteCancel)
-        } message: {
-            Text(Copy.deleteCopy.text)
-        }
-        .testAnchor(TestID.Settings.pageRoot("libraryCopy"))
     }
 }
 
@@ -1826,29 +1846,42 @@ private struct StationMixSettingsPage: View {
     }
 }
 
+/// About on a page of its own, for anywhere that still links to it.
 private struct AboutSettingsPage: View {
-    @Environment(PlayerModel.self) private var player
-
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Aquarium", value: "\(Bundle.appVersion) (\(Bundle.appBuild))")
-                    .accessibilityIdentifier(TestID.Settings.aboutVersion)
-                LabeledContent("Playback engine", value: player.engineDescription)
-                    .accessibilityIdentifier(TestID.Settings.aboutEngine)
-            } footer: {
-                SettingsFooter(Copy.playbackEngine)
-            }
-            Section {
-                Text(Copy.about.text)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(TestID.Settings.aboutText)
-            }
+            AboutSections()
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("about"))
+    }
+}
+
+/// About's sections: the version and the engine, and how the app was made.
+/// `titled` gives the first a heading, for the General page, where it is last.
+private struct AboutSections: View {
+    @Environment(PlayerModel.self) private var player
+
+    var titled = false
+
+    var body: some View {
+        Section {
+            LabeledContent("Aquarium", value: "\(Bundle.appVersion) (\(Bundle.appBuild))")
+                .accessibilityIdentifier(TestID.Settings.aboutVersion)
+            LabeledContent("Playback engine", value: player.engineDescription)
+                .accessibilityIdentifier(TestID.Settings.aboutEngine)
+        } header: {
+            if titled { Text("About") }
+        } footer: {
+            SettingsFooter(Copy.playbackEngine)
+        }
+        Section {
+            Text(Copy.about.text)
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(TestID.Settings.aboutText)
+        }
     }
 }
 #endif
@@ -2759,9 +2792,11 @@ extension SettingsView {
 /// so a setting is on the same page wherever it is looked for and a sentence
 /// written about it once is true everywhere.
 ///
-/// A phone and an iPad list them as rows that open pages; a Mac makes tabs of
-/// them (with Appearance and iCloud folded into General, and Downloads and
-/// Library copy sharing Storage); an Apple TV lists them as rows with the
+/// A phone and an iPad list them as rows that open pages, and a Mac makes tabs
+/// of them — both with Appearance, iCloud and About as General, and Downloads
+/// and Library copy sharing Storage, the groups the Linux app has too (on a
+/// phone and an iPad `appearance` and `downloads` are those two pages, and
+/// are titled so); an Apple TV lists them as rows with the
 /// panel describing each. The tile colour and symbol travel with the page.
 enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     case account, appearance, video, audio, subtitles, music, liveTV, downloads, libraryCopy, watch, about
@@ -2771,13 +2806,21 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     var title: String {
         switch self {
         case .account: "Account"
+        #if os(iOS)
+        case .appearance: "General"
+        #else
         case .appearance: "Appearance"
+        #endif
         case .video: "Video"
         case .audio: "Audio"
         case .subtitles: "Subtitles"
         case .music: "Music"
         case .liveTV: "Live TV"
+        #if os(iOS)
+        case .downloads: "Storage"
+        #else
         case .downloads: "Downloads"
+        #endif
         case .libraryCopy: "Library copy"
         case .watch: "Apple Watch"
         case .about: "About"
@@ -2787,13 +2830,21 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"
+        #if os(iOS)
+        case .appearance: "gearshape.fill"
+        #else
         case .appearance: "circle.lefthalf.filled"
+        #endif
         case .video: "play.rectangle.fill"
         case .audio: "speaker.wave.2.fill"
         case .subtitles: "captions.bubble.fill"
         case .music: "music.note"
         case .liveTV: "antenna.radiowaves.left.and.right"
+        #if os(iOS)
+        case .downloads: "internaldrive.fill"
+        #else
         case .downloads: "arrow.down.circle.fill"
+        #endif
         case .libraryCopy: "externaldrive.fill"
         case .watch: "applewatch"
         case .about: "info.circle.fill"
@@ -2823,7 +2874,11 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     var note: String {
         switch self {
         case .account: "Who is signed in and where, how the connection is secured, the other accounts on this device, and signing out."
+        #if os(iOS)
+        case .appearance: "Light or dark, the icon and the order of the tabs, what Home and Next Up show, iCloud, and the version of Aquarium on this device."
+        #else
         case .appearance: "Light or dark, the icon on the Home Screen, and the order of the tabs."
+        #endif
         #if os(tvOS)
         case .video: "The quality a stream opens at, how a wide picture is framed, what happens at the end of an episode, and the spoken language a video opens with."
         #elseif os(iOS)
@@ -2840,7 +2895,11 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         #endif
         case .music: "Keeping the music going, levelling quiet albums against loud ones, lossless over cellular, and how stations choose."
         case .liveTV: "Where channels and the guide come from — Jellyfin's own Live TV, or an M3U playlist and XMLTV guide of your own."
+        #if os(iOS)
+        case .downloads: "The quality a download is asked for, how many run at once, whether they wait for Wi‑Fi, and the copy of the library kept on this device."
+        #else
         case .downloads: "The quality a download is asked for, how many run at once, and whether they wait for Wi‑Fi."
+        #endif
         case .libraryCopy: "Keep the whole library, with its posters, on this device, so it opens straight away and only syncs what changed."
         case .watch: "Audiobooks and music on the watch, what is on its way there, and what it reports back."
         case .about: "The version of Aquarium on this device, and how it was made."

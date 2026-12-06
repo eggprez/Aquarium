@@ -389,7 +389,8 @@ cuts the server; without it these three classes skip. Standard phone only.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Every page and its rows; pinned rows absent | testEveryPageOpensWithItsRows | UI, layout | pass (17, Pro Max, Duo); skipped on SE: flaky there |
+| Every page and its rows (General with iCloud and About, Storage with the library copy); pinned rows absent | testEveryPageOpensWithItsRows | UI, layout | changed 2026-12-06 (pages regrouped), not yet run; was pass (17, Pro Max, Duo); skipped on SE: flaky there |
+| The first page lists the Linux app's groups (General … Storage); no Library copy, About or iCloud row of its own | testTheFirstPageListsTheSharedGroups | UI | new 2026-12-06, not yet run |
 | Apple Watch page | testAppleWatchPageOpens | UI | pass (17) |
 | Account facts | testAccountPageNamesTheAccountAndServer | UI | pass (17) |
 | Approve Quick Connect | testApproveAQuickConnectCode | UI | pass (17) |
@@ -399,14 +400,14 @@ cuts the server; without it these three classes skip. Standard phone only.
 | App Icon page | testAppIconPageListsIcons | UI | pass (17) |
 | Default quality | testDefaultQualityChoices | UI | pass (17) |
 | Autoplay next | PhonePlayerTests.testUpNextCardWithAutoplayOff | UI | pass (17) |
-| About | testAboutShowsTheVersion | UI | pass (17) |
-| Library copy delete asks | testLibraryCopyDeleteAsksFirst | UI | skip (R-074a461) |
+| About, at the foot of General | testAboutShowsTheVersion | UI | changed 2026-12-06, not yet run |
+| Library copy delete asks (on Storage) | testLibraryCopyDeleteAsksFirst | UI | changed 2026-12-06, not yet run; was skip (R-074a461) |
 | Live TV source | testLiveTVSourceOffersCustomPlaylist | UI | pass (17) |
 | Station mix page | testMusicStationMixPage | UI | pass (17) |
 | Pages fit | testSettingsPagesFitTheScreen | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Measure Apple TV sync (camera) | — | manual | needs a camera and an Apple TV |
 | Tab bar drag to reorder | — | none | drag handles carry no identifiers (TESTING.md known gaps) |
-| Switches and choices on Appearance (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Downloads (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Switches and choices on General (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Storage (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
 | Downloads at once: never below 1 or above 6, kept across a relaunch | PhoneSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off: Play starts at the beginning despite a 5:00 resume point | PhoneSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Live TV › Custom playlist: an M3U served from this Mac fills the guide with its channels; Settings says "2 channels" and names the host | PhoneSettingsControlsTests.testACustomPlaylistFillsTheGuide | UI | pass 2026-11-26 |

@@ -53,8 +53,8 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Shell follows the size class: section with no tab goes into More, comes back on widening (a98b494) | PadShellSelectionTests (9) | unit | pass |
 | Sidebar comes back after a phone-width window | PadWindowSizeTests.testSidebarComesBackAfterAPhoneWidthWindow | UI | skip (simulator shows apps full screen); open bug, MANUAL.md |
 | Stage Manager / Split View / external display | — | manual | manual |
-| Sidebar order: drag a row on Settings › Appearance › Sidebar, the sidebar follows live within its group; Reset | PadSidebarOrderTests.testDraggingARowReordersTheSidebarAndResetPutsItBack | UI | pass 2026-11-26 |
-| Sidebar order kept: Appearance row says Custom, same order after a relaunch | PadSidebarOrderTests.testAChangedOrderIsKept | UI | pass 2026-11-26 |
+| Sidebar order: drag a row on Settings › General › Sidebar, the sidebar follows live within its group; Reset | PadSidebarOrderTests.testDraggingARowReordersTheSidebarAndResetPutsItBack | UI | pass 2026-11-26 |
+| Sidebar order kept: the Sidebar row says Custom, same order after a relaunch | PadSidebarOrderTests.testAChangedOrderIsKept | UI | pass 2026-11-26 |
 | iPad turns every way; a screen asking for landscape changes nothing | PadOrientationTests (2) | unit | new, not yet run |
 | Grids: a range of column widths at regular width (156–234 posters), card fills its column; a compact window gets 3/2 fixed columns | PadGridTests (3) | unit | new, not yet run |
 | The phone's floating bar is never an iPad's | PadBarTests.testThePhonesFloatingBarIsNotAnIPads | unit | new, not yet run |
@@ -319,14 +319,14 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Two columns at ≥ 720 pt (landscape); the phone's list below (portrait) | PadSettingsTests.testTwoColumnsInLandscape, testOneColumnInPortrait; PadSettingsSplitTests | UI + unit | pass |
-| Every page from the split list | PadSettingsTests.testEveryPageOpensFromTheSplitList | UI | pass |
+| Every page from the split list (General … Storage; no Library copy or About row) | PadSettingsTests.testEveryPageOpensFromTheSplitList | UI | changed 2026-12-06, not yet run |
 | Rotation switches split ↔ list | PadSettingsTests.testRotatingSwitchesBetweenSplitAndList | UI | pass |
 | "Sidebar" order page (not "Tab Bar") | PadSettingsTests.testAppearanceNamesTheSidebarNotTheTabBar | UI | pass |
 | Theme | PadSettingsTests.testThemeChoice | UI | pass |
 | Sub-page leaves with Settings (346bc31) | PadSettingsTests.testLeavingASettingsSubPageByTheSidebarLeavesIt | UI | pass |
 | Sub-pages (Sidebar, App Icon, Station mix, …) open in the one-column layout | PadSettingsTests.testSubPagesOpenInTheOneColumnLayout | UI | pass (fixed 2026-11-13) |
 | Account facts; Quick Connect approval field | PadSettingsTests.testAccountPageAndQuickConnectApproval | UI | pass |
-| About | PadSettingsTests.testAboutNamesTheVersionAndEngine | UI | pass |
+| About, at the foot of General | PadSettingsTests.testAboutNamesTheVersionAndEngine | UI | changed 2026-12-06, not yet run |
 | No engine choice on iPad | PadSettingsTests.testVideoPageHasNoEngineChoiceOnIPad | UI | pass |
 | Sign out | PadSettingsTests.testSignOutGoesToTheSignInScreen | UI | pass |
 | Add Account… sheet starts on the server in use; Cancel | PadSettingsAccountsTests.testAddAccountSheetStartsOnThisServerAndCancels | UI | pass |
@@ -338,16 +338,16 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Audio: language; no audio delay or downmix on an iPad | PadSettingsMoreTests.testAudioPageHasALanguageAndNoDelayOnAnIPad | UI | pass |
 | Station mix: preset, dials, the 20-point budget, Custom | PadSettingsMoreTests.testStationMixPresetAndDialsShareOneBudget | UI | pass |
 | Station mix: the warning under a dial whose tag recent stations lacked | PadSettingsMoreTests.testStationMixDialWarnsWhenRecentStationsLackedItsTag | UI | pass (coverage handed in as a launch argument) |
-| Library copy: the switch, Status and Saved rows, Sync now, Delete with its confirmation and Cancel | PadSettingsMoreTests.testLibraryCopyStatusRowsSyncAndDelete | UI | pass |
-| About: the engine and the paragraph | PadSettingsMoreTests.testAboutSaysWhatTheAppIsAndItsEngine | UI | pass |
+| Library copy: the switch, Status and Saved rows, Sync now, Delete with its confirmation and Cancel | PadSettingsMoreTests.testLibraryCopyStatusRowsSyncAndDelete (on Storage) | UI | changed 2026-12-06, not yet run |
+| About: the engine and the paragraph | PadSettingsMoreTests.testAboutSaysWhatTheAppIsAndItsEngine (on General) | UI | changed 2026-12-06, not yet run |
 | Apple Watch page | — | — | not offered on an iPad (the row is the iPhone's: SettingsView.swift:1020) |
 | Reordering the sidebar by drag | PadSidebarOrderTests (2) | UI | new, not yet run (the handle is found by its "Reorder" label inside the row's cell, as PadPlaylistTests does) |
-| Switches and choices on Appearance, Video, Audio, Subtitles, Music and Downloads kept across a relaunch | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Switches and choices on General, Video, Audio, Subtitles, Music and Storage kept across a relaunch | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
 | Downloads at once: 1–6, − and + off at the ends, kept | PadSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off starts from the beginning (player and server) | PadSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Video › a default quality rung turns the speed check off; Auto brings it back | PadSettingsControlsTests.testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack | UI | pass 2026-11-26 |
-| Appearance › Hide Continue Watching takes the row off Home and gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-11-26 |
-| The list's Watch Together (SyncPlay: Off) and iCloud rows (off and explained in test mode); no Apple Watch row | PadSettingsControlsTests.testWatchTogetherAndICloudRowsInTheList | UI | pass 2026-11-26 |
+| General › Hide Continue Watching takes the row off Home and gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-11-26 |
+| The list's Watch Together row (SyncPlay: Off) and no Apple Watch or iCloud row; iCloud's switch on General (off and explained in test mode) | PadSettingsControlsTests.testWatchTogetherAndICloudRowsInTheList | UI | changed 2026-12-06, not yet run |
 
 ## Sign-in and keyboard
 

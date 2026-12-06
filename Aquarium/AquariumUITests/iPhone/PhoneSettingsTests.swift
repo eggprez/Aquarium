@@ -3,6 +3,11 @@
 //  Up, Continue Watching, tab bar order, autoplay, the download defaults,
 //  Live TV source, Quick Connect approval, the library copy, About).
 //
+//  The pages are the Linux app's panes: General (`appearance`, with iCloud
+//  and About at its foot) and Storage (`downloads`, with the library copy
+//  under it) are one page each, and neither About nor Library copy has a row
+//  of its own on the first page.
+//
 //  Rows the phone pins to their defaults (`Preferences.keysNotOfferedHere`:
 //  engine, skip interval, picture, subtitle style…) must not be offered.
 
@@ -14,20 +19,36 @@ final class PhoneSettingsTests: PhoneUITestCase {
     static let rows: [String: [String]] = [
         "account": [TestID.Settings.accountSignedInAs, TestID.Settings.accountServer, TestID.Settings.signOut],
         "appearance": [TestID.Settings.theme, TestID.Settings.appIcon, TestID.Settings.tabBar, TestID.Settings.hideContinueWatching,
-                       TestID.Settings.nextUpDays, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching],
+                       TestID.Settings.nextUpDays, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching,
+                       TestID.Settings.cloudSync, TestID.Settings.aboutVersion],
         "video": [TestID.Settings.videoQuality, TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext],
         "audio": [TestID.Settings.audioLanguage],
         "subtitles": [TestID.Settings.subtitlesLanguage],
         "music": [TestID.Settings.musicAutoplay, TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource],
         "liveTV": [TestID.Settings.liveTVSource],
-        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsWifiOnly],
-        "libraryCopy": [TestID.Settings.libraryCopyKeep],
-        "about": [TestID.Settings.aboutVersion],
+        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsWifiOnly, TestID.Settings.libraryCopyKeep],
     ]
 
-    static let titles = ["account": "Account", "appearance": "Appearance", "video": "Video", "audio": "Audio",
-                         "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
-                         "libraryCopy": "Library copy", "about": "About", "watch": "Apple Watch"]
+    static let titles = ["account": "Account", "appearance": "General", "video": "Video", "audio": "Audio",
+                         "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Storage",
+                         "watch": "Apple Watch"]
+
+    /// The first page lists the Linux app's panes by the same names (Account
+    /// is the card at the top), and nothing that is now part of one of them.
+    func testTheFirstPageListsTheSharedGroups() throws {
+        try standardOnly()
+        launchHome()
+        openSettings()
+        for page in ["appearance", "video", "audio", "subtitles", "liveTV", "downloads"] {
+            let link = any(TestID.Settings.pageLink(page))
+            app.reveal(link)
+            XCTAssertTrue(link.exists, "no \(page) row")
+            XCTAssertTrue(link.label.contains(Self.titles[page] ?? page), "\(page) reads \(link.label)")
+        }
+        XCTAssertFalse(any(TestID.Settings.pageLink("libraryCopy")).exists, "Library copy is on Storage, not a row of its own")
+        XCTAssertFalse(any(TestID.Settings.pageLink("about")).exists, "About is on General, not a row of its own")
+        XCTAssertFalse(any(TestID.Settings.cloudSync).exists, "iCloud's switch is on General, not the first page")
+    }
 
     /// Rows for settings the phone pins (cd76c6f): they must not be shown.
     static let pinned = [TestID.Settings.videoEngine, TestID.Settings.videoSkipInterval, TestID.Settings.videoHideControlsAfter,
@@ -85,7 +106,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
         launchHome()
         openSettings()
         var missing: [String] = []
-        for page in ["account", "appearance", "video", "audio", "subtitles", "music", "liveTV", "downloads", "libraryCopy", "about"] {
+        for page in ["account", "appearance", "video", "audio", "subtitles", "music", "liveTV", "downloads"] {
             openPage(page)
             for row in Self.rows[page] ?? [] {
                 let e = any(row)
@@ -163,7 +184,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
         let page = app.element(TestID.Settings.pageRoot("appearance"))
         let stayed = !eventually(timeout: 4) { !page.exists }
         if !stayed {
-            XCTFail("changing the theme left Settings › Appearance")
+            XCTFail("changing the theme left Settings › General")
             return
         }
         let row = any(TestID.Settings.theme)
@@ -238,8 +259,10 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        openPage("about")
+        // About is the foot of General.
+        openPage("appearance")
         let version = any(TestID.Settings.aboutVersion)
+        app.reveal(version)
         version.waitToExist(10)
         XCTAssertFalse(version.label.isEmpty)
     }
@@ -249,7 +272,8 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        openPage("libraryCopy")
+        // The library copy is the second half of Storage.
+        openPage("downloads")
         let delete = any(TestID.Settings.libraryCopyDelete)
         app.reveal(delete)
         guard delete.exists else { throw XCTSkip("no library copy to delete yet") }

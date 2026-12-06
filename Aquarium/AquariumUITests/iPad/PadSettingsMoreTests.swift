@@ -335,8 +335,10 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Library copy
 
     func testLibraryCopyStatusRowsSyncAndDelete() {
-        openSettingsPage("libraryCopy")
+        // The library copy is the second half of Storage, under Downloads.
+        openSettingsPage("downloads")
         let keep = app.switches[Settings.libraryCopyKeep]
+        _ = reveal(keep)
         keep.waitToExist(10)
         if (keep.value as? String) != "1" {
             XCTAssertFalse(app.element(Settings.libraryCopyStatus).exists, "no status rows while the copy is off")
@@ -372,18 +374,17 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(waitUntil(15, "the copy emptied") { contents.label.contains(" 0 items") }, "saved: \(contents.label)")
         XCTAssertTrue(waitUntil(10, "Not synced yet") { status.label.contains("Not synced yet") }, "status: \(status.label)")
 
-        // Off: the rows go, and the first page says so.
+        // Off: the rows go.
         flip(keep, to: false)
         XCTAssertTrue(status.waitToVanish(10), "no status rows once the copy is off")
-        goBack()
-        let link = app.element(Settings.pageLink("libraryCopy"))
-        XCTAssertTrue(waitUntil(10, "the Library copy row to say Off") { [self] in text(link).contains("Off") }, "reads \(text(link))")
+        XCTAssertFalse(app.element(Settings.libraryCopySyncNow).exists, "nor Sync now")
     }
 
     // MARK: About
 
     func testAboutSaysWhatTheAppIsAndItsEngine() {
-        openSettingsPage("about")
+        // About is the foot of General.
+        openSettingsPage("appearance")
         let engine = app.element(Settings.aboutEngine)
         XCTAssertTrue(reveal(engine))
         XCTAssertTrue(text(engine).contains("Playback engine"), "reads \(text(engine))")
