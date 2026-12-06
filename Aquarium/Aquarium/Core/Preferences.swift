@@ -344,18 +344,105 @@ enum Languages {
         return match?.name ?? tag.uppercased()
     }
 
+    /// `Preferences.downloadAudioLanguage` for "whatever Audio language says":
+    /// a download in the language things are played in.
+    static let sameAsPlayback = "same"
+    /// What `Preferences.downloadAudioLanguage` can be.
+    static let downloadAudioChoices: [(code: String, name: String)] =
+        [(sameAsPlayback, "Same as playback")] + audioChoices
+
+    /// The other ways a file spells each language, keyed by the first code of
+    /// its entry in `all`. Files are tagged by whoever made them: the
+    /// two-letter code where the three-letter one is expected ("ja" has no
+    /// letters in common with "jpn" past the first), the language's name in
+    /// English, or its name in itself.
+    private static let spellings: [String: [String]] = [
+        "eng": ["en", "english"],
+        "spa": ["es", "esp", "spanish", "español", "espanol", "castellano", "castilian", "latino"],
+        "fre": ["fr", "french", "français", "francais"],
+        "ger": ["de", "german", "deutsch"],
+        "ita": ["it", "italian", "italiano"],
+        "por": ["pt", "portuguese", "português", "portugues"],
+        "dut": ["nl", "dutch", "nederlands", "flemish"],
+        "swe": ["sv", "swedish", "svenska"],
+        "nor": ["no", "nb", "nn", "nob", "nno", "norwegian", "norsk"],
+        "dan": ["da", "danish", "dansk"],
+        "fin": ["fi", "finnish", "suomi"],
+        "pol": ["pl", "polish", "polski"],
+        "cze": ["cs", "czech", "čeština", "cestina", "česky", "cesky"],
+        "hun": ["hu", "hungarian", "magyar"],
+        "gre": ["el", "greek", "ελληνικά"],
+        "rus": ["ru", "russian", "русский"],
+        "ukr": ["uk", "ukrainian", "українська"],
+        "tur": ["tr", "turkish", "türkçe", "turkce"],
+        "ara": ["ar", "arabic", "العربية"],
+        "heb": ["he", "iw", "hebrew", "עברית"],
+        "hin": ["hi", "hindi", "हिन्दी"],
+        "jpn": ["ja", "jp", "japanese", "日本語"],
+        "kor": ["ko", "korean", "한국어"],
+        "chi": ["zh", "cmn", "yue", "chinese", "mandarin", "cantonese", "中文", "普通话", "國語", "国语", "粵語", "粤语"],
+        "tha": ["th", "thai", "ไทย"],
+        "vie": ["vi", "vietnamese", "tiếng việt"],
+    ]
+
+    /// Every spelling a preference like "fre,fra" answers to: its own codes
+    /// and the ones in `spellings`.
+    private static func spellings(of preference: String) -> Set<String> {
+        let codes = preference.lowercased().split(separator: ",").map(String.init)
+        var out = Set(codes)
+        for code in codes {
+            if let entry = all.first(where: { $0.code.split(separator: ",").contains(Substring(code)) }),
+               let first = entry.code.split(separator: ",").first {
+                out.formUnion(spellings[String(first)] ?? [])
+            }
+        }
+        return out
+    }
+
+    /// Tags that say nothing: no tag, or one of the codes for "not known".
+    static func isUnspecified(_ tag: String?) -> Bool {
+        let tag = (tag ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        return ["", "und", "unk", "mis", "mul", "zxx", "undefined", "unknown"].contains(tag)
+    }
+
     /// Does a track's language tag satisfy a preference like "fre,fra"?
+    ///
+    /// The tag is read as files really write it: "fra", "fre", "fr", "fr-CA",
+    /// "fr_FR", "French" and "Français" are all French.
     static func matches(preference: String, tag: String?) -> Bool {
-        guard !preference.isEmpty, let tag = tag?.lowercased(), !tag.isEmpty else { return false }
+        guard !preference.isEmpty, let tag = tag?.trimmingCharacters(in: .whitespaces).lowercased(), !tag.isEmpty
+        else { return false }
+        // "en-US", "pt_BR": the language is the part before the region.
+        let primary = tag.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? tag
+        if spellings(of: preference).contains(where: { $0 == tag || $0 == primary }) { return true }
         return preference.lowercased()
             .split(separator: ",")
-            // `tag.hasPrefix($0)` covers a preference code that is the tag or
-            // a prefix of it; the last clause is only for a genuinely
+            // `primary.hasPrefix($0)` covers a preference code that is the tag
+            // or a prefix of it; the last clause is only for a genuinely
             // two-letter ISO 639-1 tag ("en", "fr") against a three-letter
             // preference code. Matching on just the preference's own first
             // two letters, regardless of the tag's length, is what let "pol"
             // satisfy a "por" track — both start "po".
-            .contains { tag.hasPrefix($0) || (tag.count <= 2 && $0.hasPrefix(tag)) }
+            .contains { primary.hasPrefix($0) || (primary.count <= 2 && $0.hasPrefix(primary)) }
+    }
+
+    /// Does a track satisfy a preference, going by its name where its tag
+    /// says nothing? Plenty of files leave the language off a soundtrack and
+    /// call it "English 5.1" or "Deutsch" instead.
+    ///
+    /// The name is only read for a track with no language of its own: one
+    /// tagged Japanese and titled "English dub credits" is Japanese. And only
+    /// whole words count, never the two-letter codes — "de", "it", "no" and
+    /// "he" are words in too many titles.
+    static func matches(preference: String, tag: String?, title: String?) -> Bool {
+        if matches(preference: preference, tag: tag) { return true }
+        guard !preference.isEmpty, isUnspecified(tag), let title = title?.lowercased(), !title.isEmpty else { return false }
+        let words = Set(title.split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return spellings(of: preference).contains { spelling in
+            guard spelling.count > 2 || !spelling.allSatisfy(\.isASCII) else { return false }
+            // Chinese and Japanese put no spaces round a word.
+            return spelling.allSatisfy(\.isASCII) ? words.contains(spelling) : title.contains(spelling)
+        }
     }
 }
 
@@ -746,6 +833,16 @@ final class Preferences {
 
     var audioLanguage: String {
         didSet { write(audioLanguage, forKey: "audio_lang") }
+    }
+    /// The language a download's soundtrack is asked for in:
+    /// `Languages.sameAsPlayback` to follow `audioLanguage`, "" for the
+    /// file's own choice, else a language tag.
+    var downloadAudioLanguage: String {
+        didSet { write(downloadAudioLanguage, forKey: "download_audio_lang") }
+    }
+    /// `downloadAudioLanguage` with "same as playback" worked out.
+    var resolvedDownloadAudioLanguage: String {
+        downloadAudioLanguage == Languages.sameAsPlayback ? audioLanguage : downloadAudioLanguage
     }
     /// "" = only when the file turns them on, "off" = never, else a language tag.
     var subtitleLanguage: String {
@@ -1147,6 +1244,7 @@ final class Preferences {
         // instead of it, so it doesn't carry over.
         d.removeObject(forKey: "frame_rate_match_delay")
         audioLanguage = d.string(forKey: "audio_lang") ?? ""
+        downloadAudioLanguage = d.string(forKey: "download_audio_lang") ?? Languages.sameAsPlayback
         subtitleLanguage = d.string(forKey: "sub_lang") ?? ""
         forcedSubtitlesOnly = d.bool(forKey: "subs_forced_only")
         subtitleSize = d.object(forKey: "sub_font_size") == nil ? 100 : d.double(forKey: "sub_font_size")
@@ -1307,6 +1405,7 @@ final class Preferences {
         publish(stereoDownmix, forKey: "stereo_downmix")
         publish(resumePlayback, forKey: "resume_playback")
         publish(audioLanguage, forKey: "audio_lang")
+        publish(downloadAudioLanguage, forKey: "download_audio_lang")
         publish(subtitleLanguage, forKey: "sub_lang")
         publish(forcedSubtitlesOnly, forKey: "subs_forced_only")
         publish(subtitleSize, forKey: "sub_font_size")
@@ -1398,6 +1497,7 @@ final class Preferences {
         if let v = CloudSync.object(forKey: "stereo_downmix") as? Bool, v != stereoDownmix { stereoDownmix = v }
         if let v = CloudSync.object(forKey: "resume_playback") as? Bool, v != resumePlayback { resumePlayback = v }
         if let v = CloudSync.object(forKey: "audio_lang") as? String, v != audioLanguage { audioLanguage = v }
+        if let v = CloudSync.object(forKey: "download_audio_lang") as? String, v != downloadAudioLanguage { downloadAudioLanguage = v }
         if let v = CloudSync.object(forKey: "sub_lang") as? String, v != subtitleLanguage { subtitleLanguage = v }
         if let v = CloudSync.object(forKey: "subs_forced_only") as? Bool, v != forcedSubtitlesOnly {
             forcedSubtitlesOnly = v

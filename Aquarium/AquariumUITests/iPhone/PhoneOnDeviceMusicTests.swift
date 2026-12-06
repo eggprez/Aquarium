@@ -95,6 +95,37 @@ final class PhoneOnDeviceMusicTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    /// A song on its way: its menu has a red Stop Downloading beside
+    /// Downloading…, which takes it away and leaves Download offered again.
+    func testSongMenuStopsADownloadOnItsWay() throws {
+        let song = try track("Twelve Minutes")
+        PhoneProxy.slow(3_000_000, matching: "/Download")
+        launchThroughProxy()
+        _ = try openAlbum("FX Long Tracks")
+        let more = any(TestID.Music.songMore(song))
+        let mark = any(TestID.Music.downloadMark(song))
+        more.tapNow(10)
+        any(TestID.Music.menuDownload).tapNow(10)
+        mark.waitToExist(20)
+
+        more.tapNow(10)
+        let stop = any(TestID.Music.menuStopDownload)
+        stop.waitToExist(10)
+        XCTAssertEqual(stop.label, "Stop Downloading")
+        XCTAssertTrue(any(TestID.Music.menuDownloading).exists, "Downloading… went")
+        // The menu runs past the foot of the screen; the download rows are
+        // its last.
+        app.reveal(stop)
+        attachScreenshot("song menu with stop")
+        stop.tapNow(5)
+        XCTAssertTrue(mark.waitToVanish(20), "still marked after Stop Downloading")
+        more.tapNow(10)
+        any(TestID.Music.menuDownload).waitToExist(10)
+        XCTAssertFalse(any(TestID.Music.menuStopDownload).exists, "Stop offered with nothing on its way")
+        dismissMenu()
+        wipeDownloads()
+    }
+
     /// An album downloaded whole, then Library › Downloaded: its doors open
     /// the on-device lists, an album there opens its on-device page and
     /// plays, the stations shelf shuffles the downloads, and the Downloads

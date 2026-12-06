@@ -643,14 +643,14 @@ struct ItemDetailView: View {
         // An alert, with the rungs that would fit as its buttons: the first
         // of them is the default, Escape cancels. See `SpaceAlert`.
         .spaceAlert($spacePrompt) { prompt, chosen in
-            queue(prompt.items, quality: chosen)
+            queue(prompt, quality: chosen)
         }
         #elseif !os(tvOS)
         .sheet(item: $spacePrompt) { prompt in
             SpacePromptView(prompt: prompt) { chosen in
                 spacePrompt = nil
                 guard let chosen else { return }
-                queue(prompt.items, quality: chosen)
+                queue(prompt, quality: chosen)
             }
             // Half a screen is what a paragraph and a few buttons need; a
             // full-height sheet left them floating in the middle of it.
@@ -1853,17 +1853,12 @@ struct ItemDetailView: View {
                 let whole = seasons.flatMap { DownloadSizes.shared.items(of: $0.Id) ?? [] }
                 let wholeState = EpisodesOnDevice(whole)
                 Menu {
-                    if wholeState.nothingLeft {
-                        alreadyHere(wholeState)
-                    } else {
-                        ForEach(DownloadQualities.all) { quality in
-                            Button {
-                                Task { await requestSeriesDownload(item, quality: quality) }
-                            } label: {
-                                DownloadChoiceLabel(quality.label, size: sizeText(whole, quality, wholeState))
-                            }
-                            .accessibilityIdentifier(TestID.Detail.downloadSeriesQuality(quality.label))
-                        }
+                    episodeChoices(
+                        whole, wholeState,
+                        id: { TestID.Detail.downloadSeriesQuality($0.label) },
+                        stopId: TestID.Detail.downloadSeriesStop
+                    ) { quality, replacing in
+                        await requestSeriesDownload(item, quality: quality, replacing: replacing)
                     }
                 } label: {
                     DownloadChoiceLabel("Whole Series", size: wholeState.summary, systemImage: "square.stack.3d.down.right")
@@ -1876,17 +1871,12 @@ struct ItemDetailView: View {
                     let episodes = DownloadSizes.shared.items(of: season.Id) ?? []
                     let state = EpisodesOnDevice(episodes)
                     Menu {
-                        if state.nothingLeft {
-                            alreadyHere(state)
-                        } else {
-                            ForEach(DownloadQualities.all) { quality in
-                                Button {
-                                    Task { await requestSeasonDownload(series: item, season: season, quality: quality) }
-                                } label: {
-                                    DownloadChoiceLabel(quality.label, size: sizeText(episodes, quality, state))
-                                }
-                                .accessibilityIdentifier(TestID.Detail.downloadSeasonQuality(season.Id, quality.label))
-                            }
+                        episodeChoices(
+                            episodes, state,
+                            id: { TestID.Detail.downloadSeasonQuality(season.Id, $0.label) },
+                            stopId: TestID.Detail.downloadSeasonStop(season.Id)
+                        ) { quality, replacing in
+                            await requestSeasonDownload(series: item, season: season, quality: quality, replacing: replacing)
                         }
                     } label: {
                         DownloadChoiceLabel(season.title, size: state.summary, systemImage: "rectangle.stack")
@@ -1894,17 +1884,16 @@ struct ItemDetailView: View {
                     .accessibilityIdentifier(TestID.Detail.downloadSeason(season.Id))
                 }
             } else if item.isSeason {
-                let state = EpisodesOnDevice(episodes)
-                if state.nothingLeft {
-                    alreadyHere(state)
-                } else {
-                    ForEach(DownloadQualities.all) { quality in
-                        Button {
-                            Task { await requestDownload(episodes, quality: quality) }
-                        } label: {
-                            DownloadChoiceLabel("This Season · \(quality.label)", size: sizeText(episodes, quality, state))
-                        }
-                        .accessibilityIdentifier(TestID.Detail.downloadQuality(quality.label))
+                episodeChoices(
+                    episodes, EpisodesOnDevice(episodes),
+                    title: { "This Season · \($0.label)" },
+                    id: { TestID.Detail.downloadQuality($0.label) },
+                    stopId: TestID.Detail.downloadStop
+                ) { quality, replacing in
+                    if replacing {
+                        await requestRedownload(episodes, quality: quality)
+                    } else {
+                        await requestDownload(episodes, quality: quality)
                     }
                 }
             } else {
@@ -1924,6 +1913,34 @@ struct ItemDetailView: View {
                         app.toast("Download deleted", tone: .ok)
                     }
                     .accessibilityIdentifier(TestID.Detail.downloadDelete)
+                } else if DownloadManager.shared.isQueuedOrRunning(item.Id) {
+                    // Back at the menu while it is on its way: forgotten, or
+                    // wanted at another rung. A way to stop, first so the rungs
+                    // never push it out of sight, then the rungs again under a
+                    // warning that choosing one starts over.
+                    Section {
+                        Button(role: .destructive) {
+                            DownloadManager.shared.cancel(item.Id)
+                            app.toast("Download stopped", tone: .ok)
+                        } label: {
+                            Label("Stop Downloading", systemImage: "stop.circle")
+                        }
+                        .tint(.red)
+                        .accessibilityIdentifier(TestID.Detail.downloadStop)
+                    }
+                    Section {
+                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                            Button {
+                                Task { await requestRedownload([item], quality: quality) }
+                            } label: {
+                                DownloadChoiceLabel(quality.label, size: sizeText([item], quality, startingOver: true))
+                            }
+                            .accessibilityIdentifier(TestID.Detail.downloadQuality(quality.label))
+                        }
+                    } header: {
+                        Text(DownloadRedo.warning)
+                            .accessibilityIdentifier(TestID.Detail.downloadRedoWarning)
+                    }
                 } else {
                     ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button {
@@ -1974,8 +1991,8 @@ struct ItemDetailView: View {
     }
 
     /// What a download menu says under a choice: about what it adds.
-    private func sizeText(_ items: [BaseItem], _ quality: DownloadQuality) -> String? {
-        DownloadSizes.text(DownloadSizes.shared.bytes(items, quality: quality))
+    private func sizeText(_ items: [BaseItem], _ quality: DownloadQuality, startingOver: Bool = false) -> String? {
+        DownloadSizes.text(DownloadSizes.shared.bytes(items, quality: quality, startingOver: startingOver))
     }
 
     /// The same for a season or a series, saying how many episodes the
@@ -1984,6 +2001,64 @@ struct ItemDetailView: View {
         guard let size = sizeText(items, quality) else { return nil }
         guard state.here > 0 else { return size }
         return "\(size) for the \(state.left) not downloaded"
+    }
+
+    /// The choices for a season or a whole series. Nothing on its way: the
+    /// qualities, or where they are once all are downloaded. Some on their
+    /// way: a red Stop Downloading for them, first, and the qualities under a
+    /// warning that choosing one starts those over. `request` is told which.
+    @ViewBuilder
+    private func episodeChoices(
+        _ episodes: [BaseItem],
+        _ state: EpisodesOnDevice,
+        title: @escaping (DownloadQuality) -> String = { $0.label },
+        id: @escaping (DownloadQuality) -> String,
+        stopId: String,
+        request: @escaping (DownloadQuality, _ replacing: Bool) async -> Void
+    ) -> some View {
+        if state.arriving > 0 {
+            Section {
+                Button(role: .destructive) {
+                    stopDownloads(episodes)
+                } label: {
+                    Label("Stop Downloading", systemImage: "stop.circle")
+                }
+                .tint(.red)
+                .accessibilityIdentifier(stopId)
+                if state.nothingLeft {
+                    Button {
+                        app.show(.downloads)
+                    } label: {
+                        Label("Show in Downloads", systemImage: "arrow.down.circle")
+                    }
+                    .accessibilityIdentifier(TestID.Detail.downloadShowInDownloads)
+                }
+            }
+            Section {
+                ForEach(DownloadQualities.all) { quality in
+                    Button {
+                        Task { await request(quality, true) }
+                    } label: {
+                        DownloadChoiceLabel(title(quality), size: sizeText(episodes, quality, startingOver: true))
+                    }
+                    .accessibilityIdentifier(id(quality))
+                }
+            } header: {
+                Text(DownloadRedo.warning(episodes: state.arriving))
+                    .accessibilityIdentifier(TestID.Detail.downloadRedoWarning)
+            }
+        } else if state.nothingLeft {
+            alreadyHere(state)
+        } else {
+            ForEach(DownloadQualities.all) { quality in
+                Button {
+                    Task { await request(quality, false) }
+                } label: {
+                    DownloadChoiceLabel(title(quality), size: sizeText(episodes, quality, state))
+                }
+                .accessibilityIdentifier(id(quality))
+            }
+        }
     }
 
     /// What a season or series menu offers once every episode is downloaded
@@ -2545,19 +2620,67 @@ struct ItemDetailView: View {
         queue(fresh, quality: quality)
     }
 
+    /// A quality chosen from a menu that has some of `items` on their way
+    /// already: those start over at it, the ones not asked for yet are
+    /// queued at it, downloaded ones are left. The space check as for a
+    /// fresh download, on everything that will come down.
+    private func requestRedownload(_ items: [BaseItem], quality: DownloadQuality) async {
+        let wanted = items.filter { DownloadManager.shared.record(for: $0.Id)?.status != .complete }
+        guard !wanted.isEmpty else {
+            app.toast("Already downloaded", tone: .ok)
+            return
+        }
+        if let verdict = DownloadManager.checkSpace(for: wanted, quality: quality), !verdict.fits {
+            spacePrompt = SpacePrompt(items: wanted, requested: quality, verdict: verdict, replacing: true)
+            return
+        }
+        redownload(wanted, quality: quality)
+    }
+
+    private func redownload(_ items: [BaseItem], quality: DownloadQuality) {
+        if items.count == 1, let item = items.first {
+            guard DownloadManager.shared.restart(item: item, quality: quality) else {
+                // Finished or stopped while the menu was open: an ordinary one.
+                queue([item], quality: quality)
+                return
+            }
+            let queued = JellyfinClient.effectiveQuality(item: item, quality: quality)
+            app.toast("Downloading again · \(queued.label)" + DownloadManager.shared.pausedNote, tone: .ok)
+            return
+        }
+        let result = DownloadManager.shared.restart(items: items, quality: quality)
+        let total = result.restarted + result.queued
+        guard total > 0 else {
+            app.toast("Everything is already downloaded", tone: .ok)
+            return
+        }
+        app.toast(
+            "Downloading \(total) episode\(total == 1 ? "" : "s") again · \(quality.label)"
+                + DownloadManager.shared.pausedNote,
+            tone: .ok
+        )
+    }
+
+    /// Stop Downloading, for a season or a series.
+    private func stopDownloads(_ items: [BaseItem]) {
+        let stopped = DownloadManager.shared.stop(items: items)
+        app.toast(stopped == 1 ? "Download stopped" : "Stopped \(stopped) downloads", tone: .ok)
+    }
+
     /// One season of a series, from the show's own download menu — the season
     /// pages have their own, which spends nothing on a request because their
     /// episodes are already on screen.
-    private func requestSeasonDownload(series: BaseItem, season: BaseItem, quality: DownloadQuality) async {
+    private func requestSeasonDownload(series: BaseItem, season: BaseItem, quality: DownloadQuality,
+                                       replacing: Bool = false) async {
         let list = (try? await client.episodes(seriesId: series.Id, seasonId: season.Id)) ?? []
         guard !list.isEmpty else {
             app.toast("No episodes found for \(season.title)", tone: .error)
             return
         }
-        await requestDownload(list, quality: quality)
+        if replacing { await requestRedownload(list, quality: quality) } else { await requestDownload(list, quality: quality) }
     }
 
-    private func requestSeriesDownload(_ series: BaseItem, quality: DownloadQuality) async {
+    private func requestSeriesDownload(_ series: BaseItem, quality: DownloadQuality, replacing: Bool = false) async {
         var all: [BaseItem] = []
         let allSeasons = seasons.isEmpty ? ((try? await client.seasons(seriesId: series.Id)) ?? []) : seasons
         for season in allSeasons {
@@ -2567,7 +2690,16 @@ struct ItemDetailView: View {
             app.toast("No episodes found for this series", tone: .error)
             return
         }
-        await requestDownload(all, quality: quality)
+        if replacing { await requestRedownload(all, quality: quality) } else { await requestDownload(all, quality: quality) }
+    }
+
+    /// A rung chosen from the not-enough-space prompt.
+    private func queue(_ prompt: SpacePrompt, quality: DownloadQuality) {
+        if prompt.replacing {
+            redownload(prompt.items, quality: quality)
+        } else {
+            queue(prompt.items, quality: quality)
+        }
     }
 
     private func queue(_ items: [BaseItem], quality: DownloadQuality) {
@@ -2745,6 +2877,9 @@ struct SpacePrompt: Identifiable {
     var items: [BaseItem]
     var requested: DownloadQuality
     var verdict: DownloadManager.SpaceVerdict
+    /// The items are on their way already and are to be started over at the
+    /// rung chosen, not added to the queue.
+    var replacing = false
 }
 
 /// "That won't fit, and here is what would." The Linux build showed the same

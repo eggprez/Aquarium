@@ -133,6 +133,9 @@ extension TestID {
         /// "Downloading…": opens Downloads.
         static let menuDownloading = "music.menu.downloading"
         static let menuRemoveDownload = "music.menu.removeDownload"
+        /// "Stop Downloading", red, for a song, book, album or playlist with
+        /// something on its way.
+        static let menuStopDownload = "music.menu.stopDownload"
         static let menuDownloadToWatch = "music.menu.downloadToWatch"
 
         // Song Info sheet

@@ -229,6 +229,14 @@ final class WatchLinkTests: WatchUnitTestCase {
         return url
     }
 
+    private func whole(_ result: WatchLink.PieceResult) throws -> URL {
+        guard case .whole(let url) = result else {
+            XCTFail("not whole: \(result)")
+            throw CancellationError()
+        }
+        return url
+    }
+
     private func meta(_ index: Int, of count: Int, total: Int, pieceBytes: Int = 4) -> [String: Any] {
         [WatchFileTransfer.pieceKey: index, WatchFileTransfer.piecesKey: count,
          WatchFileTransfer.pieceBytesKey: NSNumber(value: pieceBytes), WatchFileTransfer.bytesKey: NSNumber(value: total)]
@@ -237,9 +245,11 @@ final class WatchLinkTests: WatchUnitTestCase {
     func testPiecesJoinInOrderWhicheverOrderTheyArrive() throws {
         let dir = try folder()
         let inbox = try folder()
-        XCTAssertNil(WatchLink.takePiece(try piece("BBBB", in: inbox), metadata: meta(1, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
-        XCTAssertNil(WatchLink.takePiece(try piece("AAAA", in: inbox), metadata: meta(0, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
-        let whole = try XCTUnwrap(WatchLink.takePiece(try piece("CC", in: inbox), metadata: meta(2, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
+        XCTAssertEqual(WatchLink.takePiece(try piece("BBBB", in: inbox), metadata: meta(1, of: 3, total: 10), send: "s1", itemId: "x", folder: dir),
+                       .partial(WatchPartial(itemId: "x", send: "s1", inPlace: 0, parked: [1])))
+        XCTAssertEqual(WatchLink.takePiece(try piece("AAAA", in: inbox), metadata: meta(0, of: 3, total: 10), send: "s1", itemId: "x", folder: dir),
+                       .partial(WatchPartial(itemId: "x", send: "s1", inPlace: 2)))
+        let whole = try whole(WatchLink.takePiece(try piece("CC", in: inbox), metadata: meta(2, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
         XCTAssertEqual(String(decoding: try Data(contentsOf: whole), as: UTF8.self), "AAAABBBBCC")
         WatchLink.removeIncoming(in: dir)
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
@@ -253,14 +263,17 @@ final class WatchLinkTests: WatchUnitTestCase {
         try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
         try Data("AAAABB".utf8).write(to: incoming.appendingPathComponent("partial"))
         try Data("BBBB".utf8).write(to: incoming.appendingPathComponent("1.part"))
-        let whole = try XCTUnwrap(WatchLink.takePiece(try piece("CC", in: try folder()), metadata: meta(2, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
+        let whole = try whole(WatchLink.takePiece(try piece("CC", in: try folder()), metadata: meta(2, of: 3, total: 10), send: "s1", itemId: "x", folder: dir))
         XCTAssertEqual(String(decoding: try Data(contentsOf: whole), as: UTF8.self), "AAAABBBBCC")
     }
 
     func testAPieceWithoutItsPlaceIsRefused() throws {
         let dir = try folder()
-        XCTAssertNil(WatchLink.takePiece(try piece("A", in: try folder()), metadata: [:], send: "s", itemId: "x", folder: dir))
-        XCTAssertNil(WatchLink.takePiece(try piece("A", in: try folder()), metadata: nil, send: "s", itemId: "x", folder: dir))
+        let refused = WatchLink.PieceResult.refused("A piece arrived without its place")
+        XCTAssertEqual(WatchLink.takePiece(try piece("A", in: try folder()), metadata: [:], send: "s", itemId: "x", folder: dir), refused)
+        XCTAssertEqual(WatchLink.takePiece(try piece("A", in: try folder()), metadata: nil, send: "s", itemId: "x", folder: dir), refused)
+        XCTAssertEqual(WatchLink.takePiece(try piece("A", in: try folder()), metadata: meta(3, of: 3, total: 10), send: "s", itemId: "x", folder: dir), refused,
+                       "a place past the end is no place")
     }
 
     func testASendLeftBehindGoesAfterAnHour() throws {

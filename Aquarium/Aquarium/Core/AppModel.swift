@@ -57,6 +57,28 @@ enum Route: Hashable, Sendable, Codable {
 enum SettingsRoute: Hashable, Sendable, Codable {
     case page(SettingsPage)
     case appIcon, tabBar, syncMeasure, stationMix, customPlaylist
+    /// A page of the server dashboard, for an administrator: see
+    /// `AdminPage`, and `Views/Admin/`. On a Mac these open in a window of
+    /// their own (`RouteWindow`), since the Settings window has no stack.
+    case admin(AdminPage)
+    /// One of the server's log files, by name, opened from the Logs page.
+    case adminLog(String)
+    /// One scheduled task, by id: its state, run and stop, and its
+    /// triggers (iPhone, iPad, Mac; a TV runs and stops from the list).
+    case adminTask(String)
+    /// One user, by id (iPhone, iPad, Mac), and one part of their settings.
+    case adminUser(String)
+    case adminUserPart(String, AdminUserPart)
+    /// One library, by name (libraries are named, not numbered: its id
+    /// changes with a rename), and its options page.
+    case adminLibrary(String)
+    case adminLibraryOptions(String)
+    /// One installed plugin, by id; the plugin catalog, a package in it by
+    /// guid; and the catalog's repositories.
+    case adminPlugin(String)
+    case adminCatalog
+    case adminPackage(String)
+    case adminRepositories
 }
 
 /// Where the Music tab can go. Its own enum rather than more cases on
@@ -626,6 +648,13 @@ final class AppModel {
             // No connection reset: that would cancel every other page's
             // requests still in flight on a guess.
             Task { await self.refreshConnectivity(resettingConnections: false) }
+        }
+        // A restart from the server dashboard: the server is back, so say so
+        // and check the connection as after any return.
+        client.onServerRestarted = { [weak self] in
+            guard let self else { return }
+            if let name = self.client.currentServerPower?.name { self.toast("\(name) is back", tone: .ok) }
+            Task { await self.refreshConnectivity() }
         }
     }
 
@@ -1519,6 +1548,10 @@ final class AppModel {
         #endif
         if online {
             stopRetrying()
+            // Whether this account may open the server dashboard: asked on
+            // every check, which is launch, sign-in, a switch of account and
+            // coming back to the foreground. Not waited for.
+            Task { await client.refreshAdministrator() }
             if wasOffline { await cameBackOnline() }
         } else {
             // No toast: the offline strip on every page says it, and a toast

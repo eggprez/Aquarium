@@ -116,7 +116,7 @@ async function fetchDiscover(): Promise<DiscoverData> {
   const notAnArtist = /^(various( artists)?|va|unknown artist|soundtrack)$/i;
   const stationArtists = [...artistCount.values()].filter(({ a }) => !notAnArtist.test(String(a.Name ?? "").trim())).sort((x, y) => y.n - x.n).slice(0, 4);
   // Named in Latin letters where a fair name can be had (Settings → Music →
-  // Romanize artist names). The station and its queue carry that name too.
+  // Station names in Latin letters). The station and its queue carry that name too.
   const sortNames = await artistSortNames(stationArtists.map(({ a }) => a));
   for (const { a } of stationArtists) {
     const name = artistName(String(a.Name ?? ""), sortNames.get(a.Id));

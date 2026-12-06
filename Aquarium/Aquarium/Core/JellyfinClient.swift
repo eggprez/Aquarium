@@ -199,6 +199,21 @@ final class JellyfinClient {
 
     var session: SavedSession? { prefs.session }
 
+    /// The saved accounts (`SavedSession.accountKey`) the server last said
+    /// are administrators. Read through `isAdministrator`; kept and changed
+    /// in `JellyfinClient+Admin.swift`. Stored here because an extension
+    /// can't hold state.
+    var administratorAccounts: Set<String> = AdminFlags.load()
+
+    /// A restart or shut down this app asked of the server, and where it
+    /// stands (`JellyfinClient+Admin.swift`). While a restart is waited out,
+    /// failed requests don't take the app offline.
+    var serverPower: ServerPower?
+
+    /// The task waiting out a restart; replaced by the next one.
+    @ObservationIgnored
+    var restartWatch: Task<Void, Never>?
+
     /// How far the server's clock is ahead of this device's, from the `Date`
     /// header of the last answer. The library copy asks "what changed since"
     /// in the server's own time, where a device clock that is a few minutes
@@ -359,6 +374,12 @@ final class JellyfinClient {
     @ObservationIgnored
     var onRequestUnreachable: (@MainActor () -> Void)?
 
+    /// A restart asked for from the server dashboard is over and the server
+    /// is back (`JellyfinClient+AdminActions`); `AppModel` says so and checks
+    /// the connection, which reloads what needs it.
+    @ObservationIgnored
+    var onServerRestarted: (@MainActor () -> Void)?
+
     /// How long the connectivity probe waits. Short, because it decides
     /// whether the whole shell is offline: a server at a home LAN address,
     /// asked from anywhere else, never refuses — it just never answers, and
@@ -398,6 +419,14 @@ final class JellyfinClient {
         let allowed = pathIdAllowed
         if id.unicodeScalars.allSatisfy(allowed.contains) { return id }
         return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    /// A path as it may be logged or shown: no query, and no API key (an
+    /// administrator's `/Auth/Keys/{key}` carries one in the path itself).
+    nonisolated static func loggablePath(_ path: String) -> String {
+        let bare = path.components(separatedBy: "?")[0]
+        if bare.lowercased().hasPrefix("/auth/keys/") { return "/Auth/Keys/…" }
+        return bare
     }
 
     /// Built once: this runs for every path the app builds.
@@ -494,6 +523,10 @@ final class JellyfinClient {
     private func setOffline(_ v: Bool) {
         if v {
             guard !isOffline else { return }
+            // A restart this app asked for: the server is meant to be gone
+            // for a while, and the watch in `JellyfinClient+Admin` says when
+            // it's back (or that it isn't coming).
+            guard !isWaitingOutRestart else { return }
             offlineDebounceTask?.cancel()
             offlineDebounceTask = Task { [weak self] in
                 try? await Task.sleep(for: Self.offlineGrace)
@@ -504,6 +537,7 @@ final class JellyfinClient {
             offlineDebounceTask?.cancel()
             offlineDebounceTask = nil
             if isOffline != false { isOffline = false }
+            serverAnswered()
         }
     }
 
@@ -641,7 +675,7 @@ final class JellyfinClient {
             // "Can't reach" for a page to put on screen.
             if Self.isCancellation(error) { throw CancellationError() }
             lastTransportFailure = (error as? URLError)?.code
-            if countsForOffline {
+            if countsForOffline, !isWaitingOutRestart {
                 setOffline(true)
                 onRequestUnreachable?()
             }
@@ -682,7 +716,7 @@ final class JellyfinClient {
             // too little to hang that on: a reverse proxy having a bad moment
             // sends them, and over plain http so can anyone on the path.
             guard await tokenIsRefused(sentToken, server: base) else {
-                let refused = APIError.server(status: 401, path: path.components(separatedBy: "?")[0])
+                let refused = APIError.server(status: 401, path: Self.loggablePath(path))
                 Self.requestLog.notice("\(refused.technicalDescription, privacy: .public)")
                 throw refused
             }
@@ -690,7 +724,7 @@ final class JellyfinClient {
             throw APIError.auth("Your session has expired — please sign in again")
         }
         guard (200..<300).contains(http.statusCode) else {
-            let refused = APIError.server(status: http.statusCode, path: path.components(separatedBy: "?")[0])
+            let refused = APIError.server(status: http.statusCode, path: Self.loggablePath(path))
             Self.requestLog.notice("\(refused.technicalDescription, privacy: .public)")
             throw refused
         }
@@ -2624,7 +2658,9 @@ final class JellyfinClient {
                 in: source,
                 saved: item.SeriesId.flatMap { prefs.trackChoice(seriesId: $0) },
                 settings: TrackPreference.Settings(
-                    audioLanguage: prefs.audioLanguage,
+                    // Settings → Downloads → Audio language, which is the
+                    // player's own unless it has been told otherwise.
+                    audioLanguage: prefs.resolvedDownloadAudioLanguage,
                     subtitleLanguage: prefs.subtitleLanguage,
                     forcedSubtitlesOnly: prefs.forcedSubtitlesOnly),
                 reencodesPicture: !quality.original)

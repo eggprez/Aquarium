@@ -344,8 +344,8 @@ Tap the quality button to choose:
 
 If the connection can't keep up, a card offers **Try a smaller stream**.
 
-**Settings → Video → Default quality** sets where every stream starts.
-**Check the connection first** (with Auto) times a short download before a
+**Settings → Video → Streaming quality** sets where every stream starts.
+**Test connection speed before playing** (with Auto) times a short download before a
 stream opens away from home, and starts at the quality the connection can
 carry. After a step down it checks again once playback is steady, and climbs
 back as far as the connection allows, and it checks straight away when you
@@ -372,7 +372,7 @@ When the server has marked an intro or the credits, a **Skip intro** or
 **Skip credits** button appears. Near the end of an episode, an **Up next**
 card counts down to the next one. Tap **Play now** to start it at once, or
 **Not now** to stay. To stop it starting by itself, turn off
-**Settings → Video → Play the next episode automatically**.
+**Settings → Video → Autoplay next episode**.
 
 ### Picture in Picture, AirPlay and the lock screen
 
@@ -510,8 +510,8 @@ You can use an M3U playlist and XMLTV guide instead of Jellyfin's own Live TV:
    **Custom playlist (M3U + XMLTV)**.
 2. Enter the **M3U playlist URL**. The **XMLTV guide URL** is optional:
    without it, channels still play but the guide shows no programmes.
-3. Optionally, set a **User agent** and how often to **Guide refresh**.
-4. Use **Refresh channel list & guide now** to load it straight away. If
+3. Optionally, set a **User agent** and set **Auto-refresh**.
+4. Use **Refresh channels and guide now** to load it straight away. If
    channel logos don't show, **Check channel artwork** reports what came back.
 
 ---
@@ -559,7 +559,7 @@ Playing, which has:
   or **Clear** the queue.
 
 When the queue runs out, playback carries on with songs like the last one.
-To stop that, turn off **Settings → Music → Keep playing at the end**.
+To stop that, turn off **Settings → Music → Keep playing when the queue ends**.
 
 ### Stations and mixes
 
@@ -574,13 +574,13 @@ choose **Start Station**.
 
 **Settings → Music** has:
 
-- **Mixes**: **Aquarium** (the app's own mix, which adapts as you skip) or
+- **Mixes made by**: **Aquarium** (the app's own mix, which adapts as you skip) or
   **Jellyfin Instant Mix**.
 - **Station mix**: 20 points to share between seven dials: Same artist,
-  Genre, Era, Favourites, Most played, Discovery and Surprise. Or pick a
+  Same genre, Same era, Favourites, Most played, Never played and Surprise. Or pick a
   preset: **Balanced**, **Familiar** or **Discovery**.
-- **Sound check**: evens out loudness between tracks.
-- **Lossless on cellular**: off, lossless files are sent as 256 kbps AAC on
+- **Sound check**: plays quiet and loud tracks at a similar level.
+- **Stream lossless on cellular**: off, lossless files are sent as 256 kbps AAC on
   cellular data. Wi-Fi always gets the original.
 
 ### Press-and-hold menu (songs, albums, artists, playlists)
@@ -696,7 +696,7 @@ up again the next time you open the app.
 
 **Settings → Downloads** has two options:
 
-- **Parallel downloads**: how many transfers run at once.
+- **Downloads at once**: how many transfers run at once.
 - **Only download on Wi-Fi**.
 
 ### Playing downloads and offline progress
@@ -815,40 +815,42 @@ setting's explanation shows beside it when you select it.
 
 | Setting | Where | What it does |
 | --- | --- | --- |
-| Default quality | Video | The quality every stream starts at. |
+| Streaming quality | Video | The quality every stream starts at. |
 | Resume where I left off | Video | Opens something you've started at the point you stopped. |
-| Play the next episode automatically | Video | Lets the Up Next card start the next episode by itself. |
+| Autoplay next episode | Video | Lets the Up Next card start the next episode by itself. |
 | Audio language | Audio (📺 Video) | The spoken language videos open with. |
-| Subtitles language | Subtitles | **File's choice**, **Never**, **Forced only** or a language. |
+| Subtitles language | Video | **File's choice**, **Never**, **Forced only** or a language. |
 | Hide Continue Watching | 📱 Appearance · 📺 General | Leaves the part-watched row off Home. You can still resume. |
-| Keep shows on Next Up | 📱 Appearance · 📺 General | How long a show stays on Next Up after you last watched it: from a week to **Forever**. |
-| Include episodes in progress | 📱 Appearance · 📺 General | Lets Next Up offer an episode you're partway through. |
-| Include shows you're rewatching | 📱 Appearance · 📺 General | Keeps a show you're watching again on Next Up. |
-| Keep a copy of my library | Library copy | Saves your library's details and posters on the device, so pages open straight away. |
-| Sync settings with iCloud | 📱 General · 📺 General (**Share settings across my devices**) | Your server, sign-in and settings follow you to your other Apple devices. |
+| Keep shows on Next Up for | 📱 Appearance · 📺 General | How long a show stays on Next Up after you last watched it: from a week to **Forever**. |
+| Show part-watched episodes | 📱 Appearance · 📺 General | Lets Next Up offer an episode you're partway through. |
+| Show rewatches | 📱 Appearance · 📺 General | Keeps a show you're watching again on Next Up. |
+| Save library on this device | Library copy | Saves your library's details and posters on the device, so pages open straight away. |
+| Sync settings with iCloud | General | Your server, sign-in and settings follow you to your other Apple devices. |
 
 ### iPhone and iPad only
 
 | Setting | Where | What it does |
 | --- | --- | --- |
-| Check the connection first | Video | Away from home, starts streams at the quality your connection can carry. |
+| Test connection speed before playing | Video | Away from home, starts streams at the quality your connection can carry. |
 | Theme | Appearance | **Match system**, **Light** or **Dark**. The player is always dark. |
 | App Icon | Appearance | See [App icons](#13-app-icons-iphone-and-ipad). |
 | Tab Bar / Sidebar | Appearance | Choose and order your tabs. |
 | Music settings | Music | Stations, mixes, sound check and lossless on cellular. |
-| Download settings | Downloads | Parallel downloads and Wi-Fi only. |
+| Download settings | Downloads | Downloads at once and Wi-Fi only. |
+| Download audio language | Downloads | The soundtrack a download is made with: **Same as playback**, **File's choice** or a language. A transcoded download holds one soundtrack, so choose before downloading. |
+| Save Diagnostic Log | About | Saves what the app has logged since it was opened, with the device, settings and downloads, as a file to share when reporting a problem. |
 | Apple Watch | Apple Watch | What's kept on your watch (iPhone only). |
 
 ### Apple TV only
 
 | Setting | Where | What it does |
 | --- | --- | --- |
-| Clear abandoned episodes | General | Clears the saved spot of an episode Next Up has moved well past. |
+| Clear old unfinished episodes | General | Clears the saved spot of an episode Next Up has moved well past. |
 | Picture | Video | Framing, brightness, contrast, saturation, gamma, zoom and aspect ratio. |
 | Audio delay per frame rate | Audio | See [audio delay](#getting-sound-and-picture-in-step-audio-delay). |
-| Downmix surround to stereo | Audio | Asks for two channels. Helps when dialogue is too quiet on a stereo setup. |
-| Forced subtitles only | Subtitles | Shows only signs and foreign lines when the audio is already in your language. |
-| Subtitle size and background | Subtitles | Six sizes, and **Outline**, **Drop shadow** or **Solid strip**. |
+| Convert surround to stereo | Audio | Asks for two channels. Helps when dialogue is too quiet on a stereo setup. |
+| Forced subtitles only | Video | Shows only signs and foreign lines when the audio is already in your language. |
+| Subtitle size and background | Video | Six sizes, and **Outline**, **Drop shadow** or **Solid strip**. |
 
 iCloud sync carries your settings but not your volume, your audio delay or
 each device's default quality, since those depend on the room and the

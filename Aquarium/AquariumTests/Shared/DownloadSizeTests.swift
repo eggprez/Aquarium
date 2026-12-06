@@ -250,6 +250,16 @@ final class DownloadSizeTests: DownloadTestCase {
         XCTAssertEqual(sizes.items(of: album)?.map(\.Id), [track])
     }
 
+    func testAMenuThatStartsOverQuotesWhatIsOnItsWayToo() {
+        // Choosing a rung for a download already on its way fetches it again.
+        let fresh = newId(), here = newId(), waiting = newId()
+        seed(here, .complete)
+        manager.enqueue(item: film(waiting, size: 4_000), quality: original)
+        let items = [film(fresh, size: 1_000), film(here, size: 2_000), film(waiting, size: 4_000)]
+        XCTAssertEqual(sizes.bytes(items, quality: original, startingOver: true), 5_000, "what is here is still left out")
+        XCTAssertEqual(sizes.bytes([film(waiting, size: 4_000)], quality: original, startingOver: true), 4_000)
+    }
+
     func testAMenuQuotesOnlyWhatDownloadingWouldAdd() {
         let fresh = newId(), here = newId(), waiting = newId(), failed = newId()
         seed(here, .complete)

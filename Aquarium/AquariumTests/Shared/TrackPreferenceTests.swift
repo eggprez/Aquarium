@@ -117,4 +117,86 @@ final class TrackPreferenceTests: XCTestCase {
             in: s, saved: nil, settings: .init(subtitleLanguage: TrackPreference.forcedOnly))
         XCTAssertEqual(c.subtitle, 4)
     }
+
+    // MARK: Which soundtrack a language means
+
+    private func audio(_ index: Int, lang: String?, title: String? = nil, display: String? = nil, isDefault: Bool = false) -> MediaStream {
+        MediaStream(Index: index, type: "Audio", Language: lang, DisplayTitle: display, Title: title, IsDefault: isDefault)
+    }
+
+    private func pick(_ streams: [MediaStream], _ language: String, defaultIndex: Int? = nil) -> (audio: Int?, subtitle: Int?) {
+        TrackPreference.preferredStreams(
+            in: MediaSource(MediaStreams: streams, DefaultAudioStreamIndex: defaultIndex), saved: nil,
+            settings: .init(audioLanguage: language))
+    }
+
+    /// The download that started this: the file's default soundtrack was the
+    /// wrong language and the right one was tagged "en", not "eng".
+    func testATwoLetterTagIsFound() {
+        let streams = [audio(1, lang: "ja", isDefault: true), audio(2, lang: "en")]
+        XCTAssertEqual(pick(streams, "eng", defaultIndex: 1).audio, 2)
+        XCTAssertEqual(pick([audio(1, lang: "en", isDefault: true), audio(2, lang: "ja")], "jpn", defaultIndex: 1).audio, 2)
+    }
+
+    func testATrackWithNoTagIsFoundByItsName() {
+        let streams = [audio(1, lang: nil, title: "Japanese", isDefault: true), audio(2, lang: "und", title: "English 5.1")]
+        XCTAssertEqual(pick(streams, "eng", defaultIndex: 1).audio, 2)
+        let shown = [audio(1, lang: "jpn", isDefault: true), audio(2, lang: nil, display: "English - AAC - Stereo")]
+        XCTAssertEqual(pick(shown, "eng", defaultIndex: 1).audio, 2, "the server's display title counts as the name")
+    }
+
+    func testACommentaryIsPassedOverForTheFilmsOwnSound() {
+        let streams = [
+            audio(1, lang: "jpn", isDefault: true),
+            audio(2, lang: "eng", title: "Director's Commentary"),
+            audio(3, lang: "eng", title: "Audio Description"),
+            audio(4, lang: "eng", title: "Surround 5.1"),
+        ]
+        XCTAssertEqual(pick(streams, "eng", defaultIndex: 1).audio, 4)
+    }
+
+    func testACommentaryIsBetterThanTheWrongLanguage() {
+        let streams = [audio(1, lang: "jpn", isDefault: true), audio(2, lang: "eng", title: "Commentary")]
+        XCTAssertEqual(pick(streams, "eng", defaultIndex: 1).audio, 2)
+    }
+
+    func testTheFilesDefaultWinsAmongTracksInTheLanguage() {
+        let streams = [audio(1, lang: "eng", title: "Stereo"), audio(2, lang: "eng", title: "5.1", isDefault: true)]
+        XCTAssertNil(pick(streams, "eng", defaultIndex: 2).audio, "the default is already English, so nothing is named")
+    }
+
+    func testALanguageTheFileLacksLeavesTheDefault() {
+        XCTAssertNil(pick([audio(1, lang: "jpn", isDefault: true), audio(2, lang: "kor")], "eng", defaultIndex: 1).audio)
+    }
+
+    // MARK: Downloads
+
+    /// Settings → Downloads → Audio language: the player's language unless
+    /// told otherwise.
+    @MainActor
+    func testTheDownloadLanguageFollowsPlaybackUntilSet() {
+        let prefs = Preferences.shared
+        let before = (prefs.audioLanguage, prefs.downloadAudioLanguage)
+        defer { (prefs.audioLanguage, prefs.downloadAudioLanguage) = before }
+
+        prefs.audioLanguage = "jpn"
+        prefs.downloadAudioLanguage = Languages.sameAsPlayback
+        XCTAssertEqual(prefs.resolvedDownloadAudioLanguage, "jpn")
+        prefs.downloadAudioLanguage = "eng"
+        XCTAssertEqual(prefs.resolvedDownloadAudioLanguage, "eng")
+        prefs.downloadAudioLanguage = ""
+        XCTAssertEqual(prefs.resolvedDownloadAudioLanguage, "", "the file's own choice, whatever the player prefers")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "download_audio_lang"), "")
+    }
+
+    @MainActor
+    func testADownloadIsAskedForInItsLanguage() {
+        let source = MediaSource(
+            MediaStreams: [audio(1, lang: "ja", isDefault: true), audio(2, lang: "en-US"), audio(3, lang: "en", title: "Commentary")],
+            DefaultAudioStreamIndex: 1)
+        let tracks = JellyfinClient.downloadTracks(
+            in: source, saved: nil, settings: .init(audioLanguage: "eng"), reencodesPicture: true)
+        XCTAssertEqual(tracks.audio, 2)
+        XCTAssertNil(tracks.burnIn)
+    }
 }

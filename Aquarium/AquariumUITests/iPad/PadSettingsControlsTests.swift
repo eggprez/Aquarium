@@ -125,6 +125,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         openSettingsPage("downloads")
         expected.append(("downloads", Settings.downloadsWifiOnly, flip(Settings.downloadsWifiOnly)))
         choose(Settings.downloadsQuality, key: "720p-4-5-mbps-transcoded", label: "720p · 4.5 Mbps (transcoded)")
+        choose(Settings.downloadsAudioLanguage, key: "eng", label: "English")
         attachScreenshot("settings changed")
 
         relaunchKeepingState()
@@ -135,7 +136,10 @@ final class PadSettingsControlsTests: PadUITestCase {
                 page = row.page
                 if page == "appearance" { assertRow(Settings.nextUpDays, reads: "1 month") }
                 if page == "music" { assertRow(Settings.musicMixSource, reads: "Jellyfin Instant Mix") }
-                if page == "downloads" { assertRow(Settings.downloadsQuality, reads: "720p") }
+                if page == "downloads" {
+                    assertRow(Settings.downloadsQuality, reads: "720p")
+                    assertRow(Settings.downloadsAudioLanguage, reads: "English")
+                }
             }
             XCTAssertTrue(reveal(toggle(row.id)), "\(row.id) after the relaunch")
             XCTAssertEqual(isOn(row.id), row.on, "\(row.id) after the relaunch")
@@ -272,7 +276,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         // edge with it not drawn yet, and once scrolled to it lies in the
         // strip `reveal` counts as off screen (and `reveal` would then scroll
         // back up past it). Scroll down to the end and look for it.
-        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Not signed in to iCloud on this device")).firstMatch
+        let footer = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "iCloud isn't available on this device")).firstMatch
         let window = app.windows.firstMatch
         let low = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.72))
         let high = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.32))

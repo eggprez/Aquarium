@@ -161,6 +161,8 @@ final class PlayChannelScheduleTests: XCTestCase {
         XCTAssertEqual(schedule.programmes.map(\.Id), ["earlier", "now", "next", "later"])
         XCTAssertEqual(schedule.now?.Id, "now")
         XCTAssertEqual(schedule.upcoming.map(\.Id), ["next", "later"])
+        // The Up Next tab's row: what is on, then the rest, nothing gone by.
+        XCTAssertEqual(schedule.lineup.map(\.Id), ["now", "next", "later"])
         // Picked by its query: the host app may ask for programmes of its own.
         let queries = StubURLProtocol.requests.compactMap(\.url).filter { $0.path == "/LiveTv/Programs" }
             .map { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems ?? [] }
@@ -173,6 +175,28 @@ final class PlayChannelScheduleTests: XCTestCase {
         await schedule.load(for: nil)
         XCTAssertTrue(schedule.programmes.isEmpty, "no channel, no schedule")
         XCTAssertNil(schedule.now)
+    }
+
+    func testOverlappingProgrammesAreLaidEndToEndAsTheGuideLaysThem() async throws {
+        // A feed that lists a programme twice and runs one into the next:
+        // the Up Next tab must agree with the guide's row for the channel.
+        let items = [
+            programme("now", from: -20, to: 45),
+            programme("now", from: -20, to: 45),
+            programme("next", from: 30, to: 90),
+        ].joined(separator: ",")
+        StubURLProtocol.stub("/LiveTv/Programs", json: "{\"Items\":[\(items)]}")
+        var channel = BaseItem()
+        channel.Id = "ch3"
+        channel.type = "TvChannel"
+        let schedule = ChannelSchedule()
+        let loading = Task { await schedule.load(for: channel) }
+        defer { loading.cancel() }
+        for _ in 0..<50 where schedule.programmes.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+
+        XCTAssertEqual(schedule.lineup.map(\.Id), ["now", "next"], "the duplicate is drawn once")
+        let now = try XCTUnwrap(schedule.now)
+        XCTAssertEqual(now.programEnd, schedule.upcoming.first?.programStart, "cut short where the next one starts")
     }
 
     func testABlankGuideHasNothingOn() async throws {
@@ -188,5 +212,6 @@ final class PlayChannelScheduleTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertNil(schedule.now)
         XCTAssertTrue(schedule.upcoming.isEmpty)
+        XCTAssertTrue(schedule.lineup.isEmpty)
     }
 }

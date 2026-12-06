@@ -58,7 +58,7 @@ enum CloudSync {
         "player_engine", "player_battery_saver",
         "player_skip_interval", "player_hide_after", "player_show_remaining",
         "livetv_source", "iptv_playlist_url", "iptv_guide_url", "iptv_refresh_minutes", "iptv_user_agent",
-        "download_quality", "downloads_wifi_only",
+        "download_quality", "downloads_wifi_only", "download_audio_lang",
         "music_lossless_cellular", "music_autoplay", "music_normalize", "audiobook_speed",
         "music_mix_points", "music_mix_source", "music_romanize",
         "smart_playlists",

@@ -31,8 +31,12 @@ final class XMLTVEpisodeNumberTests: XCTestCase {
         XCTAssertEqual(item.programmeEpisodeLine, "Episode 12")
         item.ParentIndexNumber = 5
         XCTAssertEqual(item.programmeEpisodeLine, "S5 E12")
+        XCTAssertNil(item.programmeEpisodeName)
         item.EpisodeTitle = "Reunion"
         XCTAssertEqual(item.programmeEpisodeLine, "Reunion")
+        // The Up Next tab shows both: which episode, and what it is called.
+        XCTAssertEqual(item.programmeEpisodeNumber, "S5 E12")
+        XCTAssertEqual(item.programmeEpisodeName, "Reunion")
         item.EpisodeTitle = " "
         XCTAssertEqual(item.programmeEpisodeLine, "S5 E12")
     }

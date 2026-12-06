@@ -103,7 +103,7 @@ final class PhoneSettingsRulesTests: PhoneUnitTestCase {
     /// did not travel with the account.
     func testAccountSettingsTravelThroughICloud() {
         for key in ["home_clear_abandoned", "next_up_days", "next_up_in_progress", "next_up_rewatching",
-                    "audio_lang", "sub_lang", "tab_bar_order", CloudSync.sessionKey] {
+                    "audio_lang", "sub_lang", "download_audio_lang", "tab_bar_order", CloudSync.sessionKey] {
             XCTAssertTrue(CloudSync.syncedKeys.contains(key), key)
         }
     }

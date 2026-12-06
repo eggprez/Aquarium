@@ -10,7 +10,9 @@ Before starting: install the same build on the iPhone and the watch (from Xcode,
 or TestFlight), sign the iPhone in to the QA server as `suite-watch`
 (`~/Library/Application Support/AquariumQA/suite-accounts.txt`), and run
 `python3 -I suite-reset.py suite-watch` in the QA folder. Logs: on the iPhone,
-Settings › Apple Watch › Diagnostics › Fetch Log from Watch; pull them with
+Settings › Apple Watch › Diagnostics › Fetch Log from Watch (the iPhone's own
+log is Settings › About › Save Full Diagnostic Log, which carries the latest
+watch log at its end); pull them with
 `xcrun devicectl device copy from … --domain-identifier scottai.FellyJin --source Documents/WatchLogs/<file>`
 (see the memory note `watch-network-reality.md`).
 
@@ -29,14 +31,69 @@ the unit tests cover what the watch does with a file once it has one
    watch", then "0 of 4 on the watch", then "On the watch".
 2. Watch: On Watch shows FX Compilation, 4 songs; each song's corner shows the
    green tick. Play one with the phone in another room: it plays from the watch.
-3. A book over 16 MB (a real audiobook; the QA book is 5.6 MB, so add one or use
-   your own server): Download to Apple Watch on the iPhone. Expect the transfer
+3. A book over 4 MB (the QA book is 5.6 MB and goes in two pieces; a real
+   audiobook goes in hundreds): Download to Apple Watch on the iPhone. Expect the transfer
    in pieces (the phone's Transfers page shows the send moving), the book on the
    watch afterwards, and its length right (the watch measures it on arrival).
 4. Cancel a transfer by hand on the phone's Transfers page. Expect it gone from
    the watch's queue too, and not asked for again on the next pass.
 5. Kill both apps mid-transfer (swipe away), reopen both. Expect the transfer to
    pick up (the wants list and the relay's resume), not start over or vanish.
+
+### 1a. Transfers that go wrong (added 2026-12-04)
+
+What each side does is unit-tested with the session stood in for
+(`WatchRelayResilienceTests` on the phone, `WatchTransferResilienceTests` on the
+watch). What needs a real pair is WatchConnectivity itself failing, and the
+system waking the apps. The phone's log category is `watch`, the watch's `link`
+and `downloads`.
+
+1. **Confirmed before it leaves the list.** Send a song. On the phone's Transfers
+   page the row reads "Sent. Waiting for the watch to confirm it." for a moment,
+   then goes. Phone log: "is across; kept here until the watch says it landed",
+   then "delivered to the watch: the watch says it landed".
+2. **A send interrupted part-way carries on.** Start a long book, and once the
+   bar has moved put the watch in Airplane Mode for fifteen minutes, then take
+   it out and open the watch app. Expect the phone log to say "send of … started
+   again" and the next hand-over to be "in N of M pieces" with N below M (only
+   what the watch lacked), and the watch log "piece … arrived, K in place" to
+   carry on from where it was rather than from 1.
+3. **A stuck send restarts by itself.** With a send that has not moved for ten
+   minutes and the watch awake beside the phone, expect the row's note to change
+   to "Nothing reached the watch for N min; sent again" with no tap on Sync.
+   With the watch out of reach it is left alone, and the row keeps its "may be
+   out of reach" warning.
+4. **Out of room.** Fill the watch until Storage shows under 100 MB free, then
+   send an album. Expect the rows to read "The watch is out of room: … free" and
+   nothing to be handed over; delete something on the watch and expect them to
+   go by themselves once the watch has reported its storage again.
+5. **A server that fails for a while.** Stop the server mid-fetch for five
+   minutes. Expect the row to read "… Trying again in N min" and the watch to
+   show the item still arriving, not failed; start the server and expect it to
+   finish with no tap.
+6. **Overnight.** Queue a playlist's worth with the watch off the wrist, put the
+   phone away and leave both on their chargers overnight. In the morning the
+   phone log should show "background catch-up: N rows" at least once, and the
+   list on the watch should be complete or further along than when it was left.
+   (`e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"scottai.FellyJin.watchrelay.catchup"]`
+   in lldb runs the catch-up at once on a device build.)
+7. **A watch with a large library launches.** With 1,000 or more songs on the
+   watch, open the watch app cold several times. The watch log should no longer
+   say "the previous run did not go to the background before it ended" on each
+   launch, and "the folders differed from the index" should appear only after a
+   launch that followed a kill.
+8. **Upgrading mid-transfer.** Install this build over one with transfers in
+   flight. Files fetched by the old build (under tmp) should move to the new
+   staging folder and still go across; a row left sending is handed over again
+   ten seconds after launch.
+6. A kept playlist short on the watch (iPhone Settings › Apple Watch › Storage
+   on the watch says "N of M songs" with N below M and nothing moving): tap
+   Sync the Watch Now on the iPhone. Expect the watch log to say "playlist …:
+   K songs of the list had no record here; queued (sync now)" and the count to
+   climb. The watch's side is unit-tested
+   (`WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`,
+   `testASongOfAListCancelledByHandStaysOffUntilSyncNow`); the phone marking
+   the list for Sync Now and the file reaching the watch need a real pair.
 
 ## 2. The real watch's network
 
@@ -62,9 +119,77 @@ up through the Mac. The unit tests pin the path monitor's word
    TLS, "Sign-in expired" when the server answers 401, never "Connected"
    (`WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused`).
 5. Server recovery: with the watch app open on "Server out of reach", bring the
-   server back. On this branch the home page stays "out of reach" until the app
-   returns to the foreground or Sync Now (master fix list); the fix branch asks
-   every 30 s while on screen. Note which you see and how long it takes.
+   server back. The home page asks again after 5 s, then 10, 20 and every 30
+   while on screen; note how long it takes, and that queued downloads and
+   listening reports go as soon as it is back.
+
+### 2a. The watch's own route to the server (added 2026-12-04)
+
+What the watch does when its own requests fail is unit-tested with the network
+and the phone stood in for (`WatchServerReachTests` on the watch,
+`WatchReadThroughPhoneTests` on the phone). What needs a real watch is the real
+failures: connections that go dead when the watch moves between its own Wi-Fi,
+the phone's Bluetooth and cellular, and WatchConnectivity carrying an answer
+back. The watch's log categories are `client`, `player`, `downloads` and `link`;
+the phone's is `watch`.
+
+With the phone in reach:
+
+1. Trying again. A day of normal use, then fetch the watch log. Expect lines
+   "answered on try 2" (or 3) where there used to be "now offline", and the home
+   page not flipping to "Server out of reach" for a single bad request.
+2. Reading through the phone. Make the watch's own route fail while the phone's
+   works: Wi-Fi off on the watch with the server reachable only on the LAN, or a
+   server address the watch can't resolve but the phone can. Open Music › Albums
+   on the watch. Expect the list to load, the home page to say "Browsing through
+   your iPhone. Only what's on the watch may play.", the watch log "reading
+   through the iPhone", and the phone log "read for the watch: /Items". Note
+   how long the first list takes: it waits for the watch's own tries first.
+3. A long list through the phone. Songs (a hundred at a time) or an artist with
+   many albums: expect it to load. A refusal shows in the watch log as "the
+   phone didn't answer a read"; note the size if it does (the answer goes in
+   40 KB pieces, sixteen at most).
+4. Back to its own route. Undo step 2 and keep browsing. Within about a minute
+   expect "the watch's own route answers again" and the note on the home page
+   gone.
+5. A stream while browsing through the phone. In the state of step 2, tap a
+   song that is not on the watch. Expect three tries (the log's "stream
+   trouble … opening again"), then "The watch can't reach the server by itself
+   right now. Download this to play it here." Tap one that is on the watch:
+   it plays.
+6. Sign-in refused. Revoke the watch's device in the server's dashboard
+   (Devices), then open a list on the watch. Expect "sign-in refused: asking the
+   phone for it again" in the log and the list working on the next try, with
+   nothing typed.
+
+With the phone out of reach (another room, or switched off; watch on Wi-Fi or
+cellular):
+
+7. Browsing and streaming work as before, from the server directly. Walk out of
+   Wi-Fi range mid-song and back within half a minute: expect the song to carry
+   on from where it was (at most three "opening again" lines), not an error.
+8. A long stall. Throttle or pause the server's network for 40 s mid-stream
+   (the QA proxy on 8098 does this). Expect "stream trouble (stalled)" after 30 s
+   and the stream opened again at the same place.
+9. Pause for a long time. Pause a stream, wait fifteen minutes, press play.
+   Expect it to play from where it was paused. It used to do nothing, or fail.
+10. The watch's own download, cut off. With no phone app in reach for 20 minutes
+    (so the watch fetches for itself), start a book download and walk out of
+    range half-way, then back. Expect "trying again in 30s", then "carrying on
+    from where it was cut off" when the server's file is sent as it is (an
+    mp3/m4a original), or a fresh start for a converted one. The download must
+    never end as "failed" for a lost network, however many times.
+11. The monitor says no, the server says yes. Same state as step 10 with the
+    path monitor printing "network: down": expect "the monitor says no network,
+    but the server answers: fetching here" within five minutes, and the queue
+    moving. Before this the queue sat until the phone came back.
+12. Listening reported without the phone. Play a downloaded book for ten
+    minutes with the phone off, stop, and check the book's position on the
+    server within a few minutes of the watch app next being on screen. It used
+    to wait for the phone whenever the monitor said "down".
+13. Covers offline. Browse Albums once with the server in reach, then put the
+    watch in Airplane Mode and relaunch the app. Covers seen before show for
+    downloaded albums' rows and anywhere else the list is shown.
 
 ## 3. The path monitor always reporting down
 

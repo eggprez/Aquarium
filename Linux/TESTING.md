@@ -157,17 +157,17 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
-- [ ] (2026-12-06) Settings that match the Apple app. Settings → Video → Default quality set to
+- [ ] (2026-12-06) Settings that match the Apple app. Settings → Video → Streaming quality set to
   5 Mbps · 720p: the next film opens transcoding at 720p with no pause to measure the connection,
-  the Quality pill reads 720p, and "Check the connection first" is greyed out; back on Auto it
+  the Quality pill reads 720p, and "Test connection speed before playing" is greyed out; back on Auto it
   measures again. A rung picked in the player's Quality card shows in Settings afterwards.
-  Settings → Storage → Default quality set to 720p: every Download menu lists 720p first. With
+  Settings → Storage → Download quality set to 720p: every Download menu lists 720p first. With
   Audio language French, a 720p download of a film whose first track is English plays in French
   from the downloaded file; an Original quality download still has every track. Play an album's
-  last song with Settings → Music → Keep playing at the end on: before it ends the queue grows
+  last song with Settings → Music → Keep playing when the queue ends on: before it ends the queue grows
   with a mix and the music carries on with no gap; with it off the music stops. With an artist
   whose name is in kana or Cyrillic among the most played, Listen Now names their station in
-  Latin letters, and as written with Romanize artist names off (after the page next redraws).
+  Latin letters, and as written with Station names in Latin letters off (after the page next redraws).
 - [ ] (2026-12-01) Settings fixes that need a real libmpv. While a film plays, Settings → Video →
   Aspect ratio 4:3 squeezes the picture at once and "As the file says" restores it; with Aspect
   4:3 and Framing Fill set, Reset picture puts the running film back to its own shape and Fit.
@@ -298,6 +298,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     deletes the file and the page is drawn again without the film. A show offers Sonarr; a season
     or an episode only Jellyfin. With Seerr disconnected, no Manage Requests, or a title Seerr
     never sent to Radarr/Sonarr, only Jellyfin is offered; with no right on either, no entry.
+
+31. **Downloading again (2026-12-05).** Slow the line (or pick a 2160p transcode) so a film stays
+    downloading. Its Download menu shows a red Stop Downloading first, the warning "Choosing a
+    quality stops the current download and downloads it again", then the qualities. A quality
+    restarts it: the Downloads page shows one transfer at the new rung, never two. Stop removes it
+    and its partial file. The same on an episode row, the season bar (warning counts the episodes)
+    and the series bar; a song or album on its way has Stop Downloading in its menu.
 
 ## Function inventory
 
@@ -504,6 +511,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | saveQueue | src/playback.ts:1462 | tests/unit/playback-downloads.test.ts | unit | tested via notifyQueueChanged |
 | getQueuedDownloads | src/playback.ts:1495 | tests/unit/playback-downloads.test.ts | unit | tested |
 | cancelQueuedDownload | src/playback.ts:1523 | tests/unit/playback-downloads.test.ts | unit | tested |
+| isDownloadArriving | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | unit, DOM | tested |
+| arrivingInSeries | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item-series.test.ts | unit, DOM | tested |
+| stopDownloads | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-item*.test.ts; tests/dom/views-musicDownloads.test.ts | unit, DOM | tested (waiting first, a retry's folder deleted, the running one cancelled and waited for, a silent backend not waited on past 15 s) |
+| cancelAndWait | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested via stopDownloads |
+| redownload | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested (film and season start over; declined space check stops nothing) |
+| redownloadWarning | src/playback.ts | tests/unit/playback-downloads.test.ts | unit | tested |
+| startOverChoices | src/views/item.ts | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | DOM | tested (film, episode row, season bar, series bar) |
 | queueRetriesFirst | src/playback.ts:1544 | tests/unit/playback-downloads.test.ts | unit | tested via retryDownload, retryFailedDownloads |
 | retryDownload | src/playback.ts:1582 | tests/unit/playback-downloads.test.ts | unit | tested |
 | retryFailedDownloads | src/playback.ts:1605 | tests/unit/playback-downloads.test.ts | unit | tested |

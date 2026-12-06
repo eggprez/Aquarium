@@ -370,14 +370,29 @@ final class MusicPlayer {
         prepareNext()
     }
 
-    /// The whole queue from one of its own entries.
+    /// The whole queue from one of its own entries. A list drawn a while ago
+    /// (CarPlay's Up Next) can hold an entry that has since gone: a station
+    /// re-deals its slots after every song. The song tapped is still what
+    /// was asked for, so it plays: from its place in Up Next when it is
+    /// still queued, else put straight after this one.
     func skip(to entry: Entry) {
-        guard let i = queue.firstIndex(of: entry) else { return }
+        guard let i = queue.firstIndex(of: entry) ?? upNextIndex(of: entry.item) else {
+            guard isActive, currentIndex != nil, entry.item.isAudio else { return }
+            playNext([entry.item])
+            if let c = currentIndex, queue.indices.contains(c + 1) { skip(to: queue[c + 1]) }
+            return
+        }
         // Jumping ahead past what is playing is passing on it.
         if let c = currentIndex, i > c { leaveAs = .skipped }
         currentIndex = i
         reachedEndOfQueue = false
         startCurrent()
+    }
+
+    /// Where `item` first comes in Up Next, as an index into the queue.
+    private func upNextIndex(of item: BaseItem) -> Int? {
+        guard let c = currentIndex, c + 1 < queue.count else { return nil }
+        return queue[(c + 1)...].firstIndex { $0.item.Id == item.Id }
     }
 
     func remove(_ entry: Entry) {

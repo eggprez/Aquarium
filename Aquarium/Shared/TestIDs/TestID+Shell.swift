@@ -210,6 +210,8 @@ extension TestID {
         /// "Delete from Server…", which opens the dialog below.
         static let menuDeleteFromServer = "item.menu.deleteFromServer"
         static let menuShowDownloadProgress = "item.menu.showDownloadProgress"
+        /// "Stop Downloading", in the Download submenu of an item on its way.
+        static let menuStopDownload = "item.menu.stopDownload"
         /// The Download submenu.
         static let menuDownload = "item.menu.download"
         /// One rung in the Download submenu, by `TestID.key(<quality label>)`:

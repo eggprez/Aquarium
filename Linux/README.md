@@ -85,11 +85,11 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   minutes with a healthy read-ahead it climbs back, and a rung that fails on the
   way up isn't tried again. It never goes above the quality you chose, never
   touches downloaded files or Live TV. That is Auto, the default; Settings →
-  Video → Default quality (or a rung picked in the player's Quality card)
+  Video → Streaming quality (or a rung picked in the player's Quality card)
   holds every stream on one rung, or the original, instead.
 - **Downloads** — original-quality direct download or transcoded downloads
   (4K/1440p/1080p/720p/480p) via the progressive transcode endpoint, stored under
-  `~/.local/share/aquarium/downloads`. Settings → Storage → Default quality
+  `~/.local/share/aquarium/downloads`. Settings → Storage → Download quality
   puts one of them first in every Download menu, and a transcoded download
   carries the track in your Audio language (or the one last chosen for that
   series) where the file has it. A transcode that would come out *larger*
@@ -204,7 +204,7 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   lined up behind it so the music carries on (Settings → Music → Keep playing
   at the end). A station named after an artist written in another script is
   named in Latin letters, from the server's sort name or spelled out for
-  kana, hangul, Cyrillic and Greek (Settings → Music → Romanize artist names).
+  kana, hangul, Cyrillic and Greek (Settings → Music → Station names in Latin letters).
 - **Playlists** — create, rename and delete on the server; add songs, albums,
   artists or genres from any menu; Edit drags to reorder and removes, each
   change saved as it's made. **Smart playlists** are rules (genres, artists,

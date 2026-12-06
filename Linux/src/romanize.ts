@@ -1,5 +1,5 @@
 // Artist names in Latin letters, for naming stations (Settings → Music →
-// Romanize artist names). The Apple app's `MusicNames.artistName`: the
+// Station names in Latin letters). The Apple app's `MusicNames.artistName`: the
 // server's sort name when that is Latin ("Utada, Hikaru" → "Hikaru Utada"),
 // else a transliteration for the scripts that have a reliable one.
 //

@@ -1,7 +1,7 @@
 // The detail page for a series (src/views/item.ts): what plays next, the
 // season tabs and episode rows, and the series/season/episode download menus.
 // Films, single episodes and the caching rules are in views-item.test.ts.
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { flush, invokeCalls, jfPaths, waitFor } from "../helpers/tauri";
 import {
   $,
@@ -33,9 +33,20 @@ vi.mock("../../src/playback", async (importOriginal) => {
     startDownload: vi.fn(async () => {}),
     downloadSeason: vi.fn(async () => ({ queued: 0, skipped: 0, cancelled: false })),
     downloadSeries: vi.fn(async () => ({ queued: 0, skipped: 0, cancelled: false, seasons: 0 })),
+    isDownloadArriving: vi.fn(() => false),
+    arrivingInSeries: vi.fn(() => []),
+    stopDownloads: vi.fn(async (ids: string[]) => ids.length),
+    redownload: vi.fn(async (items: any[]) => ({ queued: 0, skipped: 0, restarted: items.length })),
     queueNext: vi.fn(async (items: any[]) => items.length),
     queueLater: vi.fn(async (items: any[]) => items.length),
   };
+});
+
+afterEach(async () => {
+  // clearAllMocks keeps an implementation a test set: put back "nothing on its way".
+  const pb = await import("../../src/playback");
+  (pb.isDownloadArriving as Mock).mockImplementation(() => false);
+  (pb.arrivingInSeries as Mock).mockImplementation(() => []);
 });
 
 beforeEach(() => {
@@ -364,6 +375,45 @@ describe("series page: episode rows", () => {
     expect(playback.playItem).not.toHaveBeenCalled();
   });
 
+  it("an episode on its way: the row's menu offers Stop Downloading and starting over", async () => {
+    const { root, playback, api } = await openWithRows();
+    (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "e1-1");
+    $<HTMLButtonElement>('button[aria-label="Download"]', rows(root)[0]!)!.click();
+    expect($("button", menu())!.textContent).toBe("Stop Downloading");
+    expect($(".menu-label", menu())!.textContent).toContain("stops the current download");
+    button("Original quality", menu()).click();
+    await waitFor(() => toasts().length > 0);
+    expect(playback.redownload).toHaveBeenCalledWith([expect.objectContaining({ Id: "e1-1" })], api.DOWNLOAD_QUALITIES[0]);
+    $<HTMLButtonElement>('button[aria-label="Download"]', rows(root)[0]!)!.click();
+    button("Stop Downloading", menu()).click();
+    await waitFor(() => (playback.stopDownloads as Mock).mock.calls.length > 0);
+    expect(playback.stopDownloads).toHaveBeenCalledWith(["e1-1"]);
+  });
+
+  it("a season with episodes on their way: its bar's menu counts them in the warning and starts the season over", async () => {
+    const { root, playback, api } = await openWithRows();
+    (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "e1-2");
+    const seasonBar = $<HTMLButtonElement>(".season-actions .btn", $(".season-tabs", root)!.nextElementSibling!)!;
+    seasonBar.click();
+    expect($("button", menu())!.textContent).toBe("Stop Downloading");
+    expect($(".menu-label", menu())!.textContent).toBe(
+      "Choosing a quality stops the episode downloading now and downloads it again"
+    );
+    (playback.redownload as Mock).mockResolvedValueOnce({ queued: 1, skipped: 0, restarted: 1 });
+    button("720p", menu()).click();
+    await waitFor(() => toasts().length > 0);
+    expect(playback.redownload).toHaveBeenCalledWith(
+      [expect.objectContaining({ Id: "e1-1" }), expect.objectContaining({ Id: "e1-2" })],
+      api.DOWNLOAD_QUALITIES.find((q) => q.name === "720p")
+    );
+    expect(playback.downloadSeason).not.toHaveBeenCalled();
+    expect(toasts()).toEqual(["Downloading 2 episodes again · 720p · 4.5 Mbps"]);
+    seasonBar.click();
+    button("Stop Downloading", menu()).click();
+    await waitFor(() => (playback.stopDownloads as Mock).mock.calls.length > 0);
+    expect(playback.stopDownloads).toHaveBeenCalledWith(["e1-2"]);
+  });
+
   it("shows why an episode's download did not start", async () => {
     const { root, playback } = await openWithRows();
     (playback.startDownload as Mock).mockRejectedValueOnce(new Error("no room"));
@@ -402,6 +452,27 @@ describe("series page: Download series", () => {
     vi.resetModules();
     m = await openWithRows(show({ seasons: [season(1)] }));
     expect(bar(m.root).textContent).toBe("Download series · 1 season");
+  });
+
+  it("with episodes on their way: Stop Downloading stops those, and a quality fetches every season and starts the show over", async () => {
+    const { root, playback, api } = await openWithRows();
+    (playback.arrivingInSeries as Mock).mockReturnValue(["e1-1", "e2-1"]);
+    bar(root).click();
+    expect($("button", menu())!.textContent).toBe("Stop Downloading");
+    expect($(".menu-label", menu())!.textContent).toBe(
+      "Choosing a quality stops the 2 episodes downloading now and downloads them again"
+    );
+    button("Original quality", menu()).click();
+    await waitFor(() => (playback.redownload as Mock).mock.calls.length > 0);
+    const [items, q] = (playback.redownload as Mock).mock.calls[0]!;
+    expect(items.map((i: any) => i.Id)).toEqual(["e1-1", "e1-2", "e2-1"]);
+    expect(q).toBe(api.DOWNLOAD_QUALITIES[0]);
+    expect(playback.downloadSeries).not.toHaveBeenCalled();
+    bar(root).click();
+    button("Stop Downloading", menu()).click();
+    await waitFor(() => (playback.stopDownloads as Mock).mock.calls.length > 0);
+    expect(playback.stopDownloads).toHaveBeenCalledWith(["e1-1", "e2-1"]);
+    await waitFor(() => toasts().includes("Stopped 2 downloads"));
   });
 
   it("asks for no episode lists until a quality is picked", async () => {

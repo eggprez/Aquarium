@@ -719,7 +719,7 @@ export async function playItem(
   // know what they want and skip it.
   //
   // With Quality held on a rung rather than on Auto, that rung is where
-  // every stream opens (Settings → Video → Default quality, or the last one
+  // every stream opens (Settings → Video → Streaming quality, or the last one
   // picked in the player's Quality card), and nothing is measured.
   const fresh = opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live;
   const maxBitrate = !fresh
@@ -1347,6 +1347,12 @@ function entryId(e: QueueEntry): string {
 
 const dlQueue: QueueEntry[] = [];
 const dlActive = new Set<string>();
+/** Called when a running transfer reports its end: how a stop waits for the
+ *  backend, whose cancel only raises a flag the transfer looks at. */
+const endWaiters = new Map<string, () => void>();
+/** The series of each running episode, so a show's Download menu can tell
+ *  what of it is on its way without fetching every season first. */
+const activeSeries = new Map<string, string>();
 /** The running downloads that are server transcodes, for "one transcode at a
  *  time". */
 const dlActiveTranscodes = new Set<string>();
@@ -1543,6 +1549,104 @@ export function getQueuedDownloads(): PendingDownload[] {
   );
 }
 
+/** Whether an item is downloading or waiting to: what the Download menus
+ *  ask before offering Stop Downloading and starting over. */
+export function isDownloadArriving(id: string): boolean {
+  return dlActive.has(id) || dlQueue.some((e) => entryId(e) === id);
+}
+
+/** The episodes of a series downloading or waiting to. */
+export function arrivingInSeries(seriesId: string): string[] {
+  const ids = new Set<string>();
+  for (const e of dlQueue) if (!isRetry(e) && e.item?.SeriesId === seriesId) ids.add(e.item.Id);
+  for (const [id, series] of activeSeries) if (series === seriesId && dlActive.has(id)) ids.add(id);
+  return [...ids];
+}
+
+/**
+ * Stop Downloading: everything of `ids` that is waiting or running goes, and
+ * what it had fetched with it. A waiting entry that had already started once
+ * (a retry, a pause) has a folder on disk, which is deleted; a running one is
+ * cancelled and waited for — the backend removes its folder itself, and until
+ * it says it has, a new transfer of the same item would share the folder.
+ * Returns how many were stopped.
+ */
+export async function stopDownloads(ids: string[]): Promise<number> {
+  const wanted = new Set(ids);
+  const waiting = dlQueue.filter((e) => wanted.has(entryId(e)));
+  const running = ids.filter((id) => dlActive.has(id));
+  // The waiting ones first: a running one ending sets the pump going, and it
+  // would start the next of these only for it to be stopped too.
+  if (waiting.length) {
+    for (let i = dlQueue.length - 1; i >= 0; i--) {
+      if (wanted.has(entryId(dlQueue[i]!))) dlQueue.splice(i, 1);
+    }
+    notifyQueueChanged();
+  }
+  for (const e of waiting) {
+    if (isRetry(e)) await invoke("download_delete", { itemId: e.id }).catch(() => {});
+  }
+  await Promise.all(running.map((id) => cancelAndWait(id)));
+  return new Set([...waiting.map(entryId), ...running]).size;
+}
+
+function cancelAndWait(id: string, timeoutMs = 15000): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      endWaiters.delete(id);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    endWaiters.set(id, done);
+    invoke("download_cancel", { itemId: id }).catch(done);
+  });
+}
+
+/**
+ * Download again at another quality, for items some of which are on their way:
+ * those are stopped and queued afresh at `q`, the others not yet asked for are
+ * queued at it, and downloaded ones are left. The disk-space check runs first,
+ * on everything that will come down, so turning it down stops nothing.
+ */
+export async function redownload(
+  items: any[],
+  q: api.DownloadQuality
+): Promise<BatchResult & { restarted: number }> {
+  ensureQueueBridge();
+  const existing = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
+  const done = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
+  const wanted = items.filter((i) => !done.has(i.Id));
+  const arriving = wanted.filter((i) => isDownloadArriving(i.Id));
+  if (!wanted.length) return { queued: 0, skipped: items.length, restarted: 0 };
+  const label =
+    wanted.length === 1 ? itemTitle(wanted[0]) : `${wanted.length} episode${wanted.length === 1 ? "" : "s"}`;
+  const chosen = await resolveSpace(wanted, q, label);
+  if (!chosen) return { queued: 0, skipped: 0, restarted: 0, cancelled: true };
+  await stopDownloads(arriving.map((i) => i.Id));
+  // A record left by a failure or a pause outside the queue is no reason to
+  // skip an item asked for again.
+  const leftOver = new Set(existing.filter((d: any) => d.status !== "complete").map((d: any) => d.item_id));
+  for (const i of wanted) {
+    if (leftOver.has(i.Id)) await invoke("download_delete", { itemId: i.Id }).catch(() => {});
+  }
+  for (const i of wanted) {
+    if (!isDownloadArriving(i.Id)) dlQueue.push({ item: i, q: chosen, spaceChecked: true });
+  }
+  notifyQueueChanged();
+  void pumpQueue();
+  return { queued: wanted.length - arriving.length, skipped: items.length - wanted.length, restarted: arriving.length };
+}
+
+/** What a Download menu says over its qualities when choosing one starts
+ *  something over. */
+export function redownloadWarning(episodes?: number): string {
+  if (episodes === undefined) return "Choosing a quality stops the current download and downloads it again";
+  return episodes === 1
+    ? "Choosing a quality stops the episode downloading now and downloads it again"
+    : `Choosing a quality stops the ${episodes} episodes downloading now and downloads them again`;
+}
+
 /** Remove a not-yet-started item from the batch queue. */
 export function cancelQueuedDownload(id: string): void {
   const i = dlQueue.findIndex((e) => entryId(e) === id);
@@ -1657,6 +1761,8 @@ function ensureQueueBridge(): void {
     const terminal = ["complete", "error", "canceled", "paused"].includes(p.state);
     if (!terminal) return;
     const wasOurs = dlActive.delete(p.item_id);
+    activeSeries.delete(p.item_id);
+    endWaiters.get(p.item_id)?.();
     const transcode = dlActiveTranscodes.delete(p.item_id);
     const title = activeTitles.get(p.item_id);
     activeTitles.delete(p.item_id);
@@ -1753,6 +1859,7 @@ async function pumpQueue(): Promise<void> {
     const id = entryId(next);
     dlActive.add(id);
     activeTitles.set(id, isRetry(next) ? next.title : itemTitle(next.item));
+    if (!isRetry(next) && next.item?.SeriesId) activeSeries.set(id, next.item.SeriesId);
     if (isTranscodeEntry(next)) dlActiveTranscodes.add(id);
     try {
       if (isRetry(next)) {

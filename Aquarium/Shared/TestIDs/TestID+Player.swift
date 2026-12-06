@@ -201,8 +201,6 @@ extension TestID {
         /// programme's start and end.
         static let infoDetails = "player.info.details"
         static let infoOverview = "player.info.overview"
-        /// A programme coming up on this channel, by programme id.
-        static func infoUpcoming(_ id: String) -> String { "player.info.upcoming.\(id)" }
         /// The Apple TV Info tab's one line about the stream: delivery,
         /// size, rate, engine, display.
         static let infoSummary = "player.info.summary"
@@ -216,6 +214,15 @@ extension TestID {
         /// The element's label is "<label>, <value>".
         static func infoFact(_ key: String) -> String { "player.info.fact.\(key)" }
         static let infoFactEngine = infoFact("engine")
+
+        // MARK: Up Next (a channel's programmes)
+
+        /// A programme on the Up Next tab, by programme id: the one on now
+        /// first, then the ones after it.
+        static func programme(_ id: String) -> String { "player.programmes.row.\(id)" }
+        /// The note that stands in for them when the guide has nothing for
+        /// this channel.
+        static let programmesEmpty = "player.programmes.empty"
 
         // MARK: Channels
 

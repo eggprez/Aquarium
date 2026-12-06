@@ -252,7 +252,7 @@ async function handDownNext(): Promise<void> {
   await invoke("audio_set_next", { next: next ? trackOf(next) : null }).catch(() => {});
 }
 
-// ---------- Keep playing at the end ----------
+// ---------- Keep playing when the queue ends ----------
 
 /** What a queue is carried on with past its last song. */
 export interface Autoplay {
@@ -273,7 +273,7 @@ export function setAutoplayer(fn: ((last: any) => Promise<Autoplay | null>) | nu
   autoplayer = fn;
 }
 
-/** Settings → Music → Keep playing at the end. On unless turned off. */
+/** Settings → Music → Keep playing when the queue ends. On unless turned off. */
 export function autoplayOn(): boolean {
   return api.getConfig()?.music_autoplay !== false;
 }

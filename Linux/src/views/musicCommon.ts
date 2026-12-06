@@ -151,7 +151,7 @@ async function buildMix(seed: any): Promise<Mix> {
   }
 }
 
-// Keep playing at the end: a mix of the queue's last song, from whoever the
+// Keep playing when the queue ends: a mix of the queue's last song, from whoever the
 // Mixes setting names. Where the server has no Instant Mix for it, the app's
 // own station stands in, as it does in the Apple app.
 audio.setAutoplayer(async (last) => {

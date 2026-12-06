@@ -1,5 +1,5 @@
 // src/romanize.ts: artist names in Latin letters for naming stations
-// (Settings → Music → Romanize artist names).
+// (Settings → Music → Station names in Latin letters).
 import { beforeEach, describe, expect, it } from "vitest";
 import { fresh, signIn } from "../helpers/api";
 

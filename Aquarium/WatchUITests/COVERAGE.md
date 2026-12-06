@@ -24,71 +24,81 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
 | `AquariumWatchApp.init` | 30 | runs at every host launch (unit and UI) | unit | covered |
-| `WatchDownloads.pump` takeback waits a minute after launch | — | WatchDownloadsTests.testTheLaunchMomentNeverTakesBackFromThePhone | unit | pass 2026-11-28 |
-| `WatchDelegate.handle` | 78 | WKRefreshBackgroundTask can't be made in a test; MANUAL.md §7 (background wakes) | manual | manual |
-| `WatchDelegate.scheduleRefresh` | 122 | WKApplication.scheduleBackgroundRefresh has no observable result in a test; MANUAL.md §6, §7 | manual | manual |
-| `WatchActions.handle` | 138 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testOtherLinksAreIgnored`, `WatchLinkTests.testDeleteMessagesGoByGroup` (+6 more) | unit | pass |
-| `WatchActions.resumeBook` | 155 | `WatchActionsTests.testResumeCarriesOnAPausedBook`, `WatchActionsTests.testResumeTakesTheServersBookInProgress`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testResumeWithNoBookSaysThereIsNone` | unit | pass |
-| `WatchActions.play` | 175 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+3 more) | unit | pass |
-| `WatchActions.songs` | 194 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
-| `WatchActions.refreshBookPositions` | 224 | `WatchBookPlaceTests.testRefreshAsksForTheBooksOnTheWatchAndAppliesThem`, `WatchBookPlaceTests.testRefreshAsksNothingOfflineSignedOutOrWithNoBooks`, `WatchBookPlaceTests.testRefreshWithATimeoutReturnsWhatCameInTime`, `WatchBookPlaceTests.testRefreshKeepsAnEarlyPlace` | unit | pass |
+| `WatchDelegate.handle` | 79 | WKRefreshBackgroundTask can't be made in a test; MANUAL.md §7 (background wakes) | manual | manual |
+| `WatchDelegate.scheduleRefresh` | 123 | WKApplication.scheduleBackgroundRefresh has no observable result in a test; MANUAL.md §6, §7 | manual | manual |
+| `WatchActions.handle` | 139 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testOtherLinksAreIgnored`, `WatchLinkTests.testDeleteMessagesGoByGroup` (+6 more) | unit | pass |
+| `WatchActions.resumeBook` | 156 | `WatchActionsTests.testResumeCarriesOnAPausedBook`, `WatchActionsTests.testResumeTakesTheServersBookInProgress`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testResumeWithNoBookSaysThereIsNone` | unit | pass |
+| `WatchActions.play` | 176 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+4 more) | unit | pass |
+| `WatchActions.songs` | 195 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
+| `WatchActions.refreshBookPositions` | 225 | `WatchBookPlaceTests.testRefreshAsksForTheBooksOnTheWatchAndAppliesThem`, `WatchBookPlaceTests.testRefreshAsksNothingOfflineSignedOutOrWithNoBooks`, `WatchBookPlaceTests.testRefreshWithATimeoutReturnsWhatCameInTime`, `WatchBookPlaceTests.testRefreshKeepsAnEarlyPlace` | unit | pass |
 
 ## Watch/WatchClient.swift
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
-| `JellyfinClient.makeSession` | 93 | through `JellyfinClient.useTestProtocols` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.useTestProtocols` | 109 | `WatchClientTests.testAPositionInTheLastFiveMinutesOfAFinishedBookLeavesItFinished` | unit | pass |
-| `JellyfinClient.load` | 118 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `JellyfinClient.init` | 125 | the singleton, made at host launch; its device id: WatchClientTests.testTheWatchIsItsOwnDeviceToTheServer | unit | covered |
-| `JellyfinClient.install` | 142 | `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchLinkTests.testDeleteMessagesGoByGroup`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchLinkTests.testACancelOnThePhoneIsACancelHere` | unit | pass |
-| `JellyfinClient.signOut` | 157 | `WatchBookPlaceTests.testRefreshAsksNothingOfflineSignedOutOrWithNoBooks`, `WatchClientTests.testSignOutForgetsAccountAndToken`, `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` (+1 more) | unit | pass |
-| `JellyfinClient.keychainAccount` | 165 | through `JellyfinClient.install`, `JellyfinClient.signOut` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.pathId` | 176 | `WatchClientTests.testPathIdsAreEscapedOnlyWhenTheyNeedIt` | unit | pass |
-| `JellyfinClient.encode` | 182 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchClientTests.testQueriesEscapeThePlusSign`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testFileContentsRoundTrip` | unit | pass |
-| `JellyfinClient.authorizationHeader` | 188 | through `JellyfinClient.authHeaders`, `JellyfinClient.request` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.authHeaders` | 200 | through `JellyfinClient.stream`, `JellyfinClient.downloadRequest` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.authorized` | 217 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` | unit | pass |
-| `JellyfinClient.request` | 229 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchSyncTypesTests.testFileContentsRoundTrip` | unit | pass |
-| `JellyfinClient.get` | 272 | through `JellyfinClient.items`, `JellyfinClient.item`, `JellyfinClient.resumeAudio` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.decode` | 283 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads`, `WatchLinkTests.testTheContextCarriesThePlanToTheDownloads` (+10 more) | unit | pass |
-| `JellyfinClient.checkOnline` | 289 | `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch` (+10 more) | unit | pass |
-| `JellyfinClient.items` | 321 | `WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline`, `WatchClientTests.testA401IsAnExpiredSignInNotAnOutage`, `WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused`, `WatchClientTests.testOtherErrorsCarryTheirStatus` (+9 more) | unit | pass |
-| `JellyfinClient.item` | 346 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchClientTests.testUnreadableAnswersSaySo`, `WatchClientTests.testOneItemWithEverythingAPageNeeds` (+2 more) | unit | pass |
-| `JellyfinClient.items` | 352 | `WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline`, `WatchClientTests.testA401IsAnExpiredSignInNotAnOutage`, `WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused`, `WatchClientTests.testOtherErrorsCarryTheirStatus` (+9 more) | unit | pass |
-| `JellyfinClient.resumeAudio` | 364 | `WatchClientTests.testResumeAudioAsksForAudioInProgress` | unit | pass |
-| `JellyfinClient.recentlyPlayedSongs` | 377 | `WatchClientTests.testRecentlyPlayedSongs` | unit | pass |
-| `JellyfinClient.albums` | 383 | `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testListsThePagesRead`, `WatchNavigatorTests.testRoutesCompareByWhatTheyShow` | unit | pass |
-| `JellyfinClient.albumTracks` | 387 | `WatchClientTests.testAlbumTracksComeInSleeveOrder`, `WatchDownloadsTests.testListsThePagesRead` | unit | pass |
-| `JellyfinClient.albumArtists` | 395 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
-| `JellyfinClient.albums` | 411 | `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testListsThePagesRead`, `WatchNavigatorTests.testRoutesCompareByWhatTheyShow` | unit | pass |
-| `JellyfinClient.songs` | 417 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
-| `JellyfinClient.genres` | 423 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
-| `JellyfinClient.songs` | 436 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
-| `JellyfinClient.songs` | 442 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
-| `JellyfinClient.randomSongs` | 448 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
-| `JellyfinClient.playlists` | 452 | `WatchClientTests.testPlaylistsLeaveOutOnlyWhatPlainlyIsntMusic`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAPlaylistTellsThePhoneUnlessThePhoneAsked` (+8 more) | UI + unit | pass |
-| `JellyfinClient.playlistItems` | 461 | `WatchClientTests.testPlaylistItemsInTheirOwnOrderWithTheWebFallback`, `WatchClientStubURLProtocolTests.testAPlaylistsSongsDecode` | unit | pass |
-| `JellyfinClient.audiobooks` | 487 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
-| `JellyfinClient.search` | 501 | `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered` | unit | pass |
-| `JellyfinClient.query` | 502 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce`, `WatchClientTests.testItemsQueryCarriesEverythingAsked`, `WatchClientTests.testOneItemWithEverythingAPageNeeds`, `WatchClientTests.testItemsByIdGoFiftyAtATime` (+10 more) | unit | pass |
-| `JellyfinClient.imageURL` | 523 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testImageAddressesFallBackFromItemToAlbum` | unit | pass |
-| `JellyfinClient.ladder` | 538 | through `JellyfinClient.imageURL` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `JellyfinClient.stream` | 578 | `WatchClientTests.testADirectStreamIsLetInByItsHeader`, `WatchClientTests.testATranscodeCarriesTheTokenInItsAddress`, `WatchClientTests.testAStreamTheClientCantUseIsAnError` | unit | pass |
-| `JellyfinClient.stopTranscode` | 620 | `WatchClientTests.testStoppingATranscodeNamesThisDeviceAndSession` | unit | pass |
-| `JellyfinClient.downloadRequest` | 636 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testADownloadIsAnAACEncodeWithTheTokenInAHeader`, `WatchClientTests.testADownloadTheWatchCanPlayIsTheServersOwnFile` | unit | pass |
-| `JellyfinClient.estimatedBytes` | 663 | `WatchClientTests.testTheSizeOfADownloadComesFromItsLength`, `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchOnWatchGroupsTests.testTheQueueShowsWhatMovesThenWhatWaitsInTheOrderItWillStart` (+1 more) | unit | pass |
-| `JellyfinClient.reportStopped` | 684 | `WatchClientTests.testAPositionIsAStoppedReport` | unit | pass |
-| `JellyfinClient.reportPlaying` | 705 | `WatchClientTests.testBestEffortRequestsDontChangeTheState`, `WatchClientTests.testLiveReportsNameStartAndProgress` | unit | pass |
-| `JellyfinClient.markPlayed` | 716 | `WatchClientTests.testAPlayIsCountedWithItsDate` | unit | pass |
-| `JellyfinClient.markUnplayed` | 722 | `WatchClientTests.testAPlayIsCountedWithItsDate` | unit | pass |
-| `JellyfinClient.send` | 736 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
-| `AnyEncodable.init` | 764 | every POST body (WatchClientTests reports, PlaybackInfo) | unit | covered |
-| `AnyEncodable.encode` | 765 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchClientTests.testQueriesEscapeThePlusSign`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testFileContentsRoundTrip` | unit | pass |
-| `WatchKeychain.query` | 775 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce`, `WatchClientTests.testItemsQueryCarriesEverythingAsked`, `WatchClientTests.testOneItemWithEverythingAPageNeeds`, `WatchClientTests.testItemsByIdGoFiftyAtATime` (+10 more) | unit | pass |
-| `WatchKeychain.store` | 783 | `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` | unit | pass |
-| `WatchKeychain.token` | 795 | `WatchClientTests.testInstallSignsInAndKeepsTheTokenOutOfTheAccount`, `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchClientTests.testSignOutForgetsAccountAndToken`, `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` (+5 more) | unit | pass |
-| `WatchKeychain.delete` | 809 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
+| `JellyfinClient.makeSession` | 119 | through `JellyfinClient.useTestProtocols`, `JellyfinClient.resetConnections` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.useTestProtocols` | 135 | `WatchClientTests.testAPositionInTheLastFiveMinutesOfAFinishedBookLeavesItFinished` | unit | pass |
+| `JellyfinClient.testResetReach` | 144 | not reached by any test | none | — |
+| `JellyfinClient.testExpireDirectDown` | 155 | `WatchServerReachTests.testTheWatchsOwnRouteIsLookedAtAgain`, `WatchServerReachTests.testLookingAgainIsOneShortTry` | unit | pass |
+| `JellyfinClient.load` | 162 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `JellyfinClient.isTransient` | 172 | through `JellyfinClient.retryDelay` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.wantsNewConnections` | 189 | `WatchServerReachTests.testWhenAnotherTryIsWorthIt` | unit | pass |
+| `JellyfinClient.retryDelay` | 201 | `WatchServerReachTests.testWhenAnotherTryIsWorthIt` | unit | pass |
+| `JellyfinClient.resetConnections` | 210 | through `JellyfinClient.loadWithRetries` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.answeredDirectly` | 219 | `WatchServerReachTests.testAPassingFailureIsTriedAgainOnNewConnections`, `WatchServerReachTests.testOutOfReachOnlyAfterEveryTry` | unit | pass |
+| `JellyfinClient.loadWithRetries` | 225 | through `JellyfinClient.request`, `JellyfinClient.fetchData` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.init` | 252 | the singleton, made at host launch; its device id: WatchClientTests.testTheWatchIsItsOwnDeviceToTheServer | unit | covered |
+| `JellyfinClient.install` | 269 | `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchLinkTests.testDeleteMessagesGoByGroup`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchLinkTests.testACancelOnThePhoneIsACancelHere` | unit | pass |
+| `JellyfinClient.signOut` | 287 | `WatchBookPlaceTests.testRefreshAsksNothingOfflineSignedOutOrWithNoBooks`, `WatchClientTests.testSignOutForgetsAccountAndToken`, `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` (+1 more) | unit | pass |
+| `JellyfinClient.keychainAccount` | 295 | through `JellyfinClient.install`, `JellyfinClient.signOut` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.pathId` | 306 | `WatchClientTests.testPathIdsAreEscapedOnlyWhenTheyNeedIt` | unit | pass |
+| `JellyfinClient.encode` | 312 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchClientTests.testQueriesEscapeThePlusSign`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testFileContentsRoundTrip` (+11 more) | unit | pass |
+| `JellyfinClient.authorizationHeader` | 318 | through `JellyfinClient.authHeaders`, `JellyfinClient.request` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.authHeaders` | 330 | through `JellyfinClient.fetchData`, `JellyfinClient.stream`, `JellyfinClient.downloadRequest` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.authorized` | 347 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` | unit | pass |
+| `JellyfinClient.request` | 368 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchSyncTypesTests.testFileContentsRoundTrip` | unit | pass |
+| `JellyfinClient.noteSignInRefused` | 445 | through `JellyfinClient.request` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.get` | 452 | through `JellyfinClient.items`, `JellyfinClient.item`, `JellyfinClient.resumeAudio` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.decode` | 463 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads`, `WatchLinkTests.testTheContextCarriesThePlanToTheDownloads` (+12 more) | unit | pass |
+| `JellyfinClient.checkOnline` | 470 | `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch` (+12 more) | unit | pass |
+| `JellyfinClient.checkDirect` | 487 | `WatchServerReachTests.testNothingButAListGoesThroughThePhone` | unit | pass |
+| `JellyfinClient.fetchData` | 499 | `WatchServerReachTests.testACoverIsFetchedAgainAfterOneBadMoment` | unit | pass |
+| `JellyfinClient.items` | 527 | `WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline`, `WatchClientTests.testA401IsAnExpiredSignInNotAnOutage`, `WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused`, `WatchClientTests.testOtherErrorsCarryTheirStatus` (+19 more) | unit | pass |
+| `JellyfinClient.item` | 552 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchClientTests.testUnreadableAnswersSaySo`, `WatchClientTests.testOneItemWithEverythingAPageNeeds` (+2 more) | unit | pass |
+| `JellyfinClient.items` | 558 | `WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline`, `WatchClientTests.testA401IsAnExpiredSignInNotAnOutage`, `WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused`, `WatchClientTests.testOtherErrorsCarryTheirStatus` (+19 more) | unit | pass |
+| `JellyfinClient.resumeAudio` | 570 | `WatchClientTests.testResumeAudioAsksForAudioInProgress` | unit | pass |
+| `JellyfinClient.recentlyPlayedSongs` | 583 | `WatchClientTests.testRecentlyPlayedSongs` | unit | pass |
+| `JellyfinClient.albums` | 589 | `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testListsThePagesRead`, `WatchNavigatorTests.testRoutesCompareByWhatTheyShow` | unit | pass |
+| `JellyfinClient.albumTracks` | 593 | `WatchClientTests.testAlbumTracksComeInSleeveOrder`, `WatchDownloadsTests.testListsThePagesRead` | unit | pass |
+| `JellyfinClient.albumArtists` | 601 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
+| `JellyfinClient.albums` | 617 | `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testListsThePagesRead`, `WatchNavigatorTests.testRoutesCompareByWhatTheyShow` | unit | pass |
+| `JellyfinClient.songs` | 623 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
+| `JellyfinClient.genres` | 629 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
+| `JellyfinClient.songs` | 642 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
+| `JellyfinClient.songs` | 648 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchClientTests.testAlbumsArtistsGenresAndSongs`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testAWholeFileIsBelieved` (+6 more) | unit | pass |
+| `JellyfinClient.randomSongs` | 654 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
+| `JellyfinClient.playlists` | 658 | `WatchClientTests.testPlaylistsLeaveOutOnlyWhatPlainlyIsntMusic`, `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAPlaylistTellsThePhoneUnlessThePhoneAsked` (+9 more) | UI + unit | pass |
+| `JellyfinClient.playlistItems` | 667 | `WatchClientTests.testPlaylistItemsInTheirOwnOrderWithTheWebFallback`, `WatchClientStubURLProtocolTests.testAPlaylistsSongsDecode` | unit | pass |
+| `JellyfinClient.audiobooks` | 693 | `WatchClientTests.testAlbumsArtistsGenresAndSongs` | unit | pass |
+| `JellyfinClient.search` | 707 | `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered` | unit | pass |
+| `JellyfinClient.query` | 708 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce`, `WatchClientTests.testItemsQueryCarriesEverythingAsked`, `WatchClientTests.testOneItemWithEverythingAPageNeeds`, `WatchClientTests.testItemsByIdGoFiftyAtATime` (+10 more) | unit | pass |
+| `JellyfinClient.imageURL` | 729 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testImageAddressesFallBackFromItemToAlbum` | unit | pass |
+| `JellyfinClient.ladder` | 744 | through `JellyfinClient.imageURL` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `JellyfinClient.stream` | 784 | `WatchClientTests.testADirectStreamIsLetInByItsHeader`, `WatchClientTests.testATranscodeCarriesTheTokenInItsAddress`, `WatchClientTests.testAStreamTheClientCantUseIsAnError` | unit | pass |
+| `JellyfinClient.stopTranscode` | 827 | `WatchClientTests.testStoppingATranscodeNamesThisDeviceAndSession` | unit | pass |
+| `JellyfinClient.downloadRequest` | 843 | `WatchClientTests.testNothingIsAskedSignedOut`, `WatchClientTests.testADownloadIsAnAACEncodeWithTheTokenInAHeader`, `WatchClientTests.testADownloadTheWatchCanPlayIsTheServersOwnFile` | unit | pass |
+| `JellyfinClient.estimatedBytes` | 870 | `WatchClientTests.testTheSizeOfADownloadComesFromItsLength`, `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchOnWatchGroupsTests.testTheQueueShowsWhatMovesThenWhatWaitsInTheOrderItWillStart` (+1 more) | unit | pass |
+| `JellyfinClient.reportStopped` | 891 | `WatchClientTests.testAPositionIsAStoppedReport`, `WatchServerReachTests.testNothingButAListGoesThroughThePhone` | unit | pass |
+| `JellyfinClient.reportPlaying` | 913 | `WatchClientTests.testBestEffortRequestsDontChangeTheState`, `WatchClientTests.testLiveReportsNameStartAndProgress` | unit | pass |
+| `JellyfinClient.markPlayed` | 924 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchServerReachTests.testAPlayIsNotSentTwice` | unit | pass |
+| `JellyfinClient.markUnplayed` | 930 | `WatchClientTests.testAPlayIsCountedWithItsDate` | unit | pass |
+| `JellyfinClient.send` | 944 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
+| `AnyEncodable.init` | 972 | every POST body (WatchClientTests reports, PlaybackInfo) | unit | covered |
+| `AnyEncodable.encode` | 973 | `WatchWidgetSnapshotTests.testTheSnapshotRoundTrips`, `WatchClientTests.testQueriesEscapeThePlusSign`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testFileContentsRoundTrip` (+11 more) | unit | pass |
+| `WatchKeychain.query` | 983 | `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce`, `WatchClientTests.testItemsQueryCarriesEverythingAsked`, `WatchClientTests.testOneItemWithEverythingAPageNeeds`, `WatchClientTests.testItemsByIdGoFiftyAtATime` (+10 more) | unit | pass |
+| `WatchKeychain.store` | 991 | `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` | unit | pass |
+| `WatchKeychain.token` | 1003 | `WatchClientTests.testInstallSignsInAndKeepsTheTokenOutOfTheAccount`, `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchClientTests.testSignOutForgetsAccountAndToken`, `WatchClientTests.testTheTokenRidesInATranscodeAddressOnce` (+5 more) | unit | pass |
+| `WatchKeychain.delete` | 1017 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
 
 ## Watch/WatchDownloads.swift
 
@@ -97,94 +107,107 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | `WatchRecord.init` | 86 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads` | unit | pass |
 | `WatchRecord.init` | 111 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads` | unit | pass |
 | `WatchDownloads.init` | 302 | the singleton, made at host launch (loads records, plan, wants) | unit | covered |
-| `WatchDownloads.folder` | 368 | `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testWhatIsAlreadyComingTakesItsRoomFirst`, `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAFileWithinThreePercentIsWhole` (+21 more) | unit | pass |
-| `WatchDownloads.artFile` | 372 | `WatchImagesTests.testTheCoverBesideADownloadIsUsedFirst`, `WatchImagesTests.testAFileCoverLoadsAndIsCached`, `WatchImagesTests.testARecordWithACoverOnDiskSaysSo` | unit | pass |
-| `WatchDownloads.loadRecords` | 376 | read once in init; a relaunch keeping state is WatchPlaybackTests.testPausingABookKeepsItsPlaceOnTheServer | manual | manual |
-| `WatchDownloads.loadWants` | 399 | read once in init (wants.json is checked written: WatchWantsTests.testTheWantsListSurvivesOnDisk) | manual | manual |
-| `WatchDownloads.saveWants` | 406 | through `WatchDownloads.dropWant`, `WatchDownloads.checkWants`, `WatchDownloads.keep` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.loadPlaylists` | 412 | read once in init | manual | manual |
-| `WatchDownloads.reindex` | 417 | through `WatchDownloads.save`, `WatchDownloads.enqueue`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.save` | 422 | through `WatchDownloads.retry`, `WatchDownloads.withdraw`, `WatchDownloads.deleteAlbum` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.savePlaylists` | 440 | through `WatchDownloads.delete`, `WatchDownloads.deletePlaylist`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.persistTasks` | 445 | through `WatchDownloads.deleteEverything`, `WatchDownloads.finishActive` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.changed` | 449 | through `WatchDownloads.save`, `WatchDownloads.savePlaylists`, `WatchDownloads.enqueue` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.record` | 456 | `WatchBookPlaceTests.testNotingAPlaceMarksItForTheServer`, `WatchBookPlaceTests.testUnderFiveMinutesLeftIsFinished`, `WatchBookPlaceTests.testStartingAFinishedBookAgainIsNotFinished`, `WatchBookPlaceTests.testASongPast98PercentIsHeard` (+67 more) | unit | pass |
-| `WatchDownloads.isComplete` | 460 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason` | unit | pass |
-| `WatchDownloads.isStarting` | 463 | through WatchDownloads.queue (WatchOnWatchGroupsTests) | unit | covered |
-| `WatchDownloads.isQueuedOrRunning` | 465 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason` | unit | pass |
-| `WatchDownloads.mediaURL` | 470 | `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAMissingFileIsNoMediaURL` | unit | pass |
-| `WatchDownloads.fraction` | 477 | `WatchWidgetSnapshotTests.testHowFarIn`, `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord` | unit | pass |
-| `WatchDownloads.albumTracks` | 504 | `WatchClientTests.testAlbumTracksComeInSleeveOrder`, `WatchDownloadsTests.testListsThePagesRead` | unit | pass |
-| `WatchDownloads.playlistSongs` | 508 | WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch | unit | covered |
-| `WatchDownloads.freeBytes` | 512 | `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes` | unit | pass |
-| `WatchDownloads.enqueue` | 525 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch` (+91 more) | unit | pass |
-| `WatchDownloads.writeMeta` | 566 | through `WatchDownloads.enqueue` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.retry` | 586 | `WatchDownloadsTests.testRetryQueuesAFailureAgainFromNothing`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` | unit | pass |
-| `WatchDownloads.retryAllFailed` | 596 | `WatchDownloadsTests.testRetryQueuesAFailureAgainFromNothing` | unit | pass |
-| `WatchDownloads.cancel` | 601 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` (+4 more) | unit | pass |
-| `WatchDownloads.persistDeclined` | 616 | through `WatchDownloads.cancel`, `WatchDownloads.dropWant`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.delete` | 622 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
-| `WatchDownloads.withdraw` | 634 | through `WatchDownloads.deletePlaylist`, `WatchDownloads.syncPlaylist` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.deleteBook` | 648 | through `WatchDownloads.delete` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.deleteAlbum` | 653 | `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds`, `WatchWantsTests.testRemovingAnAlbumOfAnArtistLetsTheArtistWantGoButKeepsItsOtherAlbums`, `WatchWantsTests.testAWantTakenOffHereIsntPutBackByAPlanThatStillNamesIt`, `WatchWantsTests.testAPlanThatNoLongerNamesADroppedWantEndsTheGrace` | unit | pass |
-| `WatchDownloads.deletePlaylist` | 679 | `WatchDownloadsTests.testRemovingAPlaylistTellsThePhoneUnlessThePhoneAsked`, `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan` | unit | pass |
-| `WatchDownloads.dropped` | 692 | through `WatchDownloads.deletePlaylist`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.persistDropped` | 702 | through `WatchDownloads.dropped`, `WatchDownloads.dropWant`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.dropWant` | 716 | through `WatchDownloads.cancel`, `WatchDownloads.deleteBook`, `WatchDownloads.deleteAlbum` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.forgetWants` | 751 | `WatchWantsTests.testAGroupCancelledByHandForgetsItsWantButKeepsWhatArrived` | unit | pass |
-| `WatchDownloads.forgetWants` | 763 | `WatchWantsTests.testAGroupCancelledByHandForgetsItsWantButKeepsWhatArrived` | unit | pass |
-| `WatchDownloads.deleteWant` | 774 | `WatchSyncTypesTests.testEveryMessageRoundTrips`, `WatchWantsTests.testAWantTakenOffOnThePhoneLetsGoWithoutAWordBack`, `WatchWantsTests.testAWantsItemsKeptForSomethingElseStay` | unit | pass |
-| `WatchDownloads.isDroppedWant` | 779 | through `WatchDownloads.checkWants` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.lookUp` | 784 | through `WatchDownloads.checkWants`, `WatchDownloads.download` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.checkWants` | 807 | through `WatchDownloads.mirror` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.wantStates` | 845 | `WatchWantsTests.testAWantWithNoContentsIsLookedUpOnTheServer`, `WatchWantsTests.testAWantThatCantBeLookedUpAsksThePhoneToSendItAgain`, `WatchWantsTests.testOfflineTheServerIsNotAsked`, `WatchWantsTests.testWantStatesReportHowFarEachHasGot` | unit | pass |
-| `WatchDownloads.deleteLooseSongs` | 869 | `WatchDownloadsTests.testRemovingLooseSongsLeavesAlbums` | unit | pass |
-| `WatchDownloads.deleteEverything` | 878 | `WatchDownloadsTests.testRemovingEverythingLetsTheWantsAndPlaylistsGoOnBothSides` | unit | pass |
-| `WatchDownloads.removeFolder` | 900 | through `WatchDownloads.cancel`, `WatchDownloads.delete`, `WatchDownloads.withdraw` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.noteProgress` | 922 | `WatchBookPlaceTests.testNotingAPlaceMarksItForTheServer`, `WatchBookPlaceTests.testUnderFiveMinutesLeftIsFinished`, `WatchBookPlaceTests.testStartingAFinishedBookAgainIsNotFinished`, `WatchBookPlaceTests.testASongPast98PercentIsHeard` (+15 more) | unit | pass |
-| `WatchDownloads.markSynced` | 944 | `WatchBookPlaceTests.testMarkSyncedOnlyCoversWhatTheServerHeard` | unit | pass |
-| `WatchDownloads.unsentBookEvents` | 954 | `WatchBookPlaceTests.testABookNotedButNeverQueuedGoesFromItsRecord`, `WatchBookPlaceTests.testTheBookPlayingNowIsLeftToThePlayer` | unit | pass |
-| `WatchDownloads.applyServerState` | 972 | `WatchBookPlaceTests.testASyncedBookTakesTheServersPlace`, `WatchBookPlaceTests.testListeningNotYetToldWinsOverAnOlderServer`, `WatchBookPlaceTests.testANewerPlayElsewhereWinsOverListeningNotYetTold`, `WatchBookPlaceTests.testAnEventStillQueuedKeepsTheWatchsPlace` (+5 more) | unit | pass |
-| `WatchDownloads.pump` | 1035 | `WatchDownloadsTests.testAskedForThingsGoBeforeTheMirrors`, `WatchDownloadsTests.testAQuietPhoneInReachIsAskedAgainLessOftenEachTime`, `WatchDownloadsTests.testAPhoneAwayIsAskedAgainOnlyOnceItsPatienceRunsOut`, `WatchDownloadsTests.testWithThePathMonitorDownTheWatchNeverTakesItBack` (+3 more) | unit | pass |
-| `WatchDownloads.phoneGaveUpOn` | 1059 | local to pump: testThePhoneGivingUpWithANetworkLetsTheWatchTry | unit | covered |
-| `WatchDownloads.syncNow` | 1107 | `WatchDownloadsTests.testSyncNowAsksThePhoneAgainForEverythingAwaiting` | unit | pass |
-| `WatchDownloads.reaskPhone` | 1127 | `WatchDownloadsTests.testAPhoneAwayIsAskedAgainOnlyOnceItsPatienceRunsOut` | unit | pass |
-| `WatchDownloads.handOffToPhone` | 1156 | on the way to the background (scene phase); it is one call to pump, which is unit-tested | manual | manual |
-| `WatchDownloads.makeRoom` | 1168 | through `WatchDownloads.pump` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.notePhoneProgress` | 1203 | `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchOnWatchGroupsTests.testTheQueueShowsWhatMovesThenWhatWaitsInTheOrderItWillStart` | unit | pass |
-| `WatchDownloads.phoneStillAtIt` | 1212 | through `WatchDownloads.notePhoneProgress` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.phoneFailed` | 1224 | `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testThePhoneGivingUpWithANetworkLetsTheWatchTry`, `WatchDownloadsTests.testAPhoneFailureForSomethingNotAskedIsIgnored` | unit | pass |
-| `WatchDownloads.receivedFromPhone` | 1245 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+2 more) | unit | pass |
-| `WatchDownloads.start` | 1275 | the watch's own transfer: WatchDownloadUITests (straight from the server) | UI | via screen |
-| `WatchDownloads.cancelActiveTask` | 1312 | through `WatchDownloads.cancel`, `WatchDownloads.delete`, `WatchDownloads.withdraw` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.taskItem` | 1321 | through `WatchDownloads.cancelActiveTask` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.rejoin` | 1327 | runs once at launch against the background session; relaunch mid-download, MANUAL.md §1.5 | manual | manual |
-| `WatchDownloads.handleBackgroundEvents` | 1353 | background session wake; MANUAL.md §7 | manual | manual |
-| `WatchDownloads.releaseBackgroundWake` | 1358 | background session wake; MANUAL.md §7 | manual | manual |
-| `WatchDownloads.landed` | 1375 | `WatchDownloadsTests.testWhatIsAlreadyComingTakesItsRoomFirst`, `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAFileWithinThreePercentIsWhole`, `WatchDownloadsTests.testAShortFileIsThrownAwayAndAskedForAgainThreeTimes` (+6 more) | unit | pass |
-| `WatchDownloads.failed` | 1421 | `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testAFailedTransferIsTriedThreeTimes`, `WatchDownloadsTests.testAFailureWithNoWayToTryAgainIsFailedAtOnce`, `WatchDownloadsTests.testAFailureHereGoesToThePhoneNext` (+1 more) | unit | pass |
-| `WatchDownloads.finishActive` | 1440 | through `WatchDownloads.landed`, `WatchDownloads.failed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.cacheArt` | 1450 | through `WatchDownloads.landed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.apply` | 1467 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone`, `WatchDownloadsTests.testBooksInProgressFromThePhoneAreQueuedForTheWatch` (+17 more) | unit | pass |
-| `WatchDownloads.mirror` | 1505 | `WatchSyncTypesTests.testRepliesRoundTrip`, `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchWantsTests.testAnItemHereForSomethingElseIsClaimedForTheWantToo`, `WatchWantsTests.testAFailedItemIsRetriedOnceAnHourNotOnEveryPass` (+3 more) | unit | pass |
-| `WatchDownloads.mirrorSettled` | 1541 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone`, `WatchDownloadsTests.testBooksInProgressFromThePhoneAreQueuedForTheWatch` (+13 more) | unit | pass |
-| `WatchDownloads.syncPlaylist` | 1554 | through `WatchDownloads.mirror` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchDownloads.receivedFromPhone` | 1604 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+2 more) | unit | pass |
-| `WatchDownloads.receivedFromPhone` | 1615 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+2 more) | unit | pass |
-| `WatchDownloads.keep` | 1624 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
-| `WatchDownloads.inventory` | 1643 | `WatchDownloadsTests.testTheInventoryCountsEachByteOnce`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes` | unit | pass |
-| `WatchDownloads.delete` | 1697 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
-| `WatchDownloads.download` | 1707 | `WatchSyncTypesTests.testEveryMessageRoundTrips`, `WatchWantsTests.testADownloadMessageLooksItUpAndKeepsIt`, `WatchWantsTests.testADownloadThatCantBeLookedUpIsLeft` | unit | pass |
-| `WatchDownloads.keep` | 1716 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
-| `WatchDownloads.testSetNetwork` | 1749 | `WatchDownloadsTests.testAPhoneAwayPastItsPatienceHandsTheItemToTheWatch`, `WatchDownloadsTests.testThePathMonitorsWordAloneNeverTakesBackFromThePhone`, `WatchDownloadsTests.testThePhoneGivingUpWithANetworkLetsTheWatchTry`, `WatchDownloadsTests.testAFailedTransferIsTriedThreeTimes` (+7 more) | unit | pass |
-| `WatchDownloads.testUpdate` | 1758 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch` (+55 more) | unit | pass |
-| `WatchDownloads.testSetWantRetried` | 1765 | `WatchWantsTests.testAFailedItemIsRetriedOnceAnHourNotOnEveryPass`, `WatchWantsTests.testAnItemTurnedAwayForRoomIsLeftToThePump` | unit | pass |
-| `WatchDownloads.testSetDroppedWant` | 1768 | `WatchWantsTests.testAWantTakenOffHereIsntPutBackByAPlanThatStillNamesIt` | unit | pass |
-| `WatchDownloads.testReset` | 1779 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
-| `WatchDownloads.urlSession` | 1819 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
-| `WatchDownloads.urlSession` | 1847 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
-| `WatchDownloads.urlSession` | 1874 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
-| `WatchDownloads.urlSessionDidFinishEvents` | 1885 | background session wake; MANUAL.md §7 | manual | manual |
+| `WatchDownloads.folder` | 374 | `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testWhatIsAlreadyComingTakesItsRoomFirst`, `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAFileWithinThreePercentIsWhole` (+38 more) | unit | pass |
+| `WatchDownloads.artFile` | 378 | `WatchImagesTests.testTheCoverBesideADownloadIsUsedFirst`, `WatchImagesTests.testAFileCoverLoadsAndIsCached`, `WatchImagesTests.testARecordWithACoverOnDiskSaysSo` | unit | pass |
+| `WatchDownloads.loadRecords` | 382 | read once in init; a relaunch keeping state is WatchPlaybackTests.testPausingABookKeepsItsPlaceOnTheServer | manual | manual |
+| `WatchDownloads.loadIndex` | 414 | `WatchTransferResilienceTests.testTheIndexIsWrittenAndReadBack` | unit | pass |
+| `WatchDownloads.writeIndex` | 425 | through `WatchDownloads.changed`, `WatchDownloads.handOffToPhone` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.checkFolders` | 453 | `WatchTransferResilienceTests.testTheFoldersCorrectAnIndexThatIsBehind` | unit | pass |
+| `WatchDownloads.checkAgainstFolders` | 490 | not reached by any test | none | — |
+| `WatchDownloads.apply` | 498 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+22 more) | unit | pass |
+| `WatchDownloads.loadWants` | 538 | read once in init (wants.json is checked written: WatchWantsTests.testTheWantsListSurvivesOnDisk) | manual | manual |
+| `WatchDownloads.saveWants` | 545 | through `WatchDownloads.dropWant`, `WatchDownloads.checkWants`, `WatchDownloads.keep` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.loadPlaylists` | 551 | read once in init | manual | manual |
+| `WatchDownloads.reindex` | 556 | through `WatchDownloads.apply`, `WatchDownloads.save`, `WatchDownloads.enqueue` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.save` | 561 | through `WatchDownloads.apply`, `WatchDownloads.retry`, `WatchDownloads.withdraw` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.savePlaylists` | 579 | through `WatchDownloads.delete`, `WatchDownloads.deletePlaylist`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.persistTasks` | 584 | through `WatchDownloads.deleteEverything`, `WatchDownloads.finishActive` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.changed` | 588 | through `WatchDownloads.apply`, `WatchDownloads.save`, `WatchDownloads.savePlaylists` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.record` | 608 | `WatchBookPlaceTests.testNotingAPlaceMarksItForTheServer`, `WatchBookPlaceTests.testUnderFiveMinutesLeftIsFinished`, `WatchBookPlaceTests.testStartingAFinishedBookAgainIsNotFinished`, `WatchBookPlaceTests.testASongPast98PercentIsHeard` (+75 more) | unit | pass |
+| `WatchDownloads.isComplete` | 612 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason` | unit | pass |
+| `WatchDownloads.isStarting` | 615 | through WatchDownloads.queue (WatchOnWatchGroupsTests) | unit | covered |
+| `WatchDownloads.isQueuedOrRunning` | 617 | `WatchDownloadsTests.testEnqueueKeepsAudioOnceWithItsReason` | unit | pass |
+| `WatchDownloads.mediaURL` | 622 | `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAMissingFileIsNoMediaURL` | unit | pass |
+| `WatchDownloads.fraction` | 629 | `WatchWidgetSnapshotTests.testHowFarIn`, `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord` | unit | pass |
+| `WatchDownloads.albumTracks` | 656 | `WatchClientTests.testAlbumTracksComeInSleeveOrder`, `WatchDownloadsTests.testListsThePagesRead` | unit | pass |
+| `WatchDownloads.playlistSongs` | 660 | WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch | unit | covered |
+| `WatchDownloads.freeBytes` | 664 | `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes` | unit | pass |
+| `WatchDownloads.enqueue` | 677 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch` (+108 more) | unit | pass |
+| `WatchDownloads.writeMeta` | 718 | through `WatchDownloads.enqueue` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.retry` | 738 | `WatchDownloadsTests.testRetryQueuesAFailureAgainFromNothing`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` | unit | pass |
+| `WatchDownloads.retryAllFailed` | 750 | `WatchDownloadsTests.testRetryQueuesAFailureAgainFromNothing` | unit | pass |
+| `WatchDownloads.cancel` | 755 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+6 more) | unit | pass |
+| `WatchDownloads.persistDeclined` | 772 | through `WatchDownloads.cancel`, `WatchDownloads.deletePlaylist`, `WatchDownloads.dropWant` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.delete` | 778 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
+| `WatchDownloads.withdraw` | 790 | through `WatchDownloads.deletePlaylist`, `WatchDownloads.syncPlaylist` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.deleteBook` | 804 | through `WatchDownloads.delete` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.deleteAlbum` | 809 | `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds`, `WatchWantsTests.testRemovingAnAlbumOfAnArtistLetsTheArtistWantGoButKeepsItsOtherAlbums`, `WatchWantsTests.testAWantTakenOffHereIsntPutBackByAPlanThatStillNamesIt`, `WatchWantsTests.testAPlanThatNoLongerNamesADroppedWantEndsTheGrace` | unit | pass |
+| `WatchDownloads.deletePlaylist` | 835 | `WatchDownloadsTests.testRemovingAPlaylistTellsThePhoneUnlessThePhoneAsked`, `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testRemovingAListForgetsItsCancelledSongs` | unit | pass |
+| `WatchDownloads.dropped` | 853 | through `WatchDownloads.deletePlaylist`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.persistDropped` | 863 | through `WatchDownloads.dropped`, `WatchDownloads.dropWant`, `WatchDownloads.deleteEverything` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.dropWant` | 877 | through `WatchDownloads.cancel`, `WatchDownloads.deleteBook`, `WatchDownloads.deleteAlbum` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.forgetWants` | 912 | `WatchWantsTests.testAGroupCancelledByHandForgetsItsWantButKeepsWhatArrived` | unit | pass |
+| `WatchDownloads.forgetWants` | 924 | `WatchWantsTests.testAGroupCancelledByHandForgetsItsWantButKeepsWhatArrived` | unit | pass |
+| `WatchDownloads.deleteWant` | 935 | `WatchSyncTypesTests.testEveryMessageRoundTrips`, `WatchWantsTests.testAWantTakenOffOnThePhoneLetsGoWithoutAWordBack`, `WatchWantsTests.testAWantsItemsKeptForSomethingElseStay` | unit | pass |
+| `WatchDownloads.isDroppedWant` | 940 | through `WatchDownloads.checkWants` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.lookUp` | 945 | through `WatchDownloads.checkWants`, `WatchDownloads.download` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.checkWants` | 968 | through `WatchDownloads.mirror` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.wantStates` | 1006 | `WatchWantsTests.testAWantWithNoContentsIsLookedUpOnTheServer`, `WatchWantsTests.testAWantThatCantBeLookedUpAsksThePhoneToSendItAgain`, `WatchWantsTests.testOfflineTheServerIsNotAsked`, `WatchWantsTests.testWantStatesReportHowFarEachHasGot` | unit | pass |
+| `WatchDownloads.deleteLooseSongs` | 1030 | `WatchDownloadsTests.testRemovingLooseSongsLeavesAlbums` | unit | pass |
+| `WatchDownloads.deleteEverything` | 1039 | `WatchDownloadsTests.testRemovingEverythingLetsTheWantsAndPlaylistsGoOnBothSides` | unit | pass |
+| `WatchDownloads.removeFolder` | 1061 | through `WatchDownloads.cancel`, `WatchDownloads.delete`, `WatchDownloads.withdraw` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.noteProgress` | 1084 | `WatchBookPlaceTests.testNotingAPlaceMarksItForTheServer`, `WatchBookPlaceTests.testUnderFiveMinutesLeftIsFinished`, `WatchBookPlaceTests.testStartingAFinishedBookAgainIsNotFinished`, `WatchBookPlaceTests.testASongPast98PercentIsHeard` (+15 more) | unit | pass |
+| `WatchDownloads.markSynced` | 1106 | `WatchBookPlaceTests.testMarkSyncedOnlyCoversWhatTheServerHeard` | unit | pass |
+| `WatchDownloads.unsentBookEvents` | 1116 | `WatchBookPlaceTests.testABookNotedButNeverQueuedGoesFromItsRecord`, `WatchBookPlaceTests.testTheBookPlayingNowIsLeftToThePlayer` | unit | pass |
+| `WatchDownloads.applyServerState` | 1134 | `WatchBookPlaceTests.testASyncedBookTakesTheServersPlace`, `WatchBookPlaceTests.testListeningNotYetToldWinsOverAnOlderServer`, `WatchBookPlaceTests.testANewerPlayElsewhereWinsOverListeningNotYetTold`, `WatchBookPlaceTests.testAnEventStillQueuedKeepsTheWatchsPlace` (+5 more) | unit | pass |
+| `WatchDownloads.probeOwnRoute` | 1206 | through `WatchDownloads.pump` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.ownBackoff` | 1232 | `WatchServerReachTests.testTheWaitBetweenTriesGrows` | unit | pass |
+| `WatchDownloads.scheduleOwnRetryWake` | 1236 | through `WatchDownloads.failed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.pump` | 1262 | `WatchDownloadsTests.testAskedForThingsGoBeforeTheMirrors`, `WatchDownloadsTests.testAQuietPhoneInReachIsAskedAgainLessOftenEachTime`, `WatchDownloadsTests.testAPhoneAwayIsAskedAgainOnlyOnceItsPatienceRunsOut`, `WatchDownloadsTests.testWithThePathMonitorDownTheWatchNeverTakesItBack` (+6 more) | unit | pass |
+| `WatchDownloads.phoneGaveUpOn` | 1310 | local to pump: testThePhoneGivingUpWithANetworkLetsTheWatchTry | unit | covered |
+| `WatchDownloads.syncNow` | 1368 | `WatchDownloadsTests.testSyncNowAsksThePhoneAgainForEverythingAwaiting`, `WatchSyncTypesTests.testFileContentsRoundTrip` | unit | pass |
+| `WatchDownloads.reaskPhone` | 1388 | `WatchDownloadsTests.testAPhoneAwayIsAskedAgainOnlyOnceItsPatienceRunsOut` | unit | pass |
+| `WatchDownloads.handOffToPhone` | 1417 | `WatchTransferResilienceTests.testTheIndexIsWrittenAndReadBack` | unit | pass |
+| `WatchDownloads.makeRoom` | 1432 | through `WatchDownloads.pump` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.notePhoneProgress` | 1467 | `WatchDownloadsTests.testPhoneProgressMovesTheBarAndStartsItsPatienceAgain`, `WatchOnWatchGroupsTests.testTheQueueShowsWhatMovesThenWhatWaitsInTheOrderItWillStart` | unit | pass |
+| `WatchDownloads.phoneStillAtIt` | 1481 | `WatchTransferResilienceTests.testAPieceForSomethingAlreadyHereIsLetGo`, `WatchTransferResilienceTests.testWhatIsHeldOfASendIsToldWhileTheItemIsAwaited` | unit | pass |
+| `WatchDownloads.phoneFailed` | 1510 | `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testThePhoneGivingUpWithANetworkLetsTheWatchTry`, `WatchDownloadsTests.testAPhoneFailureForSomethingNotAskedIsIgnored` | unit | pass |
+| `WatchDownloads.receivedFromPhone` | 1531 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+10 more) | unit | pass |
+| `WatchDownloads.start` | 1565 | the watch's own transfer: WatchDownloadUITests (straight from the server) | UI | via screen |
+| `WatchDownloads.cancelActiveTask` | 1615 | through `WatchDownloads.cancel`, `WatchDownloads.delete`, `WatchDownloads.withdraw` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.taskItem` | 1624 | through `WatchDownloads.cancelActiveTask` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.rejoin` | 1630 | runs once at launch against the background session; relaunch mid-download, MANUAL.md §1.5 | manual | manual |
+| `WatchDownloads.handleBackgroundEvents` | 1656 | background session wake; MANUAL.md §7 | manual | manual |
+| `WatchDownloads.releaseBackgroundWake` | 1661 | background session wake; MANUAL.md §7 | manual | manual |
+| `WatchDownloads.landed` | 1683 | `WatchDownloadsTests.testWhatIsAlreadyComingTakesItsRoomFirst`, `WatchDownloadsTests.testAWholeFileIsBelieved`, `WatchDownloadsTests.testAFileWithinThreePercentIsWhole`, `WatchDownloadsTests.testAShortFileIsThrownAwayAndAskedForAgainThreeTimes` (+8 more) | unit | pass |
+| `WatchDownloads.failed` | 1747 | `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testAServerFailureIsTriedFiveTimes`, `WatchDownloadsTests.testAFailureWithNoNetworkInSightIsStillTriedAgain`, `WatchDownloadsTests.testAFailureHereGoesToThePhoneNext` (+6 more) | unit | pass |
+| `WatchDownloads.resumeDataFile` | 1784 | `WatchServerReachTests.testWhatACutOffDownloadLeftIsKeptOnce` | unit | pass |
+| `WatchDownloads.keepResumeData` | 1789 | `WatchServerReachTests.testWhatACutOffDownloadLeftIsKeptOnce` | unit | pass |
+| `WatchDownloads.removeResumeData` | 1795 | through `WatchDownloads.landed`, `WatchDownloads.failed`, `WatchDownloads.keepResumeData` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.finishActive` | 1799 | through `WatchDownloads.landed`, `WatchDownloads.failed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.cacheArt` | 1809 | through `WatchDownloads.landed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.apply` | 1826 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+22 more) | unit | pass |
+| `WatchDownloads.mirror` | 1864 | `WatchSyncTypesTests.testRepliesRoundTrip`, `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchWantsTests.testAnItemHereForSomethingElseIsClaimedForTheWantToo`, `WatchWantsTests.testAFailedItemIsRetriedOnceAnHourNotOnEveryPass` (+3 more) | unit | pass |
+| `WatchDownloads.mirrorSettled` | 1900 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+16 more) | unit | pass |
+| `WatchDownloads.syncPlaylist` | 1915 | through `WatchDownloads.mirror` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchDownloads.receivedFromPhone` | 1973 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+10 more) | unit | pass |
+| `WatchDownloads.receivedFromPhone` | 1986 | `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchDownloadsTests.testASecondDeliveryLeavesTheFileThatIsThere`, `WatchDownloadsTests.testAFileFromThePhoneForNothingIsRemoved`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed` (+10 more) | unit | pass |
+| `WatchDownloads.keep` | 1995 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
+| `WatchDownloads.inventory` | 2014 | `WatchDownloadsTests.testTheInventoryCountsEachByteOnce`, `WatchDownloadsTests.testTheInventoryIsCutToFitAMessage`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes` | unit | pass |
+| `WatchDownloads.delete` | 2068 | `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack`, `WatchDownloadsTests.testADeleteFromThePhoneGoesByGroup`, `WatchTestModeTests.testTokensStayOutOfTheKeychainInTestMode` (+1 more) | unit | pass |
+| `WatchDownloads.download` | 2078 | `WatchSyncTypesTests.testEveryMessageRoundTrips`, `WatchWantsTests.testADownloadMessageLooksItUpAndKeepsIt`, `WatchWantsTests.testADownloadThatCantBeLookedUpIsLeft` | unit | pass |
+| `WatchDownloads.keep` | 2087 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
+| `WatchDownloads.testSetJustLaunched` | 2121 | `WatchDownloadsTests.testTheLaunchMomentNeverTakesBackFromThePhone` | unit | pass |
+| `WatchDownloads.testSetNetwork` | 2125 | `WatchDownloadsTests.testAPhoneAwayPastItsPatienceHandsTheItemToTheWatch`, `WatchDownloadsTests.testTheLaunchMomentNeverTakesBackFromThePhone`, `WatchDownloadsTests.testThePathMonitorsWordAloneNeverTakesBackFromThePhone`, `WatchDownloadsTests.testThePhoneGivingUpWithANetworkLetsTheWatchTry` (+11 more) | unit | pass |
+| `WatchDownloads.testUpdate` | 2134 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testResumeOfflineTakesTheWatchsBook`, `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch` (+56 more) | unit | pass |
+| `WatchDownloads.testLoseRecord` | 2142 | `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain` | unit | pass |
+| `WatchDownloads.testSetWantRetried` | 2150 | `WatchWantsTests.testAFailedItemIsRetriedOnceAnHourNotOnEveryPass`, `WatchWantsTests.testAnItemTurnedAwayForRoomIsLeftToThePump` | unit | pass |
+| `WatchDownloads.testSetDroppedWant` | 2153 | `WatchWantsTests.testAWantTakenOffHereIsntPutBackByAPlanThatStillNamesIt` | unit | pass |
+| `WatchDownloads.testReset` | 2164 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
+| `WatchDownloads.urlSession` | 2217 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
+| `WatchDownloads.urlSession` | 2245 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
+| `WatchDownloads.urlSession` | 2277 | background URLSession delegate: the watch's own transfers, exercised by WatchDownloadUITests on the simulator; real wakes MANUAL.md §7 | manual | manual |
+| `WatchDownloads.urlSessionDidFinishEvents` | 2292 | background session wake; MANUAL.md §7 | manual | manual |
 
 ## Watch/WatchLink.swift
 
@@ -192,40 +215,49 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 |---|---|---|---|---|
 | `WatchSyncQueue.init` | 32 | the singleton, made at host launch | unit | covered |
 | `WatchSyncQueue.persist` | 39 | through `WatchSyncQueue.add`, `WatchSyncQueue.flush`, `WatchSyncQueue.testReset` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchSyncQueue.add` | 45 | `WatchBookPlaceTests.testAnEventStillQueuedKeepsTheWatchsPlace`, `WatchSyncQueueTests.testAPositionReplacesTheOneWaitingButAPlayIsKept`, `WatchSyncQueueTests.testEventsAreMarkedWithWhoHeardThem`, `WatchSyncQueueTests.testTheQueueSurvivesARelaunch` (+9 more) | unit | pass |
-| `WatchSyncQueue.hasPending` | 55 | `WatchSyncQueueTests.testAPositionReplacesTheOneWaitingButAPlayIsKept` | unit | pass |
+| `WatchSyncQueue.add` | 45 | `WatchBookPlaceTests.testAnEventStillQueuedKeepsTheWatchsPlace`, `WatchSyncQueueTests.testAPositionReplacesTheOneWaitingButAPlayIsKept`, `WatchSyncQueueTests.testEventsAreMarkedWithWhoHeardThem`, `WatchSyncQueueTests.testTheQueueSurvivesARelaunch` (+10 more) | unit | pass |
+| `WatchSyncQueue.hasPending` | 55 | `WatchSyncQueueTests.testAPositionReplacesTheOneWaitingButAPlayIsKept`, `WatchServerReachTests.testListeningIsReportedWhateverTheMonitorSays` | unit | pass |
 | `WatchSyncQueue.stamped` | 62 | through `WatchSyncQueue.add` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchSyncQueue.flush` | 69 | `WatchSyncQueueTests.testNothingGoesWithNoPhoneAndNoNetwork`, `WatchSyncQueueTests.testAnEventRefusedForTheSignInIsKept`, `WatchSyncQueueTests.testAServerHiccupStopsTheRestForNow`, `WatchSyncQueueTests.testAnotherAccountsEventWaits` (+1 more) | unit | pass |
+| `WatchSyncQueue.flush` | 69 | `WatchSyncQueueTests.testNothingGoesWithNoPhoneAndNoNetwork`, `WatchSyncQueueTests.testAnEventRefusedForTheSignInIsKept`, `WatchSyncQueueTests.testAServerHiccupStopsTheRestForNow`, `WatchSyncQueueTests.testAnotherAccountsEventWaits` (+2 more) | unit | pass |
 | `WatchSyncQueue.flushOnce` | 90 | through `WatchSyncQueue.flush` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchSyncQueue.testReset` | 132 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
-| `WatchSyncQueue.settle` | 141 | `WatchActionsTests.testOtherLinksAreIgnored`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchSyncQueueTests.testAnEventRefusedForTheSignInIsKept`, `WatchSyncQueueTests.testAServerHiccupStopsTheRestForNow` (+1 more) | unit | pass |
-| `WatchLink.init` | 203 | the singleton, made at host launch | unit | covered |
-| `WatchLink.start` | 207 | every launch; WatchConnectivity activation needs a pair (MANUAL.md §1) | UI | via screen |
-| `WatchLink.apply` | 217 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone`, `WatchDownloadsTests.testBooksInProgressFromThePhoneAreQueuedForTheWatch` (+17 more) | unit | pass |
-| `WatchLink.requestContext` | 225 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
-| `WatchLink.apply` | 235 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone`, `WatchDownloadsTests.testBooksInProgressFromThePhoneAreQueuedForTheWatch` (+17 more) | unit | pass |
-| `WatchLink.handle` | 258 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testOtherLinksAreIgnored`, `WatchLinkTests.testDeleteMessagesGoByGroup` (+6 more) | unit | pass |
-| `WatchLink.take` | 290 | `WatchLinkTests.testWhatThePhoneIsPlayingIsKeptWithoutItsCover`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchLinkTests.testChoosingTheiPhoneSourceAsksForItsPlayback`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward` (+2 more) | unit | pass |
-| `WatchLink.requestPlayback` | 311 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
-| `WatchLink.remote` | 343 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce` (+1 more) | unit | pass |
-| `WatchLink.sendLogs` | 401 | through `WatchLink.handle` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.sendLogsInline` | 418 | through `WatchLink.sendLogs` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.finish` | 429 | local to send(events:) and sendLogsInline: WatchConnectivity's reply or timeout (unit tests answer through testEventReply) | manual | manual |
-| `WatchLink.send` | 452 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
-| `WatchLink.publishInventory` | 472 | through `WatchLink.apply`, `WatchLink.handle`, `WatchLink.session` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.send` | 498 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
-| `WatchLink.finish` | 506 | local to send(events:) and sendLogsInline: WatchConnectivity's reply or timeout (unit tests answer through testEventReply) | manual | manual |
-| `WatchLink.testSetPhone` | 537 | `WatchDownloadsTests.testWithAPhoneAppEverythingIsAskedOfThePhone`, `WatchDownloadsTests.testALongListGoesInMessagesOfTwoHundred`, `WatchDownloadsTests.testAskedForThingsGoBeforeTheMirrors`, `WatchDownloadsTests.testSignedOutNothingMoves` (+23 more) | unit | pass |
-| `WatchLink.session` | 545 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
-| `WatchLink.sessionCompanionAppInstalledDidChange` | 561 | WatchConnectivity; MANUAL.md §1 | manual | manual |
-| `WatchLink.session` | 572 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
-| `WatchLink.takePiece` | 646 | `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive`, `WatchLinkTests.testAHalfWrittenPieceIsTrimmedAndWrittenAgain`, `WatchLinkTests.testAPieceWithoutItsPlaceIsRefused`, `WatchLinkTests.testASendLeftBehindGoesAfterAnHour` | unit | pass |
-| `WatchLink.removeIncoming` | 711 | `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` | unit | pass |
-| `WatchLink.sessionReachabilityDidChange` | 718 | WatchConnectivity; MANUAL.md §2 | manual | manual |
-| `WatchLink.session` | 733 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
-| `WatchLink.session` | 737 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
-| `WatchLink.session` | 742 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
-| `WatchLink.session` | 747 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchSyncQueue.testReset` | 135 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
+| `WatchSyncQueue.settle` | 144 | `WatchActionsTests.testOtherLinksAreIgnored`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchSyncQueueTests.testAnEventRefusedForTheSignInIsKept`, `WatchSyncQueueTests.testAServerHiccupStopsTheRestForNow` (+3 more) | unit | pass |
+| `WatchLink.init` | 208 | the singleton, made at host launch | unit | covered |
+| `WatchLink.start` | 212 | every launch; WatchConnectivity activation needs a pair (MANUAL.md §1) | UI | via screen |
+| `WatchLink.wireClient` | 224 | `WatchServerReachTests.testTheClientIsWiredToThePhone` | unit | pass |
+| `WatchLink.testResetRelay` | 247 | not reached by any test | none | — |
+| `WatchLink.relayGet` | 257 | `WatchServerReachTests.testAListTheWatchCantReadIsReadThroughThePhone`, `WatchServerReachTests.testAnAnswerInPiecesIsPutTogether`, `WatchServerReachTests.testTheWatchsOwnRouteIsLookedAtAgain`, `WatchServerReachTests.testLookingAgainIsOneShortTry` (+3 more) | unit | pass |
+| `WatchLink.ask` | 283 | through `WatchLink.relayGet` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.finish` | 290 | local to send(events:) and sendLogsInline: WatchConnectivity's reply or timeout (unit tests answer through testEventReply) | manual | manual |
+| `WatchLink.apply` | 308 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+22 more) | unit | pass |
+| `WatchLink.requestContext` | 316 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
+| `WatchLink.apply` | 326 | `WatchDownloadsTests.testAPlaylistTakenOffHereIsntPutBackByAnOldPlan`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testSongsOfAListWithNoRecordAreQueuedAgain`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+22 more) | unit | pass |
+| `WatchLink.handle` | 349 | `WatchActionsTests.testTheWidgetsPlayLinkPlaysThatItem`, `WatchActionsTests.testTheWidgetsResumeLinkResumesTheBook`, `WatchActionsTests.testOtherLinksAreIgnored`, `WatchLinkTests.testDeleteMessagesGoByGroup` (+6 more) | unit | pass |
+| `WatchLink.take` | 381 | `WatchLinkTests.testWhatThePhoneIsPlayingIsKeptWithoutItsCover`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchLinkTests.testChoosingTheiPhoneSourceAsksForItsPlayback`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward` (+2 more) | unit | pass |
+| `WatchLink.requestPlayback` | 402 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
+| `WatchLink.endRemoteBusyIfUnanswered` | 435 | through `WatchLink.requestPlayback` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.remote` | 448 | `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce` (+1 more) | unit | pass |
+| `WatchLink.sendLogs` | 507 | through `WatchLink.handle` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sendLogsInline` | 524 | through `WatchLink.sendLogs` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.finish` | 535 | local to send(events:) and sendLogsInline: WatchConnectivity's reply or timeout (unit tests answer through testEventReply) | manual | manual |
+| `WatchLink.send` | 558 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
+| `WatchLink.publishInventory` | 578 | through `WatchLink.apply`, `WatchLink.handle`, `WatchLink.session` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.send` | 605 | `WatchClientTests.testAPlayIsCountedWithItsDate`, `WatchClientTests.testASongHeardOffTheWatchIsCountedAsAPlay`, `WatchClientTests.testAStreamedPlayIsAStoppedReportNotASecondPlay`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped` (+3 more) | unit | pass |
+| `WatchLink.finish` | 613 | local to send(events:) and sendLogsInline: WatchConnectivity's reply or timeout (unit tests answer through testEventReply) | manual | manual |
+| `WatchLink.testSetPhone` | 644 | `WatchDownloadsTests.testWithAPhoneAppEverythingIsAskedOfThePhone`, `WatchDownloadsTests.testALongListGoesInMessagesOfTwoHundred`, `WatchDownloadsTests.testAskedForThingsGoBeforeTheMirrors`, `WatchDownloadsTests.testSignedOutNothingMoves` (+31 more) | unit | pass |
+| `WatchLink.session` | 652 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchLink.sessionCompanionAppInstalledDidChange` | 668 | WatchConnectivity; MANUAL.md §1 | manual | manual |
+| `WatchLink.session` | 679 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchLink.receive` | 749 | `WatchTransferResilienceTests.testAWholeFileWithTheRightChecksumIsKept`, `WatchTransferResilienceTests.testAWholeFileThatChangedOnTheWayIsRefused`, `WatchTransferResilienceTests.testAFileFromAPhoneThatSendsNoChecksumIsStillTaken`, `WatchTransferResilienceTests.testASpoiledPieceIsRefusedAloneAndTheSendCarriesOn` (+5 more) | unit | pass |
+| `WatchLink.takePiece` | 810 | `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive`, `WatchLinkTests.testAHalfWrittenPieceIsTrimmedAndWrittenAgain`, `WatchLinkTests.testAPieceWithoutItsPlaceIsRefused`, `WatchLinkTests.testASendLeftBehindGoesAfterAnHour` | unit | pass |
+| `WatchLink.held` | 891 | through `WatchLink.takePiece`, `WatchLink.heldSend` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.heldSend` | 909 | `WatchTransferResilienceTests.testWhatIsHeldIsReadFromTheFolderAlone` | unit | pass |
+| `WatchLink.removeIncoming` | 921 | `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` | unit | pass |
+| `WatchLink.sessionReachabilityDidChange` | 928 | WatchConnectivity; MANUAL.md §2 | manual | manual |
+| `WatchLink.session` | 943 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchLink.session` | 947 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchLink.session` | 952 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
+| `WatchLink.session` | 957 | `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK` | unit | pass |
 
 ## Watch/WatchPlayer.swift
 
@@ -233,46 +265,50 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 |---|---|---|---|---|
 | `Entry.init` | 33 | the singleton and each queue entry: every WatchPlayerTests test | unit | covered |
 | `Entry.hash` | 35 | queue entries: WatchPlayerTests | unit | covered |
-| `WatchPlayer.init` | 107 | the singleton and each queue entry: every WatchPlayerTests test | unit | covered |
-| `WatchPlayer.play` | 123 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+3 more) | unit | pass |
-| `WatchPlayer.playLater` | 144 | `WatchPlayerTests.testPlayLaterAddsToAQueueThatIsUp` | unit | pass |
-| `WatchPlayer.skip` | 151 | no screen offers it (queue list not built on the watch); unused | UI | via screen |
-| `WatchPlayer.togglePlayPause` | 160 | `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
-| `WatchPlayer.pause` | 164 | `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchPlayerTests.testPausingABookNotesItsPlaceAndQueuesItForTheServer`, `WatchPlayerTests.testAPauseBeforeTheSeekLandsWritesNothing`, `WatchPlayerTests.testAStreamedBookSaysSo` (+4 more) | unit | pass |
-| `WatchPlayer.resume` | 173 | through `WatchPlayer.togglePlayPause` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.seek` | 184 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
-| `WatchPlayer.seek` | 191 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
-| `WatchPlayer.skipNext` | 193 | `WatchPlayerTests.testNextOnTheLastSongStops` | unit | pass |
-| `WatchPlayer.skipPrevious` | 205 | `WatchPlayerTests.testPreviousPartWayInGoesToTheTop` | unit | pass |
-| `WatchPlayer.skipChapter` | 216 | `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter`, `WatchPlayerTests.testWithNoChaptersTheSkipsAreThirtyAndFifteen` | unit | pass |
-| `WatchPlayer.stepSpeed` | 234 | `WatchPlayerTests.testTheSpeedStepsUpAndDown`, `WatchPlayerTests.testTheSpeedGoesRoundFromTheTop` | unit | pass |
-| `WatchPlayer.stop` | 241 | `WatchPlayerTests.testStopClearsEverything` | unit | pass |
-| `WatchPlayer.startCurrent` | 262 | through `WatchPlayer.play`, `WatchPlayer.skipNext`, `WatchPlayer.skipPrevious` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.resumePoint` | 348 | `WatchPlayerTests.testWhereABookOpens` | unit | pass |
-| `WatchPlayer.install` | 360 | `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchLinkTests.testDeleteMessagesGoByGroup`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchLinkTests.testACancelOnThePhoneIsACancelHere` | unit | pass |
-| `WatchPlayer.begin` | 381 | through `WatchPlayer.install` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.failedToOpen` | 389 | through `WatchPlayer.startCurrent`, `WatchPlayer.installItemObservers` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.installItemObservers` | 399 | through `WatchPlayer.install` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.teardownItemObservers` | 423 | through `WatchPlayer.stop`, `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.timeControlChanged` | 437 | WatchPlaybackTests (play/pause) | UI | via screen |
-| `WatchPlayer.tick` | 457 | `WatchPlayerTests.testTheClockNotesABooksPlaceAsItPlays`, `WatchPlayerTests.testTheClockIgnoresTicksBeforeTheSeekLands` | unit | pass |
-| `WatchPlayer.itemEnded` | 478 | not waited for (30 s songs); MANUAL.md | UI | via screen |
-| `WatchPlayer.closeCurrent` | 493 | through `WatchPlayer.play`, `WatchPlayer.skipNext`, `WatchPlayer.skipPrevious` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.checkpoint` | 507 | `WatchPlayerTests.testCheckpointNotesAPlayingBookOnTheWayToTheBackground` | unit | pass |
-| `WatchPlayer.note` | 523 | `WatchPlayerTests.testTheMinuteNoteNearTheEndIsOnlyAPosition`, `WatchPlayerTests.testABookPausedInItsLastMinutesThenFinishedCountsOnce`, `WatchPlayerTests.testASongIsHeardPastNinetyPercentAndCountedOnce`, `WatchLogTests.testNotesGoToTheFileAndTheExportCarriesThem` (+1 more) | unit | pass |
-| `WatchPlayer.reportLive` | 555 | through `WatchPlayer.pause`, `WatchPlayer.begin`, `WatchPlayer.tick` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.activateSession` | 568 | through `WatchPlayer.resume`, `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.observeInterruptions` | 579 | calls and Siri: MANUAL.md §4 | manual | manual |
-| `WatchPlayer.wireRemoteCommands` | 603 | lock-screen and crown transport: MANUAL.md §4 | manual | manual |
-| `WatchPlayer.refreshCommands` | 630 | through `WatchPlayer.updateNowPlaying` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.updateNowPlaying` | 640 | through `WatchPlayer.pause`, `WatchPlayer.resume`, `WatchPlayer.seek` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.updateNowPlayingRate` | 676 | Now Playing card: MANUAL.md §4 | manual | manual |
-| `WatchPlayer.loadArtwork` | 687 | through `WatchPlayer.updateNowPlaying` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.clearNowPlaying` | 699 | through `WatchPlayer.stop` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchPlayer.writeSnapshot` | 710 | `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft` | unit | pass |
-| `WatchPlayer.worthRedrawing` | 747 | `WatchPlayerTests.testTheCardRedrawsOnlyWhenItChanges` | unit | pass |
-| `WatchPlayer.testLoad` | 766 | `WatchActionsTests.testResumeCarriesOnAPausedBook`, `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchBookPlaceTests.testTheBookPlayingNowIsLeftToThePlayer`, `WatchPlayerTests.testTheSpeedStepsUpAndDown` (+20 more) | unit | pass |
-| `WatchPlayer.testReset` | 791 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
+| `WatchPlayer.init` | 121 | the singleton and each queue entry: every WatchPlayerTests test | unit | covered |
+| `WatchPlayer.play` | 137 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+4 more) | unit | pass |
+| `WatchPlayer.playLater` | 158 | `WatchPlayerTests.testPlayLaterAddsToAQueueThatIsUp` | unit | pass |
+| `WatchPlayer.skip` | 165 | no screen offers it (queue list not built on the watch); unused | UI | via screen |
+| `WatchPlayer.togglePlayPause` | 174 | `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
+| `WatchPlayer.pause` | 178 | `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchPlayerTests.testPausingABookNotesItsPlaceAndQueuesItForTheServer`, `WatchPlayerTests.testAPauseBeforeTheSeekLandsWritesNothing`, `WatchPlayerTests.testAStreamedBookSaysSo` (+4 more) | unit | pass |
+| `WatchPlayer.resume` | 187 | through `WatchPlayer.togglePlayPause` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.seek` | 207 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
+| `WatchPlayer.seek` | 214 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
+| `WatchPlayer.skipNext` | 216 | `WatchPlayerTests.testNextOnTheLastSongStops` | unit | pass |
+| `WatchPlayer.skipPrevious` | 228 | `WatchPlayerTests.testPreviousPartWayInGoesToTheTop` | unit | pass |
+| `WatchPlayer.skipChapter` | 239 | `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter`, `WatchPlayerTests.testWithNoChaptersTheSkipsAreThirtyAndFifteen` | unit | pass |
+| `WatchPlayer.stepSpeed` | 257 | `WatchPlayerTests.testTheSpeedStepsUpAndDown`, `WatchPlayerTests.testTheSpeedGoesRoundFromTheTop` | unit | pass |
+| `WatchPlayer.stop` | 264 | `WatchPlayerTests.testStopClearsEverything`, `WatchServerReachTests.testAStreamThatWontOpenIsTriedAgainBeforeItFails` | unit | pass |
+| `WatchPlayer.startCurrent` | 289 | through `WatchPlayer.play`, `WatchPlayer.resume`, `WatchPlayer.skipNext` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.resumePoint` | 385 | `WatchPlayerTests.testWhereABookOpens` | unit | pass |
+| `WatchPlayer.install` | 397 | `WatchClientTests.testTheSameAccountAgainOnlyRefreshesTheToken`, `WatchLinkTests.testDeleteMessagesGoByGroup`, `WatchLinkTests.testPhoneProgressAndFailureReachTheRecord`, `WatchLinkTests.testACancelOnThePhoneIsACancelHere` | unit | pass |
+| `WatchPlayer.begin` | 418 | through `WatchPlayer.install` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.failedToOpen` | 426 | through `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.recoveryDelay` | 452 | `WatchServerReachTests.testAStreamIsOpenedAgainAFewTimes` | unit | pass |
+| `WatchPlayer.canRecover` | 462 | `WatchServerReachTests.testOpeningAgainIsOnlyForWhatCouldPass` | unit | pass |
+| `WatchPlayer.recoverStream` | 476 | through `WatchPlayer.failedToOpen` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.watchStall` | 497 | not reached by any test | none | — |
+| `WatchPlayer.installItemObservers` | 511 | through `WatchPlayer.install` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.teardownItemObservers` | 544 | through `WatchPlayer.stop`, `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.timeControlChanged` | 560 | WatchPlaybackTests (play/pause) | UI | via screen |
+| `WatchPlayer.tick` | 583 | `WatchPlayerTests.testTheClockNotesABooksPlaceAsItPlays`, `WatchPlayerTests.testTheClockIgnoresTicksBeforeTheSeekLands` | unit | pass |
+| `WatchPlayer.itemEnded` | 610 | not waited for (30 s songs); MANUAL.md | UI | via screen |
+| `WatchPlayer.closeCurrent` | 625 | through `WatchPlayer.play`, `WatchPlayer.skipNext`, `WatchPlayer.skipPrevious` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.checkpoint` | 639 | `WatchPlayerTests.testCheckpointNotesAPlayingBookOnTheWayToTheBackground` | unit | pass |
+| `WatchPlayer.note` | 655 | `WatchPlayerTests.testTheMinuteNoteNearTheEndIsOnlyAPosition`, `WatchPlayerTests.testABookPausedInItsLastMinutesThenFinishedCountsOnce`, `WatchPlayerTests.testASongIsHeardPastNinetyPercentAndCountedOnce`, `WatchLogTests.testNotesGoToTheFileAndTheExportCarriesThem` (+1 more) | unit | pass |
+| `WatchPlayer.reportLive` | 687 | through `WatchPlayer.pause`, `WatchPlayer.begin`, `WatchPlayer.tick` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.activateSession` | 700 | through `WatchPlayer.resume`, `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.observeInterruptions` | 711 | calls and Siri: MANUAL.md §4 | manual | manual |
+| `WatchPlayer.wireRemoteCommands` | 735 | lock-screen and crown transport: MANUAL.md §4 | manual | manual |
+| `WatchPlayer.refreshCommands` | 762 | through `WatchPlayer.updateNowPlaying` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.updateNowPlaying` | 772 | through `WatchPlayer.pause`, `WatchPlayer.resume`, `WatchPlayer.seek` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.updateNowPlayingRate` | 808 | Now Playing card: MANUAL.md §4 | manual | manual |
+| `WatchPlayer.loadArtwork` | 819 | through `WatchPlayer.updateNowPlaying` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.clearNowPlaying` | 831 | through `WatchPlayer.stop` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchPlayer.writeSnapshot` | 842 | `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft` | unit | pass |
+| `WatchPlayer.worthRedrawing` | 879 | `WatchPlayerTests.testTheCardRedrawsOnlyWhenItChanges` | unit | pass |
+| `WatchPlayer.testLoad` | 898 | `WatchActionsTests.testResumeCarriesOnAPausedBook`, `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchBookPlaceTests.testTheBookPlayingNowIsLeftToThePlayer`, `WatchPlayerTests.testTheSpeedStepsUpAndDown` (+20 more) | unit | pass |
+| `WatchPlayer.testReset` | 923 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchPlayerTests.testPlayLeavesOutWhatIsntAudioAndShuffleKeepsTheChosenFirst` (+1 more) | unit | pass |
 
 ## Watch/WatchIntents.swift
 
@@ -295,12 +331,16 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
-| `WatchImages.init` | 16 | WatchImagesTests | unit | covered |
-| `WatchImages.url` | 21 | `WatchClientTests.testADirectStreamIsLetInByItsHeader`, `WatchClientTests.testATranscodeCarriesTheTokenInItsAddress`, `WatchClientTests.testADownloadIsAnAACEncodeWithTheTokenInAHeader`, `WatchClientTests.testADownloadTheWatchCanPlayIsTheServersOwnFile` (+4 more) | unit | pass |
-| `WatchImages.cached` | 32 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `WatchImages.load` | 34 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `WatchImages.forget` | 57 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `Color.init` | 96 | WatchShimsTests.testTheThemeColours | unit | covered |
+| `WatchImages.init` | 17 | WatchImagesTests | unit | covered |
+| `WatchImages.url` | 22 | `WatchClientTests.testADirectStreamIsLetInByItsHeader`, `WatchClientTests.testATranscodeCarriesTheTokenInItsAddress`, `WatchClientTests.testADownloadIsAnAACEncodeWithTheTokenInAHeader`, `WatchClientTests.testADownloadTheWatchCanPlayIsTheServersOwnFile` (+8 more) | unit | pass |
+| `WatchImages.cached` | 33 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `WatchImages.load` | 35 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `WatchImages.keptFile` | 69 | `WatchServerReachTests.testACoverIsKeptUnderItsAddress` | unit | pass |
+| `WatchImages.read` | 74 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft` | unit | pass |
+| `WatchImages.keep` | 78 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
+| `WatchImages.trimKept` | 86 | `WatchServerReachTests.testTheOldestCoversGoFirst` | unit | pass |
+| `WatchImages.forget` | 102 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `Color.init` | 141 | WatchShimsTests.testTheThemeColours | unit | covered |
 
 ## Watch/WatchLog.swift
 
@@ -308,10 +348,10 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 |---|---|---|---|---|
 | `WatchLog.rotated` | 39 | through `WatchLog.rotate`, `WatchLog.writeExport` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchLog.note` | 44 | `WatchPlayerTests.testTheMinuteNoteNearTheEndIsOnlyAPosition`, `WatchPlayerTests.testABookPausedInItsLastMinutesThenFinishedCountsOnce`, `WatchPlayerTests.testASongIsHeardPastNinetyPercentAndCountedOnce`, `WatchLogTests.testNotesGoToTheFileAndTheExportCarriesThem` (+1 more) | unit | pass |
-| `WatchLog.error` | 49 | `WatchDownloadsTests.testEnqueueAgainAddsAReasonAndQueuesAFailureAgain`, `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testAFailedTransferIsTriedThreeTimes`, `WatchDownloadsTests.testAFailureWithNoWayToTryAgainIsFailedAtOnce` (+11 more) | unit | pass |
+| `WatchLog.error` | 49 | `WatchDownloadsTests.testEnqueueAgainAddsAReasonAndQueuesAFailureAgain`, `WatchDownloadsTests.testThePhoneGivingUpWithNoNetworkSaysWhy`, `WatchDownloadsTests.testAServerFailureIsTriedFiveTimes`, `WatchDownloadsTests.testAFailureWithNoNetworkInSightIsStillTriedAgain` (+13 more) | unit | pass |
 | `WatchLog.logger` | 54 | through `WatchLog.note`, `WatchLog.error` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLog.write` | 62 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` (+6 more) | unit | pass |
-| `WatchLog.append` | 69 | `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchNavigatorTests.testThePlayerIsPushedOnceAndForgottenOnlyWhenPopped` | unit | pass |
+| `WatchLog.write` | 62 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` (+19 more) | unit | pass |
+| `WatchLog.append` | 69 | `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchServerReachTests.testAListTheWatchCantReadIsReadThroughThePhone`, `WatchServerReachTests.testAnAnswerInPiecesIsPutTogether`, `WatchServerReachTests.testTheWatchsOwnRouteIsLookedAtAgain` (+5 more) | unit | pass |
 | `WatchLog.rotate` | 87 | through `WatchLog.append` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchLog.snapshotSystemLog` | 117 | through `WatchLog.backgrounded`, `WatchLog.export` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchLog.beginSnapshot` | 143 | through `WatchLog.snapshotSystemLog` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
@@ -334,7 +374,7 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
-| `Languages.name` | 16 | `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone` (+8 more) | UI + unit | pass |
+| `Languages.name` | 16 | `WatchDownloadsTests.testTheRecordIsWrittenBesideItsFile`, `WatchDownloadsTests.testARecordFromAnOlderBuildStillReads`, `WatchDownloadsTests.testAPlaylistFromThePhoneIsKeptAndFollowed`, `WatchDownloadsTests.testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone` (+9 more) | UI + unit | pass |
 | `Array.sortedByTrack` | 23 | `WatchShimsTests.testTracksInSleeveOrder` | unit | pass |
 | `Array.albumsInOrder` | 34 | `WatchShimsTests.testAlbumsOfSongsOnceEachInOrder` | unit | pass |
 
@@ -345,24 +385,24 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | `WatchNavigator.showPlayer` | 50 | `WatchNavigatorTests.testThePlayerIsPushedOnceAndForgottenOnlyWhenPopped` | unit | pass |
 | `WatchNavigator.playerLeft` | 58 | `WatchNavigatorTests.testThePlayerIsPushedOnceAndForgottenOnlyWhenPopped` | unit | pass |
 | `WatchNavigator.popToRoot` | 62 | `WatchNavigatorTests.testThePlayerIsPushedOnceAndForgottenOnlyWhenPopped` | unit | pass |
-| `LibraryHome.load` | 228 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `Door.init` | 287 | drawn on its screen in the UI tests | UI | via screen |
-| `WatchDownloads.progress` | 415 | `WatchDownloadsTests.testProgressOfASet`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
-| `DownloadButton.act` | 464 | drawn on its screen in the UI tests | UI | via screen |
-| `DownloadControl.keep` | 650 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
-| `DownloadControl.cancel` | 655 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` (+4 more) | unit | pass |
-| `DownloadControl.remove` | 659 | `WatchOnWatchGroupsTests.testRemoveByGroup` | unit | pass |
+| `LibraryHome.load` | 257 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `Door.init` | 316 | drawn on its screen in the UI tests | UI | via screen |
+| `WatchDownloads.progress` | 444 | `WatchDownloadsTests.testProgressOfASet`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchSyncTypesTests.testEveryMessageRoundTrips` | unit | pass |
+| `DownloadButton.act` | 493 | drawn on its screen in the UI tests | UI | via screen |
+| `DownloadControl.keep` | 679 | `WatchActionsTests.testSongsOfAThingFromTheServerOrTheWatch`, `WatchIntentsTests.testAlbumsAndPlaylistsAreFoundOnTheWatchThenTheServer`, `WatchDownloadsTests.testDeleteRemovesTheFileAndItsPlaceInPlaylists`, `WatchDownloadsTests.testRemovingAnAlbumLeavesTheSongsAKeptPlaylistAlsoHolds` (+26 more) | unit | pass |
+| `DownloadControl.cancel` | 684 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+6 more) | unit | pass |
+| `DownloadControl.remove` | 688 | `WatchOnWatchGroupsTests.testRemoveByGroup` | unit | pass |
 
 ## Watch/Views/LibraryViews.swift
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
 | `BooksView.load` | 66 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `AlbumsView.load` | 328 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `Array.localArtists` | 385 | `WatchShimsTests.testArtistsOfSongsOnceEach` | unit | pass |
-| `ArtistDetail.play` | 446 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+3 more) | unit | pass |
-| `SongsView.load` | 500 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
-| `SearchView.search` | 688 | `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered` | unit | pass |
+| `AlbumsView.load` | 333 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `Array.localArtists` | 390 | `WatchShimsTests.testArtistsOfSongsOnceEach` | unit | pass |
+| `ArtistDetail.play` | 451 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchActionsTests.testPlayingAnUnknownIdDoesNothing`, `WatchLinkTests.testWhatOnlyThePhoneHearsIsIgnoredHere`, `WatchLinkTests.testTheRemoteSaysWhenThePhoneIsOutOfReach` (+4 more) | unit | pass |
+| `SongsView.load` | 505 | `WatchImagesTests.testAFileCoverLoadsAndIsCached` | unit | pass |
+| `SearchView.search` | 693 | `WatchClientTests.testSearchAsksFourWaysAndKeepsWhatAnswered` | unit | pass |
 
 ## Watch/Views/NowPlayingScreen.swift
 
@@ -384,7 +424,7 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 |---|---|---|---|---|
 | `WatchDownloads.groups` | 25 | `WatchDownloadsTests.testTheInventoryCountsEachByteOnce`, `WatchOnWatchGroupsTests.testGroupsAreWhatWasAskedForEachSongOnce`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup`, `WatchOnWatchGroupsTests.testCancellingAPlaylistAskedForByHandWithNothingHereTakesItAway` (+2 more) | unit | pass |
 | `WatchDownloads.remove` | 65 | `WatchOnWatchGroupsTests.testRemoveByGroup` | unit | pass |
-| `WatchDownloads.cancel` | 74 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` (+4 more) | unit | pass |
+| `WatchDownloads.cancel` | 74 | `WatchDownloadsTests.testCancelForgetsAQueuedItem`, `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch`, `WatchDownloadsTests.testCancellingWhatThePhoneIsFetchingTellsThePhone`, `WatchDownloadsTests.testASongOfAListCancelledByHandStaysOffUntilSyncNow` (+6 more) | unit | pass |
 | `WatchDownloads.retry` | 84 | `WatchDownloadsTests.testRetryQueuesAFailureAgainFromNothing`, `WatchOnWatchGroupsTests.testRemoveCancelAndRetryByGroup` | unit | pass |
 | `WatchDownloads.cancelAll` | 91 | `WatchOnWatchGroupsTests.testCancelAllStopsEverythingArriving` | unit | pass |
 | `WatchDownloads.queue` | 99 | `WatchActionsTests.testPlayingAnAlbumOrPlaylistById`, `WatchIntentsTests.testShuffleMusicIntentUsesTheServerThenTheWatch`, `WatchPlayerTests.testNextOnTheLastSongStops`, `WatchPlayerTests.testPlayLaterAddsToAQueueThatIsUp` (+2 more) | unit | pass |
@@ -422,133 +462,167 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
-| `WatchSync.pack` | 30 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchSyncTypesTests.testPackPutsOneJSONPayloadUnderTheOneKey`, `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead`, `WatchPhoneLinkTests.testTheWatchsContextBecomesWhatSettingsShows` (+1 more) | unit | pass |
-| `WatchSync.unpack` | 35 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK`, `WatchSyncTypesTests.testUnpackIgnoresAnythingElse`, `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead` | unit | pass |
-| `WatchMirrorPlan.init` | 72 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
-| `PhoneContext.init` | 95 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
-| `WatchInventory.init` | 157 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
-| `WatchContext.init` | 208 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
-| `WatchProgressEvent.belongs` | 295 | `WatchSyncTypesTests.testEventsGoOnlyUnderTheirOwnAccount` | unit | pass |
-| `PhonePlaybackState.init` | 394 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
-| `PhonePlaybackState.position` | 416 | `WatchWidgetSnapshotTests.testHowFarIn`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce` (+9 more) | unit | pass |
-| `WatchDownloadSource.originalExtension` | 463 | `WatchSyncTypesTests.testTheServersOwnFileWhenTheWatchCanPlayIt`, `WatchSyncTypesTests.testAnEncodeWhenTheWatchCantPlayItOrItIsMuchBigger` | unit | pass |
-| `WatchDownloadSource.originalQuery` | 473 | `WatchSyncTypesTests.testTheOriginalsQuery` | unit | pass |
-| `VideoProgress.isFinished` | 584 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
-| `BookProgress.isFinished` | 601 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
-| `BookProgress.isFinished` | 605 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
-| `BookProgress.isStale` | 611 | `WatchBookPlaceTests.testStaleMeansStartedElsewhereSince` | unit | pass |
-| `BookProgress.takesServer` | 619 | `WatchBookPlaceTests.testTakesServer` | unit | pass |
-| `BookProgress.date` | 629 | `WatchBookPlaceTests.testTheServersDatesRead` | unit | pass |
+| `WatchSync.pack` | 31 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchServerReachTests.testAListTheWatchCantReadIsReadThroughThePhone`, `WatchServerReachTests.testAnAnswerInPiecesIsPutTogether`, `WatchServerReachTests.testTheWatchsOwnRouteIsLookedAtAgain` (+13 more) | unit | pass |
+| `WatchSync.unpack` | 36 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK`, `WatchServerReachTests.testTheNewWordsCrossTheWire`, `WatchSyncTypesTests.testUnpackIgnoresAnythingElse` (+4 more) | unit | pass |
+| `WatchMirrorPlan.init` | 73 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
+| `PhoneContext.init` | 96 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
+| `WatchInventory.init` | 158 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
+| `WatchPartial.holds` | 202 | `WatchSyncTypesTests.testTheTransferWordsRoundTrip` | unit | pass |
+| `WatchContext.init` | 225 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
+| `WatchProgressEvent.belongs` | 313 | `WatchSyncTypesTests.testEventsGoOnlyUnderTheirOwnAccount` | unit | pass |
+| `WatchRelay.pack` | 398 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchServerReachTests.testAListTheWatchCantReadIsReadThroughThePhone`, `WatchServerReachTests.testAnAnswerInPiecesIsPutTogether`, `WatchServerReachTests.testTheWatchsOwnRouteIsLookedAtAgain` (+13 more) | unit | pass |
+| `WatchRelay.unpack` | 399 | `WatchLinkTests.testAContextFromThePhoneAsADictionaryDecodes`, `WatchLinkTests.testAnUnreadableMessageIsAnsweredNotOK`, `WatchServerReachTests.testTheNewWordsCrossTheWire`, `WatchSyncTypesTests.testUnpackIgnoresAnythingElse` (+4 more) | unit | pass |
+| `WatchRelay.allows` | 404 | `WatchServerReachTests.testWhatThePhoneWillReadForAWatch` | unit | pass |
+| `PhonePlaybackState.init` | 455 | `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes`, `WatchSyncTypesTests.testWatchContextFromAnOlderWatchDecodes`, `WatchSyncTypesTests.testPhonePlaybackStateFromAnOlderPhoneDecodes` | unit | pass |
+| `PhonePlaybackState.position` | 477 | `WatchWidgetSnapshotTests.testHowFarIn`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft`, `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward`, `WatchLinkTests.testEachRemoteCommandIsDrawnAtOnce` (+9 more) | unit | pass |
+| `WatchDownloadSource.originalExtension` | 524 | `WatchSyncTypesTests.testTheServersOwnFileWhenTheWatchCanPlayIt`, `WatchSyncTypesTests.testAnEncodeWhenTheWatchCantPlayItOrItIsMuchBigger` | unit | pass |
+| `WatchDownloadSource.originalQuery` | 534 | `WatchSyncTypesTests.testTheOriginalsQuery` | unit | pass |
+| `WatchFileTransfer.sha256` | 585 | `WatchSyncTypesTests.testAChecksumIsTheFilesSHA256`, `WatchTransferResilienceTests.testAWholeFileWithTheRightChecksumIsKept`, `WatchTransferResilienceTests.testAWholeFileThatChangedOnTheWayIsRefused`, `WatchTransferResilienceTests.testAFileFromAPhoneThatSendsNoChecksumIsStillTaken` (+9 more) | unit | pass |
+| `VideoProgress.isFinished` | 672 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck`, `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded` (+1 more) | unit | pass |
+| `BookProgress.isFinished` | 689 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck`, `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded` (+1 more) | unit | pass |
+| `BookProgress.isFinished` | 693 | `WatchBookPlaceTests.testFinishedMeansUnderFiveMinutesLeft`, `WatchBookPlaceTests.testVideoProgressFinishedPast90Percent`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck`, `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded` (+1 more) | unit | pass |
+| `BookProgress.isStale` | 699 | `WatchBookPlaceTests.testStaleMeansStartedElsewhereSince` | unit | pass |
+| `BookProgress.takesServer` | 707 | `WatchBookPlaceTests.testTakesServer` | unit | pass |
+| `BookProgress.date` | 717 | `WatchBookPlaceTests.testTheServersDatesRead` | unit | pass |
 
 ## Shared/WatchWidgetSnapshot.swift
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
 | `ListeningSnapshot.read` | 33 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchWidgetSnapshotTests.testThePlayerWritesWhatIsPlaying`, `WatchWidgetSnapshotTests.testIdleTheCardShowsTheBookMostRecentlyLeft` | unit | pass |
-| `ListeningSnapshot.write` | 38 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` (+6 more) | unit | pass |
+| `ListeningSnapshot.write` | 38 | `WatchWidgetSnapshotTests.testWrittenAndReadThroughTheAppGroup`, `WatchDownloadsTests.testAFileFromThePhoneTakesTheAudioFilesPlace`, `WatchLinkTests.testTheRemotesSpeedGoesRound`, `WatchLinkTests.testPiecesJoinInOrderWhicheverOrderTheyArrive` (+19 more) | unit | pass |
 
 ## Aquarium/Core/WatchLink.swift
 
 | Function | Line | Test(s) | Kind | Status |
 |---|---|---|---|---|
-| `WatchLink.isLong` | 164 | through `WatchLink.pumpFetches` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.init` | 174 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.start` | 200 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.handleFetchEvents` | 220 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.releaseFetchWake` | 229 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.resumeFetches` | 242 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.checkWatch` | 251 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sendContext` | 268 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.pushContext` | 277 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sendPlaylists` | 299 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sendBooks` | 326 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.handOver` | 343 | through `WatchLink.sendDownload` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.syncNow` | 367 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.buildContext` | 391 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.send` | 432 | through `WatchLink.sendDownload`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.sendLive` | 447 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.deleteFromWatch` | 454 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.deleteEverythingOnWatch` | 472 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.download` | 496 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.removeWant` | 521 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.forgetWant` | 528 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.persistWants` | 537 | through `WatchLink.reconcileWants`, `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.reconcileWants` | 551 | through `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.sendDownload` | 573 | through `WatchLink.reconcileWants` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.requestInventory` | 598 | `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead` | unit | pass |
-| `WatchLink.requestWatchLogs` | 614 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.reloadWatchLogs` | 619 | through `WatchLink.deleteWatchLog`, `WatchLink.take` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.deleteWatchLog` | 630 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept` | unit | pass |
-| `WatchLink.exportPhoneLog` | 638 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.apply` | 665 | `WatchPhoneLinkTests.testTheWatchsContextBecomesWhatSettingsShows`, `WatchPhoneLinkTests.testAnOlderWatchsPlaylistsAreReadFromItsInventory`, `WatchPhoneLinkTests.testSomethingElseInTheContextIsIgnored` | unit | pass |
-| `WatchLink.keepsOnWatch` | 687 | `WatchPhoneLinkTests.testTheWatchsContextBecomesWhatSettingsShows` | unit | pass |
-| `WatchLink.setKeepsOnWatch` | 694 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.playlistRemovedOnWatch` | 711 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.keepOnly` | 725 | through `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.handle` | 739 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.take` | 758 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept`, `WatchPhoneLinkTests.testANewerPlaceReplacesAnOlderOneAndALateOldOneIsDropped`, `WatchPhoneLinkTests.testTheSameEventTwiceIsTakenOnce`, `WatchPhoneLinkTests.testPlacesForDifferentAccountsAreKeptApart` (+2 more) | unit | pass |
-| `WatchLink.relayFile` | 790 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.resumeFile` | 796 | through `WatchLink.saveResumeData`, `WatchLink.takeResumeData` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.saveResumeData` | 802 | through `WatchLink.stopFetching` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.takeResumeData` | 807 | through `WatchLink.cancelFetch`, `WatchLink.startFetch`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.taskInfo` | 815 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.existingRelayFile` | 821 | through `WatchLink.cancelFetch`, `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.persistFetches` | 827 | through `WatchLink.cancelFetch`, `WatchLink.restartFetch`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.enqueueFetch` | 832 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.cancelFetch` | 867 | through `WatchLink.keepOnly` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.stopFetching` | 897 | through `WatchLink.cancelFetch`, `WatchLink.restartFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.restartFetch` | 924 | through `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.watchForStall` | 948 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.describe` | 977 | through `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.rejoinFetches` | 989 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.lookUpEstimate` | 1040 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.updateRelay` | 1052 | through `WatchLink.startFetch`, `WatchLink.watchTransfers`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.persistRelay` | 1063 | through `WatchLink.cancelFetch`, `WatchLink.updateRelay` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.nameRelayItem` | 1068 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.cancelRelay` | 1088 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.cancelAllRelays` | 1099 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.debugSeedRelayRows` | 1114 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.clearFinishedRelayItems` | 1139 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.pumpFetches` | 1148 | through `WatchLink.cancelFetch`, `WatchLink.restartFetch`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.startFetch` | 1162 | through `WatchLink.pumpFetches` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.fetchRequest` | 1219 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.estimatedBytes` | 1247 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.reportProgress` | 1254 | through `WatchLink.watchTransfers` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.watchTransfers` | 1262 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.taskItem` | 1279 | through `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.fetchFailed` | 1283 | `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead` | unit | pass |
-| `WatchLink.fetched` | 1302 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.forget` | 1331 | through `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.handOver` | 1339 | through `WatchLink.sendDownload` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.piecesFolder` | 1414 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.removePieces` | 1420 | through `WatchLink.cancelFetch`, `WatchLink.sendFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.cut` | 1428 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.sentFractions` | 1460 | through `WatchLink.watchTransfers` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.sendFailed` | 1483 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.take` | 1501 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept`, `WatchPhoneLinkTests.testANewerPlaceReplacesAnOlderOneAndALateOldOneIsDropped`, `WatchPhoneLinkTests.testTheSameEventTwiceIsTakenOnce`, `WatchPhoneLinkTests.testPlacesForDifferentAccountsAreKeptApart` (+2 more) | unit | pass |
-| `WatchLink.takeAndAnswer` | 1523 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.persistPending` | 1534 | through `WatchLink.take`, `WatchLink.settle` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.settle` | 1538 | through `WatchLink.take`, `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.forward` | 1550 | through `WatchLink.take`, `WatchLink.retryForward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.retryForward` | 1590 | through `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.deliver` | 1611 | through `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
-| `WatchLink.session` | 1660 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.sessionDidBecomeInactive` | 1703 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sessionDidDeactivate` | 1705 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sessionWatchStateDidChange` | 1710 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.sessionReachabilityDidChange` | 1720 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchLink.session` | 1727 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.session` | 1743 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.session` | 1747 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.session` | 1777 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.session` | 1782 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.session` | 1796 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
-| `WatchLink.urlSession` | 1838 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
-| `WatchLink.urlSession` | 1862 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
-| `WatchLink.urlSession` | 1888 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
-| `WatchLink.urlSessionDidFinishEvents` | 1938 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
-| `WatchWant.status` | 1955 | `WatchPhoneLinkTests.testAWantsStatusReadsFromTheWatchsReport` | unit | pass |
-| `RelayItem.isStuck` | 1996 | `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
+| `WatchLink.backoff` | 182 | `WatchRelayResilienceTests.testTheWaitBetweenTriesDoublesUpToAnHour` | unit | pass |
+| `WatchLink.isLong` | 216 | through `WatchLink.pumpFetches` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.init` | 226 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.start` | 252 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.handleFetchEvents` | 273 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.releaseFetchWake` | 282 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.resumeFetches` | 295 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.checkWatch` | 304 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sendContext` | 323 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.pushContext` | 332 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sendPlaylists` | 357 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sendBooks` | 389 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.handOver` | 406 | through `WatchLink.sendDownload`, `WatchLink.enqueueFetch`, `WatchLink.testStage` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.syncNow` | 430 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.buildContext` | 464 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.send` | 505 | through `WatchLink.sendDownload`, `WatchLink.fetchFailed`, `WatchLink.sendFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sendLive` | 523 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.deleteFromWatch` | 530 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.deleteEverythingOnWatch` | 548 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.download` | 572 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.removeWant` | 597 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.forgetWant` | 604 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.persistWants` | 613 | through `WatchLink.reconcileWants`, `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.reconcileWants` | 627 | through `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sendDownload` | 649 | through `WatchLink.reconcileWants` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.requestInventory` | 674 | `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead` | unit | pass |
+| `WatchLink.requestWatchLogs` | 690 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.reloadWatchLogs` | 695 | through `WatchLink.deleteWatchLog`, `WatchLink.take` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.deleteWatchLog` | 706 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept` | unit | pass |
+| `WatchLink.apply` | 713 | `WatchPhoneLinkTests.testTheWatchsContextBecomesWhatSettingsShows`, `WatchPhoneLinkTests.testAnOlderWatchsPlaylistsAreReadFromItsInventory`, `WatchPhoneLinkTests.testSomethingElseInTheContextIsIgnored`, `WatchRelayResilienceTests.testAWatchThatNoLongerAwaitsItHasIt` (+3 more) | unit | pass |
+| `WatchLink.keepsOnWatch` | 743 | `WatchPhoneLinkTests.testTheWatchsContextBecomesWhatSettingsShows` | unit | pass |
+| `WatchLink.setKeepsOnWatch` | 750 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.playlistRemovedOnWatch` | 767 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.keepOnly` | 781 | through `WatchLink.apply` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.relay` | 809 | `WatchReadThroughPhoneTests.testAListIsReadAndHandedBackPacked`, `WatchReadThroughPhoneTests.testAnotherAccountIsRefusedWithoutAsking`, `WatchReadThroughPhoneTests.testOnlyLibraryPathsAreRead`, `WatchReadThroughPhoneTests.testAFailureIsSaidNotInvented` (+2 more) | unit | pass |
+| `WatchLink.handle` | 844 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.take` | 866 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept`, `WatchPhoneLinkTests.testANewerPlaceReplacesAnOlderOneAndALateOldOneIsDropped`, `WatchPhoneLinkTests.testTheSameEventTwiceIsTakenOnce`, `WatchPhoneLinkTests.testPlacesForDifferentAccountsAreKeptApart` (+2 more) | unit | pass |
+| `WatchLink.relayFile` | 913 | through `WatchLink.testStage` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.resumeFile` | 919 | through `WatchLink.saveResumeData`, `WatchLink.takeResumeData` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.saveResumeData` | 925 | through `WatchLink.stopFetching` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.takeResumeData` | 930 | through `WatchLink.cancelFetch`, `WatchLink.startFetch`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.taskInfo` | 938 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.existingRelayFile` | 944 | through `WatchLink.enqueueFetch`, `WatchLink.cancelFetch`, `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.persistFetches` | 950 | through `WatchLink.enqueueFetch`, `WatchLink.cancelFetch`, `WatchLink.restartFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.enqueueFetch` | 955 | through `WatchLink.resumeIdleSends`, `WatchLink.pieceFailed`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.cancelFetch` | 1011 | `WatchRelayResilienceTests.testOnlyWhatTheWatchLacksIsSentWhenASendStartsAgain`, `WatchRelayResilienceTests.testAPartialOfAnotherSendIsNoReasonToLeaveAnythingOut`, `WatchRelayResilienceTests.testASendThatHasStoppedIsStartedAgainOnceTheWatchIsAwake`, `WatchRelayResilienceTests.testEachRestartDoublesTheWaitBeforeTheNext` | unit | pass |
+| `WatchLink.stopFetching` | 1040 | through `WatchLink.cancelFetch`, `WatchLink.restartFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.restartFetch` | 1067 | through `WatchLink.enqueueFetch`, `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.watchForStall` | 1091 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.describe` | 1120 | through `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.rejoinFetches` | 1132 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.lookUpEstimate` | 1184 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.tidyRelay` | 1199 | `WatchRelayResilienceTests.testARowNeverConfirmedIsLetGoAfterTwoDays` | unit | pass |
+| `WatchLink.registerCatchUp` | 1236 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.scheduleCatchUp` | 1249 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.runCatchUp` | 1262 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.catchUp` | 1286 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.testResetRelay` | 1302 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.testEndRelay` | 1332 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.testStage` | 1340 | `WatchRelayResilienceTests.testASmallFileGoesWholeWithItsChecksum`, `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded`, `WatchRelayResilienceTests.testAWatchThatNoLongerAwaitsItHasIt`, `WatchRelayResilienceTests.testAskedAgainAfterItCrossedTheFileGoesAgainFromHere` (+18 more) | unit | pass |
+| `WatchLink.testFinish` | 1354 | `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded`, `WatchRelayResilienceTests.testAWatchThatNoLongerAwaitsItHasIt`, `WatchRelayResilienceTests.testAskedAgainAfterItCrossedTheFileGoesAgainFromHere`, `WatchRelayResilienceTests.testARowNeverConfirmedIsLetGoAfterTwoDays` (+7 more) | unit | pass |
+| `WatchLink.testHear` | 1365 | `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded`, `WatchRelayResilienceTests.testAskedAgainAfterItCrossedTheFileGoesAgainFromHere`, `WatchRelayResilienceTests.testAPieceTheWatchRefusedIsSentAgainAlone`, `WatchRelayResilienceTests.testARefusalForAnEarlierSendIsIgnored` (+6 more) | unit | pass |
+| `WatchLink.testFailFetch` | 1368 | `WatchRelayResilienceTests.testAFetchThatFailsIsTriedAgainBeforeTheWatchIsTold`, `WatchRelayResilienceTests.testAFailureThatWontPassIsToldAtOnce`, `WatchRelayResilienceTests.testTheWatchAskingAgainEndsTheWaitUnlessItOnlyJustFailed` | unit | pass |
+| `WatchLink.testUpdateRelay` | 1374 | `WatchRelayResilienceTests.testOnlyWhatTheWatchLacksIsSentWhenASendStartsAgain`, `WatchRelayResilienceTests.testAPartialOfAnotherSendIsNoReasonToLeaveAnythingOut`, `WatchRelayResilienceTests.testASendThatHasStoppedIsStartedAgainOnceTheWatchIsAwake`, `WatchRelayResilienceTests.testEachRestartDoublesTheWaitBeforeTheNext` (+1 more) | unit | pass |
+| `WatchLink.testStagedFile` | 1376 | `WatchRelayResilienceTests.testThePhoneKeepsItsCopyUntilTheWatchSaysItLanded`, `WatchRelayResilienceTests.testAWatchThatNoLongerAwaitsItHasIt`, `WatchRelayResilienceTests.testAPieceThatFailsGoesAgainByItself`, `WatchRelayResilienceTests.testAPieceThatKeepsFailingPutsTheSendDownForLater` (+4 more) | unit | pass |
+| `WatchLink.updateRelay` | 1381 | through `WatchLink.enqueueFetch`, `WatchLink.testStage`, `WatchLink.testFailFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.persistRelay` | 1392 | through `WatchLink.cancelFetch`, `WatchLink.updateRelay`, `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.nameRelayItem` | 1397 | through `WatchLink.enqueueFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.cancelRelay` | 1417 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.cancelAllRelays` | 1428 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.debugSeedRelayRows` | 1443 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.clearFinishedRelayItems` | 1468 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.pumpFetches` | 1477 | through `WatchLink.enqueueFetch`, `WatchLink.cancelFetch`, `WatchLink.restartFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.scheduleRetryWake` | 1509 | through `WatchLink.pumpFetches`, `WatchLink.fetchFailed`, `WatchLink.resumeIdleSends` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.startFetch` | 1526 | through `WatchLink.pumpFetches` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.fetchRequest` | 1585 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.estimatedBytes` | 1613 | through `WatchLink.startFetch` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.reportProgress` | 1620 | through `WatchLink.watchTransfers` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.watchTransfers` | 1628 | through `WatchLink.handOver`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.taskItem` | 1646 | through `WatchLink.watchForStall` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.fetchFailed` | 1658 | `WatchPhoneWireTests.testWhatThePhoneSendsTheWatchCanRead` | unit | pass |
+| `WatchLink.fetched` | 1699 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.forget` | 1737 | through `WatchLink.fetchFailed` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.handOver` | 1752 | through `WatchLink.sendDownload`, `WatchLink.enqueueFetch`, `WatchLink.testStage` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sendId` | 1856 | `WatchRelayResilienceTests.testTheSameFileIsTheSameSendEveryTime` | unit | pass |
+| `WatchLink.transferMetadata` | 1863 | through `WatchLink.handOver`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.transfer` | 1882 | through `WatchLink.handOver`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.cancelTransfers` | 1889 | through `WatchLink.cancelFetch`, `WatchLink.restartSend`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.forgetPieceTries` | 1903 | through `WatchLink.cancelFetch`, `WatchLink.restartSend`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.watchCantTake` | 1909 | through `WatchLink.handOver`, `WatchLink.checkStuckSends` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.resumeIdleSends` | 1923 | `WatchRelayResilienceTests.testAPieceThatKeepsFailingPutsTheSendDownForLater` | unit | pass |
+| `WatchLink.checkStuckSends` | 1948 | `WatchRelayResilienceTests.testOnlyWhatTheWatchLacksIsSentWhenASendStartsAgain`, `WatchRelayResilienceTests.testAPartialOfAnotherSendIsNoReasonToLeaveAnythingOut`, `WatchRelayResilienceTests.testASendThatHasStoppedIsStartedAgainOnceTheWatchIsAwake`, `WatchRelayResilienceTests.testEachRestartDoublesTheWaitBeforeTheNext` (+1 more) | unit | pass |
+| `WatchLink.restartSend` | 1967 | through `WatchLink.checkStuckSends`, `WatchLink.pieceFailed`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.finishedTransfer` | 1988 | through `WatchLink.testFinish` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.pieceFailed` | 2035 | through `WatchLink.finishedTransfer` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.delivered` | 2082 | `WatchPhoneWireTests.testTheWatchsPayloadsDecodeOnThePhone`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
+| `WatchLink.arrivedBad` | 2098 | `WatchRelayResilienceTests.testAPieceTheWatchRefusedIsSentAgainAlone`, `WatchRelayResilienceTests.testARefusalForAnEarlierSendIsIgnored`, `WatchRelayResilienceTests.testAFileThatMeasuredShortOnTheWatchIsFetchedAgain` | unit | pass |
+| `WatchLink.piecesFolder` | 2155 | through `WatchLink.handOver`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.removePieces` | 2161 | through `WatchLink.cancelFetch`, `WatchLink.restartSend`, `WatchLink.arrivedBad` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.prepare` | 2172 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.writePiece` | 2188 | through `WatchLink.pieceFailed`, `WatchLink.arrivedBad`, `WatchLink.prepare` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sentFractions` | 2214 | through `WatchLink.watchTransfers` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.sendFailed` | 2237 | through `WatchLink.handOver` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.take` | 2253 | `WatchPhoneLinkTests.testTheWatchsLogArrivesInPiecesAndIsKept`, `WatchPhoneLinkTests.testANewerPlaceReplacesAnOlderOneAndALateOldOneIsDropped`, `WatchPhoneLinkTests.testTheSameEventTwiceIsTakenOnce`, `WatchPhoneLinkTests.testPlacesForDifferentAccountsAreKeptApart` (+2 more) | unit | pass |
+| `WatchLink.takeAndAnswer` | 2275 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.persistPending` | 2286 | through `WatchLink.take`, `WatchLink.settle` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.settle` | 2290 | through `WatchLink.take`, `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.forward` | 2302 | through `WatchLink.take`, `WatchLink.retryForward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.retryForward` | 2342 | through `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.deliver` | 2363 | through `WatchLink.forward` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
+| `WatchLink.session` | 2412 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.sessionDidBecomeInactive` | 2454 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sessionDidDeactivate` | 2456 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sessionWatchStateDidChange` | 2461 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.sessionReachabilityDidChange` | 2471 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchLink.session` | 2478 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.session` | 2494 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.session` | 2498 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.session` | 2533 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.session` | 2538 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.session` | 2549 | WCSessionDelegate on the phone: needs a paired watch (MANUAL.md §1) | manual | manual |
+| `WatchLink.urlSession` | 2570 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
+| `WatchLink.urlSession` | 2594 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
+| `WatchLink.urlSession` | 2622 | the relay's background URLSession: MANUAL.md §1 | manual | manual |
+| `WatchLink.urlSessionDidFinishEvents` | 2672 | the phone's relay (fetch, hand over, send in pieces, Transfers): needs WatchConnectivity with a watch app installed and a background URLSession, MANUAL.md §1 | manual | manual |
+| `WatchWant.status` | 2689 | `WatchPhoneLinkTests.testAWantsStatusReadsFromTheWatchsReport` | unit | pass |
+| `RelayItem.isStuck` | 2742 | `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | unit | pass |
 
 ## Aquarium/Core/WatchRemote.swift
 
@@ -575,33 +649,33 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | View | File | UI tests that open it | Status |
 |---|---|---|---|
 | `AquariumWatchApp` | Watch/WatchApp.swift:14 | not reached by any test | via its parent screen |
-| `Artwork` | Watch/WatchImages.swift:64 | not reached by any test | via its parent screen |
+| `Artwork` | Watch/WatchImages.swift:109 | not reached by any test | via its parent screen |
 | `RootView` | Watch/Views/RootView.swift:69 | drawn on its screen in the UI tests | via its parent screen |
-| `LibraryHome` | Watch/Views/RootView.swift:86 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+34 more) | pass / skip |
-| `NowPlayingRow` | Watch/Views/RootView.swift:238 | `WatchPlaybackTests.testTheHomeRowLeadsBackToThePlayer` | pass |
-| `DownloadingRow` | Watch/Views/RootView.swift:262 | drawn on its screen in the UI tests | via its parent screen |
-| `Door` | Watch/Views/RootView.swift:281 | drawn on its screen in the UI tests | via its parent screen |
-| `BookRow` | Watch/Views/RootView.swift:311 | drawn on its screen in the UI tests | via its parent screen |
-| `SongRow` | Watch/Views/RootView.swift:333 | drawn on its screen in the UI tests | via its parent screen |
-| `CollectionRow` | Watch/Views/RootView.swift:363 | drawn on its screen in the UI tests | via its parent screen |
-| `ProgressBar` | Watch/Views/RootView.swift:382 | drawn on its screen in the UI tests | via its parent screen |
-| `DownloadButton` | Watch/Views/RootView.swift:436 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` | pass |
-| `DownloadMark` | Watch/Views/RootView.swift:475 | drawn on its screen in the UI tests | via its parent screen |
-| `DownloadControl` | Watch/Views/RootView.swift:515 | `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testABookDownloadsAndPlaysFromTheWatch`, `WatchDownloadUITests.testTheQueueOrOnWatchShowsWhatIsArriving` (+2 more) | pass |
-| `PlayShuffleBar` | Watch/Views/RootView.swift:671 | `WatchLibraryTests.testAnAlbumsPageListsItsSongsInOrder`, `WatchLibraryTests.testAnArtistsPageListsTheirAlbums`, `WatchPlaybackTests.testPlayPauseNextAndPrevious` | pass |
-| `StatusRow` | Watch/Views/RootView.swift:692 | `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch`, `WatchLibraryTests.testAGenresPage` | pass |
+| `LibraryHome` | Watch/Views/RootView.swift:86 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+35 more) | pass / skip |
+| `NowPlayingRow` | Watch/Views/RootView.swift:267 | `WatchPlaybackTests.testTheHomeRowLeadsBackToThePlayer` | pass |
+| `DownloadingRow` | Watch/Views/RootView.swift:291 | drawn on its screen in the UI tests | via its parent screen |
+| `Door` | Watch/Views/RootView.swift:310 | drawn on its screen in the UI tests | via its parent screen |
+| `BookRow` | Watch/Views/RootView.swift:340 | drawn on its screen in the UI tests | via its parent screen |
+| `SongRow` | Watch/Views/RootView.swift:362 | drawn on its screen in the UI tests | via its parent screen |
+| `CollectionRow` | Watch/Views/RootView.swift:392 | drawn on its screen in the UI tests | via its parent screen |
+| `ProgressBar` | Watch/Views/RootView.swift:411 | drawn on its screen in the UI tests | via its parent screen |
+| `DownloadButton` | Watch/Views/RootView.swift:465 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` | pass |
+| `DownloadMark` | Watch/Views/RootView.swift:504 | drawn on its screen in the UI tests | via its parent screen |
+| `DownloadControl` | Watch/Views/RootView.swift:544 | `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testABookDownloadsAndPlaysFromTheWatch`, `WatchDownloadUITests.testTheQueueOrOnWatchShowsWhatIsArriving` (+2 more) | pass |
+| `PlayShuffleBar` | Watch/Views/RootView.swift:700 | `WatchLibraryTests.testAnAlbumsPageListsItsSongsInOrder`, `WatchLibraryTests.testAnArtistsPageListsTheirAlbums`, `WatchPlaybackTests.testPlayPauseNextAndPrevious` | pass |
+| `StatusRow` | Watch/Views/RootView.swift:721 | `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch`, `WatchLibraryTests.testAGenresPage` | pass |
 | `BooksView` | Watch/Views/LibraryViews.swift:10 | `WatchDownloadUITests.testABookDownloadsAndPlaysFromTheWatch`, `WatchLibraryTests.testAudiobooksAndABooksPage`, `WatchLibraryTests.testTheAudiobooksSortStepsThroughItsOrders` (+8 more) | pass |
 | `BookDetail` | Watch/Views/LibraryViews.swift:86 | `WatchDownloadUITests.testABookDownloadsAndPlaysFromTheWatch`, `WatchLibraryTests.testAudiobooksAndABooksPage`, `WatchPlaybackTests.testABookOpensWhereItWasLeftAndItsButtonsMoveIt` (+6 more) | pass |
-| `MusicMenu` | Watch/Views/LibraryViews.swift:184 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+12 more) | pass |
+| `MusicMenu` | Watch/Views/LibraryViews.swift:184 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+13 more) | pass |
 | `PlaylistsView` | Watch/Views/LibraryViews.swift:223 | `WatchLibraryTests.testAPlaylistsPage` | pass |
-| `AlbumsView` | Watch/Views/LibraryViews.swift:278 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+8 more) | pass / skip |
-| `ArtistsView` | Watch/Views/LibraryViews.swift:345 | `WatchLibraryTests.testAnArtistsPageListsTheirAlbums`, `WatchLibraryTests.testArtistsAreTheMusicLibrarysNotTheAudiobooksAuthors` | pass |
-| `ArtistDetail` | Watch/Views/LibraryViews.swift:401 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+8 more) | pass / skip |
-| `SongsView` | Watch/Views/LibraryViews.swift:454 | `WatchLibraryTests.testAnAlbumsPageListsItsSongsInOrder`, `WatchLibraryTests.testSongsList`, `WatchLibraryTests.testAPlaylistsPage` (+2 more) | pass |
-| `SongSwipe` | Watch/Views/LibraryViews.swift:515 | drawn on its screen in the UI tests | via its parent screen |
-| `GenresView` | Watch/Views/LibraryViews.swift:534 | `WatchLibraryTests.testAGenresPage` | pass |
-| `CollectionDetail` | Watch/Views/LibraryViews.swift:559 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+7 more) | pass |
-| `SearchView` | Watch/Views/LibraryViews.swift:632 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+18 more) | pass / skip |
+| `AlbumsView` | Watch/Views/LibraryViews.swift:278 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+9 more) | pass / skip |
+| `ArtistsView` | Watch/Views/LibraryViews.swift:350 | `WatchLibraryTests.testAnArtistsPageListsTheirAlbums`, `WatchLibraryTests.testArtistsAreTheMusicLibrarysNotTheAudiobooksAuthors` | pass |
+| `ArtistDetail` | Watch/Views/LibraryViews.swift:406 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+8 more) | pass / skip |
+| `SongsView` | Watch/Views/LibraryViews.swift:459 | `WatchLibraryTests.testAnAlbumsPageListsItsSongsInOrder`, `WatchLibraryTests.testSongsList`, `WatchLibraryTests.testAPlaylistsPage` (+2 more) | pass |
+| `SongSwipe` | Watch/Views/LibraryViews.swift:520 | drawn on its screen in the UI tests | via its parent screen |
+| `GenresView` | Watch/Views/LibraryViews.swift:539 | `WatchLibraryTests.testAGenresPage` | pass |
+| `CollectionDetail` | Watch/Views/LibraryViews.swift:564 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+7 more) | pass |
+| `SearchView` | Watch/Views/LibraryViews.swift:637 | `WatchDownloadUITests.testASongDownloadsFromItsRowCorner`, `WatchDownloadUITests.testAnAlbumDownloadsWholeAndIsRemoved`, `WatchDownloadUITests.testRemoveEverythingEmptiesTheWatch` (+18 more) | pass / skip |
 | `NowPlayingScreen` | Watch/Views/NowPlayingScreen.swift:15 | `WatchPlaybackTests.testASongPlaysAndTheServerSeesIt`, `WatchPlaybackTests.testPlayPauseNextAndPrevious`, `WatchPlaybackTests.testTheHomeRowLeadsBackToThePlayer` (+8 more) | pass |
 | `VolumePopup` | Watch/Views/NowPlayingScreen.swift:243 | drawn on its screen in the UI tests | via its parent screen |
 | `CrownVolume` | Watch/Views/NowPlayingScreen.swift:300 | drawn on its screen in the UI tests | via its parent screen |
@@ -626,33 +700,5 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 
 ## Totals
 
-Functions listed: 450. Reached by a unit test: 337; by UI tests only: 25;
-manual (real hardware or the system's UI): 88; reached by nothing: 0.
-
-## Regression tests and known bugs
-
-Each regression test names its source in a comment. The seven bugs the suite found
-were fixed on `claude/fix-watch` (2026-11-13) and their `XCTExpectFailure` wrappers
-removed; none is kept as an expected failure now.
-
-| Test | Source | Result here |
-|---|---|---|
-| `WatchBookPlaceTests.testABooksEarlyPlaceSurvivesTheServersZero`, `…AnUndatedZero`, `testRefreshKeepsAnEarlyPlace` | master-fix-list top priority; fixed in `WatchDownloads.applyServerState` (`serverHasHeldPlace`) | pass |
-| `WatchBookPlaceTests.testAZeroAfterTheServerHeldAPlaceIsAReset`, `testAZeroPastTheEarlyWindowIsAReset` | dec4915 (telling early 0 from a reset) | pass |
-| `WatchPlayerTests.testTheSpeedGoesRoundFromTheTop`, `testOnePointTwoFiveAndOnePointSevenFiveReadRight`; `WatchPlaybackTests.testTheSpeedButtonStepsThroughEverySpeed` | master-fix-list; fixed in `WatchPlayer.stepSpeed` and the two `speedLabel`s (`%g`) | pass |
-| `WatchClientTests.testSettingsDoesNotSayConnectedWhileTheSignInIsRefused` | master-fix-list "Connected while 401"; fixed: `JellyfinClient.signInRefused`, row reads "Sign-in expired" | pass |
-| `WatchLibraryTests.testArtistsAreTheMusicLibrarysNotTheAudiobooksAuthors` | master-fix-list (Mary Shelley); fixed: `albumArtists` asks `IncludeItemTypes=Audio` | pass |
-| `WatchLibraryTests.testTheAudiobooksSortControlCoversNoRow` | master-fix-list sort button; fixed: the sort is a row at the head of the list (strict now) | pass |
-| `WatchLibraryTests.testTheAlbumsSortControlCoversNoRow` | master-fix-list sort button (Albums half); fixed: the sort is a row at the head of the list | pass |
-| `WatchDownloadsTests.testACancelRightAfterQueueingLeavesNothingForTheNextLaunch` | found here: detached meta.json write vs cancel; fixed: `metaGeneration` orders writes and removals (strict now; 20/20 runs) | pass |
-| `WatchDownloadsTests.testThePathMonitorsWordAloneNeverTakesBackFromThePhone`, `testWithThePathMonitorDownTheWatchNeverTakesItBack` | 05ce303 (1,418 cancels); watch-network-reality | pass |
-| `WatchDownloadsTests.testAShortFileIsThrownAwayAndAskedForAgainThreeTimes` | WatchDownloads header; duo-device-download-forensics | pass |
-| `WatchDownloadsTests.testAPlaylistThePhoneSwitchedOffIsNotToldBack` | c08deb9 | pass |
-| `WatchWantsTests.testAnItemCancelledByHandStaysCancelled` | WatchDownloads.declined note; 49da046 | pass |
-| `WatchSyncQueueTests.testThePhoneSettlesOnlyWhatItNames`, `WatchClientTests.testABookPositionOlderThanTheServersLastPlayIsDropped`, `testAStreamedPlayIsAStoppedReportNotASecondPlay`, `testRestartingAFinishedBookMarksItUnplayedFirst`, `WatchPlayerTests.testAPauseBeforeTheSeekLandsWritesNothing`, `testTheMinuteNoteNearTheEndIsOnlyAPosition` | 1228f45 | pass |
-| `WatchPlayerTests.testABookPausedInItsLastMinutesThenFinishedCountsOnce`, `testNextOnTheLastSongStops`; `WatchLinkTests.testTheRemotesGuessCarriesTheClockForward` | f72bd13 | pass |
-| `WatchSyncTypesTests.testPhoneContextFromAnOlderPhoneStillDecodes` | f66fe9c | pass |
-| `WatchSyncTypesTests.testEventsGoOnlyUnderTheirOwnAccount`, `WatchSyncQueueTests.testAnotherAccountsEventWaits` | e929365 | pass |
-| `WatchLinkTests.testACancelOnThePhoneIsACancelHere`, `WatchPhoneLinkTests.testASendThatStopsMovingIsCalledStuck` | 3a32a24 | pass |
-| `WatchActionsTests.testResumeWithNoBookSaysThereIsNone` | master-fix-list "Resume Audiobook does nothing" (the action's half; the idle screen's note is MANUAL.md) | pass |
-| `WatchPlaybackTests.testPausingABookKeepsItsPlaceOnTheServer` | qa-server-short-title-resume (resume tested past 5 min) | pass |
+Functions listed: 525. Reached by a unit test: 406; by UI tests only: 25;
+manual (real hardware or the system's UI): 90; reached by nothing: 4.

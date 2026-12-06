@@ -2,7 +2,7 @@
 //
 //  Keys used here:
 //  - a settings page: `SettingsPage.rawValue` — "account", "appearance",
-//    "video", "audio", "subtitles", "music", "liveTV", "downloads",
+//    "video", "audio", "music", "liveTV", "downloads",
 //    "libraryCopy", "watch", "about" — plus the pages a page opens,
 //    "stationMix" and "customPlaylist", and the Mac's two tabs with no page of
 //    their own, "general" and "storage" (`MacSettingsPane.rawValue`).
@@ -183,6 +183,8 @@ extension TestID {
         static let downloadsConcurrency = "settings.downloads.concurrency"
         static let downloadsWifiOnly = "settings.downloads.wifiOnly"
         static let downloadsShowInFinder = "settings.downloads.showInFinder"
+        /// Options keyed by the language code; `same` is Same as playback.
+        static let downloadsAudioLanguage = "settings.downloads.audioLanguage"
 
         // Library copy (Storage on a Mac)
         static let libraryCopyKeep = "settings.libraryCopy.keep"
@@ -198,6 +200,9 @@ extension TestID {
         static let aboutVersion = "settings.about.version"
         static let aboutEngine = "settings.about.engine"
         static let aboutText = "settings.about.text"
+        static let aboutSaveLog = "settings.about.saveLog"
+        static let aboutSaveLogBusy = "settings.about.saveLogBusy"
+        static let aboutShareLog = "settings.about.shareLog"
     }
 
     // MARK: - TVSettings
@@ -291,7 +296,6 @@ extension TestID {
         // Diagnostics
         static let diagnosticsRoot = "watchSettings.diagnostics.root"
         static let fetchWatchLog = "watchSettings.diagnostics.fetchWatchLog"
-        static let savePhoneLog = "watchSettings.diagnostics.savePhoneLog"
         /// A saved log's share row, by file name; its swipe action.
         static func log(_ fileName: String) -> String { "watchSettings.diagnostics.log.\(fileName)" }
         static func logDelete(_ fileName: String) -> String { "watchSettings.diagnostics.logDelete.\(fileName)" }
@@ -476,5 +480,378 @@ extension TestID {
         static let menuPlay = "guide.menu.play"
         static let menuInfo = "guide.menu.info"
         static let menuCopyTitle = "guide.menu.copyTitle"
+    }
+}
+
+// MARK: - The server dashboard
+//
+//  Settings → Account's dashboard rows and the pages they open (iPhone, iPad,
+//  Mac, Apple TV). Keys: a page is `AdminPage.rawValue` ("overview",
+//  "sessions", "activity", "logs"; later phases add theirs), a session its
+//  Jellyfin session id, an activity entry its numeric id, a log file its file
+//  name as the server lists it.
+
+extension TestID {
+    enum Admin {
+        /// A row on the Account page that opens a dashboard page, by page
+        /// key. Absent for an account that isn't an administrator.
+        static func pageLink(_ page: String) -> String { "admin.page.\(page)" }
+        /// A dashboard page, by page key.
+        static func pageRoot(_ page: String) -> String { "admin.\(page).root" }
+
+        /// The sentence a page shows when the server refuses this account.
+        static let notAllowed = "admin.notAllowed"
+        /// A page's load failure, and its Try Again button.
+        static let failed = "admin.failed"
+        static let retry = "admin.retry"
+
+        // Overview: the value of each fact.
+        static let overviewServerName = "admin.overview.serverName"
+        static let overviewVersion = "admin.overview.version"
+        static let overviewOS = "admin.overview.os"
+        static let overviewStatus = "admin.overview.status"
+        /// One of the server's folders, by `TestID.key` of its name.
+        static func overviewPath(_ key: String) -> String { "admin.overview.path.\(key)" }
+        /// The storage group (anchor); absent on a server without storage.
+        static let overviewStorage = "admin.overview.storage"
+
+        // Active sessions.
+        static func session(_ id: String) -> String { "admin.sessions.session.\(id)" }
+        /// The sentence shown when nobody has been active.
+        static let sessionsEmpty = "admin.sessions.empty"
+
+        // Activity.
+        static func activityEntry(_ id: Int64) -> String { "admin.activity.entry.\(id)" }
+        static let activityEmpty = "admin.activity.empty"
+        /// The row at the foot that loads the next page.
+        static let activityMore = "admin.activity.more"
+
+        // Logs.
+        static func logFile(_ name: String) -> String { "admin.logs.file.\(name)" }
+        static let logsEmpty = "admin.logs.empty"
+        /// The reader for one file (anchor), its lines, filter, share and save.
+        static let logReader = "admin.log.root"
+        static func logLine(_ index: Int) -> String { "admin.log.line.\(index)" }
+        static let logShare = "admin.log.share"
+        static let logSave = "admin.log.save"
+        static let logToEnd = "admin.log.toEnd"
+        static let logTruncated = "admin.log.truncated"
+
+        // Phase 2. Pages "tasks" and "devices" use `pageLink`/`pageRoot`.
+
+        // Session controls, by session id: shown only for a session that
+        // takes commands. The message alert's field and Send; Stop's
+        // confirmation.
+        static func sessionMessage(_ id: String) -> String { "admin.sessions.message.\(id)" }
+        static func sessionPause(_ id: String) -> String { "admin.sessions.pause.\(id)" }
+        static func sessionStop(_ id: String) -> String { "admin.sessions.stop.\(id)" }
+        static let sessionStopConfirm = "admin.sessions.stopConfirm"
+        static let messageField = "admin.message.field"
+        static let messageSend = "admin.message.send"
+
+        // Overview actions; the confirmations' destructive buttons; the
+        // restart / shut-down banner and its OK.
+        static let overviewScan = "admin.overview.scan"
+        static let overviewScanStatus = "admin.overview.scanStatus"
+        static let overviewScanProgress = "admin.overview.scanProgress"
+        static let overviewRestart = "admin.overview.restart"
+        static let overviewShutdown = "admin.overview.shutdown"
+        static let restartConfirm = "admin.overview.restartConfirm"
+        static let shutdownConfirm = "admin.overview.shutdownConfirm"
+        static let powerBanner = "admin.overview.power"
+        static let powerDismiss = "admin.overview.powerDismiss"
+
+        // Scheduled tasks: a row by the task's Key ("RefreshLibrary",
+        // "KeyframeExtraction"; its id when it has none). The task page
+        // (anchor), its state, bar, Run and Stop, its triggers by position,
+        // Add, and the trigger editor (anchor) with its pickers, summary,
+        // Save and Delete.
+        static func task(_ key: String) -> String { "admin.tasks.task.\(key)" }
+        static let tasksEmpty = "admin.tasks.empty"
+        static let taskRoot = "admin.task.root"
+        static let taskStatus = "admin.task.status"
+        static let taskProgress = "admin.task.progress"
+        static let taskRun = "admin.task.run"
+        static let taskStop = "admin.task.stop"
+        static func taskTrigger(_ index: Int) -> String { "admin.task.trigger.\(index)" }
+        static let taskNoTriggers = "admin.task.noTriggers"
+        static let taskAddTrigger = "admin.task.addTrigger"
+        static let triggerEditor = "admin.trigger.root"
+        static let triggerKind = "admin.trigger.kind"
+        static let triggerDay = "admin.trigger.day"
+        static let triggerTime = "admin.trigger.time"
+        static let triggerInterval = "admin.trigger.interval"
+        static let triggerLimit = "admin.trigger.limit"
+        static let triggerSummary = "admin.trigger.summary"
+        static let triggerSave = "admin.trigger.save"
+        static let triggerDelete = "admin.trigger.delete"
+
+        // Devices: a row by device id; "This device" on the app's own; the
+        // row that shows more; the device sheet (anchor), its name field,
+        // Save, Cancel, Delete and Delete's confirmation.
+        static func device(_ id: String) -> String { "admin.devices.device.\(id)" }
+        static let deviceThis = "admin.devices.this"
+        static let devicesEmpty = "admin.devices.empty"
+        static let devicesMore = "admin.devices.more"
+        static let deviceSheet = "admin.device.root"
+        static let deviceName = "admin.device.name"
+        static let deviceSave = "admin.device.save"
+        static let deviceCancel = "admin.device.cancel"
+        static let deviceDelete = "admin.device.delete"
+        static let deviceDeleteConfirm = "admin.device.deleteConfirm"
+
+        // Phase 3 (iPhone, iPad, Mac). Page "users" uses `pageLink`/`pageRoot`.
+        // A user row by user id; Add; the add sheet (anchor) with its name,
+        // password, all-libraries switch, a library by id, Create and Cancel.
+        static func user(_ id: String) -> String { "admin.users.user.\(id)" }
+        static let userAdd = "admin.users.add"
+        static let newUserSheet = "admin.newUser.root"
+        static let newUserName = "admin.newUser.name"
+        static let newUserPassword = "admin.newUser.password"
+        static let newUserAllLibraries = "admin.newUser.allLibraries"
+        static func newUserLibrary(_ id: String) -> String { "admin.newUser.library.\(id)" }
+        static let newUserCreate = "admin.newUser.create"
+        static let newUserCancel = "admin.newUser.cancel"
+        static let newUserError = "admin.newUser.error"
+
+        // A user's page (anchor): its marks, a link to each part by
+        // `AdminUserPart.rawValue` ("profile", "access", "parental",
+        // "password"), Delete, and the typed confirmation's field and button.
+        static let userRoot = "admin.user.root"
+        static let userAdminMark = "admin.user.adminMark"
+        static let userDisabledMark = "admin.user.disabledMark"
+        static func userPart(_ part: String) -> String { "admin.user.part.\(part)" }
+        static let userDelete = "admin.user.delete"
+        static let userDeleteSheet = "admin.user.deleteSheet"
+        static let userDeleteField = "admin.user.deleteField"
+        static let userDeleteConfirm = "admin.user.deleteConfirm"
+        static let userDeleteCancel = "admin.user.deleteCancel"
+        /// Why an action isn't offered (own account, last administrator).
+        static let userGuardNote = "admin.user.guardNote"
+
+        // A part's page (anchor, by part), its Save, the error line, and the
+        // controls: profile's name, switches by policy key ("IsAdministrator",
+        // "EnableContentDownloading"…), SyncPlay, bitrate, sign-in attempts and
+        // sessions; access's all-libraries / all-devices / all-channels
+        // switches and a library, device or channel by id; parental's rating,
+        // tags (field, Add, a tag by text), unrated kinds by `UnratedItem`, and
+        // schedules; password's two fields, Set and Reset with its confirm.
+        static func userPartRoot(_ part: String) -> String { "admin.userPart.\(part).root" }
+        static let userSave = "admin.userPart.save"
+        static let userError = "admin.userPart.error"
+        static let userSaved = "admin.userPart.saved"
+        static let userName = "admin.userPart.name"
+        static func userFlag(_ key: String) -> String { "admin.userPart.flag.\(key)" }
+        static let userSyncPlay = "admin.userPart.syncPlay"
+        static let userBitrate = "admin.userPart.bitrate"
+        static let userLoginAttempts = "admin.userPart.loginAttempts"
+        static let userSessions = "admin.userPart.sessions"
+        static let userAllLibraries = "admin.userPart.allLibraries"
+        static func userLibrary(_ id: String) -> String { "admin.userPart.library.\(id)" }
+        static let userAllDevices = "admin.userPart.allDevices"
+        static func userDevice(_ id: String) -> String { "admin.userPart.device.\(id)" }
+        static let userAllChannels = "admin.userPart.allChannels"
+        static func userChannel(_ id: String) -> String { "admin.userPart.channel.\(id)" }
+        static let userRating = "admin.userPart.rating"
+        static func userTagField(_ list: String) -> String { "admin.userPart.tagField.\(list)" }
+        static func userTagAdd(_ list: String) -> String { "admin.userPart.tagAdd.\(list)" }
+        static func userTag(_ list: String, _ tag: String) -> String { "admin.userPart.tag.\(list).\(tag)" }
+        static func userUnrated(_ kind: String) -> String { "admin.userPart.unrated.\(kind)" }
+        static func userSchedule(_ index: Int) -> String { "admin.userPart.schedule.\(index)" }
+        static let userScheduleAdd = "admin.userPart.scheduleAdd"
+        static let scheduleEditor = "admin.schedule.root"
+        static let scheduleDay = "admin.schedule.day"
+        static let scheduleStart = "admin.schedule.start"
+        static let scheduleEnd = "admin.schedule.end"
+        static let scheduleSave = "admin.schedule.save"
+        static let scheduleDelete = "admin.schedule.delete"
+        static let passwordNew = "admin.userPart.passwordNew"
+        static let passwordAgain = "admin.userPart.passwordAgain"
+        static let passwordSet = "admin.userPart.passwordSet"
+        static let passwordReset = "admin.userPart.passwordReset"
+        static let passwordResetConfirm = "admin.userPart.passwordResetConfirm"
+
+        // Phase 4 (iPhone, iPad, Mac). Pages "libraries", "plugins", "apiKeys"
+        // and "backups" use `pageLink`/`pageRoot`. A "restart needed" row with
+        // its Restart button (confirmed with `restartConfirm`), shown on the
+        // plugins pages when a change waits for one.
+        static let restartNeeded = "admin.restartNeeded"
+        static let restartNeededButton = "admin.restartNeeded.restart"
+
+        // Libraries: a library row by name; Add; the new-library sheet
+        // (anchor) with its kind picker, name, Add Folder, a chosen folder by
+        // path, the common options by key, Create, Cancel and the error line.
+        static func library(_ name: String) -> String { "admin.libraries.library.\(name)" }
+        static let libraryAdd = "admin.libraries.add"
+        static let newLibrarySheet = "admin.newLibrary.root"
+        static let newLibraryType = "admin.newLibrary.type"
+        static let newLibraryName = "admin.newLibrary.name"
+        static let newLibraryAddFolder = "admin.newLibrary.addFolder"
+        static func newLibraryFolder(_ path: String) -> String { "admin.newLibrary.folder.\(path)" }
+        static func newLibraryOption(_ key: String) -> String { "admin.newLibrary.option.\(key)" }
+        static let newLibraryCreate = "admin.newLibrary.create"
+        static let newLibraryCancel = "admin.newLibrary.cancel"
+        static let newLibraryError = "admin.newLibrary.error"
+
+        // The server's folder browser (anchor): the folder it is in, a typed
+        // path with Go, Up, a folder by name, Choose and Cancel.
+        static let folderPicker = "admin.folderPicker.root"
+        static let folderPickerCurrent = "admin.folderPicker.current"
+        static let folderPickerPath = "admin.folderPicker.path"
+        static let folderPickerGo = "admin.folderPicker.go"
+        static let folderPickerUp = "admin.folderPicker.up"
+        static func folderPickerEntry(_ name: String) -> String { "admin.folderPicker.entry.\(name)" }
+        static let folderPickerChoose = "admin.folderPicker.choose"
+        static let folderPickerCancel = "admin.folderPicker.cancel"
+        static let folderPickerError = "admin.folderPicker.error"
+
+        // A library's page (anchor): its kind and counts, name with Rename, a
+        // folder by path and its remove button, Add Folder, Scan, Refresh
+        // Metadata (confirmed), the options link, Delete and the typed
+        // confirmation's field and button, and the error line.
+        static let libraryRoot = "admin.library.root"
+        static let libraryName = "admin.library.name"
+        static let libraryRename = "admin.library.rename"
+        static func libraryFolder(_ path: String) -> String { "admin.library.folder.\(path)" }
+        static func libraryFolderRemove(_ path: String) -> String { "admin.library.folderRemove.\(path)" }
+        static let libraryFolderRemoveConfirm = "admin.library.folderRemoveConfirm"
+        static let libraryAddFolder = "admin.library.addFolder"
+        static let libraryScan = "admin.library.scan"
+        static let libraryRefreshMetadata = "admin.library.refreshMetadata"
+        static let libraryRefreshMetadataConfirm = "admin.library.refreshMetadataConfirm"
+        static let libraryOptions = "admin.library.options"
+        static let libraryDelete = "admin.library.delete"
+        static let libraryDeleteSheet = "admin.library.deleteSheet"
+        static let libraryDeleteField = "admin.library.deleteField"
+        static let libraryDeleteConfirm = "admin.library.deleteConfirm"
+        static let libraryDeleteCancel = "admin.library.deleteCancel"
+        static let libraryError = "admin.library.error"
+
+        // A library's options (anchor): Save (its value says "Saved"), a
+        // switch by options key ("Enabled", "EnableRealtimeMonitor"…), the
+        // language, country and refresh pickers, subtitle languages, and a
+        // type's fetchers by type and kind ("Movie", "metadata").
+        static let libraryOptionsRoot = "admin.libraryOptions.root"
+        static let libraryOptionsSave = "admin.libraryOptions.save"
+        static let libraryOptionsError = "admin.libraryOptions.error"
+        static func libraryOption(_ key: String) -> String { "admin.libraryOptions.option.\(key)" }
+        static let libraryLanguage = "admin.libraryOptions.language"
+        static let libraryCountry = "admin.libraryOptions.country"
+        static let libraryRefreshInterval = "admin.libraryOptions.refreshInterval"
+        static let librarySubtitleLanguages = "admin.libraryOptions.subtitleLanguages"
+        static func librarySubtitleLanguage(_ code: String) -> String { "admin.libraryOptions.subtitleLanguage.\(code)" }
+        static func libraryFetchers(_ type: String, _ kind: String) -> String { "admin.libraryOptions.fetchers.\(type).\(kind)" }
+        static func libraryFetcher(_ name: String) -> String { "admin.libraryOptions.fetcher.\(name)" }
+        static let libraryFetchersDone = "admin.libraryOptions.fetchersDone"
+
+        // Plugins: an installed plugin by id, an update by plugin id with its
+        // Update button, the catalog and repositories links. A plugin's page
+        // (anchor) with Enable/Disable, Uninstall (confirmed) and Open in
+        // Web Dashboard. The catalog (anchor) with its search field and a
+        // package by guid; a package's page (anchor) with Install (confirmed)
+        // and its repository line. Repositories (anchor): a repository by URL
+        // with its remove button, Add and the add sheet's fields.
+        static func plugin(_ id: String) -> String { "admin.plugins.plugin.\(id)" }
+        static func pluginUpdate(_ id: String) -> String { "admin.plugins.update.\(id)" }
+        static let pluginsCatalog = "admin.plugins.catalog"
+        static let pluginsRepositories = "admin.plugins.repositories"
+        static let pluginRoot = "admin.plugin.root"
+        static let pluginStatus = "admin.plugin.status"
+        static let pluginToggle = "admin.plugin.toggle"
+        static let pluginUninstall = "admin.plugin.uninstall"
+        static let pluginUninstallConfirm = "admin.plugin.uninstallConfirm"
+        static let pluginSettings = "admin.plugin.settings"
+        static let catalogRoot = "admin.catalog.root"
+        static let catalogSearch = "admin.catalog.search"
+        static func package(_ guid: String) -> String { "admin.catalog.package.\(guid)" }
+        static let packageRoot = "admin.package.root"
+        static let packageRepository = "admin.package.repository"
+        static let packageInstall = "admin.package.install"
+        static let packageInstallConfirm = "admin.package.installConfirm"
+        static let repositoriesRoot = "admin.repositories.root"
+        static func repository(_ url: String) -> String { "admin.repositories.repository.\(url)" }
+        static func repositoryRemove(_ url: String) -> String { "admin.repositories.remove.\(url)" }
+        static let repositoryRemoveConfirm = "admin.repositories.removeConfirm"
+        static let repositoryAdd = "admin.repositories.add"
+        static let repositorySheet = "admin.repositories.sheet"
+        static let repositoryName = "admin.repositories.name"
+        static let repositoryUrl = "admin.repositories.url"
+        static let repositorySave = "admin.repositories.save"
+        static let repositoryError = "admin.repositories.error"
+
+        // API keys: a key by app name (its masked value, Reveal, Copy and
+        // Revoke, confirmed), New Key and its sheet's app name and Create.
+        static func apiKey(_ app: String) -> String { "admin.apiKeys.key.\(app)" }
+        static func apiKeyValue(_ app: String) -> String { "admin.apiKeys.value.\(app)" }
+        static func apiKeyReveal(_ app: String) -> String { "admin.apiKeys.reveal.\(app)" }
+        static func apiKeyCopy(_ app: String) -> String { "admin.apiKeys.copy.\(app)" }
+        static func apiKeyRevoke(_ app: String) -> String { "admin.apiKeys.revoke.\(app)" }
+        static let apiKeyRevokeConfirm = "admin.apiKeys.revokeConfirm"
+        static let apiKeyAdd = "admin.apiKeys.add"
+        static let apiKeySheet = "admin.apiKeys.sheet"
+        static let apiKeyAppName = "admin.apiKeys.appName"
+        static let apiKeyCreate = "admin.apiKeys.create"
+        static let apiKeyError = "admin.apiKeys.error"
+
+        // Backups: a backup by file name, Create Backup and its sheet's
+        // content switches by key ("Metadata", "Subtitles", "Trickplay") and
+        // Create.
+        static func backup(_ file: String) -> String { "admin.backups.backup.\(file)" }
+        static let backupCreate = "admin.backups.create"
+        static let backupSheet = "admin.backups.sheet"
+        static func backupOption(_ key: String) -> String { "admin.backups.option.\(key)" }
+        static let backupCreateConfirm = "admin.backups.createConfirm"
+        static let backupError = "admin.backups.error"
+
+        // Phase 5 (iPhone, iPad, Mac): the server's configuration. Pages
+        // "general", "playback", "networking", "branding" and "liveTV" use
+        // `pageLink`/`pageRoot`. Every value is a field by its path in the
+        // server's object, dots between ("InternalHttpPort",
+        // "TrickplayOptions.Interval", "HardwareDecodingCodecs.vp9"); a
+        // field's problem is shown under it.
+        static func configField(_ id: String) -> String { "admin.config.field.\(id)" }
+        static func configProblem(_ id: String) -> String { "admin.config.problem.\(id)" }
+        static func configChoose(_ id: String) -> String { "admin.config.choose.\(id)" }
+        /// The list of what changed (each by field), Undo, Save (its value
+        /// "Saved" once saved, "Invalid" while a value is refused), and an
+        /// error from the server.
+        static let configChanges = "admin.config.changes"
+        static func configChange(_ id: String) -> String { "admin.config.change.\(id)" }
+        static let configUndo = "admin.config.undo"
+        static let configSave = "admin.config.save"
+        static let configError = "admin.config.error"
+        static let configAdvanced = "admin.config.advanced"
+        /// Networking's check before saving: the changes, each warning, and
+        /// Save Changes / Cancel.
+        static let configConfirm = "admin.config.confirm"
+        static let configWarning = "admin.config.warning"
+        static let configConfirmSave = "admin.config.confirmSave"
+        static let configConfirmCancel = "admin.config.confirmCancel"
+
+        // Live TV setup: tuners and guide providers by id, their Remove (and
+        // its confirmation), the add sheets, Refresh Guide and the web link.
+        static func tuner(_ id: String) -> String { "admin.liveTV.tuner.\(id)" }
+        static func tunerRemove(_ id: String) -> String { "admin.liveTV.tunerRemove.\(id)" }
+        static let tunerRemoveConfirm = "admin.liveTV.tunerRemoveConfirm"
+        static let tunerAdd = "admin.liveTV.tunerAdd"
+        static let tunerSheet = "admin.liveTV.tunerSheet"
+        static let tunerType = "admin.liveTV.tunerType"
+        static let tunerAddress = "admin.liveTV.tunerAddress"
+        static let tunerName = "admin.liveTV.tunerName"
+        static let tunerCount = "admin.liveTV.tunerCount"
+        static let tunerDiscover = "admin.liveTV.tunerDiscover"
+        static func tunerFound(_ address: String) -> String { "admin.liveTV.tunerFound.\(address)" }
+        static let tunerCreate = "admin.liveTV.tunerCreate"
+        static let tunerError = "admin.liveTV.tunerError"
+        static func provider(_ id: String) -> String { "admin.liveTV.provider.\(id)" }
+        static func providerRemove(_ id: String) -> String { "admin.liveTV.providerRemove.\(id)" }
+        static let providerRemoveConfirm = "admin.liveTV.providerRemoveConfirm"
+        static let providerAdd = "admin.liveTV.providerAdd"
+        static let providerSheet = "admin.liveTV.providerSheet"
+        static let providerPath = "admin.liveTV.providerPath"
+        static let providerCreate = "admin.liveTV.providerCreate"
+        static let providerError = "admin.liveTV.providerError"
+        static let refreshGuide = "admin.liveTV.refreshGuide"
+        static let liveTVWeb = "admin.liveTV.web"
     }
 }

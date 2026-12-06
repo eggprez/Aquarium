@@ -46,12 +46,14 @@ Regression tests are named after their bug and cite the source in a comment.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Rows: Continue Watching, Next Up, My Media, Latest per library, no music rows | `TVHomeTests.testRowsMatchTheBaseline` | UI | pass |
+| Logo and wordmark in the top left corner, level with Refresh | `TVHomeTests.testLogoAndWordmarkSitTopLeft` | UI | pass |
 | Media bar: Play and Details on every page | `TVHomeTests.testTheMediaBarHasPlayAndDetailsForTheTitleShown` | UI | pass |
 | Media bar Details opens the title; Play plays | `TVHomeTests.testDetailsOpensTheTitleOnTheBar`, `testPlayOnTheBarPlaysThatTitle` | UI | pass |
 | Continue Watching resumes at the server's position | `TVHomeTests.testContinueWatchingResumesWhereItStopped` | UI | pass |
 | Card press-and-hold menu; Mark Watched reaches the server | `TVHomeTests.testHoldingACardOpensItsMenu`, `testMarkWatchedFromTheCardMenuReachesTheServer` | UI | pass |
 | Next Up card opens the season on its episode | `TVHomeTests.testNextUpCardOpensTheSeasonOnItsEpisode`, `TVShellTests.testNextUpOpensTheShowWithTheSeasonOnTopAndTheEpisodePicked` | UI, unit | pass |
 | Refresh | `TVHomeTests.testRefreshKeepsFocusAndRows` | UI | pass |
+| Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
 | Hide Continue Watching | `TVSettingsTests.testHideContinueWatchingTakesTheRowOffHome` | UI | pass |
 | Card menu: Add to Favorites reaches the server | `TVCardMenuTests.testAddToFavoritesFromTheCardMenuReachesTheServer` | UI | pass 2026-11-22 |
 | Card menu: Play from Beginning ignores the resume point (offered only when started) | `TVCardMenuTests.testPlayFromBeginningIgnoresTheResumePoint` | UI | pass 2026-11-22 |
@@ -145,7 +147,7 @@ the tab strip rather than to Cancel Request.
 | No Picture tab (removed 2026-11-26; the picture rows are in Settings) | `TVPlayerTests.testSwipeDownOpensInfoWithAFilmsTabs` | UI | pass 2026-11-26 |
 | Skip Intro | `TVPlayerTests.testSkipIntroAppearsAndSkipsTheIntro` | UI | pass |
 | Skip Credits (qa-2026-11-11 B3) | `TVPlayerTests.testSkipCreditsAppearsAtTheOutro` | UI | pass |
-| Up Next card plays the next episode; Menu stops autoplay | `TVPlayerTests.testUpNextCardPlaysTheNextEpisode`, `testMenuOnTheUpNextCardStopsAutoplay` | UI | pass |
+| Up Next card plays the next episode, with no remote hint on it; Menu stops autoplay | `TVPlayerTests.testUpNextCardPlaysTheNextEpisode`, `testMenuOnTheUpNextCardStopsAutoplay` | UI | changed 2026-12-05 |
 | Resume position reported to the server (qa-server-short-title-resume.md) | `TVPlayerTests.testResumeIsReportedToTheServer` | UI | pass |
 | Match Frame Rate asks nothing when off | `TVDeviceTests.testFrameRateMatchingAsksNothingWhereTheSettingIsOff`; real switching `MANUAL.md` §2 | unit, manual | pass |
 | Screensaver held off while playing (bffc9e7) | `MANUAL.md` §2 | manual | manual |
@@ -203,7 +205,8 @@ the tab strip rather than to Cancel Request.
 | Tune a channel; top edge changes channel; live timeline, no scrubber | `TVLiveTVTests.testTuningAChannelAndChangingItWithTheEdges` | UI | pass |
 | Channels tab; no Quality on a channel | `TVLiveTVTests.testTheChannelsTabListsTheLineUp` | UI | pass |
 | Menu back to the guide | `TVLiveTVTests.testMenuLeavesAChannelBackToTheGuide` | UI | pass |
-| Info over a channel: the programme, up to three coming up, no Autoplay | `TVLiveTVMoreTests.testInfoOverAChannelNamesTheProgrammeAndWhatComesNext` | UI | pass 2026-11-22 |
+| Info over a channel: the programme, an Up Next tab beside it, nothing coming up on Info itself, no Autoplay | `TVLiveTVMoreTests.testInfoOverAChannelNamesTheProgrammeAndLeavesWhatComesNextToUpNext` | UI | changed 2026-12-05 |
+| Up Next over a channel: its row of the guide from now on, "On now" first with its times, the selector moves along it | `TVLiveTVMoreTests.testUpNextOverAChannelIsItsRowOfTheGuide` | UI | new 2026-12-05 |
 | A custom playlist source with no playlist: "No channels" in place of a guide, focus not trapped | `TVLiveTVMoreTests.testACustomSourceWithNoPlaylistSaysThereAreNoChannels` | UI | pass 2026-11-22 |
 | Guide error banner and Retry | not automated: needs the guide request to fail while the channel list loads; no hook for it; `MANUAL.md` §6 | manual |
 | Live TV source choice in Settings | `TVSettingsTests.testLiveTVSourceChoices` | UI | pass |
@@ -225,13 +228,13 @@ the tab strip rather than to Cancel Request.
 | About says mpv | `TVSettingsTests.testAboutSaysMPV` | UI | pass |
 | No Music, Downloads or Watch pages (the TV Music and Station mix pages were deleted 2026-12-01) | `TVSettingsTests.testNoMusicPageOnTheTV` | UI | pass |
 | Downmix to stereo folds channels in mpv too, not only in a server transcode | `TVQualityEngineTests.testDownmixFoldsChannelsInTheEngineToo` | unit | new, not yet run |
-| First page: General switches flip and are kept over a relaunch; Next Up window list; iCloud row a switch or Unavailable; each page's summary in grey | `TVSettingsRowsTests.testGeneralSwitchesFlipAndAreKeptOverARelaunch`, `testNextUpWindowListsItsChoicesAndKeepsOne`, `testTheICloudRowIsASwitchOrSaysUnavailable`, `testTheFirstPageSaysWhereEachPageStands` | UI | pass 2026-11-22 |
+| First page: General switches flip and are kept over a relaunch; Next Up window list; iCloud row a switch or Unavailable; Account says who is signed in and no other row carries a summary | `TVSettingsRowsTests.testGeneralSwitchesFlipAndAreKeptOverARelaunch`, `testNextUpWindowListsItsChoicesAndKeepsOne`, `testTheICloudRowIsASwitchOrSaysUnavailable`, `testTheFirstPageSaysWhereEachPageStands` | UI | pass 2026-11-22 |
 | The summaries as the tvOS build words them (Auto or the rung; the 60 fps delay and Stereo; Never; Custom playlist; the Next Up window in words) | `TVSettingsSummaryTests` (8) | unit | pass 2026-11-22 |
 | Account: connection facts; this account listed and clicking it asks nothing; Add Account opens sign-in and Cancel comes back; SyncPlay… asks which group, Menu leaves it Off | `TVSettingsRowsTests.testAccountPageGivesTheConnectionFacts`, `testTheAccountsListHasThisAccountAndClickingItAsksNothing`, `testAddAccountOpensSignInAndCancelComesBack`, `testSyncPlayInSettingsAsksWhichGroupAndMenuLeavesItOff` | UI | pass 2026-11-22 |
 | Two accounts: the other's row asks Switch / Sign Out of This Apple TV; Switch signs it in; Sign Out takes it off the list; signing out leaves it on "Who's watching?", a press signs it in | `TVSettingsAccountsTests` (4) | UI | pass 2026-11-22 |
-| Video: framing on its row and the first page; Resume and Autoplay switches; audio language list; zoom and aspect with Reset | `TVSettingsRowsTests.testFramingChoiceShowsOnItsRowAndOnTheFirstPage`, `testResumeAndAutoplaySwitchesFlip`, `testAudioLanguageListStartsWithTheFilesOwnAndKeepsAChoice`, `testZoomAndAspectAreListedAndResetPutsThemBack` | UI | pass 2026-11-22 |
+| Video: framing on its row (not the first page); Resume and Autoplay switches; audio language list; zoom and aspect with Reset | `TVSettingsRowsTests.testFramingChoiceShowsOnItsRowAndOnTheFirstPage`, `testResumeAndAutoplaySwitchesFlip`, `testAudioLanguageListStartsWithTheFilesOwnAndKeepsAChoice`, `testZoomAndAspectAreListedAndResetPutsThemBack` | UI | pass 2026-11-22 |
 | Video's effect: the Settings quality is what a title opens at; Resume off starts from the top | `TVSettingsEffectTests.testTheQualityChosenInSettingsIsWhatATitleOpensAt`, `testWithResumeOffATitleStartsFromTheTop` | UI | pass 2026-11-22 |
-| Audio: downmix on the first page; every delay row In step on a clean launch; a delay set over the 24 fps clip shows on its row and no other | `TVSettingsRowsTests.testStereoDownmixShowsOnTheFirstPage`, `testEveryDelayRowReadsInStepOnACleanLaunch`; `TVSettingsEffectTests.testADelaySetOverTheClipIsShownOnItsRowAndNoOther` | UI | pass 2026-11-22 |
+| Audio: downmix kept, and not on the first page; every delay row In step on a clean launch; a delay set over the 24 fps clip shows on its row and no other | `TVSettingsRowsTests.testStereoDownmixShowsOnTheFirstPage`, `testEveryDelayRowReadsInStepOnACleanLaunch`; `TVSettingsEffectTests.testADelaySetOverTheClipIsShownOnItsRowAndNoOther` | UI | pass 2026-11-22 |
 | Subtitles: size, background, language and forced only; a choice list opens on the current choice | `TVSettingsRowsTests.testSubtitleSizeBackgroundLanguageAndForcedOnly`, `testAChoiceListOpensOnTheCurrentChoice` | UI | pass 2026-11-22 |
 | Live TV: a custom source brings the playlist rows and Jellyfin takes them away; a text row's alert, Menu saves nothing; artwork check with no playlist; Refresh now | `TVSettingsRowsTests.testACustomSourceBringsThePlaylistRowsAndTheServerTakesThemAway`, `testCheckingArtworkWithNoPlaylistSaysThereAreNoChannels`, `testRefreshNowSaysItIsRefreshing` | UI | pass 2026-11-22 |
 | Library copy: kept, synced, deleted, switched off | `TVSettingsRowsTests.testKeepingALibraryCopySyncsItAndDeleteEmptiesIt` | UI | pass 2026-11-22 |
@@ -297,3 +300,96 @@ when the bug shows), so a fix turns them into plain passes.
 | When Seerr's way is offered (rights, Radarr/Sonarr set up, title on one, 4K), what removing asks of Seerr, Jellyfin's delete call, the menu entry's rule, the dialog's choices and wording | `ServerDeleteTests` (AquariumTests/Shared) | unit | pass 2026-11-26 (iPhone, Apple TV, Mac) |
 | Not offered in a card's menu to an account that may not delete | `TVHomeTests.testHoldingACardOpensItsMenu` | UI | pass 2026-11-26 |
 | Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's button and a card's menu both offer Delete from Server, the question has Jellyfin, Seerr and Both, leaving it deletes nothing; Both takes a film off Radarr and out of Jellyfin | `TVServerDeleteLiveTests` (3 tests; skip when the stack is down) | UI, live | pass 2026-11-26 |
+
+## Server dashboard, phase 1 (added 2026-12-05)
+
+Settings › Account's Server Dashboard rows (administrators only) and the
+read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
+UI tests sign in as `suite-admin`, the QA server's one administrator.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it (keeping the session) only when `/Users/Me` then says not an administrator: still one, or no answer, keeps the dashboard, quiet calls included; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testRefusalWhileStillAnAdministratorKeepsTheDashboard`, `testRefusalWithNoAnswerFromMeKeepsTheDashboard`, `testAQuietCallsRefusalKeepsTheDashboard`, `testServerErrorKeepsTheFlag` | unit | pass |
+| Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass |
+| Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass |
+| The rows are absent for an ordinary account | `TVAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `TVAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
+| Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |
+
+## Server dashboard, phase 2 (added 2026-12-05)
+
+Session controls, Scheduled Tasks, Scan All Libraries, Restart and Shut Down, and Devices (list only).
+UI tests act only on their own stand-in session and device (`AdminTarget`), on
+Keyframe Extractor and on the library scan. Restart and Shut Down are never
+confirmed against the shared QA server: a stub server stands in.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Session controls only for sessions that take commands (websocket + DisplayMessage / something playing); Pause or Resume follows the play state | `AdminActionsTests.testOnlyAConnectedSessionTakesCommands`, `AdminActionsTests.testPauseOrResumeFollowsThePlayState` | unit | pass |
+| Message, Pause/Unpause/Stop requests (path, verb, body); a refusal drops the administrator flag | `AdminActionsTests.testMessageRequest`, `AdminActionsTests.testPlaybackCommands`, `AdminActionsTests.testRefusedActionDropsTheFlag` | unit | pass |
+| Scheduled tasks: decoding, grouping by category, outcomes (Cancelled reads Stopped); run and stop (a 500 on stopping an idle task is swallowed) | `AdminActionsTests.testTasksDecodeAndGroup`, `AdminActionsTests.testTaskOutcomes`, `AdminActionsTests.testRunAndStopTask` | unit | pass |
+| Triggers: the whole list is sent; round trip from the server; each kind sends only its fields; summaries; an unknown type does not crash | `AdminActionsTests.testSetTriggersSendsTheWholeList`, `AdminActionsTests.testTriggersRoundTripFromTheServer`, `AdminActionsTests.testTriggerSendsOnlyWhatItsKindUses`, `AdminActionsTests.testTriggerSummaries`, `AdminActionsTests.testUnknownTriggerTypeReadsAsStartupWithoutCrashing` | unit | pass |
+| Scan All Libraries request | `AdminActionsTests.testScanAllLibraries` | unit | pass |
+| Devices: newest first; rename body (null clears); delete; this device is never deleted | `AdminActionsTests.testDevicesDecodeNewestFirst`, `AdminActionsTests.testRenameDevice`, `AdminActionsTests.testDeleteDevice`, `AdminActionsTests.testThisDeviceIsNeverDeleted` | unit | pass |
+| Restart waited out without the offline screen (and the same failure without a restart does go offline); never back → ordinary rules; too quick to see; 503 is not back; a refused restart changes nothing | `AdminActionsTests.testRestartIsWaitedOutAndNotTakenForTheServerGone`, `AdminActionsTests.testWithoutARestartTheSameFailureGoesOffline`, `AdminActionsTests.testRestartThatNeverComesBackFallsBackToTheOrdinaryRules`, `AdminActionsTests.testRestartTooQuickToSeeSettles`, `AdminActionsTests.testStartingServerAnswering503IsNotBack`, `AdminActionsTests.testRefusedRestartChangesNothing` | unit (stub server) | pass |
+| Shut down said plainly; another server's power state is not this one's | `AdminActionsTests.testShutDownIsSaidPlainly`, `AdminActionsTests.testAnotherServersPowerIsNotThisOnes` | unit (stub server) | pass |
+| Scheduled Tasks lists tasks; a press runs Keyframe Extractor; a press on the running library scan stops it | `TVAdminActionsTests.testTasksRunAndStop` | UI | pass |
+| Devices lists devices, read-only | `TVAdminActionsTests.testDevicesList` | UI | pass |
+| A stand-in session is paused and messaged from its row's menu | `TVAdminActionsTests.testMessageAndPauseASession` | UI | pass |
+| Restart and Shut Down ask first, naming the server; Menu says no and nothing is sent | `TVAdminActionsTests.testPowerActionsAskFirst` | UI | pass |
+| Restart and shut down on a real server; scan progress on a large library; trigger editing is not on the TV | — | manual | MANUAL.md (Server dashboard, phase 2) |
+
+## Server dashboard, phase 3: Users (added 2026-12-05)
+
+Users are not on the Apple TV (iPhone, iPad and Mac only); the shared model
+and its guards are unit-tested here too. UI tests act only on a throwaway user they create
+through the app (`AdminTestUser`, `aqtest-ui-<suite>-<time>`), deleted in
+tearDown even after a failure; they never change `suite-admin` or any other
+QA account.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Users: decoding (administrators first, disabled last; marks; picture only with a tag); a user without an id fails | `AdminUsersTests.testUsersDecodeAndOrder`, `AdminUsersTests.testAUserWithoutAnIdFailsToDecode` | unit | pass |
+| Policy round trip: every field the server sent goes back, unknown and nested ones included, with only the changed ones altered; whole numbers stay integers; clearing a rating sends null; schedules keep their server ids; clearing what was never set is no change | `AdminUsersTests.testPolicyRoundTripKeepsEverythingNotChanged`, `AdminUsersTests.testRatingAndSchedulesEdit`, `AdminUsersTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Rating choices (grouped by score and sub-score, Unrated left out, the current one kept); bitrate, sign-in attempt and session choices | `AdminUsersTests.testRatingChoices`, `AdminUsersTests.testLimitsAndBitrate` | unit | pass |
+| Guards: never delete, disable or demote this account or the last enabled administrator; never disable an administrator (the server's 403); names (blank, taken ignoring case); Delete needs the exact name typed; the client refuses before sending | `AdminUsersTests.testDeleteGuards`, `AdminUsersTests.testPolicyGuards`, `AdminUsersTests.testNameGuards`, `AdminUsersTests.testDeleteNeedsTheNameTyped`, `AdminUsersTests.testGuardsHoldAtTheClientToo` | unit | pass |
+| Requests: policy sent whole; own policy re-reads the administrator flag; a 403 while still an administrator keeps the dashboard; create (no Password key when blank; chosen libraries as a policy save); rename sends the user back whole and renames this account's saved session; password set/reset always with userId, never in the address; delete; a refused list drops the flag; libraries and channels | `AdminUsersTests.testSavePolicySendsTheWholePolicy`, `AdminUsersTests.testSavingOwnPolicyRefreshesTheAdministratorFlag`, `AdminUsersTests.testAPolicyRefusalWhileStillAnAdministratorKeepsTheDashboard`, `AdminUsersTests.testCreateUser`, `AdminUsersTests.testRenameSendsTheUserBackWhole`, `AdminUsersTests.testPasswordRequests`, `AdminUsersTests.testDeleteUser`, `AdminUsersTests.testRefusedUsersListDropsTheFlag`, `AdminUsersTests.testLibrariesAndChannels` | unit | pass |
+| The Users page is on iPhone, iPad and Mac, not the Apple TV | `AdminUsersTests.testUsersPageIsNotOnAppleTV` | unit | pass |
+| No Users row on the TV | `AdminUsersTests.testUsersPageIsNotOnAppleTV` | unit | pass |
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (added 2026-12-05)
+
+Not on the Apple TV (iPhone, iPad and Mac only); the shared models and their
+guards are unit-tested here too. tvOS still builds with them.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Libraries: decoding (by name; mixed when no kind; no item id after a rename); kinds; counts per kind, none asked for a library without an item, and a count this account is refused (a library it isn't given) leaves the dashboard open | `AdminServerTests.testVirtualFoldersDecodeAndOrder`, `AdminServerTests.testLibraryTypes`, `AdminServerTests.testCountsAskPerKindAndSkipALibraryWithoutAnItem`, `AdminServerTests.testARefusedCountLeavesTheDashboardOpen` | unit | pass |
+| Library options round trip: every field the server sent goes back, unknown and nested ones and the folders included, with only the changed ones altered; clearing what was never set is no change | `AdminServerTests.testOptionsRoundTripKeepsEverythingNotChanged`, `AdminServerTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Fetchers: the library's order, the server's defaults for a type with nothing of its own; setting one list leaves the other and the image limits alone; a new library's whole options object from the server's defaults | `AdminServerTests.testFetchersKeepTheLibrarysOrderAndFallBackToDefaults`, `AdminServerTests.testSettingFetchersChangesOnlyThatList`, `AdminServerTests.testNewLibraryOptionsAreWhole` | unit | pass |
+| Requests: create (name trimmed, kind, folders, whole options; mixed sends no kind); rename, remove, add/remove folder; options saved whole with the library's id; scan and full refresh; the server's folder browser (drives, folders only, parent, validate) | `AdminServerTests.testCreateLibrarySendsTheNameKindFoldersAndWholeOptions`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testSaveOptionsSendsTheWholeObjectWithTheLibrarysId`, `AdminServerTests.testScanOneLibrary`, `AdminServerTests.testDirectoryBrowser` | unit | pass |
+| Guards: a name taken in any case (the server would quietly add a 2), blank or with / \\ : *…; rename may change case; remove needs the exact name typed; a folder already in the library; the last folder; no call with a blank library | `AdminServerTests.testLibraryNameGuards`, `AdminServerTests.testDuplicateNameIsRefusedBeforeAnythingIsSent`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testNoCallGoesOutWithoutALibrary` | unit | pass |
+| Plugins: decoding and status (restart needed, problems, bundled); versions compared number by number; updates matched by guid (dashed or not), none for a plugin being removed; catalog search; enable/disable/uninstall/install paths and queries (stub only); no call with a blank plugin; settings link to the web dashboard's page named for the plugin | `AdminServerTests.testPluginsDecodeWithStatus`, `AdminServerTests.testVersionsCompareNumberByNumber`, `AdminServerTests.testUpdatesComeFromTheCatalogByGuid`, `AdminServerTests.testPluginActionsAndInstallGoToTheRightPlaces`, `AdminServerTests.testPluginSettingsOpenInTheWebDashboard` | unit | pass |
+| Repositories: the whole list sent back with one added or taken away; addresses checked (the server takes anything) | `AdminServerTests.testRepositoriesAreSentBackWhole` | unit | pass |
+| API keys: masked to the last four; never in the request log or an error; create finds the new key (the server answers nothing); revoke by key; no call without a key or an app name | `AdminServerTests.testKeysAreMasked`, `AdminServerTests.testKeysAreNeverLogged`, `AdminServerTests.testARefusedRevokeDoesNotCarryTheKey`, `AdminServerTests.testCreateFindsTheNewKeyAndRevokeSendsIt` | unit | pass |
+| Backups: decoding, newest first, contents in words; create always holds the database; restore is never sent | `AdminServerTests.testBackupsDecodeAndCreateAlwaysHoldsTheDatabase` | unit | pass |
+| A refusal closes the dashboard; phase 4 is on iPhone, iPad and Mac, not the Apple TV | `AdminServerTests.testARefusalClosesTheDashboard`, `AdminServerTests.testPhaseFourPagesAreNotOnAppleTV` | unit | pass |
+| No Libraries, Plugins, API Keys or Backups rows on the TV | `AdminServerTests.testPhaseFourPagesAreNotOnAppleTV` | unit | pass |
+
+## Server dashboard, phase 5: server configuration (added 2026-12-05)
+
+Not on the Apple TV (iPhone, iPad and Mac only); the shared models,
+validation and warnings are unit-tested here too. tvOS still builds with them.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Every configuration object (general, encoding, network, branding, livetv) goes back exactly as it came, unknown and nested fields included; paths; ids unique on each page | `AdminConfigTests.testEveryObjectGoesBackExactlyAsItCame`, `AdminConfigTests.testPathsAndNestedValues`, `AdminConfigTests.testEveryFieldIdIsUniqueOnItsPage` | unit | pass |
+| A save sends the whole object with only the changed fields altered: General keeps PluginRepositories and unknown fields; it goes onto the object as the server has it now (changes made elsewhere meanwhile kept); Playback posts only the objects it changed; one codec toggled changes only that codec; Network keeps what the app doesn't show (published URIs); Branding; Live TV recording settings keep tuners and guides | `AdminConfigTests.testGeneralSaveSendsTheWholeObjectWithThePluginCatalog`, `AdminConfigTests.testASaveGoesOntoTheObjectAsItIsNow`, `AdminConfigTests.testPlaybackSavesOnlyTheObjectsItChanged`, `AdminConfigTests.testACodecToggleChangesOnlyThatCodec`, `AdminConfigTests.testNetworkSaveIsWholeAndKeepsWhatTheAppDoesntShow`, `AdminConfigTests.testBrandingSave`, `AdminConfigTests.testRecordingSettingsKeepTunersAndGuides` | unit | pass |
+| Nothing is sent when a value is refused; a folder the server can't find is caught before saving; a 403 closes the dashboard | `AdminConfigTests.testNothingIsSentWhenAValueIsRefused`, `AdminConfigTests.testAMissingFolderIsCaughtBeforeSaving`, `AdminConfigTests.testARefusedSaveClosesTheDashboard` | unit | pass |
+| Changes said plainly (a password shows only None/Set); units shown and kept in the server's own (seconds, bits); typing the same number back is no change; a true/false choice is sent as a bool | `AdminConfigTests.testChangesAreSaidPlainlyAndAPasswordNeverShows`, `AdminConfigTests.testUnitsAreShownAndKeptInTheServersOwn`, `AdminConfigTests.testTypingANumberBackIsNoChange`, `AdminConfigTests.testABoolChoiceIsSentAsABool` | unit | pass |
+| Validation: ports 1–65535 and HTTP ≠ HTTPS; addresses, CIDR networks, hosts and interface names; base URL; HTTPS needs a certificate; paths; resume minimum below maximum; other number ranges; an odd value already on the server never blocks another change | `AdminConfigTests.testPortsMustBeInRangeAndDifferent`, `AdminConfigTests.testAddressesAndNetworksMustBeWellFormed`, `AdminConfigTests.testBaseURLHTTPSAndPaths`, `AdminConfigTests.testResumePercentagesInOrder`, `AdminConfigTests.testOtherNumbers`, `AdminConfigTests.testAnOddValueAlreadyThereNeverBlocksAnotherChange`, `AdminConfigTests.testAddresses` | unit | pass |
+| Cut-off warnings: moving the app's port; base URL; Require HTTPS / HTTPS off / certificate; remote access off when the app isn't local; LAN list, IP filter, bind addresses, IPv4/IPv6; harmless changes warn of nothing | `AdminConfigTests.testMovingTheAppsPortCutsItOff`, `AdminConfigTests.testBaseURLHTTPSAndRemoteAccess`, `AdminConfigTests.testBindingAndIPVersions`, `AdminConfigTests.testHarmlessChangesWarnOfNothing` | unit | pass |
+| Which changes need a restart (network fields bound at start-up; not LAN, remote access or the filter) | `AdminConfigTests.testWhichChangesNeedARestart` | unit | pass |
+| Live TV: tuners and guides read from the object; adding a tuner sends the whole TunerHostInfo; refusals (type, address, count); remove by id; discovery fills the form; an XMLTV guide starts from the server's default; Refresh Guide runs the RefreshGuide task; the web dashboard link | `AdminConfigTests.testTunersAndGuidesFromTheObject`, `AdminConfigTests.testAddingATunerSendsTheWholeInfo`, `AdminConfigTests.testTunerRefusals`, `AdminConfigTests.testRemoveTunerAndGuideSendTheirIds`, `AdminConfigTests.testDiscoveryFillsTheForm`, `AdminConfigTests.testAddingAnXmltvGuideStartsFromTheServersDefault`, `AdminConfigTests.testRefreshGuideRunsTheTask`, `AdminConfigTests.testTheWebDashboardLink` | unit | pass |
+| Phase 5 is on iPhone, iPad and Mac, not the Apple TV | `AdminConfigTests.testPhaseFivePagesAreNotOnAppleTV` | unit | pass |
+| No General, Playback, Networking, Branding or Live TV rows on the TV | `AdminConfigTests.testPhaseFivePagesAreNotOnAppleTV` | unit | pass |

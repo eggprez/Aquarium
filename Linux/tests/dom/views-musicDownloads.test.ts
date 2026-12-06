@@ -9,7 +9,11 @@ import { album, book, musicServer, song, type FakeAudio } from "../helpers/views
 vi.mock("../../src/audio", async () => (await import("../helpers/views-media-music")).fakeAudioModule());
 vi.mock("../../src/playback", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../src/playback")>();
-  return { ...real, downloadSeason: vi.fn(async () => ({ queued: 1, skipped: 0, cancelled: false })) };
+  return {
+    ...real,
+    downloadSeason: vi.fn(async () => ({ queued: 1, skipped: 0, cancelled: false })),
+    stopDownloads: vi.fn(async (ids: string[]) => ids.length),
+  };
 });
 
 type MD = typeof import("../../src/views/musicDownloads");
@@ -144,7 +148,8 @@ describe("downloadActions", () => {
     await md.refreshDownloadState();
     expect(md.downloadActions(song("s1"))).toMatchObject([{ label: "Remove Download", icon: "trash", danger: true }]);
     expect(labels(book("b1"))).toEqual(["Remove Download"]);
-    expect(labels(song("s2"))).toEqual(["Downloading…"]);
+    expect(labels(song("s2"))).toEqual(["Downloading…", "Stop Downloading"]);
+    expect(md.downloadActions(song("s2"))[1]).toMatchObject({ danger: true });
     expect(labels(song("s3"))).toEqual(["Download"]);
     // Downloading… goes to the Downloads page rather than queueing again.
     md.downloadActions(song("s2"))[0]!.run!();
@@ -175,13 +180,35 @@ describe("downloadActions", () => {
     // With no song count the list can't say the album is whole.
     expect(labels(album("al1"))).toEqual(["Download Album", "Remove Download"]);
     expect(labels(album("al1", { ChildCount: 2 }))).toEqual(["Remove Download"]);
-    expect(labels(album("al2", { ChildCount: 2 }))).toEqual(["Downloading…"]);
+    expect(labels(album("al2", { ChildCount: 2 }))).toEqual(["Downloading…", "Stop Downloading"]);
     expect(labels(album("al3", { ChildCount: 2 }))).toEqual(["Download Album"]);
     md.downloadActions(album("al1", { ChildCount: 2 }))[0]!.run!();
     await settle();
     expect(deleted.sort()).toEqual(["t1", "t2"]);
     expect(lastToast()).toBe("2 downloads deleted");
     expect(Object.keys(meta()).sort()).toEqual(["u1", "u2"]);
+  });
+
+  it("Stop Downloading stops the song, or the songs of an album that are on their way", async () => {
+    localStorage.setItem(META_KEY, JSON.stringify({
+      s1: song("s1"), u1: song("u1", { AlbumId: "al2" }), u2: song("u2", { AlbumId: "al2" }), u3: song("u3", { AlbumId: "al2" }),
+    }));
+    await boot({ items: () => [] }, [
+      { item_id: "s1", status: "downloading" },
+      { item_id: "u1", status: "complete", path: "/d/u1" },
+      { item_id: "u2", status: "downloading" },
+      { item_id: "u3", status: "downloading" },
+    ]);
+    await md.refreshDownloadState();
+    const pb = await import("../../src/playback");
+    md.downloadActions(song("s1"))[1]!.run!();
+    await settle();
+    expect(pb.stopDownloads).toHaveBeenLastCalledWith(["s1"]);
+    expect(lastToast()).toBe("Download stopped");
+    md.downloadActions(album("al2", { ChildCount: 3 }))[1]!.run!();
+    await settle();
+    expect(((pb.stopDownloads as any).mock.calls.at(-1)[0] as string[]).sort()).toEqual(["u2", "u3"]);
+    expect(lastToast()).toBe("Stopped 2 downloads");
   });
 
   it("with no server offers only removal", async () => {

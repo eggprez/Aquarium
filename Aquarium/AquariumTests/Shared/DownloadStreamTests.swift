@@ -367,5 +367,124 @@ final class DownloadStreamTests: DownloadTestCase {
         XCTAssertNil(manager.record(for: id))
         XCTAssertNil(manager.transferState(of: id))
     }
+
+    // MARK: Thrown away without waiting
+
+    func testAThrownAwayPackageLeavesItsAddressAtOnceAndGoesSoonAfter() async throws {
+        // A transcoded film is thousands of segments. Taken one by one on
+        // the main thread they froze the app coming back from the background.
+        let doomed = try package(bytes: 200_000)
+        DownloadManager.discard(doomed.url)
+        XCTAssertFalse(exists(doomed.url), "gone from where it was before the call returns")
+        await waitUntil("the bytes themselves go") {
+            let left = try? FileManager.default.contentsOfDirectory(atPath: DownloadManager.discardPath.path)
+            return left?.isEmpty ?? true
+        }
+        XCTAssertFalse(
+            DownloadManager.discardPath.path.hasPrefix(DownloadManager.rootPath.path + "/"),
+            "not under the downloads, where every folder is read as a download"
+        )
+        DownloadManager.discard(doomed.url)  // nothing there: nothing happens
+    }
+
+    func testALateFinishFromAStreamStartedOverIsNotTheNewOnesToResume() async throws {
+        // 480p started over at 720p. The new transfer has its record but not
+        // yet a task — paused, offline, or still being looked up — when the
+        // old one's "finished" arrives, as it does held until the app comes
+        // back from the background.
+        let id = newId()
+        seedStream(id) { $0.quality = "480p · 1.5 Mbps (transcoded)" }
+        let old = await running(id)
+        manager.cancel(id)
+        seedStream(id, .queued)
+        let leftover = try package(bytes: 1_000)
+        manager.urlSession(Self.streams, assetDownloadTask: old, didFinishDownloadingTo: leftover.url)
+        XCTAssertNil(manager.record(for: id)?.hlsPath, "the 480p package is not where 720p carries on from")
+        XCTAssertNil(manager.record(for: id)?.partialPath)
+        XCTAssertFalse(exists(leftover.url), "thrown away with the download it belonged to")
+    }
+
+    func testIOSCancellingAStreamThatBringsNothingWaitsLongerEachTime() async throws {
+        let id = newId()
+        let written = try package(bytes: 200_000)
+        seedStream(id) { $0.partialPath = written.path }
+        var waits: [TimeInterval] = []
+        for _ in 0..<5 {
+            let task = await running(id, loaded: 400)
+            end(task, with: cancelled)
+            await waitUntil("it is back in the queue") { self.queued == [id] }
+            let due = try XCTUnwrap(entry(id)?.retryAt)
+            waits.append(due.timeIntervalSinceNow.rounded())
+            XCTAssertEqual(manager.record(for: id)?.autoRetries, 0, "never counted: a swipe-away does this to every download")
+            manager.takeUpRetryForTests(id)
+            seedStream(id) { $0.partialPath = written.path }
+        }
+        XCTAssertEqual(waits, [2, 10, 30, 60, 60])
+    }
+
+    func testAnInterruptionAfterProgressWaitsTheShortTimeAgain() {
+        let id = newId()
+        XCTAssertEqual(manager.interruptionDelay(id, bytes: 100), 2)
+        XCTAssertEqual(manager.interruptionDelay(id, bytes: 100), 10)
+        XCTAssertEqual(manager.interruptionDelay(id, bytes: 100), 30)
+        XCTAssertEqual(manager.interruptionDelay(id, bytes: 5_000), 2, "something arrived in between")
+        XCTAssertEqual(manager.interruptionDelay(id, bytes: 5_000), 10)
+    }
+
+    // MARK: Off the main queue
+
+    func testStreamSessionsDeliverOnAQueueOfTheirOwn() {
+        let q = DownloadManager.assetDelegateQueue
+        XCTAssertFalse(q === OperationQueue.main, "a burst of segment callbacks on return must not hold the screen")
+        XCTAssertEqual(q.maxConcurrentOperationCount, 1, "in order: a finish is read before its completion")
+    }
+
+    func testAFinishDeliveredOffTheMainQueueIsOnTheRecordBeforeItsCompletion() async throws {
+        // As iOS now delivers them: the finish, then the completion, one after
+        // the other on the stream queue, and the download ends complete. This
+        // checks the outcome; it does not catch a queued hop on its own, since
+        // in the simulator two hops from one queue land in order anyway.
+        let id = newId()
+        let landed = try package(bytes: 50_000)
+        seedStream(id)
+        let task = await running(id, loaded: 990)
+        let manager = self.manager, session = Self.streams
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DownloadManager.assetDelegateQueue.addOperation {
+                XCTAssertFalse(Thread.isMainThread)
+                manager.urlSession(session, assetDownloadTask: task, didFinishDownloadingTo: landed.url)
+                manager.urlSession(session, task: task, didCompleteWithError: nil)
+                done.resume()
+            }
+        }
+        await waitUntil("the stream is recorded as finished") { self.manager.record(for: id)?.status != .downloading }
+        let rec = try XCTUnwrap(manager.record(for: id))
+        XCTAssertNotEqual(rec.errorMessage, "The download finished with nowhere to put it", "the finish was on the record in time")
+        #if os(iOS)
+        // On a Mac a made-up package is refused as unplayable after that (see
+        // testAStreamThatFinishesIsRecordedWhereItLandedAtTheSizeItIs).
+        XCTAssertEqual(rec.status, .complete)
+        XCTAssertEqual(rec.hlsPath, landed.path)
+        XCTAssertNil(rec.errorMessage)
+        #endif
+    }
+
+    func testProgressDeliveredOffTheMainQueueStillReachesTheRow() async throws {
+        let id = newId()
+        seedStream(id, .queued) { $0.estimatedBytes = 4_000_000 }
+        let task = streamTask(for: id)
+        let manager = self.manager, session = Self.streams
+        let loaded = time(250), total = time(1_000)
+        DownloadManager.assetDelegateQueue.addOperation {
+            manager.urlSession(
+                session, assetDownloadTask: task, didLoad: loaded,
+                totalTimeRangesLoaded: [NSValue(timeRange: loaded)], timeRangeExpectedToLoad: total
+            )
+        }
+        await waitUntil("the stream is taken up from a background callback") {
+            self.manager.transferState(of: id) == .downloading
+        }
+        XCTAssertEqual(try XCTUnwrap(manager.liveProgress[id]?.fraction), 0.25, accuracy: 0.0001)
+    }
 }
 #endif

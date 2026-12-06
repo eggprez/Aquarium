@@ -430,7 +430,8 @@ struct HomeView: View {
         .accessibilityIdentifier(TestID.Home.refresh)
     }
 
-    /// The refresh button in the media bar's top corner: over the artwork,
+    /// The media bar's top row: the app's mark in the leading corner and the
+    /// refresh button in the trailing one. Over the artwork,
     /// inside the title-safe area, clear of the tab strip the bar reaches up
     /// behind.
     ///
@@ -450,8 +451,9 @@ struct HomeView: View {
     /// the top of the screen and through the tab strip. Everything else on the
     /// page survived that: the shelves have `Metrics.gutter` of their own, and a
     /// hero told to bleed by zero is simply a hero that doesn't.
-    private func refreshOverHero(_ bleed: EdgeInsets) -> some View {
+    private func topRowOverHero(_ bleed: EdgeInsets) -> some View {
         HStack {
+            BrandMark(overArtwork: true)
             Spacer()
             refreshControl
         }
@@ -514,13 +516,17 @@ struct HomeView: View {
                         // Nothing to hover over. Rare — the bar falls back to
                         // the shelves' own titles — but the page still needs
                         // the button, so it gets a line of its own.
-                        refreshControl
-                            .frame(maxWidth: .infinity, alignment: .trailing)
+                        HStack {
+                            BrandMark()
+                            Spacer()
+                            refreshControl
+                        }
+                            .focusSection()
                             .padding(.top, bleed.top)
                             .padding(.horizontal, bleed.leading)
                     } else {
                         HeroCarousel(items: heroItems, topBleed: bleed.top)
-                            .overlay(alignment: .top) { refreshOverHero(bleed) }
+                            .overlay(alignment: .top) { topRowOverHero(bleed) }
                     }
                     #else
                     if !heroItems.isEmpty {
@@ -563,7 +569,7 @@ struct HomeView: View {
                 #endif
                 #if os(tvOS)
                 // At least the 60 points of overscan a television may crop:
-                // `bleed` reports zero as often as not (see `refreshOverHero`),
+                // `bleed` reports zero as often as not (see `topRowOverHero`),
                 // and the last shelf's captions ended under 50 points from the
                 // bottom of the screen.
                 .padding(.bottom, 24 + max(bleed.bottom, 60))

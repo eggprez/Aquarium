@@ -192,7 +192,7 @@ describe("Listen Now", () => {
     expect(asked[0]).toMatch(/^\/Items\?userId=user-1&Ids=(k,u|u,k)&Fields=SortName/);
   });
 
-  it("leaves station names as written with Romanize artist names off, and asks the server nothing", async () => {
+  it("leaves station names as written with Station names in Latin letters off, and asks the server nothing", async () => {
     const recent = [song("r1", { AlbumArtists: [{ Id: "k", Name: "Кино" }], Genres: [] })];
     const [items, extra] = discoverServer({ recent });
     let asked = 0;

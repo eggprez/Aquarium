@@ -242,8 +242,10 @@ final class PadSettingsMoreTests: PadUITestCase {
         pick(Settings.audioLanguage, option: "fre,fra", label: "French")
         XCTAssertTrue(waitUntil(5, "French chosen") { [self] in text(row).contains("French") }, "reads \(text(row))")
         goBack()
+        // The first page's rows name their page and nothing else now.
         let link = app.element(Settings.pageLink("audio"))
-        XCTAssertTrue(waitUntil(10, "the Audio row to say French") { [self] in text(link).contains("French") }, "reads \(text(link))")
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertFalse(text(link).contains("French"), "reads \(text(link))")
     }
 
     // MARK: Station mix
@@ -269,7 +271,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         openStationMix()
         let left = app.element(Settings.stationMixPointsLeft)
         XCTAssertTrue(reveal(left))
-        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left."), "reads \(left.label)")
         XCTAssertFalse(app.elements(prefix: "settings.stationMix.dialWarning.").firstMatch.exists, "no warnings before any station has played")
         let balanced = ["artist": "5", "genre": "6", "era": "3", "favorites": "2", "mostPlayed": "2", "discovery": "0", "surprise": "2"]
         for (dial, points) in balanced {
@@ -292,7 +294,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         artistDown.tap()
         XCTAssertTrue(waitUntil(5, "artist down to 1") { [self] in dialValue("artist") == "1" })
         reveal(left)
-        XCTAssertTrue(left.label.hasPrefix("1 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("1 of 20 points left."), "reads \(left.label)")
         let preset = app.element(Settings.stationMixPreset)
         reveal(preset)
         XCTAssertTrue(text(preset).contains("Custom"), "off a preset it reads Custom: \(text(preset))")
@@ -305,7 +307,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(waitUntil(5, "era up to 3") { [self] in dialValue("era") == "3" })
         XCTAssertFalse(eraUp.isEnabled, "spent again")
         reveal(left)
-        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left to spend."), "reads \(left.label)")
+        XCTAssertTrue(left.label.hasPrefix("0 of 20 points left."), "reads \(left.label)")
         attachScreenshot("station mix")
 
         // Back to a preset; Music's row follows.
@@ -391,7 +393,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertGreaterThan(text(engine).count, "Playback engine ".count, "the engine is named: \(text(engine))")
         let about = app.element(Settings.aboutText)
         XCTAssertTrue(reveal(about))
-        XCTAssertTrue(about.label.hasPrefix("Built with AI"), "reads \(about.label)")
+        XCTAssertTrue(about.label.contains("AI assistance"), "reads \(about.label)")
         XCTAssertTrue(about.label.contains("Jellyfin client"), "reads \(about.label)")
         let version = app.element(Settings.aboutVersion)
         XCTAssertTrue(text(version).range(of: #"\d+(\.\d+)* \(\d+\)"#, options: .regularExpression) != nil, "version (build): \(text(version))")

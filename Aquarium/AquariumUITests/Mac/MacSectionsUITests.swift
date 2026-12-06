@@ -188,6 +188,21 @@ final class MacSectionsUITests: MacUITestCase {
         }
     }
 
+    /// Storage has the download language; General has the diagnostic log
+    /// (the Mac's Settings has no About page), which saves and can be shared.
+    func testStorageHasTheDownloadLanguageAndGeneralTheDiagnosticLog() {
+        launchToHome()
+        app.typeKey(",", modifierFlags: .command)
+        settingsWindow.waitToExist(20)
+        settingsWindow.toolbars.buttons["Storage"].tapWhenReady()
+        XCTAssertTrue(app.element(TestID.Settings.downloadsAudioLanguage).waitForExistence(timeout: 10))
+        settingsWindow.toolbars.buttons["General"].tapWhenReady()
+        let save = app.element(TestID.Settings.aboutSaveLog)
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        save.tapWhenReady()
+        XCTAssertTrue(app.element(TestID.Settings.aboutShareLog).waitForExistence(timeout: 30), "the saved log is offered to share")
+    }
+
     func testVideoSettingsChangeTheEngine() {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)

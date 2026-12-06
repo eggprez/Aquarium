@@ -5,6 +5,11 @@ import {
   downloadSeason,
   downloadSeries,
   QUALITY_CHOICES,
+  isDownloadArriving,
+  arrivingInSeries,
+  stopDownloads,
+  redownload,
+  redownloadWarning,
 } from "../playback";
 import {
   el,
@@ -285,6 +290,10 @@ function playButtons(item: any): HTMLElement {
   const dBtn = el("button", { class: "btn" }, [icon("download"), "Download", icon("chevron-down")]);
   dBtn.addEventListener("click", () =>
     openMenu(dBtn, (menu) => {
+      if (isDownloadArriving(item.Id)) {
+        startOverChoices(menu, [item], [item.Id], redownloadWarning(), (q) => downloadLabel(item, q));
+        return;
+      }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
       for (const q of api.downloadQualityChoices()) {
         menu.append(
@@ -434,6 +443,10 @@ function episodeRow(ep: any): HTMLElement {
   dlBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
     openMenu(dlBtn, (menu) => {
+      if (isDownloadArriving(ep.Id)) {
+        startOverChoices(menu, [ep], [ep.Id], redownloadWarning(), (q) => downloadLabel(ep, q));
+        return;
+      }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
       for (const q of api.downloadQualityChoices()) {
         menu.append(
@@ -505,6 +518,63 @@ function episodeRow(ep: any): HTMLElement {
   return row;
 }
 
+/** A season's quality row: the rung and about what all its episodes weigh. */
+function seasonLabel(eps: any[], q: api.DownloadQuality): string {
+  const total = eps.reduce((sum, ep) => {
+    const e = api.estimateDownloadSize(ep, api.effectiveDownloadQuality(ep, q));
+    return e == null ? sum : sum + e;
+  }, 0);
+  return total > 0 ? `${q.label} · ${q.original ? "" : "~"}${api.bytesToText(total)}` : q.label;
+}
+
+/**
+ * A Download menu opened again on something already on its way: a red Stop
+ * Downloading first, where a long list of rungs can't push it out of sight,
+ * then the rungs under a warning that choosing one stops what is coming down
+ * and downloads it again. `items` (or a way to fetch them) is everything the
+ * menu is for; `arriving` the ids of it on their way now.
+ */
+export function startOverChoices(
+  menu: HTMLElement,
+  items: any[] | (() => Promise<any[]>),
+  arriving: string[],
+  warning: string,
+  label: (q: api.DownloadQuality) => string
+): void {
+  menu.append(
+    el("button", {
+      class: "danger",
+      "data-testid": "download-stop",
+      onClick: async () => {
+        menu.remove();
+        const stopped = await stopDownloads(arriving);
+        toast(stopped === 1 ? "Download stopped" : `Stopped ${stopped} downloads`, "ok");
+      },
+    }, [icon("close"), "Stop Downloading"]),
+    el("div", { class: "menu-label", "data-testid": "download-redo-warning" }, [warning])
+  );
+  for (const q of api.downloadQualityChoices()) {
+    menu.append(
+      el("button", {
+        onClick: async () => {
+          menu.remove();
+          try {
+            const list = typeof items === "function" ? await items() : items;
+            const r = await redownload(list, q);
+            if (r.cancelled) return;
+            const total = r.queued + r.restarted;
+            if (!total) toast("Everything is already downloaded");
+            else if (list.length === 1) toast(`Downloading again · ${q.label}`, "ok");
+            else toast(`Downloading ${total} episode${total === 1 ? "" : "s"} again · ${q.label}`, "ok");
+          } catch (e: any) {
+            toast(`Download failed to start: ${e.message ?? e}`, "error");
+          }
+        },
+      }, [label(q)])
+    );
+  }
+}
+
 function seasonDownloadBar(eps: any[]): HTMLElement {
   const btn = el("button", { class: "btn small" }, [
     icon("download"),
@@ -512,13 +582,14 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
   ]);
   btn.addEventListener("click", () =>
     openMenu(btn, (menu) => {
+      const arriving = eps.filter((ep) => isDownloadArriving(ep.Id)).map((ep) => ep.Id);
+      if (arriving.length) {
+        startOverChoices(menu, eps, arriving, redownloadWarning(arriving.length), (q) => seasonLabel(eps, q));
+        return;
+      }
       menu.append(el("div", { class: "menu-label" }, ["Download all episodes as"]));
       for (const q of api.downloadQualityChoices()) {
-        const total = eps.reduce((sum, ep) => {
-          const e = api.estimateDownloadSize(ep, api.effectiveDownloadQuality(ep, q));
-          return e == null ? sum : sum + e;
-        }, 0);
-        const label = total > 0 ? `${q.label} · ${q.original ? "" : "~"}${api.bytesToText(total)}` : q.label;
+        const label = seasonLabel(eps, q);
         menu.append(
           el("button", {
             onClick: async () => {
@@ -581,6 +652,17 @@ function seriesDownloadBar(item: any, seasons: any[]): HTMLElement {
 
   btn.addEventListener("click", () =>
     openMenu(btn, (menu) => {
+      const arriving = arrivingInSeries(item.Id);
+      if (arriving.length) {
+        // The episodes themselves are fetched only once a quality is chosen,
+        // as for a first download.
+        startOverChoices(menu, async () => {
+          const all: any[] = [];
+          for (const season of seasons) all.push(...(await api.getEpisodes(item.Id, season.Id).catch(() => [])));
+          return all;
+        }, arriving, redownloadWarning(arriving.length), (q) => q.label);
+        return;
+      }
       menu.append(el("div", { class: "menu-label" }, ["Download every episode as"]));
       for (const q of api.downloadQualityChoices()) {
         menu.append(

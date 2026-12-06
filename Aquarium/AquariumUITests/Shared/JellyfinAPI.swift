@@ -24,7 +24,12 @@ final class JellyfinAPI {
     let server: String
     let userId: String
     let token: String
-    static let deviceId = "aquarium-ui-tests"
+    /// One per suite. Jellyfin keeps one token per user and device, so a
+    /// sign-in revokes the last one from the same device id: with a single
+    /// id, the iPhone and iPad suites run side by side (both as suite-admin)
+    /// revoked each other's tokens mid-test, and a 401'd restore left a
+    /// sign-in message on the QA server (2026-12-05).
+    static var deviceId: String { "aquarium-ui-tests-\(QA.suite)" }
 
     enum Failure: Error, CustomStringConvertible {
         case status(Int, String)

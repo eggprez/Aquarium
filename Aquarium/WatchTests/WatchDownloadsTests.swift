@@ -281,22 +281,29 @@ final class WatchDownloadsTests: WatchUnitTestCase {
 
     // MARK: Failure and retry
 
-    func testAFailedTransferIsTriedThreeTimes() {
+    func testAServerFailureIsTriedFiveTimes() {
         downloads.testSetNetwork(up: true, wifi: true)
         downloads.enqueue([WX.song("a")], reason: "song")
         downloads.failed(itemId: "a", message: "Server error 500")
         XCTAssertEqual(status("a"), .queued)
         XCTAssertEqual(downloads.record(for: "a")?.attempts, 1)
-        downloads.failed(itemId: "a", message: "Server error 500")
-        XCTAssertEqual(status("a"), .queued)
+        for _ in 2..<WatchDownloads.ownAttempts {
+            downloads.failed(itemId: "a", message: "Server error 500")
+            XCTAssertEqual(status("a"), .queued)
+        }
         downloads.failed(itemId: "a", message: "Server error 500")
         XCTAssertEqual(status("a"), .error)
         XCTAssertEqual(downloads.record(for: "a")?.errorMessage, "Server error 500")
     }
 
-    func testAFailureWithNoWayToTryAgainIsFailedAtOnce() {
+    /// It used to fail at once with no network in sight. The monitor says
+    /// that all day on a real watch, so it is tried again after a wait
+    /// like any other; only what can't pass fails at once.
+    func testAFailureWithNoNetworkInSightIsStillTriedAgain() {
         downloads.enqueue([WX.song("a")], reason: "song")
         downloads.failed(itemId: "a", message: "The watch's sign-in was refused")
+        XCTAssertEqual(status("a"), .queued)
+        downloads.failed(itemId: "a", message: "It is no longer on the server", kind: .permanent)
         XCTAssertEqual(status("a"), .error)
     }
 
@@ -578,6 +585,55 @@ final class WatchDownloadsTests: WatchUnitTestCase {
         await downloads.mirrorSettled(within: .seconds(5))
         XCTAssertNil(downloads.record(for: "b"))
         XCTAssertEqual(downloads.playlists.first?.itemIds, ["a"])
+    }
+
+    /// A real watch held 1,240 of a 1,523-song playlist for weeks: the list
+    /// had been saved whole and 283 records never were (the app killed
+    /// part-way through queueing), and a song "already in the list" with no
+    /// record was taken for one removed by hand and left off at every sync.
+    func testSongsOfAListWithNoRecordAreQueuedAgain() async {
+        let songs = [WX.song("a"), WX.song("b"), WX.song("c")]
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.testLoseRecord("b")
+        downloads.testLoseRecord("c")
+        XCTAssertEqual(downloads.playlists.first?.itemIds, ["a", "b", "c"])
+        XCTAssertNil(downloads.record(for: "b"))
+
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertEqual(downloads.record(for: "b")?.reasons, ["playlist:p"])
+        XCTAssertNotNil(downloads.record(for: "c"))
+    }
+
+    func testASongOfAListCancelledByHandStaysOffUntilSyncNow() async {
+        let songs = [WX.song("a"), WX.song("b")]
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.cancel("b")
+        XCTAssertTrue(downloads.testDeclined.contains("b"))
+
+        // The list as it was, sent again on its own: b stays off.
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertNil(downloads.record(for: "b"))
+
+        // Sent by the phone's Sync Now: everything, b included.
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: songs, syncNow: true))
+        await downloads.mirrorSettled(within: .seconds(5))
+        XCTAssertNotNil(downloads.record(for: "b"))
+        XCTAssertFalse(downloads.testDeclined.contains("b"))
+    }
+
+    func testRemovingAListForgetsItsCancelledSongs() async {
+        downloads.receivedFromPhone(playlist: WatchPlaylistContents(id: "p", name: "Road", imageTag: nil, songs: [WX.song("a"), WX.song("b")]))
+        downloads.apply(plan: WatchMirrorPlan(playlistIds: ["p"]))
+        await downloads.mirrorSettled(within: .seconds(5))
+        downloads.cancel("b")
+        downloads.deletePlaylist("p")
+        XCTAssertTrue(downloads.testDeclined.isEmpty)
     }
 
     func testAPlaylistIsAskedOfTheServerWhenThePhoneSentNone() async {

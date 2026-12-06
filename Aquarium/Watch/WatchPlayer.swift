@@ -101,6 +101,20 @@ final class WatchPlayer: NSObject {
     /// save a book's place as 0:00.
     private var positionKnown = false
 
+    // Holding on to a stream — see `recoverStream`.
+    /// Times this item's stream has been opened again since it last played
+    /// steadily.
+    private(set) var streamRecoveries = 0
+    private var lastRecoveryAt = Date.distantPast
+    private var recoveryTask: Task<Void, Never>?
+    private var stallTask: Task<Void, Never>?
+    private var failObserver: NSObjectProtocol?
+    /// Where the open in hand was asked to start, for opening it again
+    /// before the seek has landed.
+    private var openingAt: Double?
+    /// How long a stream may sit waiting for data before it is opened again.
+    static let stallPatience: TimeInterval = 30
+
     private var client: JellyfinClient { .shared }
     private var downloads: WatchDownloads { .shared }
 
@@ -173,6 +187,15 @@ final class WatchPlayer: NSObject {
     func resume() {
         guard isActive else { return }
         userPaused = false
+        // A stream left paused long enough is dead by the time it is wanted
+        // again: the server ends the transcode and the connection goes.
+        // Opened again where it stood, not played into a failed item.
+        if stream != nil || errorMessage != nil, !currentIsOnWatch,
+           player.currentItem == nil || player.currentItem?.status == .failed || errorMessage != nil {
+            streamRecoveries = 0
+            startCurrent(startAt: positionKnown ? position : openingAt, recovering: true)
+            return
+        }
         Task {
             guard await activateSession() else { return }
             player.playImmediately(atRate: Float(speed))
@@ -241,6 +264,10 @@ final class WatchPlayer: NSObject {
     func stop() {
         closeCurrent(finished: false)
         generation &+= 1
+        recoveryTask?.cancel()
+        stallTask?.cancel()
+        stallTask = nil
+        streamRecoveries = 0
         player.pause()
         player.replaceCurrentItem(with: nil)
         teardownItemObservers()
@@ -259,10 +286,16 @@ final class WatchPlayer: NSObject {
 
     // MARK: - Opening
 
-    private func startCurrent(startAt: Double? = nil) {
+    private func startCurrent(startAt: Double? = nil, recovering: Bool = false) {
         guard let entry = currentEntry else { return stop() }
         generation &+= 1
         let mine = generation
+        recoveryTask?.cancel()
+        stallTask?.cancel()
+        stallTask = nil
+        openingAt = startAt
+        let counted = countedPlay
+        if !recovering { streamRecoveries = 0 }
         // The first of the minute's notes a minute from now, not at the first
         // tick, when there is nothing yet to say.
         lastEventAt = Date()
@@ -272,7 +305,8 @@ final class WatchPlayer: NSObject {
         let old = stream
         stream = nil
         startedReport = false
-        countedPlay = nil
+        // The same play, opened again: what it was already counted for stands.
+        countedPlay = recovering ? counted : nil
         positionKnown = false
 
         WatchLog.note("player", "opening \(entry.item.Id) \"\(entry.item.title)\" \(entry.item.isAudiobook ? "book" : "song") at \(Int(startAt ?? 0))s, queue \(queue.count), \(WatchLog.memory)")
@@ -390,11 +424,86 @@ final class WatchPlayer: NSObject {
     }
 
     private func failedToOpen(_ error: Error) {
+        if recoverStream(after: error) { return }
         isBuffering = false
         isPlaying = false
-        errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        if case APIError.offline = error, !currentIsOnWatch {
+            // Lists may be coming through the phone; a stream can't.
+            errorMessage = client.viaPhone
+                ? "The watch can't reach the server by itself right now. Download this to play it here."
+                : "Can't reach the server. What is on the watch still plays."
+        } else {
+            errorMessage = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
         WatchLog.error("player", "open failed: \(self.errorMessage ?? "")")
         updateNowPlaying()
+    }
+
+    // MARK: - Holding on to a stream
+
+    /// Whether what is current plays from a file on the watch.
+    private var currentIsOnWatch: Bool {
+        guard let id = current?.Id, let record = downloads.record(for: id) else { return false }
+        return downloads.mediaURL(for: record) != nil
+    }
+
+    /// The wait before opening a stream again for the `n`th time, or nil
+    /// when it has been tried enough.
+    nonisolated static func recoveryDelay(_ n: Int) -> TimeInterval? {
+        switch n {
+        case 1: 1
+        case 2: 3
+        case 3: 8
+        default: nil
+        }
+    }
+
+    /// Whether opening again could help: not when the server said no.
+    nonisolated static func canRecover(from error: Error?) -> Bool {
+        switch error as? APIError {
+        case .auth, .notConfigured: false
+        case .server(let status, _): status >= 500
+        default: true
+        }
+    }
+
+    /// A stream failed to open, failed part-way, or sat waiting for data
+    /// past its patience. Opened again where it stood, a few times with a
+    /// growing wait: a watch changes networks under a stream, and the same
+    /// request a moment later, on new connections, usually works. True when
+    /// another try is on its way.
+    @discardableResult
+    private func recoverStream(after error: Error?) -> Bool {
+        guard isActive, !userPaused, current != nil, !currentIsOnWatch, Self.canRecover(from: error),
+              let delay = Self.recoveryDelay(streamRecoveries + 1) else { return false }
+        streamRecoveries += 1
+        lastRecoveryAt = Date()
+        let at = positionKnown ? position : openingAt
+        WatchLog.note("player", "stream trouble (\(error?.localizedDescription ?? "stalled")): opening again in \(Int(delay))s, try \(streamRecoveries), at \(Int(at ?? 0))s")
+        isBuffering = true
+        errorMessage = nil
+        client.resetConnections()
+        let mine = generation
+        recoveryTask?.cancel()
+        recoveryTask = Task {
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, generation == mine, isActive, !userPaused else { return }
+            startCurrent(startAt: at, recovering: true)
+        }
+        return true
+    }
+
+    /// A stream waiting for data: looked at again after its patience.
+    private func watchStall() {
+        guard stream != nil, stallTask == nil else { return }
+        let mine = generation
+        stallTask = Task {
+            try? await Task.sleep(for: .seconds(Self.stallPatience))
+            guard !Task.isCancelled, generation == mine else { return }
+            stallTask = nil
+            guard isBuffering, !userPaused, player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+            recoverStream(after: nil)
+        }
     }
 
     // MARK: - Following the player
@@ -418,6 +527,15 @@ final class WatchPlayer: NSObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in self?.itemEnded() }
         }
+        failObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime, object: avItem, queue: .main
+        ) { [weak self] note in
+            let message = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === avItem else { return }
+                self.failedToOpen(APIError.message(message ?? "This stopped part-way"))
+            }
+        }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
             Task { @MainActor [weak self] in self?.tick(time.seconds) }
         }
@@ -433,6 +551,8 @@ final class WatchPlayer: NSObject {
             .store(in: &observers)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
     }
@@ -443,8 +563,11 @@ final class WatchPlayer: NSObject {
         case .playing:
             isBuffering = false
             isPlaying = true
+            stallTask?.cancel()
+            stallTask = nil
         case .waitingToPlayAtSpecifiedRate:
             isBuffering = true
+            watchStall()
         case .paused:
             isBuffering = false
             if !userPaused, player.currentItem != nil, player.currentItem?.status == .readyToPlay {
@@ -461,6 +584,9 @@ final class WatchPlayer: NSObject {
         guard isActive, positionKnown, seconds.isFinite else { return }
         position = seconds
         let now = Date()
+        // A minute of steady playing since the last trouble: the next
+        // trouble starts its count again.
+        if streamRecoveries > 0, isPlaying, !isBuffering, now.timeIntervalSince(lastRecoveryAt) > 60 { streamRecoveries = 0 }
         if isPlaying, now.timeIntervalSince(lastReportAt) >= 10 {
             lastReportAt = now
             Task { await reportLive(started: false) }

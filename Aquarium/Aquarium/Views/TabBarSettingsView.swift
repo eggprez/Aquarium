@@ -47,8 +47,8 @@ struct TabBarSettingsView: View {
                 Text("Then, in this order")
             } footer: {
                 Text(app.usesSidebar
-                    ? "Drag to reorder. On an iPad this is the order of the sidebar; on an iPhone the first \(slots) are in the tab bar and the rest are listed under More."
-                    : "Drag to reorder. The first \(slots) are in the tab bar; everything after them is listed under More. Search is the button at the top of Home. The tab bar changes when you leave this page.")
+                    ? "Drag to reorder. On an iPhone, the first \(slots) are in the tab bar and the rest are under More."
+                    : "Drag to reorder. The first \(slots) are in the tab bar and the rest are under More. Changes apply when you leave this page.")
             }
         }
         .environment(\.editMode, .constant(.active))

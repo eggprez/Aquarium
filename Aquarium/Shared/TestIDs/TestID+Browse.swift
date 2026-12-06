@@ -100,6 +100,15 @@ extension TestID {
         static let downloadShowInDownloads = "detail.download.showInDownloads"
         static let downloadShowInFinder = "detail.download.showInFinder"
         static let downloadDelete = "detail.download.delete"
+        /// "Stop Downloading", red, in the menu of an item on its way.
+        static let downloadStop = "detail.download.stop"
+        /// "Stop Downloading" in the Whole Series submenu.
+        static let downloadSeriesStop = "detail.download.series.stop"
+        /// "Stop Downloading" in one season's submenu of a show's menu.
+        static func downloadSeasonStop(_ seasonId: String) -> String { "detail.download.season.\(seasonId).stop" }
+        /// The warning over the qualities of an item on its way: choosing one
+        /// stops it and downloads it again.
+        static let downloadRedoWarning = "detail.download.redoWarning"
 
         // Seasons and episodes.
         /// The shelf of season posters (iPhone, Apple TV).

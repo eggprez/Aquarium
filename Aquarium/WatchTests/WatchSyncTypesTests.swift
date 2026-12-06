@@ -279,7 +279,38 @@ final class WatchSyncTypesTests: XCTestCase {
         XCTAssertEqual(WatchFileTransfer.booksKind, "books")
         XCTAssertEqual(WatchFileTransfer.downloadKind, "download")
         XCTAssertEqual(WatchFileTransfer.logsKind, "logs")
-        XCTAssertEqual(WatchFileTransfer.pieceBytes, 16 * 1024 * 1024)
+        XCTAssertEqual(WatchFileTransfer.sendKey, "send")
+        XCTAssertEqual(WatchFileTransfer.pieceKey, "piece")
+        XCTAssertEqual(WatchFileTransfer.shaKey, "sha")
+        // What an interruption costs: see the comment on the constant.
+        XCTAssertEqual(WatchFileTransfer.pieceBytes, 4 * 1024 * 1024)
+    }
+
+    func testAChecksumIsTheFilesSHA256() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("sha-\(UUID().uuidString)")
+        try Data("abc".utf8).write(to: file)
+        XCTAssertEqual(WatchFileTransfer.sha256(of: file), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        XCTAssertNil(WatchFileTransfer.sha256(of: file.appendingPathExtension("gone")))
+    }
+
+    /// The words added for resilient transfers, as each side writes them.
+    func testTheTransferWordsRoundTrip() throws {
+        for m in [WatchMessage.landed(itemId: "a"), .arrivedBad(itemId: "a", send: "9-1", piece: 2, reason: "r"),
+                  .arrivedBad(itemId: "a", send: nil, piece: nil, reason: "r")] {
+            let back = try XCTUnwrap(WatchSync.unpack(WatchMessage.self, from: WatchSync.pack(m)))
+            XCTAssertEqual(WatchUnitTestCase.describe(back), WatchUnitTestCase.describe(m))
+        }
+        let partial = WatchPartial(itemId: "a", send: "9-1", inPlace: 2, parked: [4])
+        XCTAssertTrue(partial.holds(0))
+        XCTAssertTrue(partial.holds(4))
+        XCTAssertFalse(partial.holds(2))
+        let context = WatchContext(revision: 1, inventory: WatchInventory(), awaitingPhone: ["a"], playlistIds: [], wants: [],
+                                   partials: [partial], signedIn: true)
+        let back = try XCTUnwrap(WatchSync.unpack(WatchContext.self, from: WatchSync.pack(context)))
+        XCTAssertEqual(back.partials, [partial])
+        // A context from a watch that doesn't say still reads.
+        let old = Data(#"{"revision":1,"inventory":{},"signedIn":true}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(WatchContext.self, from: old).partials)
     }
 
     func testFileContentsRoundTrip() throws {
@@ -287,6 +318,13 @@ final class WatchSyncTypesTests: XCTestCase {
         let list = try JSONDecoder().decode(WatchPlaylistContents.self,
                                             from: JSONEncoder().encode(WatchPlaylistContents(id: "p", name: "P", imageTag: "t", songs: songs)))
         XCTAssertEqual(list.songs.map(\.Id), ["a", "b"])
+        XCTAssertNil(list.syncNow)
+        // A list from a phone that knows nothing of Sync Now's mark still reads.
+        let old = try JSONDecoder().decode(WatchPlaylistContents.self, from: Data(#"{"id":"p","name":"P","songs":[]}"#.utf8))
+        XCTAssertNil(old.syncNow)
+        let marked = try JSONDecoder().decode(WatchPlaylistContents.self,
+                                              from: JSONEncoder().encode(WatchPlaylistContents(id: "p", name: "P", imageTag: nil, songs: [], syncNow: true)))
+        XCTAssertEqual(marked.syncNow, true)
         let books = try JSONDecoder().decode(WatchBooksContents.self, from: JSONEncoder().encode(WatchBooksContents(books: [WX.book("k")])))
         XCTAssertEqual(books.books.first?.isAudiobook, true)
         let request = WatchDownloadRequest(kind: .album, id: "a", title: "A")
