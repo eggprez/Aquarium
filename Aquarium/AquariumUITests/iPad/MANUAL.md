@@ -512,3 +512,17 @@ automatically:
       mapping are there.
 - [ ] A non-administrator never sees the rows; an administrator demoted while
       a phase 5 page is open is told so on Save.
+
+## Server dashboard as a restricted administrator (2026-12-05)
+
+The QA server is 12.2.0, and the UI tests (`*AdminRestrictedTests`) walk the dashboard there as an
+administrator who isn't given every library. Check once on a real server of your own (12.4.0 was where
+the bug showed) with an administrator account that isn't given every library:
+
+1. Settings › Account › Libraries: wait for every library's counts. The dashboard stays, and a library
+   the account can't see shows no count.
+2. Open that library › Scan Library: it says the account can't see the library. Scan All Libraries
+   (Overview) still scans it.
+3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
+4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
+   device says the account may not control other people's sessions; the dashboard stays.

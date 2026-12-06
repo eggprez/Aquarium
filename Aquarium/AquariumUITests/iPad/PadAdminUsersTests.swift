@@ -35,13 +35,14 @@ final class PadAdminUsersTests: PadUITestCase {
         return e.label + " " + (e.value as? String ?? "")
     }
 
-    /// Scrolls the page `root` until `element` can be tapped. Rows below the
+    /// Scrolls the page `root`, down then back up, until `element` is on
+    /// screen (`isOnScreen`, not `isHittable`: see PadAdminActionsTests). Rows below the
     /// fold don't exist for the test until scrolled to.
     @discardableResult
     private func reach(_ element: XCUIElement, in root: String) -> XCUIElement {
         var n = 0
-        while !(element.exists && element.isHittable) && n < 12 {
-            app.element(root).swipeUp()
+        while !isOnScreen(element) && n < 24 {
+            if n < 12 { app.element(root).swipeUp() } else { app.element(root).swipeDown() }
             n += 1
         }
         return element
@@ -53,7 +54,7 @@ final class PadAdminUsersTests: PadUITestCase {
     private func reachRow(_ element: XCUIElement) -> XCUIElement {
         let root = TestID.Admin.pageRoot("users")
         var n = 0
-        while !(element.exists && element.isHittable) && n < 16 {
+        while !isOnScreen(element) && n < 16 {
             if n < 8 { app.element(root).swipeUp() } else { app.element(root).swipeDown() }
             n += 1
         }
@@ -94,7 +95,7 @@ final class PadAdminUsersTests: PadUITestCase {
         let account = TestID.Settings.pageRoot("account")
         app.element(account).waitToExist(15, file: file, line: line)
         let link = any(TestID.Admin.pageLink("users"))
-        XCTAssertTrue(eventually(20) { self.reach(link, in: account).exists }, "no Users row", file: file, line: line)
+        XCTAssertTrue(reached(20) { self.reach(link, in: account) }, "no Users row", file: file, line: line)
         link.padTap(file: file, line: line)
         app.element(TestID.Admin.pageRoot("users")).waitToExist(30, file: file, line: line)
     }
@@ -145,7 +146,7 @@ final class PadAdminUsersTests: PadUITestCase {
         let users = TestID.Admin.pageRoot("users")
         let row = any(TestID.Admin.user(id))
         waitForUserRows()
-        XCTAssertTrue(eventually(60) { self.reachRow(row).exists }, "the new user isn't listed")
+        XCTAssertTrue(reached(60) { self.reachRow(row) }, "the new user isn't listed")
         row.padTap()
         app.element(TestID.Admin.userRoot).waitToExist(20)
         attachScreenshot("user page")
@@ -213,7 +214,7 @@ final class PadAdminUsersTests: PadUITestCase {
         openUsers()
         let row = any(TestID.Admin.user(me))
         waitForUserRows()
-        XCTAssertTrue(eventually(60) { self.reachRow(row).exists }, "suite-admin isn't listed")
+        XCTAssertTrue(reached(60) { self.reachRow(row) }, "suite-admin isn't listed")
         XCTAssertTrue(said(row).contains("You"), "this account isn't marked")
         row.padTap()
         app.element(TestID.Admin.userRoot).waitToExist(20)

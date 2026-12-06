@@ -81,7 +81,7 @@ final class PadAdminConfigTests: PadUITestCase {
 
     private func expectField(_ id: String, _ expected: String, on page: String, file: StaticString = #filePath, line: UInt = #line) {
         let element = field(id)
-        XCTAssertTrue(eventually(30) { self.reach(element, in: TestID.Admin.pageRoot(page)).exists }, "no \(id) field", file: file, line: line)
+        XCTAssertTrue(reached(30) { self.reach(element, in: TestID.Admin.pageRoot(page)) }, "no \(id) field", file: file, line: line)
         XCTAssertTrue(eventually(10) { (element.value as? String ?? "") == expected },
                       "\(id) shows \(element.value ?? "nothing"), the server has \(expected)", file: file, line: line)
     }
@@ -106,7 +106,7 @@ final class PadAdminConfigTests: PadUITestCase {
 
         openPage("branding")
         let splash = app.switches[TestID.Admin.configField("SplashscreenEnabled")]
-        XCTAssertTrue(eventually(30) { self.reach(splash, in: TestID.Admin.pageRoot("branding")).exists }, "no splash screen switch")
+        XCTAssertTrue(reached(30) { self.reach(splash, in: TestID.Admin.pageRoot("branding")) }, "no splash screen switch")
         let on = AdminTestConfig.object("branding", adminAPI)["SplashscreenEnabled"] as? Bool ?? false
         XCTAssertEqual(splash.value as? String, on ? "1" : "0")
         back()
@@ -114,7 +114,7 @@ final class PadAdminConfigTests: PadUITestCase {
         openPage("liveTV")
         let livetv = AdminTestConfig.object("livetv", adminAPI)
         if let id = (livetv["TunerHosts"] as? [[String: Any]])?.first?["Id"] as? String {
-            XCTAssertTrue(eventually(30) { self.reach(self.any(TestID.Admin.tuner(id)), in: TestID.Admin.pageRoot("liveTV")).exists },
+            XCTAssertTrue(reached(30) { self.reach(self.any(TestID.Admin.tuner(id)), in: TestID.Admin.pageRoot("liveTV")) },
                           "the QA tuner isn't listed")
         }
         attachScreenshot("live tv")

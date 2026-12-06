@@ -40,12 +40,15 @@ final class PadAdminActionsTests: PadUITestCase {
         return task
     }
 
-    /// Scrolls whatever page is showing until `element` can be tapped.
+    /// Scrolls whatever page is showing, down then back up, until `element`
+    /// is on screen. Not `isHittable`: the toast layer's anchor lies over
+    /// the middle of the page and makes rows there unhittable to XCUITest
+    /// though a finger reaches them (2026-12-05).
     @discardableResult
     private func reach(_ element: XCUIElement, in root: String) -> XCUIElement {
         var n = 0
-        while !(element.exists && element.isHittable) && n < 10 {
-            app.element(root).swipeUp()
+        while !isOnScreen(element) && n < 20 {
+            if n < 10 { app.element(root).swipeUp() } else { app.element(root).swipeDown() }
             n += 1
         }
         return element
@@ -62,7 +65,7 @@ final class PadAdminActionsTests: PadUITestCase {
         let account = TestID.Settings.pageRoot("account")
         app.element(account).waitToExist(15, file: file, line: line)
         let link = any(TestID.Admin.pageLink(page))
-        XCTAssertTrue(eventually(20) { self.reach(link, in: account).exists }, "no \(page) row", file: file, line: line)
+        XCTAssertTrue(reached(20) { self.reach(link, in: account) }, "no \(page) row", file: file, line: line)
         link.padTap(file: file, line: line)
         app.element(TestID.Admin.pageRoot(page)).waitToExist(30, file: file, line: line)
     }
@@ -73,7 +76,7 @@ final class PadAdminActionsTests: PadUITestCase {
         openDashboard("sessions")
         let root = TestID.Admin.pageRoot("sessions")
         let message = any(TestID.Admin.sessionMessage(target.sessionId))
-        XCTAssertTrue(eventually(20) { self.reach(message, in: root).exists }, "no Message for a session that takes them")
+        XCTAssertTrue(reached(20) { self.reach(message, in: root) }, "no Message for a session that takes them")
         message.padTap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "no message box")
@@ -96,7 +99,7 @@ final class PadAdminActionsTests: PadUITestCase {
         openDashboard("tasks")
         let root = TestID.Admin.pageRoot("tasks")
         let keyframes = any(TestID.Admin.task("KeyframeExtraction"))
-        XCTAssertTrue(eventually(20) { self.reach(keyframes, in: root).exists }, "no Keyframe Extractor row")
+        XCTAssertTrue(reached(20) { self.reach(keyframes, in: root) }, "no Keyframe Extractor row")
         attachScreenshot("tasks")
         let before = (try task("KeyframeExtraction")["LastExecutionResult"] as? [String: Any])?["EndTimeUtc"] as? String ?? ""
         keyframes.padTap()

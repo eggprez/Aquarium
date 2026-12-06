@@ -72,22 +72,23 @@ final class PadAdminRestrictedTests: PadUITestCase {
     private func openPage(_ page: String, file: StaticString = #filePath, line: UInt = #line) {
         let accountRoot = TestID.Settings.pageRoot("account")
         let link = any(TestID.Admin.pageLink(page))
-        XCTAssertTrue(eventually(20) { self.reach(link, in: accountRoot).exists }, "can't reach the \(page) row", file: file, line: line)
+        XCTAssertTrue(reached(20) { self.reach(link, in: accountRoot) }, "can't reach the \(page) row", file: file, line: line)
         link.padTap(file: file, line: line)
         app.element(TestID.Admin.pageRoot(page)).waitToExist(30, file: file, line: line)
     }
 
-    /// No "not an administrator" on the page, and the rows still on Account.
-    private func assertDashboardStays(after what: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// No "not an administrator" on the page, then back `levels` screens to
+    /// Account (a dashboard page is one, a library's page two), where the
+    /// dashboard's rows must still be.
+    private func assertDashboardStays(after what: String, levels: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(any(TestID.Admin.notAllowed).exists, "\(what): the page says not an administrator", file: file, line: line)
-        // Back out of whatever the page pushed (a library's page) to Account.
-        for _ in 0..<3 where !app.element(TestID.Settings.pageRoot("account")).isHittable {
+        for _ in 0..<levels {
             back()
-            _ = app.element(TestID.Settings.pageRoot("account")).waitForExistence(timeout: 3)
+            sleep(1)
         }
         openAccount(launching: false, file: file, line: line)
         let overview = any(TestID.Admin.pageLink("overview"))
-        XCTAssertTrue(eventually(10) { self.reach(overview, in: TestID.Settings.pageRoot("account")).exists },
+        XCTAssertTrue(reached(10) { self.reach(overview, in: TestID.Settings.pageRoot("account")) },
                       "\(what): the dashboard's rows left the Account page", file: file, line: line)
     }
 
@@ -110,7 +111,7 @@ final class PadAdminRestrictedTests: PadUITestCase {
 
         openPage("libraries")
         let books = any(TestID.Admin.library("Books"))
-        XCTAssertTrue(eventually(30) { self.reach(books, in: TestID.Admin.pageRoot("libraries")).exists }, "Books isn't listed")
+        XCTAssertTrue(reached(30) { self.reach(books, in: TestID.Admin.pageRoot("libraries")) }, "Books isn't listed")
         books.padTap()
         app.element(TestID.Admin.libraryRoot).waitToExist(30)
         let scan = any(TestID.Admin.libraryScan)
@@ -121,12 +122,12 @@ final class PadAdminRestrictedTests: PadUITestCase {
             XCTAssertTrue(said(any(TestID.Admin.libraryError)).contains("can't see this library"))
         }
         attachScreenshot("scan refused")
-        assertDashboardStays(after: "a refused scan")
+        assertDashboardStays(after: "a refused scan", levels: 2)
 
         openPage("sessions")
         let root = TestID.Admin.pageRoot("sessions")
         let message = any(TestID.Admin.sessionMessage(target.sessionId))
-        XCTAssertTrue(eventually(20) { self.reach(message, in: root).exists }, "no Message for the stand-in session")
+        XCTAssertTrue(reached(20) { self.reach(message, in: root) }, "no Message for the stand-in session")
         message.padTap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "no message box")

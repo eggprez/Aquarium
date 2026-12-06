@@ -103,13 +103,13 @@ final class PadAdminServerTests: PadUITestCase {
     func testEachPageLoads() throws {
         openAccount()
         openPage("libraries")
-        XCTAssertTrue(eventually(30) { self.reach(self.any(TestID.Admin.library("Books")), in: TestID.Admin.pageRoot("libraries")).exists }, "Books isn't listed")
+        XCTAssertTrue(reached(30) { self.reach(self.any(TestID.Admin.library("Books")), in: TestID.Admin.pageRoot("libraries")) }, "Books isn't listed")
         attachScreenshot("libraries")
         back()
 
         openPage("plugins")
         let plugins = TestID.Admin.pageRoot("plugins")
-        XCTAssertTrue(eventually(30) { self.reach(self.any(TestID.Admin.plugin("b8715ed16c4745289ad3f72deb539cd4")), in: plugins).exists },
+        XCTAssertTrue(reached(30) { self.reach(self.any(TestID.Admin.plugin("b8715ed16c4745289ad3f72deb539cd4")), in: plugins) },
                       "TMDb isn't listed")
         attachScreenshot("plugins")
         reach(any(TestID.Admin.pluginsRepositories), in: plugins).padTap()
@@ -152,7 +152,7 @@ final class PadAdminServerTests: PadUITestCase {
 
         let list = TestID.Admin.pageRoot("libraries")
         let row = any(TestID.Admin.library(name))
-        XCTAssertTrue(eventually(30) { self.reach(row, in: list).exists }, "the new library isn't listed")
+        XCTAssertTrue(reached(30) { self.reach(row, in: list) }, "the new library isn't listed")
         row.padTap()
         let page = TestID.Admin.libraryRoot
         app.element(page).waitToExist(20)

@@ -53,6 +53,12 @@ enum AdminTestConfig {
             var changed: [String] = []
             for (key, original) in saved where original.count > 0 {
                 let now = AdminTestConfig.object(key.isEmpty ? nil : key, api) as NSDictionary
+                // No answer (a revoked token answers 401) is not a change:
+                // nothing is sent, and the test says it couldn't check.
+                guard now.count > 0 else {
+                    XCTFail("couldn't read the QA server's \(key.isEmpty ? "general" : key) configuration back to check it", file: file, line: line)
+                    continue
+                }
                 guard now != original else { continue }
                 changed.append(key.isEmpty ? "general" : key)
                 let path = key.isEmpty ? "/System/Configuration" : "/System/Configuration/\(key)"
@@ -66,9 +72,12 @@ enum AdminTestConfig {
     }
 
     /// The branding object as it was, put back whatever the test did.
+    /// Never sends an empty object: a copy that couldn't be read, or a
+    /// server that can't be read now, leaves the branding as it is.
     static func restoreBranding(_ original: [String: Any], _ api: JellyfinAPI) {
+        guard !original.isEmpty else { return }
         let now = object("branding", api) as NSDictionary
-        if now != original as NSDictionary {
+        if now.count > 0, now != original as NSDictionary {
             _ = try? api.request("POST", "/System/Configuration/branding", body: original)
         }
     }

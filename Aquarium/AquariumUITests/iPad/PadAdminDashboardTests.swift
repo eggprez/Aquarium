@@ -53,8 +53,9 @@ final class PadAdminDashboardTests: PadUITestCase {
 
     private func bring(_ element: XCUIElement) {
         var n = 0
-        while !(element.exists && element.isHittable) && n < 6 {
-            app.element(TestID.Settings.pageRoot("account")).swipeUp()
+        while !isOnScreen(element) && n < 16 {
+            let page = app.element(TestID.Settings.pageRoot("account"))
+            if n < 8 { page.swipeUp() } else { page.swipeDown() }
             n += 1
         }
     }

@@ -144,7 +144,10 @@ extension PadUITestCase {
         if element.isHittable { return true }
         // Not hittable can mean "under its own anchor" (see `padTap`), so
         // the frame decides.
-        let window = app.frame.insetBy(dx: 0, dy: 60)
+        var window = app.frame.insetBy(dx: 0, dy: 60)
+        // Not under the keyboard either: a tap there types instead.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists { window.size.height = min(window.height, keyboard.frame.minY - window.minY) }
         let f = element.frame
         return !f.isEmpty && window.contains(CGPoint(x: f.midX, y: min(f.midY, f.minY + 40)))
     }
@@ -212,6 +215,19 @@ extension PadUITestCase {
     }
 
     /// The same, without failing: whether it came true in time.
+    /// Runs `attempt` (a scroll to an element, answering it) until the
+    /// element exists or `timeout` has passed, always letting a pass finish.
+    /// Not `eventually`: its waiter gives up while a long scroll is still
+    /// going, so a row many swipes away was never found (2026-12-05).
+    func reached(_ timeout: TimeInterval, _ attempt: () -> XCUIElement) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if attempt().exists { return true }
+            Thread.sleep(forTimeInterval: 1)
+        } while Date() < end
+        return false
+    }
+
     func eventually(_ timeout: TimeInterval = 20, _ condition: @escaping () -> Bool) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
