@@ -126,6 +126,21 @@ final class AdminServerTests: XCTestCase {
     /// on a real 12.4.0 server) was turned out of the dashboard by that
     /// library's count. A count is the account's own question, not an
     /// admin one: a refusal leaves it out and nothing else.
+    /// The server looks a library up as this account before scanning it:
+    /// one the account isn't given answers 404, even to an administrator.
+    func testScanningALibraryNotGivenSaysWhy() async throws {
+        let key = try XCTUnwrap(client.session?.accountKey)
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Items/lib1/Refresh", method: "POST", status: 404)
+        do {
+            try await client.adminScanLibrary(try library())
+            XCTFail("refused")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, AdminCopy.scanNotGiven)
+        }
+        XCTAssertTrue(client.isAdministrator)
+    }
+
     func testARefusedCountLeavesTheDashboardOpen() async throws {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)

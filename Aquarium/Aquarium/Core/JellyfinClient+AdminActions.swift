@@ -23,16 +23,22 @@ enum AdminActionError: LocalizedError, Equatable {
 extension JellyfinClient {
     // MARK: - Sessions
 
+    // Messages and playback commands also need the account's own "Control
+    // other people's sessions": an administrator without it is refused with
+    // a 403 (QA 12.2.0, 2026-12-05), which says so rather than "try again".
+
     /// Show a message on a session's screen.
     func adminSendMessage(to sessionId: String, header: String, text: String,
                           timeoutMs: Int? = AdminMessage.defaultTimeout) async throws {
         try await adminRequest("/Sessions/\(Self.pathId(sessionId))/Message", method: "POST",
-                               body: AdminMessage(Header: header, Text: text, TimeoutMs: timeoutMs))
+                               body: AdminMessage(Header: header, Text: text, TimeoutMs: timeoutMs),
+                               stillAdministrator: AdminCopy.remoteControlRefused)
     }
 
     /// Pause, resume or stop what a session is playing.
     func adminPlayback(_ command: AdminPlayCommand, session sessionId: String) async throws {
-        try await adminRequest("/Sessions/\(Self.pathId(sessionId))/Playing/\(command.path)", method: "POST")
+        try await adminRequest("/Sessions/\(Self.pathId(sessionId))/Playing/\(command.path)", method: "POST",
+                               stillAdministrator: AdminCopy.remoteControlRefused)
     }
 
     // MARK: - Scheduled tasks

@@ -114,7 +114,13 @@ extension JellyfinClient {
             "replaceAllMetadata": replaceMetadata ? "true" : "false",
             "replaceAllImages": "false",
         ])
-        try await adminRequest("/Items/\(Self.pathId(id))/Refresh?\(q)", method: "POST")
+        do {
+            try await adminRequest("/Items/\(Self.pathId(id))/Refresh?\(q)", method: "POST")
+        } catch APIError.server(let status, _) where status == 404 {
+            // The server looks the library up as this account: one it isn't
+            // given answers 404 even to an administrator (QA 12.2.0).
+            throw APIError.message(AdminCopy.scanNotGiven)
+        }
     }
 
     /// What the server can fetch for a kind of library, with its defaults.

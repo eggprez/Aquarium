@@ -90,7 +90,9 @@ enum AdminCopy {
     static let newUserFooter = "A password can be added later. Without one, they sign in with the name alone."
     static let newUserLibrariesFooter = "They can see only the libraries chosen here. Change it later under Access."
     static let policyRefused = "The server refused the change."
-    static let refusedAnyway = "The server turned this down, though this account is still an administrator. Try again in a moment."
+    static let refusedAnyway = "The server turned this down, though this account is still an administrator. Try again in a moment; if it keeps happening, this account's own permissions on the server may not allow it."
+    static let remoteControlRefused = "This account isn't allowed to control other people's sessions. Turn on “Control other people's sessions” for it in Users."
+    static let scanNotGiven = "This account can't see this library, so the server won't scan it from here. Scan All Libraries does, or give this account the library in Users."
     static let saved = "Saved"
     static func deleteUserQuestion(_ name: String) -> String { "Delete \(name)?" }
     static func deleteUserNote(_ name: String) -> String {

@@ -147,12 +147,13 @@ extension JellyfinClient {
     /// count towards going offline: a slow log download is not a dead server.
     @discardableResult
     func adminRequest(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
-                      timeout: TimeInterval? = nil) async throws -> Data {
+                      timeout: TimeInterval? = nil,
+                      stillAdministrator: String = AdminCopy.refusedAnyway) async throws -> Data {
         let key = session?.accountKey
         do {
             return try await request(path, method: method, body: body, countsForOffline: false, timeout: timeout)
         } catch APIError.server(let status, let refusedPath) where status == 401 || status == 403 {
-            throw await adminRefusal(status: status, path: refusedPath, key: key)
+            throw await adminRefusal(status: status, path: refusedPath, key: key, stillAdministrator: stillAdministrator)
         }
     }
 

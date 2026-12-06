@@ -109,6 +109,27 @@ final class AdminActionsTests: XCTestCase {
         XCTAssertEqual(AdminPlayCommand.allCases.map(\.rawValue), ["Pause", "Unpause", "Stop"])
     }
 
+    /// An administrator without "Control other people's sessions" is
+    /// refused Message, Pause and Stop with a 403 (QA 12.2.0): the dashboard
+    /// stays and the words say what to change.
+    func testRemoteControlRefusalForAnAdministratorSaysWhy() async throws {
+        let key = try XCTUnwrap(client.session?.accountKey)
+        client.setAdministrator(true, for: key)
+        StubURLProtocol.stub("/Users/Me", json: #"{"Id":"x","Policy":{"IsAdministrator":true}}"#)
+        StubURLProtocol.stub("/Sessions/abc/Playing/Pause", method: "POST", status: 403)
+        StubURLProtocol.stub("/Sessions/abc/Message", method: "POST", status: 403)
+        for call in [{ try await self.client.adminPlayback(.pause, session: "abc") },
+                     { try await self.client.adminSendMessage(to: "abc", header: "", text: "hi") }] as [() async throws -> Void] {
+            do {
+                try await call()
+                XCTFail("refused")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, AdminCopy.remoteControlRefused)
+            }
+        }
+        XCTAssertTrue(client.isAdministrator)
+    }
+
     func testRefusedActionDropsTheFlag() async throws {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)
