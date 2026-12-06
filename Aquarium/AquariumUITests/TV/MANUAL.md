@@ -311,3 +311,75 @@ Shared with the iPhone and iPad (`PlayerModel+DrawnSubtitles`); not driven here.
 - [ ] A title playing on Apple's player (Info names the engine) with a text
       subtitle: lines come up as they are spoken, and changing the quality
       or the sound track leaves them right.
+
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically:
+
+- [ ] Signed in as an administrator on a real Apple TV: Settings › Account
+      has the Server Dashboard group; each page opens with focus on its
+      content and Menu goes back to Account, never out of the app.
+- [ ] Active Sessions while another device transcodes: the reasons read
+      under the row's details.
+- [ ] Logs › a large log: opens at its newest lines with focus on them;
+      scrolling up a block at a time with the remote is smooth to the top of
+      the 50,000 lines kept.
+- [ ] Demoted mid-session: the page says so and the group leaves Account.
+
+## Server dashboard, phase 2 (2026-12-05)
+
+Session controls, scheduled tasks, the library scan, devices and the
+confirmations are tested against the QA server on the test's own stand-in
+session and device (`*AdminActionsTests`, `AdminTarget`); requests, bodies,
+the trigger model and restart / shut down have unit tests
+(`AquariumTests/Shared/AdminActionsTests.swift`, restart and shut down only
+against a stub transport). Restart and Shut Down are **never confirmed
+against the shared QA server**. Not tested automatically:
+
+- [ ] **Restart, on a server of your own** (not the QA server while other
+      suites run): Overview › Restart Server… names the server; Restart.
+      The Overview says it is restarting; the tabs do not say the server is
+      offline while it is away; within a minute or so
+      a "<name> is back" note shows and the Overview reloads. Stop the
+      server for good during a restart instead: after three minutes the
+      Overview says it hasn't come back and the app goes offline as usual.
+- [ ] **Shut Down, on a server of your own:** Shut Down Server… names the
+      server; Shut Down. The app's offline screen reads "Server shut down"
+      and says you shut it down from the dashboard; start the server again
+      and the app comes back on its own.
+- [ ] Message a real Jellyfin client (the web client in a browser, or
+      another app that takes remote control): the message shows on its
+      screen for about ten seconds. Pause, Resume and Stop act on what it is
+      playing; Stop asks first. A client that doesn't take remote control
+      (Aquarium itself) has no buttons.
+- [ ] Scheduled Tasks while a long task runs (Generate Trickplay Images on
+      a real library): the bar moves every second; Stop ends it and the
+      last result says Stopped. A failed task shows its error.
+- [ ] Scheduled Tasks with the remote: a press on an idle task runs it, a
+      press while it runs stops it; the side panel describes the task and
+      its schedule. (Triggers are edited on iPhone, iPad or Mac.)
+- [ ] Devices: the 200 most recent, read-only, this Apple TV marked.
+- [ ] A session's menu (Send a Message…, Pause/Resume, Stop Playback…) with
+      the remote; typing a message with the on-screen keyboard; Menu backs
+      out of each without sending.
+
+## Server dashboard, phase 3: Users (2026-12-05)
+
+Users are managed on an iPhone, an iPad or a Mac only. Check that the Apple
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+Users) for an administrator.
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
+
+These are managed on an iPhone, an iPad or a Mac only. Check that the Apple
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+Libraries, Plugins, API Keys or Backups) for an administrator.
+
+## Server dashboard, phase 5: server configuration (2026-12-05)
+
+The server's configuration is changed on an iPhone, an iPad or a Mac only.
+Check that the Apple TV's Account page shows no General, Playback,
+Networking, Branding or Live TV setup rows for an administrator.

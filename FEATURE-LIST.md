@@ -928,3 +928,252 @@ again"): their suites have no slow line to hold a download in flight. A
 playlist's Stop needs its songs known, which they are once its page has been
 opened. Linux has no Stop for a playlist (its downloads aren't tracked by
 playlist).
+## Server dashboard (administrators)
+
+### A native Jellyfin admin dashboard, in five phases (started 2026-12-05)
+
+**Wanted:** someone who runs the server can look after it from the app,
+without the web dashboard: see how it is doing and who is watching, then
+act on it, then manage users, libraries and settings. It lives at the foot
+of Settings › Account and only an administrator sees it. iPhone, iPad and
+Mac get every phase; the Apple TV gets phases 1 and 2; the Watch and the
+Linux app get none for now.
+
+1. **Overview, Active Sessions, Activity, Logs** (read-only).
+2. **Acting on the server:** stop or message a session, scheduled tasks
+   (run, stop, see progress), library scans, restart and shut down,
+   devices (rename, remove).
+3. **Users:** list, create, delete, password, policy (administrator,
+   libraries, playback and download rights, parental limits).
+4. **Libraries, plugins, API keys, backups.**
+5. **Server configuration** (general, playback/transcoding, networking).
+
+**Today (phase 1 built, 2026-12-05):** whether the signed-in account is an
+administrator comes from `/Users/Me` (`Policy.IsAdministrator`), kept per
+account and asked again at sign-in, on an account switch and when the app
+comes back to the foreground. A 401 or 403 from any admin call drops the
+flag, closes the dashboard with a plain message and stops asking. Pages:
+Overview (`/System/Info`, `/System/Info/Storage`: version, paths, disks
+and free space), Active Sessions (`/Sessions?activeWithinSeconds=960`,
+refreshed every 5 s: who, device, what's playing, where, and Direct Play,
+Direct Stream or Transcoding with the server's reasons, codecs and
+hardware encoder), Activity (`/System/ActivityLog/Entries`, 50 at a time,
+with severity), Logs (`/System/Logs`, then `/System/Logs/Log?name=`: the
+last 50,000 lines, filterable, opening at the newest, with Share and Save of
+the whole file on iPhone, iPad and Mac). On the Mac each page opens in a
+window of its own. Files: `Core/JellyfinClient+Admin.swift`,
+`Core/AdminModels.swift`, `Views/Admin/` (`AdminPages.swift` for
+iPhone/iPad/Mac, `AdminTVPages.swift` for the Apple TV, `AdminState.swift`),
+the `SettingsRoute.admin`/`.adminLog` routes. Tested in
+`AquariumTests/Shared/AdminDashboardTests.swift` and the
+`*AdminDashboardTests` UI tests (QA server account `suite-admin`).
+
+**Today (phase 2 built, 2026-12-05):** the everyday actions, on iPhone,
+iPad, Mac and Apple TV.
+
+- *Active Sessions:* a session that takes commands (one holding a live
+  connection to the server) gets Message, Pause/Resume and Stop; Stop asks
+  first. On the TV the row opens a menu of the same.
+- *Scheduled Tasks:* tasks by category with their state, last run and
+  result, and a bar while one runs (refreshed every second then); run and
+  stop. On iPhone, iPad and Mac a task's page edits its triggers (daily,
+  weekly, interval, at startup, each with an optional time limit); on the
+  TV a press runs or stops a task.
+- *Overview:* Scan All Libraries, with the scan task's progress; Restart and
+  Shut Down, each asking first and naming the server. After a restart the
+  app waits for the server to go and come back (up to three minutes)
+  without falling into the offline screen, then says it's back; after a
+  shut down the offline screen and strip say plainly that it was shut down.
+- *Devices:* every device, newest first, with its last user, app and when
+  it was last seen, searchable, 100 at a time; rename (a name of your own,
+  or back to its own) and delete, which asks first; this device is marked
+  and can't be deleted. The TV lists the 200 most recent, read-only.
+
+Files: `Core/JellyfinClient+AdminActions.swift`, `Core/AdminActionModels.swift`,
+`Views/Admin/AdminActionPages.swift` (iPhone/iPad/Mac), additions to
+`AdminTVPages.swift`, `AdminPages.swift`, the `SettingsRoute.adminTask`
+route, and `JellyfinClient.serverPower`. Tested in
+`AquariumTests/Shared/AdminActionsTests.swift` (requests and bodies, the
+trigger model, restart and shut down against a stub transport) and the
+`*AdminActionsTests` UI tests, which act only on their own stand-in session
+and device (`AquariumUITests/Shared/AdminTarget.swift`). Restart and shut
+down are never confirmed against the shared QA server; MANUAL.md has that
+check.
+
+**Today (phase 3 built, 2026-12-05):** Users, on iPhone, iPad and Mac (not
+the Apple TV).
+
+- *Users:* everyone with their picture, Administrator / Disabled / Hidden
+  marks, "You" on this account, and when they were last active. Add User:
+  a name, an optional password, and all libraries or chosen ones.
+- *A user's page* has four parts, grouped as the web dashboard groups them,
+  each with its own Save: **Profile** (name; administrator, disabled, hidden
+  from the sign-in screen; playback, conversion, remote control, downloads,
+  deletion, Live TV and management permissions; SyncPlay; remote access and
+  its bitrate limit; sign-in attempts; sessions at once), **Access** (all
+  libraries or chosen ones; all devices or chosen ones; channels when the
+  server has any), **Parental Control** (highest rating, blocked unrated
+  kinds, allowed and blocked tags, the times they may watch) and
+  **Password** (set a new one in secure fields, or take it away, which asks
+  first). Passwords go only into the request body.
+- *Delete User* asks for the user's name to be typed.
+- *Guards:* an administrator can't delete, disable or take Administrator
+  away from their own account here, or from the last enabled administrator;
+  an administrator can't be disabled (turn Administrator off and save
+  first), since the server answers that with a 403. A save sends the whole
+  policy the server sent with only the changed fields altered, so fields this
+  app doesn't model are kept. Saving your own policy reads the
+  administrator flag again; renaming yourself renames the saved account.
+
+Files: `Core/AdminUserModels.swift` (a JSON value type for the round trip,
+users, policy, guards, bodies), `Core/JellyfinClient+AdminUsers.swift`,
+`Views/Admin/AdminUserPages.swift`, the `SettingsRoute.adminUser` /
+`.adminUserPart` routes. Tested in `AquariumTests/Shared/AdminUsersTests.swift`
+and the `*AdminUsersTests` UI tests on iPhone, iPad and Mac, which act only
+on a throwaway user they make (`AquariumUITests/Shared/AdminTestUser.swift`).
+
+**Today (phase 4 built, 2026-12-05):** Libraries, Plugins, API Keys and
+Backups, on iPhone, iPad and Mac (not the Apple TV).
+
+- *Libraries:* each with its kind, folders and what it holds ("9 films").
+  Add Library: a kind, a name, folders, and the common options (metadata
+  language and country, real-time monitoring, chapter and trickplay
+  images); the whole options object is built from the server's own defaults
+  for that kind, as the web dashboard does. A library's page renames it,
+  adds and removes folders, scans it or fetches all its metadata again
+  (asks first), and removes it once its name is typed (the files stay).
+  Folders are chosen in the server's own folder browser (its drives, then
+  folders, or a typed path the server checks), never this device's files.
+- *A library's options:* enabled, real-time monitoring, metadata language
+  and country, automatic refresh, chapter and trickplay images (and whether
+  during scans), subtitle download languages, internet metadata, and the
+  metadata and image fetchers for each kind of item (on or off, in order).
+  A save sends back the whole options object the server sent with only the
+  changes made.
+- *Plugins:* installed ones with version and state (active, disabled,
+  restart needed, not working), updates from the catalog, enable/disable,
+  uninstall (asks first; not for the server's own). The catalog, searched
+  and grouped, with each plugin's repository and a warning that plugins run
+  on the server with full access; install asks first. Repositories: add
+  (address checked) and remove. A plugin's own settings open in the web
+  dashboard in the browser. When a change waits for a restart, the pages
+  say so and offer phase 2's Restart.
+- *API Keys:* app name and creation date; New Key (an app name); a key is
+  masked to its last four until revealed (a new one is shown once), Copy
+  puts it on the clipboard (on iPhone and iPad for this device only, for two
+  minutes), Revoke asks first. Keys are never written to the request log.
+- *Backups:* date, server version and contents; Create Backup with the
+  server's content choices (the database always). No restore: the footer
+  says restoring is done from the web dashboard.
+
+Files: `Core/AdminServerModels.swift`, `Core/JellyfinClient+AdminServer.swift`,
+`Views/Admin/AdminLibraryPages.swift`, `Views/Admin/AdminPluginPages.swift`,
+the `SettingsRoute.adminLibrary` / `.adminLibraryOptions` / `.adminPlugin` /
+`.adminCatalog` / `.adminPackage` / `.adminRepositories` routes, and
+`JellyfinClient.loggablePath`. Tested in
+`AquariumTests/Shared/AdminServerTests.swift` and the `*AdminServerTests` UI
+tests on iPhone, iPad and Mac, which act only on a throwaway library and key
+they make (`AquariumUITests/Shared/AdminTestItems.swift`); plugin install and
+uninstall are stubbed, with the real check in MANUAL.md.
+
+**Today (phase 5 built, 2026-12-05):** server configuration, on iPhone, iPad
+and Mac (not the Apple TV). Every dashboard phase is now built.
+
+- *General:* server name, display language, metadata language and country,
+  cache, metadata and transcode paths (from the server's folder browser,
+  checked by the server before saving), library scan and image parallelism,
+  Quick Connect, and the other General toggles the web has.
+- *Playback:* hardware acceleration and its device, per-codec decoding,
+  hardware encoding, tone mapping and its parameters, threads, transcode
+  path, preset, CRF, audio boost, throttling, segment deletion, subtitle
+  extraction, resume percentages and duration, remote streaming bitrate
+  limit, trickplay; rarely touched values under Show Advanced.
+- *Networking:* HTTP/HTTPS ports (local and public), HTTPS and certificate
+  path, base URL, bind addresses, LAN networks, known proxies, remote access
+  and IP filter, IPv4/IPv6, auto discovery. Save shows exactly what will
+  change and asks first, warning when Aquarium's own address would stop
+  working ("will" or "may"); a change bound at start-up says the server needs
+  a restart and offers phase 2's Restart.
+- *Branding:* sign-in message, custom CSS (monospaced, with a note that only
+  the web client uses it), splash screen on/off.
+- *Live TV setup:* tuners (add M3U or HDHomeRun with address, name, streams
+  at once and options, or from Find Tuners; remove, asking first), XMLTV
+  guides (a server path or URL, read by the server before adding; remove),
+  Refresh Guide Data (runs the RefreshGuide task), recording paths and
+  padding, and a link to the web dashboard's Live TV page.
+
+Every page loads the object, lists each change in a sentence (a password
+only as None/Set), validates before sending (ports 1–65535 and different,
+addresses, CIDR networks, hosts, base URL, HTTPS needs a certificate,
+resume minimum below maximum, number ranges), and saves by fetching the
+object again and changing only the edited fields on it, so fields the app
+doesn't show (the plugin catalog, published server URIs, anything newer)
+and changes made elsewhere meanwhile are kept. Files:
+`Core/AdminConfigModels.swift` (objects, field catalogue, diff, merge,
+validation, cut-off warnings, tuner and guide models),
+`Core/JellyfinClient+AdminConfig.swift`, `Views/Admin/AdminConfigPages.swift`.
+Tested in `AquariumTests/Shared/AdminConfigTests.swift` (stub transport) and
+the `*AdminConfigTests` UI tests on iPhone, iPad and Mac, which only read the
+QA server's configuration and change only the branding sign-in message.
+
+**Not in the app, on purpose (done in the web dashboard):**
+
+- *Backup restore*: replacing the server's database from a phone is too easy
+  to get badly wrong; backups are listed and created only.
+- *Plugin settings pages*: each plugin draws its own web page; Open in Web
+  Dashboard goes there.
+- *The first-run wizard*: a new server is set up in its web page.
+- *Schedules Direct*: a paid account, a two-step sign-in and a lineup
+  choice that can't be checked here; the Live TV page says so and links to
+  the web.
+- *Channel mapping* (guide channels to tuner channels): left to the web
+  dashboard, linked from Live TV.
+- *Published server URIs, splash image upload*, and any configuration field
+  the pages don't list: kept as they are on every save.
+
+**To do:** nothing planned for the dashboard. What phases 1–5 found about the
+API (Jellyfin 12.2.0):
+
+- `/System/Info` and `/Sessions` answer an ordinary user too (Sessions with
+  only their own), so they can't tell who is an administrator; the policy
+  can. `/System/Info/Storage`, `/System/ActivityLog/Entries`,
+  `/System/Logs` and `/System/Logs/Log` answer 403.
+- `/Sessions` without `activeWithinSeconds` lists every device that ever
+  connected (hundreds of KB on the QA server); the web uses 960.
+- `OperatingSystem` / `OperatingSystemDisplayName` are empty on 12.x.
+- A remux is reported as `PlayMethod: Transcode` with `IsVideoDirect` and
+  `IsAudioDirect` both true; the app calls that Direct Stream.
+- Commands to a session without a live connection answer 204 and go
+  nowhere; only `SupportsRemoteControl` tells.
+- `/Devices` has no paging (11,000 devices on the QA server: 4 MB, ten
+  seconds). Deleting a device signs it out.
+- The library scan doesn't honour Stop; stopping an idle task answers 500.
+- Users (phase 3): `POST /Users/{id}/Policy` takes the whole policy and
+  resets anything left out to its default; disabling an administrator is a
+  403. `POST /Users?userId=` (rename) also saves the `Configuration` it is
+  sent. `POST /Users/Password` without `userId` changes the caller's own
+  password. The server lets an administrator delete or demote themselves;
+  only the app stops it. `HasPassword` is true for everyone on 12.x.
+- Libraries (phase 4) are named, not numbered; a name already taken is not
+  refused but quietly suffixed ("Movies2"), and the same folder can be added
+  twice, so the app refuses both. `ItemId` goes after a rename until the next
+  scan. Library options, like policies, reset anything left out; a library
+  made with no options gets internet metadata and fetchers off.
+- `POST /Repositories` replaces the whole list and takes any text as an
+  address. `POST /Auth/Keys` answers nothing (the new key is found by
+  listing), every key's `Id` is 0, and revoking an unknown key is a 204.
+  `/Backup/Create` answers the new backup; there is no delete.
+- Configuration (phase 5): `POST /System/Configuration[/{key}]` (`encoding`,
+  `network`, `branding`, `livetv`) replaces the whole object and resets
+  anything left out to its default; the server leaves null fields out when it
+  sends, so the app keeps the raw object. `HasPendingRestart` stays false
+  after a network change that only takes effect on a restart, so the app
+  decides which fields need one. Any signed-in user can read every
+  configuration object, the network one's certificate password included.
+  The branding object is saved as the named `branding` configuration (the
+  web does the same); its file appears on the server's first save. Tuners are
+  `POST /LiveTv/TunerHosts` (the web's whole TunerHostInfo) and
+  `DELETE ?id=`; XMLTV guides `POST /LiveTv/ListingProviders?validateListings=true`
+  built on `/LiveTv/ListingProviders/Default`; there is no guide-refresh
+  endpoint, only the RefreshGuide scheduled task. Folders are checked with
+  `POST /Environment/ValidatePath`.

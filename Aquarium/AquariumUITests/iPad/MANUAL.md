@@ -320,3 +320,227 @@ for.
       away and leaves other titles' downloads.
 - [ ] A song or album with songs on their way: Stop Downloading in its menu.
 
+## Server dashboard, phase 1 (2026-12-05)
+
+The rows appearing for an administrator and not for an ordinary account,
+and each page opening with what the QA server answers, are tested
+(`*AdminDashboardTests`); the decoding and the admin flag have unit tests
+(`AquariumTests/Shared/AdminDashboardTests.swift`). Not tested automatically:
+
+- [ ] Signed in as an administrator: Settings › Account ends with Server
+      Dashboard; each page opens in the Settings detail column, in landscape
+      and portrait, and Back returns to Account.
+- [ ] Active Sessions while another device transcodes: Transcoding, its
+      reason, codecs and hardware encoder.
+- [ ] A large log: opens at its newest line, filter works, Share and Save
+      hand over the whole file (Save to Files, then open it there).
+- [ ] Demoted mid-session in the web dashboard: the page says so, the rows
+      go, no retry loop.
+
+## Server dashboard, phase 2 (2026-12-05)
+
+Session controls, scheduled tasks, the library scan, devices and the
+confirmations are tested against the QA server on the test's own stand-in
+session and device (`*AdminActionsTests`, `AdminTarget`); requests, bodies,
+the trigger model and restart / shut down have unit tests
+(`AquariumTests/Shared/AdminActionsTests.swift`, restart and shut down only
+against a stub transport). Restart and Shut Down are **never confirmed
+against the shared QA server**. Not tested automatically:
+
+- [ ] **Restart, on a server of your own** (not the QA server while other
+      suites run): Overview › Restart Server… names the server; Restart.
+      The Overview says it is restarting; Home and the other tabs do not
+      turn into the offline screen while it is away; within a minute or so
+      a "<name> is back" note shows and the Overview reloads. Stop the
+      server for good during a restart instead: after three minutes the
+      Overview says it hasn't come back and the app goes offline as usual.
+- [ ] **Shut Down, on a server of your own:** Shut Down Server… names the
+      server; Shut Down. The app's offline screen reads "Server shut down"
+      and says you shut it down from the dashboard; start the server again
+      and the app comes back on its own.
+- [ ] Message a real Jellyfin client (the web client in a browser, or
+      another app that takes remote control): the message shows on its
+      screen for about ten seconds. Pause, Resume and Stop act on what it is
+      playing; Stop asks first. A client that doesn't take remote control
+      (Aquarium itself) has no buttons.
+- [ ] Scheduled Tasks while a long task runs (Generate Trickplay Images on
+      a real library): the bar moves every second; Stop ends it and the
+      last result says Stopped. A failed task shows its error.
+- [ ] A task's triggers: add a weekly trigger with a time limit, change it,
+      delete it; the web dashboard shows the same. The editor is a sheet
+      that fits in both orientations and in a narrow window.
+- [ ] Devices on a busy server: loads, search, Show More, rename and delete
+      as on the iPhone; this iPad's own row can't be deleted.
+
+## Server dashboard, phase 3: Users (2026-12-05)
+
+Adding a user, one permission, library access, a password and Delete (with
+the name typed) are tested against the QA server on a throwaway user the test
+makes itself (`*AdminUsersTests`); the policy round trip, request bodies and
+every guard have unit tests (`AquariumTests/Shared/AdminUsersTests.swift`).
+Use throwaway users for all of these too, never a QA suite or device account.
+Not tested automatically:
+
+- [ ] **Parental control against a real client:** give a throwaway user a
+      highest rating of PG, block unrated Films, and a blocked tag. Sign in as
+      them (the web client or a second device): R-rated and unrated films are
+      gone, as is anything with the tag. Add an allowed tag: they see only
+      tagged items.
+- [ ] **Access schedule:** add a time that excludes now; signing in as the
+      user is refused. Change it to include now; they can sign in. Edit and
+      delete a time (tap it, or swipe it away).
+- [ ] **Last administrator:** on a server of your own with one other
+      administrator who is the only enabled one besides you, sign in as an
+      ordinary admin and open the other: Delete is still offered (you're
+      there too). On a server where you are the only administrator: your own
+      page says why Delete, Administrator and Disabled are off.
+- [ ] **A disabled administrator:** on a throwaway administrator, Disabled is
+      greyed out with a note to turn off Administrator first; turn
+      Administrator off, Save, then Disabled is offered.
+- [ ] **Rename** a throwaway user: the list and the web dashboard show the new
+      name; their own settings (e.g. Hide Played in Latest) are unchanged in
+      the web dashboard. Rename to a name already taken: refused in a
+      sentence, nothing sent.
+- [ ] **Your own account's policy:** turn off something harmless on your own
+      Profile (Share publicly), Save: the dashboard stays. Ask another
+      administrator to take Administrator away from you while the dashboard is
+      open: the next save or reload closes it with a plain message.
+- [ ] **Devices on a busy server:** Access › All devices off lists the
+      devices the user used last; Show Every Device lists and searches the
+      rest (thousands may take ten seconds).
+- [ ] **Channels:** on a server with plugin channels, Access shows a Channels
+      group; on one without (the QA server), it isn't there.
+- [ ] **Take Password Away:** asks first; afterwards the user signs in with
+      their name alone.
+- [ ] Passwords never appear in the diagnostic log (Save Diagnostic
+      Log) or in the console after setting one.
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
+
+Making a library on a folder from the server's browser, adding a second
+folder, renaming and removing it (with the name typed), and making and
+revoking an API key are tested against the QA server on throwaway things the
+test makes itself (`*AdminServerTests`); the options round trip, request
+bodies, key masking and every guard have unit tests
+(`AquariumTests/Shared/AdminServerTests.swift`). Use a throwaway library
+(`aqtest-…`, on an empty folder) for all of these too: never change the QA
+server's own libraries, plugins or keys. Not tested automatically:
+
+- [ ] **Library options:** on a throwaway library, turn Real-Time Monitoring
+      off, choose French and Canada, Every 30 days, Chapter Images on, two
+      subtitle languages; Save says Saved. The web dashboard shows each, and
+      everything not touched (e.g. "Save artwork into media folders") is as it
+      was. Reopen the page: it reads back.
+- [ ] **Fetchers:** on the throwaway library, open Movie metadata, turn The
+      Open Movie Database on and drag it (iPhone/iPad) or move it up (Mac) to
+      the top; Done, Save. The web dashboard shows it first and on.
+- [ ] **Browsing the server's folders by tapping:** Add Folder… lists the
+      server's drives; go into folders, Up a Folder, and choose one. A typed
+      path that isn't there says so and doesn't move. Nothing on this device
+      is offered.
+- [ ] **Scan Library** on a real library with new files: they appear. **Refresh
+      All Metadata…** asks first; afterwards edited metadata is replaced
+      (images kept).
+- [ ] **Remove a folder** from a throwaway library with two: asks first; the
+      last folder can't be removed.
+- [ ] **Plugins, on a server of your own (never the QA server):** install a
+      small plugin from the Catalog (its repository is named, and the warning
+      that plugins run with full access is shown); the page says a restart is
+      needed and Restart Server… restarts it (phase 2's wait and reconnect);
+      afterwards it is Active. Disable it, restart: Disabled. Enable, restart.
+      Uninstall… asks first; after a restart it is gone. An update offered on
+      Plugins installs the newer version.
+- [ ] **Open in Web Dashboard** on a plugin with settings (e.g. TMDb) opens the
+      plugin's page in the browser; a bundled plugin offers no Uninstall.
+- [ ] **Repositories:** add `aqtest` with an https address, see it listed and
+      the catalog still load; remove it (asks first). A bad address is refused
+      in a sentence and nothing is sent.
+- [ ] **API keys:** Copy puts the key on the clipboard (on iPhone and iPad for
+      this device only, and gone after two minutes); paste it somewhere
+      harmless and check it. The key never appears in the diagnostic log or the
+      console after creating, copying or revoking one.
+- [ ] **Backups:** Create Backup… with only the database: a new backup is
+      listed with its date and "Database". The footer says restoring is done in
+      the web dashboard, and no Restore is offered anywhere.
+- [ ] A non-administrator never sees the rows; an administrator demoted while
+      a phase 4 page is open is told so on the next action.
+
+## Server dashboard, phase 5: server configuration (2026-12-05)
+
+Each page loading with the server's values, a bad port being refused, the
+networking warning (cancelled) and the branding sign-in message (changed,
+read back, put back) are tested against the QA server (`*AdminConfigTests`);
+the whole-object round trip of every configuration object, the merge onto a
+fresh copy, every validation rule, the cut-off warnings, restart detection and
+the tuner and guide request bodies have unit tests against a stub transport
+(`AquariumTests/Shared/AdminConfigTests.swift`). **Do every check below on a
+Jellyfin server of your own, never the shared QA server**: every other suite
+depends on its general, transcoding, network and Live TV configuration. Note
+each value before changing it and put it back afterwards. Not tested
+automatically:
+
+- [ ] **General:** change the server name, display language, metadata
+      language and country, Library Scan Fan-out and Quick Connect; the
+      Changes section lists each in a sentence; Save says Saved. The web
+      dashboard's General page shows each, and the plugin catalog
+      (Dashboard › Plugins › Repositories) is still there. Undo Changes before
+      saving puts every field back.
+- [ ] **Paths:** Choose… for the cache path opens the server's folder browser;
+      a folder that isn't on the server is refused in a sentence before
+      anything is sent.
+- [ ] **Playback:** choose a hardware acceleration the server has (e.g.
+      VideoToolbox on a Mac server), turn a decoding codec on, change the
+      encoder preset and H.264 CRF, Throttle Transcodes and the resume
+      percentages; Save. The web dashboard's Playback pages show each and
+      nothing else moved. A transcode afterwards uses the new settings (its
+      session in Active Sessions says so). Minimum resume above the maximum
+      is refused. Show Advanced reveals the rarely touched values.
+- [ ] **Networking, harmless:** add a LAN network (e.g. `10.99.0.0/16`) and
+      Save: the question lists the change and says Aquarium's connection
+      doesn't depend on it; Save Changes sends it; the web dashboard shows it.
+      Put it back. A bad CIDR (`10.0.0.0/40`) is refused.
+- [ ] **Networking, restart:** change the public HTTPS port (or another field
+      bound at start-up) and Save: afterwards the page says the server needs
+      a restart and offers Restart Server…, which restarts it (phase 2's wait
+      and reconnect). Put it back the same way.
+- [ ] **Networking, cut-off:** on a server you can reach on its own computer,
+      change the HTTP port to one Aquarium doesn't use: the question warns
+      "Aquarium will lose the server" naming the port. Save Changes, restart:
+      Aquarium can't reach the server (the usual offline screen). Put the
+      port back in the web dashboard or the server's network.xml on that
+      computer, restart, and Aquarium reconnects. Also try Require HTTPS
+      while connected over http (warned).
+- [ ] **Branding:** turn the splash screen on and type some custom CSS (the
+      monospaced editor; the note says only the web client uses it); Save.
+      The web client's sign-in page shows the splash and the CSS takes effect
+      there. Put both back.
+- [ ] **Live TV tuners:** Add Tuner… with M3U and a playlist URL: the tuner is
+      listed and its channels appear in Live TV after a guide refresh. With an
+      HDHomeRun on the network, Find Tuners fills the form from what it finds.
+      Remove… asks first and the channels go.
+- [ ] **Guide data:** Add XMLTV Guide… with a file path on the server or a URL;
+      the server reads it before adding (a bad path is refused with the
+      server's reason). Refresh Guide Data starts the RefreshGuide task (see
+      Scheduled Tasks); programmes appear. Remove… asks first.
+- [ ] **Recording settings:** change pre-padding to 2 minutes and a recording
+      path; the web dashboard shows 2 minutes (120 seconds stored) and the
+      tuners and guides are unchanged.
+- [ ] **Open in Web Dashboard** on Live TV opens the web dashboard's Live TV
+      page in the browser; the footer says why Schedules Direct and channel
+      mapping are there.
+- [ ] A non-administrator never sees the rows; an administrator demoted while
+      a phase 5 page is open is told so on Save.
+
+## Server dashboard as a restricted administrator (2026-12-05)
+
+The QA server is 12.2.0, and the UI tests (`*AdminRestrictedTests`) walk the dashboard there as an
+administrator who isn't given every library. Check once on a real server of your own (12.4.0 was where
+the bug showed) with an administrator account that isn't given every library:
+
+1. Settings › Account › Libraries: wait for every library's counts. The dashboard stays, and a library
+   the account can't see shows no count.
+2. Open that library › Scan Library: it says the account can't see the library. Scan All Libraries
+   (Overview) still scans it.
+3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
+4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
+   device says the account may not control other people's sessions; the dashboard stays.

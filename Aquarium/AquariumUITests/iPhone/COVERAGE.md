@@ -527,3 +527,120 @@ Downloads: with a show and a film on the phone, the grids are headed "Shows" and
 | Not offered in a card's menu to an account that may not delete | `PhoneDetailTests.testFilmCardMenuOffersItsActions` | UI | assertion added 2026-11-26, not yet run (the test iPhone was busy with another run) |
 | Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's More menu has the entry; the dialog offers Jellyfin, Seerr and Both; Seerr alone takes a film off Radarr with its file; Both takes a film off Radarr and a show off Sonarr and out of Jellyfin; also with Seerr's record unlinked (`up.sh --unlinked`) | `PhoneServerDeleteLiveTests` (5 tests, the card menu included; skip when the stack is down) | UI, live | pass 2026-11-26 (standard iPhone) |
 | The entry on the title page (More menu on a phone, the action row elsewhere) | `PhoneServerDeleteLiveTests`, `PadServerDeleteLiveTests`, `MacServerDeleteLiveTests`, `TVServerDeleteLiveTests` | UI, live | pass 2026-11-26 |
+
+## Server dashboard, phase 1 (added 2026-12-05)
+
+Settings › Account's Server Dashboard rows (administrators only) and the
+read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
+UI tests sign in as `suite-admin`, the QA server's one administrator.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Admin flag from `/Users/Me` policy (admin, ordinary, missing policy, no answer keeps it, per account); a 401/403 drops it (keeping the session) only when `/Users/Me` then says not an administrator: still one, or no answer, keeps the dashboard, quiet calls included; a 500 keeps it | `AdminDashboardTests.testAdministratorFromPolicy`, `testOrdinaryAccountIsNotAdministrator`, `testMissingPolicyIsNotAdministrator`, `testNoAnswerKeepsTheFlag`, `testFlagIsPerAccount`, `testForbiddenDropsTheFlag`, `testUnauthorizedWithLiveTokenDropsTheFlag`, `testRefusalWhileStillAnAdministratorKeepsTheDashboard`, `testRefusalWithNoAnswerFromMeKeepsTheDashboard`, `testAQuietCallsRefusalKeepsTheDashboard`, `testServerErrorKeepsTheFlag` | unit | pass |
+| Page states: loading → loaded / failed / not allowed; a failed refresh keeps what is shown | `AdminDashboardTests.testRefusalBecomesNotAllowedState` | unit | pass |
+| Decoding: system info, storage (disks grouped, 404 = none), sessions (window 960, playing first, lines, transcode summary and reasons, play methods incl. remux = Direct Stream), activity paging and severity, log files newest first, log name encoded, log text split/kept to the last 50,000 lines, filter, severity | `AdminDashboardTests` | unit | pass |
+| The rows are absent for an ordinary account | `PhoneAdminDashboardTests.testDashboardIsAbsentForAnOrdinaryAccount` | UI | pass |
+| The rows are there for an administrator; Overview, Active Sessions (with this device's own session), Activity, Logs and the newest log file each open and show what the server answers | `PhoneAdminDashboardTests.testDashboardPagesLoadForAnAdministrator` | UI | pass |
+| Transcoding reasons from a real transcode, large logs, Share/Save sheets, demotion mid-session | — | manual | MANUAL.md (Server dashboard) |
+
+## Server dashboard, phase 2 (added 2026-12-05)
+
+Session controls, Scheduled Tasks, Scan All Libraries, Restart and Shut Down, and Devices.
+UI tests act only on their own stand-in session and device (`AdminTarget`), on
+Keyframe Extractor and on the library scan. Restart and Shut Down are never
+confirmed against the shared QA server: a stub server stands in.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Session controls only for sessions that take commands (websocket + DisplayMessage / something playing); Pause or Resume follows the play state | `AdminActionsTests.testOnlyAConnectedSessionTakesCommands`, `AdminActionsTests.testPauseOrResumeFollowsThePlayState` | unit | pass |
+| Message, Pause/Unpause/Stop requests (path, verb, body); a refusal drops the administrator flag | `AdminActionsTests.testMessageRequest`, `AdminActionsTests.testPlaybackCommands`, `AdminActionsTests.testRefusedActionDropsTheFlag` | unit | pass |
+| Scheduled tasks: decoding, grouping by category, outcomes (Cancelled reads Stopped); run and stop (a 500 on stopping an idle task is swallowed) | `AdminActionsTests.testTasksDecodeAndGroup`, `AdminActionsTests.testTaskOutcomes`, `AdminActionsTests.testRunAndStopTask` | unit | pass |
+| Triggers: the whole list is sent; round trip from the server; each kind sends only its fields; summaries; an unknown type does not crash | `AdminActionsTests.testSetTriggersSendsTheWholeList`, `AdminActionsTests.testTriggersRoundTripFromTheServer`, `AdminActionsTests.testTriggerSendsOnlyWhatItsKindUses`, `AdminActionsTests.testTriggerSummaries`, `AdminActionsTests.testUnknownTriggerTypeReadsAsStartupWithoutCrashing` | unit | pass |
+| Scan All Libraries request | `AdminActionsTests.testScanAllLibraries` | unit | pass |
+| Devices: newest first; rename body (null clears); delete; this device is never deleted | `AdminActionsTests.testDevicesDecodeNewestFirst`, `AdminActionsTests.testRenameDevice`, `AdminActionsTests.testDeleteDevice`, `AdminActionsTests.testThisDeviceIsNeverDeleted` | unit | pass |
+| Restart waited out without the offline screen (and the same failure without a restart does go offline); never back → ordinary rules; too quick to see; 503 is not back; a refused restart changes nothing | `AdminActionsTests.testRestartIsWaitedOutAndNotTakenForTheServerGone`, `AdminActionsTests.testWithoutARestartTheSameFailureGoesOffline`, `AdminActionsTests.testRestartThatNeverComesBackFallsBackToTheOrdinaryRules`, `AdminActionsTests.testRestartTooQuickToSeeSettles`, `AdminActionsTests.testStartingServerAnswering503IsNotBack`, `AdminActionsTests.testRefusedRestartChangesNothing` | unit (stub server) | pass |
+| Shut down said plainly; another server's power state is not this one's | `AdminActionsTests.testShutDownIsSaidPlainly`, `AdminActionsTests.testAnotherServersPowerIsNotThisOnes` | unit (stub server) | pass |
+| A stand-in session is messaged, paused, resumed and stopped (Stop asks first) | `PhoneAdminActionsTests.testMessagePauseResumeAndStopASession` | UI | pass |
+| Scheduled Tasks lists tasks; Keyframe Extractor runs; the library scan is started and stopped | `PhoneAdminActionsTests.testTasksRunAndStop` | UI | pass |
+| A trigger is added in the editor and deleted again | `PhoneAdminActionsTests.testAddAndDeleteATrigger` | UI | pass |
+| The stand-in's device is renamed and named back | `PhoneAdminActionsTests.testRenameADeviceAndBack` | UI | pass |
+| Scan All Libraries shows progress; Restart and Shut Down ask first, naming the server; saying no sends nothing | `PhoneAdminActionsTests.testScanAndPowerActionsAskFirst` | UI | pass |
+| Restart and shut down on a real server (wait and reconnect; "server is off"); deleting a device; trigger kinds other than the one tested | — | manual | MANUAL.md (Server dashboard, phase 2) |
+
+## Server dashboard, phase 3: Users (added 2026-12-05)
+
+Users: list, add, a user's Profile / Access / Parental Control / Password, and
+Delete with the name typed. UI tests act only on a throwaway user they create
+through the app (`AdminTestUser`, `aqtest-ui-<suite>-<time>`), deleted in
+tearDown even after a failure; they never change `suite-admin` or any other
+QA account.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Users: decoding (administrators first, disabled last; marks; picture only with a tag); a user without an id fails | `AdminUsersTests.testUsersDecodeAndOrder`, `AdminUsersTests.testAUserWithoutAnIdFailsToDecode` | unit | pass |
+| Policy round trip: every field the server sent goes back, unknown and nested ones included, with only the changed ones altered; whole numbers stay integers; clearing a rating sends null; schedules keep their server ids; clearing what was never set is no change | `AdminUsersTests.testPolicyRoundTripKeepsEverythingNotChanged`, `AdminUsersTests.testRatingAndSchedulesEdit`, `AdminUsersTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Rating choices (grouped by score and sub-score, Unrated left out, the current one kept); bitrate, sign-in attempt and session choices | `AdminUsersTests.testRatingChoices`, `AdminUsersTests.testLimitsAndBitrate` | unit | pass |
+| Guards: never delete, disable or demote this account or the last enabled administrator; never disable an administrator (the server's 403); names (blank, taken ignoring case); Delete needs the exact name typed; the client refuses before sending | `AdminUsersTests.testDeleteGuards`, `AdminUsersTests.testPolicyGuards`, `AdminUsersTests.testNameGuards`, `AdminUsersTests.testDeleteNeedsTheNameTyped`, `AdminUsersTests.testGuardsHoldAtTheClientToo` | unit | pass |
+| Requests: policy sent whole; own policy re-reads the administrator flag; a 403 while still an administrator keeps the dashboard; create (no Password key when blank; chosen libraries as a policy save); rename sends the user back whole and renames this account's saved session; password set/reset always with userId, never in the address; delete; a refused list drops the flag; libraries and channels | `AdminUsersTests.testSavePolicySendsTheWholePolicy`, `AdminUsersTests.testSavingOwnPolicyRefreshesTheAdministratorFlag`, `AdminUsersTests.testAPolicyRefusalWhileStillAnAdministratorKeepsTheDashboard`, `AdminUsersTests.testCreateUser`, `AdminUsersTests.testRenameSendsTheUserBackWhole`, `AdminUsersTests.testPasswordRequests`, `AdminUsersTests.testDeleteUser`, `AdminUsersTests.testRefusedUsersListDropsTheFlag`, `AdminUsersTests.testLibrariesAndChannels` | unit | pass |
+| The Users page is on iPhone, iPad and Mac, not the Apple TV | `AdminUsersTests.testUsersPageIsNotOnAppleTV` | unit | pass |
+| A throwaway user is added with a password and one library; Profile's Download off and Access's second library on are saved and read back from the server, each keeping the other; a new password signs in and the old one doesn't; Delete stays off until the exact name is typed, then deletes | `PhoneAdminUsersTests.testCreateEditSetPasswordAndDeleteAUser` | UI | pass |
+| This account is marked You; its page offers no Delete and says why; Administrator and Disabled can't be switched on its Profile | `PhoneAdminUsersTests.testOwnAccountCantBeDeleted` | UI | pass |
+| Parental control and schedules against a real client, the last-administrator guard, a disabled administrator, renaming, Live TV channels, devices on a busy server | — | manual | MANUAL.md (Server dashboard, phase 3) |
+
+## Server dashboard, phase 4: libraries, plugins, API keys, backups (added 2026-12-05)
+
+Libraries (folders from the server's own browser, rename, scan, options,
+add, remove with the name typed), Plugins (installed, updates, catalog,
+repositories, settings in the web dashboard), API Keys and Backups. UI tests
+act only on a throwaway library on the QA folder's empty `aqtest-folders`
+and a throwaway key they make through the app (`AdminTestItems`,
+`aqtest-ui-<suite>-lib|librn|key-<time>`), removed in tearDown even after a
+failure; they never change the QA server's own libraries, plugins or keys,
+never install or uninstall a plugin and never restore a backup.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Libraries: decoding (by name; mixed when no kind; no item id after a rename); kinds; counts per kind, none asked for a library without an item, and a count this account is refused (a library it isn't given) leaves the dashboard open | `AdminServerTests.testVirtualFoldersDecodeAndOrder`, `AdminServerTests.testLibraryTypes`, `AdminServerTests.testCountsAskPerKindAndSkipALibraryWithoutAnItem`, `AdminServerTests.testARefusedCountLeavesTheDashboardOpen` | unit | pass |
+| Library options round trip: every field the server sent goes back, unknown and nested ones and the folders included, with only the changed ones altered; clearing what was never set is no change | `AdminServerTests.testOptionsRoundTripKeepsEverythingNotChanged`, `AdminServerTests.testClearingWhatWasNeverSetIsNoChange` | unit | pass |
+| Fetchers: the library's order, the server's defaults for a type with nothing of its own; setting one list leaves the other and the image limits alone; a new library's whole options object from the server's defaults | `AdminServerTests.testFetchersKeepTheLibrarysOrderAndFallBackToDefaults`, `AdminServerTests.testSettingFetchersChangesOnlyThatList`, `AdminServerTests.testNewLibraryOptionsAreWhole` | unit | pass |
+| Requests: create (name trimmed, kind, folders, whole options; mixed sends no kind); rename, remove, add/remove folder; options saved whole with the library's id; scan and full refresh; the server's folder browser (drives, folders only, parent, validate) | `AdminServerTests.testCreateLibrarySendsTheNameKindFoldersAndWholeOptions`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testSaveOptionsSendsTheWholeObjectWithTheLibrarysId`, `AdminServerTests.testScanOneLibrary`, `AdminServerTests.testDirectoryBrowser` | unit | pass |
+| Guards: a name taken in any case (the server would quietly add a 2), blank or with / \\ : *…; rename may change case; remove needs the exact name typed; a folder already in the library; the last folder; no call with a blank library | `AdminServerTests.testLibraryNameGuards`, `AdminServerTests.testDuplicateNameIsRefusedBeforeAnythingIsSent`, `AdminServerTests.testRenameRemoveAndFolders`, `AdminServerTests.testNoCallGoesOutWithoutALibrary` | unit | pass |
+| Plugins: decoding and status (restart needed, problems, bundled); versions compared number by number; updates matched by guid (dashed or not), none for a plugin being removed; catalog search; enable/disable/uninstall/install paths and queries (stub only); no call with a blank plugin; settings link to the web dashboard's page named for the plugin | `AdminServerTests.testPluginsDecodeWithStatus`, `AdminServerTests.testVersionsCompareNumberByNumber`, `AdminServerTests.testUpdatesComeFromTheCatalogByGuid`, `AdminServerTests.testPluginActionsAndInstallGoToTheRightPlaces`, `AdminServerTests.testPluginSettingsOpenInTheWebDashboard` | unit | pass |
+| Repositories: the whole list sent back with one added or taken away; addresses checked (the server takes anything) | `AdminServerTests.testRepositoriesAreSentBackWhole` | unit | pass |
+| API keys: masked to the last four; never in the request log or an error; create finds the new key (the server answers nothing); revoke by key; no call without a key or an app name | `AdminServerTests.testKeysAreMasked`, `AdminServerTests.testKeysAreNeverLogged`, `AdminServerTests.testARefusedRevokeDoesNotCarryTheKey`, `AdminServerTests.testCreateFindsTheNewKeyAndRevokeSendsIt` | unit | pass |
+| Backups: decoding, newest first, contents in words; create always holds the database; restore is never sent | `AdminServerTests.testBackupsDecodeAndCreateAlwaysHoldsTheDatabase` | unit | pass |
+| A refusal closes the dashboard; phase 4 is on iPhone, iPad and Mac, not the Apple TV | `AdminServerTests.testARefusalClosesTheDashboard`, `AdminServerTests.testPhaseFourPagesAreNotOnAppleTV` | unit | pass |
+| Libraries, Plugins (with Repositories and Catalog), API Keys and Backups each open and list what the server has | `PhoneAdminServerTests.testEachPageLoads` | UI | pass |
+| A throwaway library is made on a folder chosen in the server's folder browser (path typed, gone to, chosen), with the whole options object; given a second folder; renamed (folders kept); Remove stays off until the exact name is typed, then removes it; the server's own libraries untouched | `PhoneAdminServerTests.testCreateAddAFolderRenameAndRemoveALibrary` | UI | pass |
+| A throwaway API key is made and shown in full once; Hide masks it to its last four; Revoke asks first, then revokes it; other keys untouched | `PhoneAdminServerTests.testCreateAndRevokeAnAPIKey` | UI | pass |
+| Library options saved against a real library, fetcher order, browsing a server's drives by tapping, scan and metadata refresh, plugin enable/disable/uninstall/install and updates, the restart that follows, repositories added and removed, Copy, creating a backup | — | manual | MANUAL.md (Server dashboard, phase 4) |
+
+## Server dashboard, phase 5: server configuration (added 2026-12-05)
+
+General, Playback, Networking, Branding and Live TV setup. The QA server is
+shared and every suite depends on its configuration, so the UI tests only
+read the general, transcoding, network and Live TV objects (`AdminTestConfig.Guard`
+puts back any difference and fails the test), never add or remove a tuner
+or guide, never confirm the networking save; the one real write is the
+branding sign-in message, recorded first and put back in tearDown. Saves of
+the other objects are checked against a stub transport (unit) and in
+MANUAL.md.
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Every configuration object (general, encoding, network, branding, livetv) goes back exactly as it came, unknown and nested fields included; paths; ids unique on each page | `AdminConfigTests.testEveryObjectGoesBackExactlyAsItCame`, `AdminConfigTests.testPathsAndNestedValues`, `AdminConfigTests.testEveryFieldIdIsUniqueOnItsPage` | unit | pass |
+| A save sends the whole object with only the changed fields altered: General keeps PluginRepositories and unknown fields; it goes onto the object as the server has it now (changes made elsewhere meanwhile kept); Playback posts only the objects it changed; one codec toggled changes only that codec; Network keeps what the app doesn't show (published URIs); Branding; Live TV recording settings keep tuners and guides | `AdminConfigTests.testGeneralSaveSendsTheWholeObjectWithThePluginCatalog`, `AdminConfigTests.testASaveGoesOntoTheObjectAsItIsNow`, `AdminConfigTests.testPlaybackSavesOnlyTheObjectsItChanged`, `AdminConfigTests.testACodecToggleChangesOnlyThatCodec`, `AdminConfigTests.testNetworkSaveIsWholeAndKeepsWhatTheAppDoesntShow`, `AdminConfigTests.testBrandingSave`, `AdminConfigTests.testRecordingSettingsKeepTunersAndGuides` | unit | pass |
+| Nothing is sent when a value is refused; a folder the server can't find is caught before saving; a 403 closes the dashboard | `AdminConfigTests.testNothingIsSentWhenAValueIsRefused`, `AdminConfigTests.testAMissingFolderIsCaughtBeforeSaving`, `AdminConfigTests.testARefusedSaveClosesTheDashboard` | unit | pass |
+| Changes said plainly (a password shows only None/Set); units shown and kept in the server's own (seconds, bits); typing the same number back is no change; a true/false choice is sent as a bool | `AdminConfigTests.testChangesAreSaidPlainlyAndAPasswordNeverShows`, `AdminConfigTests.testUnitsAreShownAndKeptInTheServersOwn`, `AdminConfigTests.testTypingANumberBackIsNoChange`, `AdminConfigTests.testABoolChoiceIsSentAsABool` | unit | pass |
+| Validation: ports 1–65535 and HTTP ≠ HTTPS; addresses, CIDR networks, hosts and interface names; base URL; HTTPS needs a certificate; paths; resume minimum below maximum; other number ranges; an odd value already on the server never blocks another change | `AdminConfigTests.testPortsMustBeInRangeAndDifferent`, `AdminConfigTests.testAddressesAndNetworksMustBeWellFormed`, `AdminConfigTests.testBaseURLHTTPSAndPaths`, `AdminConfigTests.testResumePercentagesInOrder`, `AdminConfigTests.testOtherNumbers`, `AdminConfigTests.testAnOddValueAlreadyThereNeverBlocksAnotherChange`, `AdminConfigTests.testAddresses` | unit | pass |
+| Cut-off warnings: moving the app's port; base URL; Require HTTPS / HTTPS off / certificate; remote access off when the app isn't local; LAN list, IP filter, bind addresses, IPv4/IPv6; harmless changes warn of nothing | `AdminConfigTests.testMovingTheAppsPortCutsItOff`, `AdminConfigTests.testBaseURLHTTPSAndRemoteAccess`, `AdminConfigTests.testBindingAndIPVersions`, `AdminConfigTests.testHarmlessChangesWarnOfNothing` | unit | pass |
+| Which changes need a restart (network fields bound at start-up; not LAN, remote access or the filter) | `AdminConfigTests.testWhichChangesNeedARestart` | unit | pass |
+| Live TV: tuners and guides read from the object; adding a tuner sends the whole TunerHostInfo; refusals (type, address, count); remove by id; discovery fills the form; an XMLTV guide starts from the server's default; Refresh Guide runs the RefreshGuide task; the web dashboard link | `AdminConfigTests.testTunersAndGuidesFromTheObject`, `AdminConfigTests.testAddingATunerSendsTheWholeInfo`, `AdminConfigTests.testTunerRefusals`, `AdminConfigTests.testRemoveTunerAndGuideSendTheirIds`, `AdminConfigTests.testDiscoveryFillsTheForm`, `AdminConfigTests.testAddingAnXmltvGuideStartsFromTheServersDefault`, `AdminConfigTests.testRefreshGuideRunsTheTask`, `AdminConfigTests.testTheWebDashboardLink` | unit | pass |
+| Phase 5 is on iPhone, iPad and Mac, not the Apple TV | `AdminConfigTests.testPhaseFivePagesAreNotOnAppleTV` | unit | pass |
+| General, Playback, Networking, Branding and Live TV each open with the server's own values (library monitor delay, H.264 CRF, HTTP port, splash switch, the QA tuner listed, pre-padding in minutes) | `PhoneAdminConfigTests.testEachPageLoadsWithTheServersValues` | UI | pass |
+| Networking refuses a port past 65535 (problem shown, Save off); a good port turns Save on and asks first, warning that the app's port changes; Cancel sends nothing (the server keeps its port) | `PhoneAdminConfigTests.testNetworkingRefusesABadPortAndWarnsBeforeCuttingAquariumOff` | UI | pass |
+| Branding's sign-in message is changed, read back from the server and on the reopened page, and put back | `PhoneAdminConfigTests.testBrandingSignInMessageChangesReadsBackAndIsRestored` | UI | pass |
+| As an administrator not given every library (Books, Music) and without control of other people's sessions: every dashboard page opens, and after each the page doesn't say not an administrator and the rows stay on Account (the 2026-12-05 Libraries bug; fails on the old code) | `PhoneAdminRestrictedTests.testEveryPageKeepsTheDashboardForARestrictedAdministrator` | UI | pass |
+| Same account: Scan on a library it isn't given says it can't see the library, and the dashboard stays | `PhoneAdminRestrictedTests.testScanningALibraryNotGivenSaysWhyAndKeepsTheDashboard` | UI | pass |
+| Same account: a message to a session says it may not control other people's sessions, nothing is delivered, and the dashboard stays | `PhoneAdminRestrictedTests.testAMessageWithoutRemoteControlSaysWhyAndKeepsTheDashboard` | UI | pass |
+| Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |

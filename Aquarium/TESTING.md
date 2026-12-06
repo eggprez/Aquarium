@@ -265,14 +265,41 @@ Helpers in `AquariumUITests/Shared/`:
   `resetItem`, `userData(id)`, `sessions()`, `waitForPlayback(of:)`.
 - `Elements`: `app.element(id)`, `button(id)`, `elements(prefix:)`,
   `waitToExist`, `waitToVanish`, `tapWhenReady`, `app.scroll(to:)` (iOS, watchOS).
+- `AdminTarget`: a stand-in session for the server dashboard's controls,
+  signed in as suite-admin from its own device with a websocket, so
+  messages and Pause/Stop reach it; `messages`, `playCommands`,
+  `waitFor(message:)`, `customName()`.
+- `AdminTestUser`: throwaway users for the Users tests (phase 3), named
+  `aqtest-ui-<suite>-<time>`; `sweep` clears this suite's leftovers more than
+  ten minutes old, `delete(named:)` refuses any name without the prefix,
+  `canSignIn` checks a password from a device id of its own.
+- `AdminTestItems`: throwaway libraries and API keys for the phase 4 tests,
+  named `aqtest-ui-<suite>-lib|librn|key-<time>`; libraries point at the QA
+  folder's empty `aqtest-folders/one` and `two` (`folders` makes them if
+  missing); `sweep` clears this suite's leftovers more than ten minutes old;
+  `removeLibrary` and `revokeKeys` refuse any name without the prefix.
+- `AdminTestConfig`: the server's configuration objects for the phase 5
+  tests: `object`/`shown` read them; `Guard` copies the general, encoding,
+  network and livetv objects before a test and in tearDown posts back any
+  that differ (and fails the test); `restoreBranding` puts the branding
+  object back as it was. `freshMessage` is an `aqtest-ui-<suite>-msg-<time>`
+  sign-in message.
 - `Remote` (tvOS): `press(_:times:)`, `select()`, `menu()`, `focused(in:)`,
   `focus(on:in:)`.
 
 Environment for the runner (plans set `AQUARIUM_SUITE`; the rest default):
 `AQUARIUM_SUITE`, `AQUARIUM_QA_DIR`, `AQUARIUM_QA_SERVER`, `AQUARIUM_FIXTURES`,
 `AQUARIUM_QA_USER` + `AQUARIUM_QA_PASSWORD`. Suite accounts: `suite-iphone`,
-`suite-ipad`, `suite-mac`, `suite-tv`, `suite-watch`, plus `suite-spare1/2`
-and the `fx-*` accounts (limited, no transcode, no download, kid, language,
+`suite-ipad`, `suite-mac`, `suite-tv`, `suite-watch`, plus `suite-spare1/2`,
+`suite-admin` (the one administrator, for the server dashboard tests; shared
+by every platform; the phase 2 action tests act only on their own stand-in
+session and device, `AdminTarget`, and on harmless tasks, and never confirm
+Restart or Shut Down; the phase 3 Users tests change only `aqtest-ui-` users
+they make themselves; the phase 4 tests change only `aqtest-ui-` libraries and
+keys they make themselves, and never install or uninstall a plugin; the
+phase 5 tests only read the server's configuration, never confirm a
+networking save or touch tuners and guides, and change only the branding
+sign-in message, put back afterwards) and the `fx-*` accounts (limited, no transcode, no download, kid, language,
 disabled…) in `suite-accounts.txt`.
 
 ## Requests (Seerr) and the stand-in server

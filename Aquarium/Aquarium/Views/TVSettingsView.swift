@@ -230,6 +230,9 @@ struct ServerSettingsPage: View {
                     }
                     .accessibilityIdentifier(TestID.Settings.syncPlay)
                 }
+                // The server dashboard, for an administrator; nothing for
+                // anyone else. See `AdminTVPages`.
+                AdminTVSection()
                 SettingGroup("", page: .account) {
                     SettingButton(isSigningOut ? "Signing out…" : "Sign out", role: .destructive,
                                   notes: [Copy.signOut]) {
@@ -597,7 +600,7 @@ extension EnvironmentValues {
 }
 
 /// A settings page: the panel on the left, the rows on the right.
-private struct SettingsColumns<Rows: View>: View {
+struct SettingsColumns<Rows: View>: View {
     /// Shown above the rows on a page opened from another; the first page has
     /// the tab strip to say where you are.
     var title: String?
@@ -732,7 +735,7 @@ private struct SettingDetailPanel: View {
 
 // MARK: - Groups and rows
 
-private struct SettingGroup<Content: View>: View {
+struct SettingGroup<Content: View>: View {
     /// Nil for no heading and no gap above — a page's first group; empty for
     /// the gap without a heading.
     let title: String?
@@ -776,7 +779,7 @@ private struct SettingGroup<Content: View>: View {
 /// What every row looks like: a name on the left, where it stands on the
 /// right, and nothing behind it until the selector arrives — at which point it
 /// turns white, the way a row does in the system's own Settings.
-private struct SettingRowStyle: ButtonStyle {
+struct SettingRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         FocusReader { isFocused in
             configuration.label
@@ -796,7 +799,7 @@ private struct SettingRowStyle: ButtonStyle {
 }
 
 /// The inside of a row, coloured for whether it has focus.
-private struct SettingRowLabel: View {
+struct SettingRowLabel: View {
     let title: String
     var value: String?
     var tone: Color?
@@ -840,7 +843,7 @@ private struct SettingRowLabel: View {
 
 /// Tells the panel about a row when the row takes focus. Goes on a button's
 /// label, which is where the button's focus can be read.
-private struct DescribesSetting: ViewModifier {
+struct DescribesSetting: ViewModifier {
     let title: String
     let notes: [SettingNote]
     var isFirst = false
@@ -865,7 +868,7 @@ private struct DescribesSetting: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func describes(_ title: String, _ notes: [SettingNote], isFirst: Bool = false, page: SettingsPage? = nil) -> some View {
         modifier(DescribesSetting(title: title, notes: notes, isFirst: isFirst, page: page))
     }
@@ -874,7 +877,7 @@ private extension View {
 /// A fact: selectable so it can be read about and so the page scrolls to it,
 /// and pressing it does nothing, as with the About rows in the system's own
 /// Settings.
-private struct SettingInfo: View {
+struct SettingInfo: View {
     let title: String
     let value: String
     var tone: Color?
@@ -901,7 +904,7 @@ private struct SettingInfo: View {
 /// A row that does something when pressed. With a `value`, it is also a
 /// fact — the audio delay rows show what is set and open the test that
 /// sets it.
-private struct SettingButton: View {
+struct SettingButton: View {
     let title: String
     var value: String?
     var role: ButtonRole?
@@ -954,7 +957,7 @@ private struct SettingToggle: View {
 }
 
 /// A row that opens a page of its own.
-private struct SettingLink<Destination: View>: View {
+struct SettingLink<Destination: View>: View {
     let note: SettingNote
     var value: String?
     /// The page the row opens, when it is one of the map's: its tile in the
