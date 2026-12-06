@@ -632,6 +632,91 @@ describe("buildDownload", () => {
   });
 });
 
+describe("the default download quality (Settings → Storage)", () => {
+  it("is the original until one is picked, and for a label this build doesn't know", async () => {
+    let api = await signIn();
+    expect(api.defaultDownloadQuality()).toBe(api.DOWNLOAD_QUALITIES[0]);
+    expect(api.downloadQualityChoices()).toEqual(api.DOWNLOAD_QUALITIES);
+    fresh();
+    api = await signIn({ download_quality: "8K · a lot" });
+    expect(api.defaultDownloadQuality()).toBe(api.DOWNLOAD_QUALITIES[0]);
+  });
+
+  it("puts the one picked first in every Download menu, the rest in their usual order", async () => {
+    const api = await signIn({ download_quality: "720p · 4.5 Mbps" });
+    const q720 = api.DOWNLOAD_QUALITIES.find((q) => q.name === "720p")!;
+    expect(api.defaultDownloadQuality()).toBe(q720);
+    const choices = api.downloadQualityChoices();
+    expect(choices[0]).toBe(q720);
+    expect(choices.slice(1)).toEqual(api.DOWNLOAD_QUALITIES.filter((q) => q !== q720));
+    expect(choices).toHaveLength(api.DOWNLOAD_QUALITIES.length);
+  });
+});
+
+describe("the audio track a converted download carries", () => {
+  const streams = [
+    { Index: 0, Type: "Video" },
+    { Index: 1, Type: "Audio", Language: "eng" },
+    { Index: 2, Type: "Audio", Language: "fra" },
+    { Index: 3, Type: "Audio", Language: "jpn" },
+    { Index: 4, Type: "Subtitle", Language: "fra" },
+  ];
+  const item = (extra: Record<string, any> = {}): any => ({
+    Id: "e1",
+    Name: "Ep",
+    MediaSources: [{ DefaultAudioStreamIndex: 1, MediaStreams: streams }],
+    ...extra,
+  });
+  const q480 = { label: "480p · 2 Mbps", name: "480p", videoBitrate: 2_000_000, audioBitrate: 192_000, maxWidth: 854 };
+
+  it("is the file's own choice with no Audio language set", async () => {
+    const api = await signIn();
+    expect(api.downloadAudioIndex(item())).toBeNull();
+    expect(api.buildDownload(item(), q480).url).not.toContain("AudioStreamIndex");
+  });
+
+  it("is the Audio language's track, the first of its spellings the file has", async () => {
+    const api = await signIn({ audio_lang: "fre,fra" });
+    expect(api.downloadAudioIndex(item())).toBe(2);
+    expect(new URL(api.buildDownload(item(), q480).url).searchParams.get("AudioStreamIndex")).toBe("2");
+  });
+
+  it("asks for nothing when that track is the one the file plays anyway, or the file has no such track", async () => {
+    let api = await signIn({ audio_lang: "eng" });
+    expect(api.downloadAudioIndex(item())).toBeNull();
+    fresh();
+    api = await signIn({ audio_lang: "ger,deu" });
+    expect(api.downloadAudioIndex(item())).toBeNull();
+  });
+
+  it("puts the track last chosen while watching the series ahead of the setting", async () => {
+    const api = await signIn({ audio_lang: "fre,fra" });
+    localStorage.setItem("aquarium.tracks.show1", JSON.stringify({ audio: "jpn", sub: "eng" }));
+    expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(3);
+    // Another show, and a film, go by the setting.
+    expect(api.downloadAudioIndex(item({ SeriesId: "show2" }))).toBe(2);
+    expect(api.downloadAudioIndex(item())).toBe(2);
+    // A remembered language this file lacks falls through to the setting.
+    localStorage.setItem("aquarium.tracks.show1", JSON.stringify({ audio: "kor" }));
+    expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(2);
+    // And a memory that can't be read is no memory.
+    localStorage.setItem("aquarium.tracks.show1", "{not json");
+    expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(2);
+  });
+
+  it("has nothing to choose with one audio track, or none listed", async () => {
+    const api = await signIn({ audio_lang: "fra" });
+    expect(api.downloadAudioIndex({ Id: "x", MediaSources: [{ MediaStreams: streams.slice(0, 2) }] })).toBeNull();
+    expect(api.downloadAudioIndex({ Id: "x" })).toBeNull();
+    expect(api.downloadAudioIndex(null)).toBeNull();
+  });
+
+  it("never touches the original file's download", async () => {
+    const api = await signIn({ audio_lang: "fra" });
+    expect(api.buildDownload(item(), { label: "Original quality", original: true }).url).toBe(`${SERVER}/Items/e1/Download`);
+  });
+});
+
 describe("formatting helpers", () => {
   it("ticksToText", async () => {
     const api = await signIn();

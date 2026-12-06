@@ -13,9 +13,9 @@ import XCTest
 import Network
 
 class PhoneSettingsDriverCase: PhoneUITestCase {
-    static let pageTitles = ["account": "Account", "appearance": "Appearance", "video": "Video", "audio": "Audio",
-                             "music": "Music", "liveTV": "Live TV", "downloads": "Downloads",
-                             "libraryCopy": "Library copy", "about": "About", "watch": "Apple Watch"]
+    static let pageTitles = ["account": "Account", "appearance": "General", "video": "Video", "audio": "Audio",
+                             "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Storage",
+                             "watch": "Apple Watch"]
 
     func any(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch

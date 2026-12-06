@@ -48,7 +48,7 @@ struct SettingNote: Identifiable {
 /// Downloads and Library copy sharing Storage — which is what the two are both
 /// about: what this Mac keeps on disk.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
-    case general, account, video, audio, music, liveTV, storage
+    case general, account, video, audio, subtitles, music, liveTV, storage
 
     var id: String { rawValue }
 
@@ -58,6 +58,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .account: SettingsPage.account.title
         case .video: SettingsPage.video.title
         case .audio: SettingsPage.audio.title
+        case .subtitles: SettingsPage.subtitles.title
         case .music: SettingsPage.music.title
         case .liveTV: SettingsPage.liveTV.title
         case .storage: "Storage"
@@ -70,6 +71,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .account: SettingsPage.account.symbol
         case .video: SettingsPage.video.symbol
         case .audio: SettingsPage.audio.symbol
+        case .subtitles: SettingsPage.subtitles.symbol
         case .music: SettingsPage.music.symbol
         case .liveTV: SettingsPage.liveTV.symbol
         case .storage: "internaldrive"
@@ -188,12 +190,15 @@ struct SettingsView: View {
                 playerSection
                 playingSection
                 audioLanguageSection
-                subtitleLanguageSection
-                subtitleAppearanceSection
             }
 
             if shows(.audio) {
                 audioOutputSection
+            }
+
+            if shows(.subtitles) {
+                subtitleLanguageSection
+                subtitleAppearanceSection
             }
 
             if shows(.music), app.hasAudio {
@@ -213,8 +218,8 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         // As a tab, exactly as tall as its rows, so the window can fit the
-        // pane; as the whole page, free to scroll. Video, with the picture,
-        // the player and the subtitles on it, is taller than a small Mac's
+        // pane; as the whole page, free to scroll. Video, with the picture
+        // and the player on it, is taller than a small Mac's
         // screen, so it gets a height and scrolls inside it; so does Account
         // for an administrator, whose Server Dashboard rows (two groups since
         // phase 2) would otherwise put the window's foot below the screen.
@@ -570,7 +575,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Subtitles (on the Video tab)
+    // MARK: - Subtitles
 
     private var subtitleLanguageSection: some View {
         @Bindable var prefs = prefs
@@ -590,7 +595,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
                 .note(Copy.forcedOnly, Copy.trackMemory)
         } header: {
-            Text("Subtitles")
+            Text("Language")
         } footer: {
             MacSettingFooter(Copy.subtitleLanguage, Copy.forcedOnly, Copy.trackMemory)
         }
@@ -632,7 +637,7 @@ struct SettingsView: View {
             .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
             .note(Copy.subtitleBackground)
         } header: {
-            Text("Subtitle Appearance")
+            Text("Appearance")
         } footer: {
             MacSettingFooter(Copy.subtitleSize, Copy.subtitleBackground)
         }
@@ -888,8 +893,14 @@ private typealias Copy = SettingsCopy
 /// page stands in grey — and nothing on it is a control, so nothing on it
 /// needs a sentence. The controls are one level down, four to eight to a
 /// page, grouped in short sections with the sentence about each group as its
-/// footer, which is how the system's own Settings reads. The one exception
-/// is iCloud sync, a switch, because a switch is the clearest way to show it.
+/// footer, which is how the system's own Settings reads.
+///
+/// The pages are the Linux app's panes, under the same names and in the same
+/// order — General, Account (the card at the top), Video, Audio, Subtitles,
+/// Music, Live TV, Storage — with the Apple Watch as the one extra. General
+/// is `SettingsPage.appearance` with iCloud and About on it, and Storage is
+/// `SettingsPage.downloads` with the library copy on it; both keep their
+/// case names, which the Apple TV's own list still uses as they are.
 ///
 /// On an iPad with the room, the list is the left column and the chosen page
 /// the right (`SettingsSplitPage`), the way iPadOS Settings works; narrower,
@@ -1023,6 +1034,7 @@ private struct SettingsMapRows: View {
         Section("Playing") {
             row(.video)
             row(.audio)
+            row(.subtitles)
             if app.hasAudio {
                 row(.music)
             }
@@ -1052,29 +1064,13 @@ private struct SettingsMapRows: View {
             Text(SyncPlayCopy.about)
         }
 
-        Section("Storage") {
+        // Storage is Downloads and the library copy on one page, and the
+        // watch is the one row with no counterpart in the Linux app's list.
+        Section {
             row(.downloads)
-            row(.libraryCopy)
             if UIDevice.current.userInterfaceIdiom == .phone {
                 row(.watch)
             }
-        }
-
-        Section {
-            Toggle(isOn: SettingsView.cloudSyncBinding) {
-                HStack(spacing: 12) {
-                    SettingsTile(page: .about, symbol: "icloud.fill", tint: Color(hex: 0x0EA5E9))
-                    Text(Copy.cloudSync.name ?? "")
-                        .foregroundStyle(Theme.text)
-                }
-            }
-            .accessibilityIdentifier(TestID.Settings.cloudSync)
-            .disabled(!prefs.cloudIsAvailable)
-            row(.about)
-        } header: {
-            Text("General")
-        } footer: {
-            Text(prefs.cloudIsAvailable ? Copy.cloudSync.summary : Copy.cloudUnavailable.text)
         }
     }
 
@@ -1111,6 +1107,7 @@ struct SettingsPageView: View {
         case .appearance: AppearanceSettingsPage()
         case .video: VideoSettingsPage()
         case .audio: AudioSettingsPage()
+        case .subtitles: SubtitlesSettingsPage()
         case .music: MusicSettingsPage()
         case .liveTV: LiveTVSettingsPage()
         case .downloads: DownloadsSettingsPage()
@@ -1419,6 +1416,18 @@ private struct AppearanceSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.nextUpDays, Copy.nextUpInProgress, Copy.nextUpRewatching)
             }
+
+            Section {
+                Toggle("Sync settings with iCloud", isOn: SettingsView.cloudSyncBinding)
+                    .accessibilityIdentifier(TestID.Settings.cloudSync)
+                    .disabled(!prefs.cloudIsAvailable)
+            } header: {
+                Text("iCloud")
+            } footer: {
+                Text(prefs.cloudIsAvailable ? Copy.cloudSync.summary : Copy.cloudUnavailable.text)
+            }
+
+            AboutSections(titled: true)
         }
         .formStyle(.grouped)
         .onAppear { iconTitle = AppIconChoice.current.title }
@@ -1458,20 +1467,6 @@ private struct VideoSettingsPage: View {
                 Text("Playing")
             } footer: {
                 SettingsFooter(Copy.resume, Copy.autoplayNext)
-            }
-
-            Section {
-                Picker("Language", selection: $prefs.subtitleLanguage) {
-                    Text("File's choice").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "")).tag("")
-                    Text("Never").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "off")).tag("off")
-                    Text("Forced only").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, TrackPreference.forcedOnly)).tag(TrackPreference.forcedOnly)
-                    ForEach(Languages.all, id: \.code) { Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, $0.code)).tag($0.code) }
-                }
-                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
-            } header: {
-                Text("Subtitles")
-            } footer: {
-                SettingsFooter(Copy.subtitleLanguage, Copy.trackMemory)
             }
         }
         .formStyle(.grouped)
@@ -1535,6 +1530,31 @@ private struct AudioSettingsPage: View {
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("audio"))
+    }
+}
+
+private struct SubtitlesSettingsPage: View {
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        Form {
+            Section {
+                Picker("Language", selection: $prefs.subtitleLanguage) {
+                    Text("File's choice").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "")).tag("")
+                    Text("Never").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "off")).tag("off")
+                    Text("Forced only").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, TrackPreference.forcedOnly)).tag(TrackPreference.forcedOnly)
+                    ForEach(Languages.all, id: \.code) { Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, $0.code)).tag($0.code) }
+                }
+                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
+            } header: {
+                Text("Language")
+            } footer: {
+                SettingsFooter(Copy.subtitleLanguage, Copy.trackMemory)
+            }
+        }
+        .formStyle(.grouped)
+        .testAnchor(TestID.Settings.pageRoot("subtitles"))
     }
 }
 
@@ -1765,69 +1785,87 @@ private struct DownloadsSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.concurrency, Copy.wifiOnly)
             }
+
+            LibraryCopySections(titled: true)
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("downloads"))
     }
 }
 
+/// The library copy on a page of its own, for anywhere that still links to it.
 private struct LibraryCopySettingsPage: View {
+    var body: some View {
+        Form {
+            LibraryCopySections()
+        }
+        .formStyle(.grouped)
+        .testAnchor(TestID.Settings.pageRoot("libraryCopy"))
+    }
+}
+
+/// The library copy's sections: the switch, and while it is on, what the copy
+/// is doing and the two things that can be done to it. `titled` gives the
+/// first a heading, for the Storage page, where it follows Downloads.
+private struct LibraryCopySections: View {
     @Environment(Preferences.self) private var prefs
     @State private var confirmDelete = false
+
+    var titled = false
 
     var body: some View {
         @Bindable var prefs = prefs
         let index = LibraryIndex.shared
-        Form {
+        Section {
+            Toggle(Copy.libraryCopy.name ?? "", isOn: $prefs.keepsLibraryCopy)
+                .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
+                .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
+        } header: {
+            if titled { Text("Library copy") }
+        } footer: {
+            SettingsFooter(Copy.libraryCopy)
+        }
+        if prefs.keepsLibraryCopy {
             Section {
-                Toggle(Copy.libraryCopy.name ?? "", isOn: $prefs.keepsLibraryCopy)
-                    .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
-                    .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
+                LabeledContent("Status") {
+                    Text(LibraryCopyText.status(index))
+                        .foregroundStyle(Theme.textDim)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyStatus)
+                }
+                LabeledContent("Saved") {
+                    Text(LibraryCopyText.contents(index))
+                        .foregroundStyle(Theme.textDim)
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyContents)
+                }
             } footer: {
-                SettingsFooter(Copy.libraryCopy)
+                SettingsFooter(Copy.libraryCopyStatus)
             }
-            if prefs.keepsLibraryCopy {
-                Section {
-                    LabeledContent("Status") {
-                        Text(LibraryCopyText.status(index))
-                            .foregroundStyle(Theme.textDim)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityIdentifier(TestID.Settings.libraryCopyStatus)
-                    }
-                    LabeledContent("Saved") {
-                        Text(LibraryCopyText.contents(index))
-                            .foregroundStyle(Theme.textDim)
-                            .accessibilityIdentifier(TestID.Settings.libraryCopyContents)
-                    }
-                } footer: {
-                    SettingsFooter(Copy.libraryCopyStatus)
+            Section {
+                Button(Copy.syncNow.name ?? "") {
+                    Task { await LibraryIndex.shared.sync(force: true) }
                 }
-                Section {
-                    Button(Copy.syncNow.name ?? "") {
-                        Task { await LibraryIndex.shared.sync(force: true) }
-                    }
-                    .accessibilityIdentifier(TestID.Settings.libraryCopySyncNow)
-                    .disabled(index.isSyncing)
-                    Button(Copy.deleteCopy.name ?? "", role: .destructive) {
-                        confirmDelete = true
-                    }
-                    .accessibilityIdentifier(TestID.Settings.libraryCopyDelete)
-                } footer: {
-                    SettingsFooter(Copy.syncNow, Copy.deleteCopy)
+                .accessibilityIdentifier(TestID.Settings.libraryCopySyncNow)
+                .disabled(index.isSyncing)
+                Button(Copy.deleteCopy.name ?? "", role: .destructive) {
+                    confirmDelete = true
                 }
+                .accessibilityIdentifier(TestID.Settings.libraryCopyDelete)
+                // On the button, as Sign out's is, so that it belongs to
+                // these sections whichever page they are on.
+                .confirmationDialog("Delete the saved copy of your library?",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete", role: .destructive) { LibraryIndex.shared.wipe() }
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteConfirm)
+                    Button("Cancel", role: .cancel) {}
+                        .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteCancel)
+                } message: {
+                    Text(Copy.deleteCopy.text)
+                }
+            } footer: {
+                SettingsFooter(Copy.syncNow, Copy.deleteCopy)
             }
         }
-        .formStyle(.grouped)
-        .confirmationDialog("Delete the saved copy of your library?",
-                            isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { LibraryIndex.shared.wipe() }
-                .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteConfirm)
-            Button("Cancel", role: .cancel) {}
-                .accessibilityIdentifier(TestID.Settings.libraryCopyDeleteCancel)
-        } message: {
-            Text(Copy.deleteCopy.text)
-        }
-        .testAnchor(TestID.Settings.pageRoot("libraryCopy"))
     }
 }
 
@@ -1844,30 +1882,43 @@ private struct StationMixSettingsPage: View {
     }
 }
 
+/// About on a page of its own, for anywhere that still links to it.
 private struct AboutSettingsPage: View {
-    @Environment(PlayerModel.self) private var player
-
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Aquarium", value: "\(Bundle.appVersion) (\(Bundle.appBuild))")
-                    .accessibilityIdentifier(TestID.Settings.aboutVersion)
-                LabeledContent("Playback engine", value: player.engineDescription)
-                    .accessibilityIdentifier(TestID.Settings.aboutEngine)
-            } footer: {
-                SettingsFooter(Copy.playbackEngine)
-            }
-            DiagnosticLogSection()
-            Section {
-                Text(Copy.about.text)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(TestID.Settings.aboutText)
-            }
+            AboutSections()
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("about"))
+    }
+}
+
+/// About's sections: the version and the engine, and how the app was made.
+/// `titled` gives the first a heading, for the General page, where it is last.
+private struct AboutSections: View {
+    @Environment(PlayerModel.self) private var player
+
+    var titled = false
+
+    var body: some View {
+        Section {
+            LabeledContent("Aquarium", value: "\(Bundle.appVersion) (\(Bundle.appBuild))")
+                .accessibilityIdentifier(TestID.Settings.aboutVersion)
+            LabeledContent("Playback engine", value: player.engineDescription)
+                .accessibilityIdentifier(TestID.Settings.aboutEngine)
+        } header: {
+            if titled { Text("About") }
+        } footer: {
+            SettingsFooter(Copy.playbackEngine)
+        }
+        DiagnosticLogSection()
+        Section {
+            Text(Copy.about.text)
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier(TestID.Settings.aboutText)
+        }
     }
 }
 #endif
@@ -2779,24 +2830,35 @@ extension SettingsView {
 /// so a setting is on the same page wherever it is looked for and a sentence
 /// written about it once is true everywhere.
 ///
-/// A phone and an iPad list them as rows that open pages; a Mac makes tabs of
-/// them (with Appearance and iCloud folded into General, and Downloads and
-/// Library copy sharing Storage); an Apple TV lists them as rows with the
+/// A phone and an iPad list them as rows that open pages, and a Mac makes tabs
+/// of them — both with Appearance, iCloud and About as General, and Downloads
+/// and Library copy sharing Storage, the groups the Linux app has too (on a
+/// phone and an iPad `appearance` and `downloads` are those two pages, and
+/// are titled so); an Apple TV lists them as rows with the
 /// panel describing each. The tile colour and symbol travel with the page.
 enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
-    case account, appearance, video, audio, music, liveTV, downloads, libraryCopy, watch, about
+    case account, appearance, video, audio, subtitles, music, liveTV, downloads, libraryCopy, watch, about
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .account: "Account"
+        #if os(iOS)
+        case .appearance: "General"
+        #else
         case .appearance: "Appearance"
+        #endif
         case .video: "Video"
         case .audio: "Audio"
+        case .subtitles: "Subtitles"
         case .music: "Music"
         case .liveTV: "Live TV"
+        #if os(iOS)
+        case .downloads: "Storage"
+        #else
         case .downloads: "Downloads"
+        #endif
         case .libraryCopy: "Library copy"
         case .watch: "Apple Watch"
         case .about: "About"
@@ -2806,12 +2868,21 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     var symbol: String {
         switch self {
         case .account: "person.crop.circle"
+        #if os(iOS)
+        case .appearance: "gearshape.fill"
+        #else
         case .appearance: "circle.lefthalf.filled"
+        #endif
         case .video: "play.rectangle.fill"
         case .audio: "speaker.wave.2.fill"
+        case .subtitles: "captions.bubble.fill"
         case .music: "music.note"
         case .liveTV: "antenna.radiowaves.left.and.right"
+        #if os(iOS)
+        case .downloads: "internaldrive.fill"
+        #else
         case .downloads: "arrow.down.circle.fill"
+        #endif
         case .libraryCopy: "externaldrive.fill"
         case .watch: "applewatch"
         case .about: "info.circle.fill"
@@ -2826,6 +2897,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .appearance: Color(hex: 0xA550A7)
         case .video: Color(hex: 0xE5484D)
         case .audio: Color(hex: 0xF0742A)
+        case .subtitles: Color(hex: 0x2A9D8F)
         case .music: Color(hex: 0xEC4899)
         case .liveTV: Color(hex: 0x34A853)
         case .downloads: Color(hex: 0x5B5BD6)
@@ -2840,22 +2912,32 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
     var note: String {
         switch self {
         case .account: "Who is signed in, the other accounts on this device, and signing out."
-        case .appearance: "Theme, app icon, tab order, and what Home and Next Up show."
-        #if os(tvOS)
-        case .video: "Streaming quality, the picture, autoplay, and audio and subtitle languages."
-        #elseif os(iOS)
-        case .video: "Streaming quality, resuming, autoplay, and subtitles."
+        #if os(iOS)
+        case .appearance: "Theme, app icon, tab order, what Home and Next Up show, iCloud, and the version."
         #else
-        case .video: "Streaming quality, the picture, the player, audio language, and subtitles."
+        case .appearance: "Theme, app icon, and tab order."
+        #endif
+        #if os(tvOS)
+        case .video: "Streaming quality, the picture, autoplay, and the audio language."
+        #elseif os(iOS)
+        case .video: "Streaming quality, resuming, and autoplay."
+        #else
+        case .video: "Streaming quality, the picture, the player, and the audio language."
         #endif
         #if os(iOS)
         case .audio: "The audio language, and measuring an Apple TV's audio delay."
+        case .subtitles: "Subtitle language, or the forced track only."
         #else
         case .audio: "Audio delay, and converting surround to stereo."
+        case .subtitles: "Subtitle language, forced subtitles, and how they're drawn."
         #endif
         case .music: "Autoplay, volume, lossless on cellular, and stations."
         case .liveTV: "Channels and guide from Jellyfin, or from your own M3U playlist."
+        #if os(iOS)
+        case .downloads: "Download quality, audio language, Wi‑Fi, and the library copy."
+        #else
         case .downloads: "Download quality, audio language, and Wi‑Fi."
+        #endif
         case .libraryCopy: "Save the library on this device so it opens straight away and can be browsed offline."
         case .watch: "Audiobooks and music on your Apple Watch."
         case .about: "The version of Aquarium and its playback engine."

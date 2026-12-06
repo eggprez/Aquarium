@@ -42,7 +42,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         choose(TestID.Settings.audioLanguage, key: "fre,fra", label: "French")
 
         backToSettingsList()
-        openSettingsPage("video")
+        openSettingsPage("subtitles")
         choose(TestID.Settings.subtitlesLanguage, key: "off", label: "Never")
 
         backToSettingsList()
@@ -75,7 +75,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         openSettingsPage("audio")
         assertRow(TestID.Settings.audioLanguage, reads: "French", "after a relaunch")
         backToSettingsList()
-        openSettingsPage("video")
+        openSettingsPage("subtitles")
         assertRow(TestID.Settings.subtitlesLanguage, reads: "Never", "after a relaunch")
         attachScreenshot("after the relaunch")
     }

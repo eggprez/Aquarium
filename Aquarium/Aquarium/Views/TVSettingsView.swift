@@ -60,6 +60,10 @@ struct SettingsView: View {
                     AudioSettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.audio.rawValue))
+                SettingLink(Self.row(.subtitles), page: .subtitles) {
+                    SubtitleSettingsPage()
+                }
+                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.subtitles.rawValue))
                 SettingLink(Self.row(.liveTV), page: .liveTV) {
                     LiveTVSettingsPage()
                 }
@@ -116,10 +120,11 @@ struct SettingsView: View {
         SettingDescription(title: page.title, symbol: page.symbol, tint: page.tint, notes: [SettingNote(text: page.note)])
     }
 
-    /// The language rows, both on Video: the audio one under Language, the
-    /// subtitle one under Subtitles.
+    /// The language rows, named for the page they are on: the subtitle one
+    /// is on Subtitles, the audio one on Video beside the rest of what a
+    /// video opens with.
     static let audioLanguageRow = SettingNote(name: "Audio language", text: Copy.audioLanguage.text)
-    static let subtitleLanguageRow = SettingNote(name: "Subtitle language", text: Copy.subtitleLanguage.text)
+    static let subtitleLanguageRow = SettingNote(name: "Language", text: Copy.subtitleLanguage.text)
 }
 
 // MARK: - The pages
@@ -355,35 +360,8 @@ private struct VideoSettingsPage: View {
                               options: SettingsView.audioLanguageOptions)
                 .accessibilityIdentifier(TestID.Settings.audioLanguage)
             }
-            SettingGroup("Subtitles", page: .video) {
-                SettingChoice(SettingsView.subtitleLanguageRow, selection: $prefs.subtitleLanguage,
-                              options: SettingsView.subtitleLanguageOptions)
-                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
-                SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
-                    .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
-                // tvOS has no slider a remote can drive; the same range as a
-                // set of steps is what the platform actually offers.
-                SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize,
-                              options: subtitleSizeOptions)
-                .accessibilityIdentifier(TestID.Settings.subtitlesSize)
-                SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
-                              options: SubtitleBackground.allCases.map { ($0, $0.label) })
-                .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
-            }
-            .onChange(of: prefs.subtitleSize) { _, _ in player.refreshSubtitleStyling() }
-            .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.video.rawValue))
-    }
-
-    /// The steps, plus whatever size is set if it isn't one of them — a
-    /// phone's slider moves in fives, and the value syncs over, so without it
-    /// the row would read blank.
-    private var subtitleSizeOptions: [(Double, String)] {
-        var values = [60.0, 80.0, 100.0, 120.0, 150.0, 180.0]
-        let current = prefs.subtitleSize
-        if !values.contains(current) { values.append(current); values.sort() }
-        return values.map { ($0, "\(Int($0))%") }
     }
 }
 
@@ -461,6 +439,47 @@ private struct AudioSettingsPage: View {
     /// like the player names it.
     private func delayName(_ seconds: Double) -> String {
         PlayerModel.audioDelayName(Int((seconds * 1000).rounded()))
+    }
+}
+
+private struct SubtitleSettingsPage: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(PlayerModel.self) private var player
+
+    /// The steps, plus whatever size is set if it isn't one of them — a
+    /// phone's slider moves in fives, and the value syncs over, so without it
+    /// the row would read blank.
+    private var subtitleSizeOptions: [(Double, String)] {
+        var values = [60.0, 80.0, 100.0, 120.0, 150.0, 180.0]
+        let current = prefs.subtitleSize
+        if !values.contains(current) { values.append(current); values.sort() }
+        return values.map { ($0, "\(Int($0))%") }
+    }
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingsColumns(title: "Subtitles", intro: SettingsView.intro(.subtitles)) {
+            SettingGroup(nil, page: .subtitles) {
+                SettingChoice(SettingsView.subtitleLanguageRow, selection: $prefs.subtitleLanguage,
+                              options: SettingsView.subtitleLanguageOptions, isFirst: true)
+                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
+                SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
+                    .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
+            }
+            SettingGroup("Appearance", page: .subtitles) {
+                // tvOS has no slider a remote can drive; the same range as a
+                // set of steps is what the platform actually offers.
+                SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize,
+                              options: subtitleSizeOptions)
+                .accessibilityIdentifier(TestID.Settings.subtitlesSize)
+                SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
+                              options: SubtitleBackground.allCases.map { ($0, $0.label) })
+                .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
+            }
+        }
+        .testAnchor(TestID.Settings.pageRoot(SettingsPage.subtitles.rawValue))
+        .onChange(of: prefs.subtitleSize) { _, _ in player.refreshSubtitleStyling() }
+        .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
     }
 }
 

@@ -37,7 +37,7 @@ final class TVSettingsTests: TVTestCase {
 
     func testEveryPageOpensAndMenuComesBack() {
         openSettings()
-        for page in ["account", "video", "audio", "liveTV", "libraryCopy", "about"] {
+        for page in ["account", "video", "audio", "subtitles", "liveTV", "libraryCopy", "about"] {
             openPage(page)
             attachScreenshot("settings \(page)")
             back(to: TestID.Settings.root)
@@ -155,11 +155,9 @@ final class TVSettingsTests: TVTestCase {
 
     // MARK: Subtitles, Live TV, Library copy, Account, About
 
-    /// The subtitle rows are on the Video page; there is no Subtitles page.
     func testSubtitlePageRows() {
         openSettings()
-        XCTAssertFalse(app.element(TestID.Settings.pageLink("subtitles")).exists, "Subtitles still has a page of its own")
-        openPage("video")
+        openPage("subtitles")
         for id in [TestID.Settings.subtitlesLanguage, TestID.Settings.subtitlesSize, TestID.Settings.subtitlesBackground] {
             XCTAssertTrue(app.element(id).exists, "\(id) missing")
         }
@@ -167,7 +165,7 @@ final class TVSettingsTests: TVTestCase {
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         assertFocusPresent("the subtitle language list")
         Remote.menu()
-        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("subtitles")).waitToExist(10)
     }
 
     func testLiveTVSourceChoices() {

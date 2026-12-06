@@ -112,7 +112,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         openSettingsPage("audio")
         choose(Settings.audioLanguage, key: "fre,fra", label: "French")
 
-        openSettingsPage("video")
+        openSettingsPage("subtitles")
         choose(Settings.subtitlesLanguage, key: "off", label: "Never")
 
         openSettingsPage("music")
@@ -146,7 +146,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         }
         openSettingsPage("audio")
         assertRow(Settings.audioLanguage, reads: "French")
-        openSettingsPage("video")
+        openSettingsPage("subtitles")
         assertRow(Settings.subtitlesLanguage, reads: "Never")
         attachScreenshot("after the relaunch")
     }
@@ -251,9 +251,9 @@ final class PadSettingsControlsTests: PadUITestCase {
 
     // MARK: The list's own rows
 
-    /// Watch Together's SyncPlay row reads Off with no group; iCloud's switch
-    /// is off and can't be turned on in test mode (iCloud key-value sync is
-    /// off there), and the footer says why.
+    /// Watch Together's SyncPlay row reads Off with no group. iCloud's switch
+    /// is on General now, not the list: it is off and can't be turned on in
+    /// test mode (iCloud key-value sync is off there), and its footer says why.
     func testWatchTogetherAndICloudRowsInTheList() throws {
         launchHome()
         openSettingsList()
@@ -264,11 +264,15 @@ final class PadSettingsControlsTests: PadUITestCase {
         XCTAssertTrue(app.staticTexts["WATCH TOGETHER"].exists || app.staticTexts["Watch Together"].exists,
                       "under a Watch Together heading")
 
+        XCTAssertFalse(app.element(Settings.pageLink("watch")).exists, "the Apple Watch row is the iPhone's")
+        XCTAssertFalse(toggle(Settings.cloudSync).exists, "iCloud's switch is not on the first page")
+
+        openSettingsPage("appearance")
         let cloud = toggle(Settings.cloudSync)
         XCTAssertTrue(reveal(cloud), "the iCloud row")
         XCTAssertTrue(cloud.label.contains("Sync settings with iCloud"), cloud.label)
         XCTAssertFalse(cloud.isEnabled, "iCloud is unavailable in test mode, so the switch is off")
-        // The footer is the list's last line: the row can sit on the bottom
+        // The footer is below the row: the row can sit on the bottom
         // edge with it not drawn yet, and once scrolled to it lies in the
         // strip `reveal` counts as off screen (and `reveal` would then scroll
         // back up past it). Scroll down to the end and look for it.
@@ -278,7 +282,6 @@ final class PadSettingsControlsTests: PadUITestCase {
         let high = window.coordinate(withNormalizedOffset: CGVector(dx: 0.62, dy: 0.32))
         for _ in 0..<4 where !footer.exists { low.press(forDuration: 0.05, thenDragTo: high) }
         XCTAssertTrue(footer.exists, "the footer says why")
-        XCTAssertFalse(app.element(Settings.pageLink("watch")).exists, "the Apple Watch row is the iPhone's")
     }
 }
 #endif

@@ -744,6 +744,10 @@ describe("messages from the player (uosc bridge)", () => {
     message("aquarium-quality", "direct");
     await settle();
     expect(playbackInfos().at(-1)!.body.EnableDirectPlay).toBe(true);
+    // mpv's menu has its own Adapt switch: with it on, a rung there is for
+    // this stream only and Auto stays as it was.
+    expect(pb.isAdaptiveEnabled()).toBe(true);
+    expect(invokeCalls("config_save")).toHaveLength(0);
     message("aquarium-quality", "download");
     await settle();
     expect(lastPlay().ctx.is_local).toBe(true);
@@ -752,6 +756,20 @@ describe("messages from the player (uosc bridge)", () => {
     message("aquarium-quality", "download");
     await settle();
     expect(plays()).toHaveLength(n);
+  });
+
+  it("with Auto off, a rung picked in mpv's menu is the one every later stream opens at", async () => {
+    localStorage.setItem("aquarium.adaptive", "off");
+    const { pb } = await boot();
+    mockServer();
+    await pb.playItem(movie("m1"), {}, { stream: true });
+    message("aquarium-quality", "5000000");
+    await settle();
+    expect(pb.defaultBitrate()).toBe(5_000_000);
+    message("aquarium-quality", "direct");
+    await settle();
+    expect(pb.defaultBitrate()).toBeUndefined();
+    expect(invokeCalls("config_save").map((c) => c.args.cfg)).toEqual([{ default_bitrate: 5_000_000 }, { default_bitrate: null }]);
   });
 
   it("says so when the download asked for is not there any more", async () => {

@@ -78,12 +78,12 @@ final class SettingsCopyTests: XCTestCase {
         XCTAssertEqual(SettingsCopy.theme.summary, SettingsCopy.theme.text)
     }
 
-    /// Subtitles are part of Video on every platform: there is no page of
-    /// their own to look for them on.
-    func testSubtitlesHaveNoPageOfTheirOwn() {
-        XCTAssertNil(SettingsPage(rawValue: "subtitles"))
-        XCTAssertFalse(SettingsPage.allCases.map(\.title).contains("Subtitles"))
-        XCTAssertTrue(SettingsPage.video.note.localizedCaseInsensitiveContains("subtitle"))
+    /// Subtitles have a page of their own on every platform, as the Linux
+    /// app has a pane: Video's line doesn't claim them.
+    func testSubtitlesHaveAPageOfTheirOwn() {
+        XCTAssertEqual(SettingsPage(rawValue: "subtitles"), .subtitles)
+        XCTAssertEqual(SettingsPage.subtitles.title, "Subtitles")
+        XCTAssertFalse(SettingsPage.video.note.localizedCaseInsensitiveContains("subtitle"))
     }
 
     /// One switch, one name: the phone's first page and the Apple TV's row

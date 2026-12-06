@@ -9,6 +9,7 @@ import {
   getVolume,
   isAdaptiveEnabled,
   setAdaptiveEnabled,
+  holdQuality,
   isAutoplayCancelled,
   isAutoplayPending,
   peekNextEpisode,
@@ -1368,14 +1369,15 @@ function toggleQualityPicker(): void {
         detail: current ? (q.maxBitrate === undefined ? "Playing now" : "Playing now · transcoding") : undefined,
         selected: current && !auto,
         onClick: () => {
-          // A rung picked by hand is a choice to stay on it.
-          setAdaptiveEnabled(false);
+          // A rung picked by hand is a choice to stay on it, for this title
+          // and the ones after it.
+          holdQuality(q.maxBitrate);
           if (current) return;
           switchQuality(q.maxBitrate).catch((e) => toast(`Couldn't start the stream: ${e?.message ?? e}`, "error"));
         },
       });
     }
-    card.note("Auto drops to a smaller stream when playback stalls or can't keep up, and climbs back when the connection steadies. It never goes above the quality you picked last.");
+    card.note("Auto drops to a smaller stream when playback stalls or can't keep up, and climbs back when the connection steadies. A rung picked here is where every stream opens until you pick another, here or in Settings.");
   });
 }
 

@@ -151,6 +151,21 @@ async function buildMix(seed: any): Promise<Mix> {
   }
 }
 
+// Keep playing when the queue ends: a mix of the queue's last song, from whoever the
+// Mixes setting names. Where the server has no Instant Mix for it, the app's
+// own station stands in, as it does in the Apple app.
+audio.setAutoplayer(async (last) => {
+  let mix: Mix;
+  try {
+    mix = await buildMix(last);
+  } catch (e) {
+    if (api.isOffline() || getMixSource() !== "jellyfin") throw e;
+    const { source, first } = await buildStation(last);
+    mix = { title: source.title, items: first, source, offline: false };
+  }
+  return { items: mix.items, source: mix.source, offlineMix: mix.offline };
+});
+
 export async function startStation(item: any): Promise<void> {
   try {
     toast(`Starting a mix from ${item.Name ?? "that"}…`);

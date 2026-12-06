@@ -717,10 +717,16 @@ export async function playItem(
   // toast above, not before it: "Starting…" shouldn't wait on a network round
   // trip of its own. Autoplay, a hand-picked quality, and live TV all already
   // know what they want and skip it.
-  const maxBitrate =
-    opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live
+  //
+  // With Quality held on a rung rather than on Auto, that rung is where
+  // every stream opens (Settings → Video → Streaming quality, or the last one
+  // picked in the player's Quality card), and nothing is measured.
+  const fresh = opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live;
+  const maxBitrate = !fresh
+    ? opts.maxBitrate
+    : isAdaptiveEnabled() || opts.audio
       ? await pickStartingBitrate(item)
-      : opts.maxBitrate;
+      : defaultBitrate();
   // Set on the same object, not a copy: the identity checks below (recording
   // the source, the "This didn't play" card) compare against startedPlaying.
   if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate };
@@ -2181,6 +2187,25 @@ export function setAdaptiveEnabled(on: boolean): void {
   document.dispatchEvent(new CustomEvent("aquarium-adaptive-changed"));
 }
 
+/**
+ * The rung every stream opens at while Quality isn't Auto; undefined is
+ * Direct, the original file. The Apple app's `defaultBitrate`.
+ */
+export function defaultBitrate(): number | undefined {
+  const v = Number(api.getConfig()?.default_bitrate);
+  return QUALITY_CHOICES.some((q) => q.maxBitrate === v) ? v : undefined;
+}
+
+/**
+ * Hold every stream on one rung (undefined for Direct) until another is
+ * picked: what choosing a rung means, in Settings and in the player's
+ * Quality card alike. Auto is `setAdaptiveEnabled(true)`.
+ */
+export function holdQuality(maxBitrate: number | undefined): void {
+  setAdaptiveEnabled(false);
+  void api.saveConfig({ default_bitrate: maxBitrate ?? null }).catch(() => {});
+}
+
 function mpvCommand(cmd: any[]): Promise<void> {
   return invoke("player_mpv_command", { cmd });
 }
@@ -2292,7 +2317,10 @@ async function handlePlayerMessage(args: any[]): Promise<void> {
         if (nowPlaying?.isLocal) break;
         if (!(await switchToDownload())) toast("The download isn't there anymore", "error");
       } else {
-        await switchQuality(arg === "direct" ? undefined : parseInt(arg, 10));
+        const rung = arg === "direct" ? undefined : parseInt(arg, 10);
+        // With Auto off the rung picked is the one kept for the next title.
+        if (!isAdaptiveEnabled()) holdQuality(rung);
+        await switchQuality(rung);
       }
       break;
     case "aquarium-adaptive": {

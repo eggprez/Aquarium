@@ -1204,6 +1204,138 @@ describe("stations keep the queue topped up", () => {
   });
 });
 
+describe("keep playing at the end", () => {
+  /** A mix builder that answers with `more`, as the music views register. */
+  function autoplayer(more: any[] | null, source: any = null) {
+    const fn = vi.fn(async (_last: any) => (more ? { items: more, source } : null));
+    audio.setAutoplayer(fn);
+    return fn;
+  }
+
+  it("lines up a mix of the last song behind it, and hands mpv its first", async () => {
+    await load();
+    const fn = autoplayer([song("x"), song("y")]);
+    await audio.play(songs("a"), 0, { title: "The Album" });
+    await flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0]![0].Id).toBe("a");
+    expect(ids()).toBe("axy");
+    expect(handedDown().at(-1)).toBe("x");
+    expect(audio.queueState().title).toBe("Autoplay");
+    expect(last("audio_set_queue").entries).toHaveLength(3);
+  });
+
+  it("waits for the last song, and asks as mpv reaches it", async () => {
+    await load();
+    await audio.wireAudio(() => {});
+    const fn = autoplayer([song("x")]);
+    await audio.play(songs("ab"), 0);
+    await flush();
+    expect(fn).not.toHaveBeenCalled();
+    emitEvent("audio-track", { item_id: "b" });
+    await flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(fn.mock.calls[0]![0].Id).toBe("b");
+    expect(ids()).toBe("abx");
+  });
+
+  it("keeps the mix going from the station that built it", async () => {
+    await load();
+    const source = { title: "Mix", more: vi.fn(async () => [song("z")]) };
+    autoplayer([song("x")], source);
+    await audio.play(songs("a"), 0);
+    await flush();
+    expect(audio.queueState().source).toBe(source);
+    expect(last("audio_set_queue").canNext).toBe(true);
+    // From here the station feeds the queue, as for any other station.
+    await audio.next();
+    await flush();
+    expect(source.more).toHaveBeenCalled();
+    expect(ids()).toBe("axz");
+  });
+
+  it("does nothing with the setting off", async () => {
+    await load({ music_autoplay: false });
+    const fn = autoplayer([song("x")]);
+    expect(audio.autoplayOn()).toBe(false);
+    await audio.play(songs("a"), 0);
+    await flush();
+    expect(fn).not.toHaveBeenCalled();
+    expect(ids()).toBe("a");
+  });
+
+  it("is on unless turned off", async () => {
+    await load();
+    expect(audio.autoplayOn()).toBe(true);
+  });
+
+  it("leaves audiobooks, a repeating queue and a station alone", async () => {
+    await load();
+    const fn = autoplayer([song("x")]);
+    await audio.play([book()], 0);
+    await flush();
+    expect(fn).not.toHaveBeenCalled();
+    await audio.play(songs("ab"), 0);
+    await audio.cycleRepeat();
+    await audio.jump(1);
+    await flush();
+    expect(fn).not.toHaveBeenCalled();
+    expect(ids()).toBe("ab");
+    const source = { title: "s", more: vi.fn(async () => []) };
+    await audio.play(songs("a"), 0, { source });
+    await flush();
+    expect(fn).not.toHaveBeenCalled();
+    expect(ids()).toBe("a");
+  });
+
+  it("skips songs the queue already has, and asks once for each last song", async () => {
+    await load();
+    const fn = autoplayer([song("a")]);
+    await audio.play(songs("a"), 0);
+    await flush();
+    expect(ids()).toBe("a");
+    await audio.jump(0);
+    await flush();
+    expect(fn).toHaveBeenCalledTimes(1);
+    // A new queue is a new ask.
+    await audio.play(songs("b"), 0);
+    await flush();
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the mix when the queue moved on while it was being built", async () => {
+    await load();
+    let release: (v: any) => void = () => {};
+    audio.setAutoplayer(() => new Promise((r) => (release = r)));
+    await audio.play(songs("a"), 0);
+    await flush();
+    await audio.play(songs("bc"), 0);
+    release({ items: [song("x")], source: null });
+    await flush();
+    expect(ids()).toBe("bc");
+  });
+
+  it("carries on with the queue as it is when the mix can't be built", async () => {
+    await load();
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    audio.setAutoplayer(async () => {
+      throw new Error("server away");
+    });
+    await audio.play(songs("a"), 0);
+    await flush();
+    expect(err).toHaveBeenCalled();
+    expect(ids()).toBe("a");
+    expect(audio.isActive()).toBe(true);
+  });
+
+  it("does nothing until the music views have registered a mix", async () => {
+    await load();
+    await audio.play(songs("a"), 0);
+    await flush();
+    expect(ids()).toBe("a");
+  });
+});
+
 describe("events from the backend", () => {
   it("listens once however often it is wired", async () => {
     await load();

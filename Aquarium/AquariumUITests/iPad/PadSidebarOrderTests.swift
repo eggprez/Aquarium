@@ -1,4 +1,4 @@
-//  Settings › Appearance › Sidebar on an iPad: the order of the sidebar's
+//  Settings › General › Sidebar on an iPad: the order of the sidebar's
 //  sections, changed by dragging a row by its handle. An iPad's sidebar
 //  follows along while the page is open (TabBarSettingsView: "An iPad's
 //  sidebar follows along live"), within its groups (PadSidebarGroup), and

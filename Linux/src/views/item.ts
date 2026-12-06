@@ -295,7 +295,7 @@ function playButtons(item: any): HTMLElement {
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: async () => {
@@ -448,7 +448,7 @@ function episodeRow(ep: any): HTMLElement {
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: () => {
@@ -553,7 +553,7 @@ export function startOverChoices(
     }, [icon("close"), "Stop Downloading"]),
     el("div", { class: "menu-label", "data-testid": "download-redo-warning" }, [warning])
   );
-  for (const q of api.DOWNLOAD_QUALITIES) {
+  for (const q of api.downloadQualityChoices()) {
     menu.append(
       el("button", {
         onClick: async () => {
@@ -588,7 +588,7 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download all episodes as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         const label = seasonLabel(eps, q);
         menu.append(
           el("button", {
@@ -664,7 +664,7 @@ function seriesDownloadBar(item: any, seasons: any[]): HTMLElement {
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download every episode as"]));
-      for (const q of api.DOWNLOAD_QUALITIES) {
+      for (const q of api.downloadQualityChoices()) {
         menu.append(
           el("button", {
             onClick: () => {

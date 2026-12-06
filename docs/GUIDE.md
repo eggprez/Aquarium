@@ -326,7 +326,7 @@ an episode, Aquarium remembers your choice for that series, and the next
 episode opens the same way.
 
 Set the languages videos start with in **Settings → Audio → Audio language**
-and **Settings → Video → Subtitles → Language**. The subtitle options are
+and **Settings → Subtitles → Language**. The subtitle options are
 **File's choice**, **Never**, **Forced only** (just the signs and foreign
 lines) or a language.
 

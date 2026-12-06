@@ -374,9 +374,9 @@ The logic under each is unit-tested (`PhoneQuickActionsTests`,
    "Continue watching"), then Search. Choose the first: its title page opens
    (not the player). Choose Search: Search opens. Signed out, the menu is
    empty.
-2. Settings › Appearance › App Icon: pick another icon. iOS shows its own
+2. Settings › General › App Icon: pick another icon. iOS shows its own
    "You have changed the icon" alert and the Home Screen icon changes; the
-   tile gets the tick and the Appearance row names it. Pick Aquarium again.
+   tile gets the tick and the App Icon row names it. Pick Aquarium again.
 3. Handoff: play a film on the phone, then on an iPad or Mac signed in to
    the same iCloud account pick Aquarium from the dock or app switcher. The
    same film opens there at about the same point.

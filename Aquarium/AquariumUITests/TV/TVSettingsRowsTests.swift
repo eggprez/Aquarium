@@ -298,8 +298,8 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testSubtitleSizeBackgroundLanguageAndForcedOnly() {
         openSettings()
-        openPage("video")
-        let page = TestID.Settings.pageRoot("video")
+        openPage("subtitles")
+        let page = TestID.Settings.pageRoot("subtitles")
         flip(TestID.Settings.subtitlesForcedOnly)
         let size = app.element(TestID.Settings.subtitlesSize)
         choose(TestID.Settings.subtitlesSize)
@@ -321,25 +321,26 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         }
         choose(TestID.TVSettings.choiceOption("off"))
         app.element(page).waitToExist(10)
-        let language = app.element(TestID.Settings.subtitlesLanguage)
-        waitUntil("the language row to say Never", timeout: 5) { language.label.contains("Never") }
+        back(to: TestID.Settings.root)
+        let link = app.element(TestID.Settings.pageLink("subtitles"))
+        waitUntil("Subtitles' summary to say Never", timeout: 5) { link.label.contains("Never") }
     }
 
     func testAChoiceListOpensOnTheCurrentChoice() {
         // `SettingChoiceList.defaultFocus`: the selector starts on the tick,
         // not at the top of the list.
         openSettings()
-        openPage("video")
+        openPage("subtitles")
         let chosen = String(describing: 150.0)
-        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("video"))
+        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("subtitles"))
         choose(TestID.Settings.subtitlesSize)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         let current = app.element(TestID.TVSettings.choiceOption(chosen))
         current.waitToExist(10)
         waitUntil("the list to open on 150%", timeout: 10) { [weak self] in self?.isFocused(on: current) ?? false }
         Remote.menu()
-        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
-        assertFocusPresent("Video after leaving the list")
+        app.element(TestID.Settings.pageRoot("subtitles")).waitToExist(10)
+        assertFocusPresent("Subtitles after leaving the list")
     }
 
     // MARK: Live TV

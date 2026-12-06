@@ -9,6 +9,9 @@ import {
   isAdaptiveEnabled,
   setAdaptiveEnabled,
   speedCheckEnabled,
+  defaultBitrate,
+  holdQuality,
+  QUALITY_CHOICES,
   playerCtl,
   PICTURE_CONTROLS,
   AUDIO_DELAY_STEP,
@@ -25,7 +28,9 @@ import { seerrSettingsBlock } from "./seerrSettings";
 // ---------- Panes ----------
 
 /**
- * The panes, in the order the Apple app's Settings window has them. The id is
+ * The panes: the same groups, under the same names and in the same order, as
+ * the Apple app's Settings (a list of pages on a phone, tabs on a Mac). The
+ * blocks and rows inside each are named and ordered as they are there too. The id is
  * what follows `#/settings/` in the address, so a pane can be linked to.
  */
 const PANES = [
@@ -33,6 +38,7 @@ const PANES = [
   ["account", "Account"],
   ["video", "Video"],
   ["audio", "Audio"],
+  ["subtitles", "Subtitles"],
   ["music", "Music"],
   ["livetv", "Live TV"],
   ["storage", "Storage"],
@@ -123,7 +129,7 @@ function choice(
 }
 
 /**
- * Battery saver rendering. Stored as "auto" / "on" / "off"; configs from
+ * Battery saver. Stored as "auto" / "on" / "off"; configs from
  * before Automatic existed hold a plain true/false, which still mean on and
  * off. Unset is Automatic.
  */
@@ -363,14 +369,14 @@ const FORCED_UNUSED =
   "Not used with Never or Forced only above.";
 
 /**
- * The Forced subtitles switch, which only means something when the Subtitles
- * choice leaves mpv to pick a track: with “Never” nothing is picked and with
+ * The Forced subtitles only switch, which only means something when the
+ * Language choice leaves mpv to pick a track: with “Never” nothing is picked and with
  * “Forced only” only forced tracks are (prefs.rs drops it in both). It is
  * turned off there, saying why, rather than left to do nothing.
  */
 function forcedSubtitlesRow(cfg: any): { row: HTMLElement; sync: (subLang: string) => void } {
   const control = toggle(cfg, "subs_forced_only");
-  const r = row("Forced subtitles", FORCED_EXPLAIN, control);
+  const r = row("Forced subtitles only", FORCED_EXPLAIN, control);
   const input = control.querySelector("input") as HTMLInputElement;
   const sub = r.querySelector(".sub") as HTMLElement;
   const sync = (subLang: string): void => {
@@ -399,7 +405,17 @@ function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
     el("option", { value: String(i + 1) }, [i === 0 ? "1 at a time" : `${i + 1} at a time`])
   )) as HTMLSelectElement;
   parallel.value = String(getDownloadConcurrency());
+  const quality = el("select", {
+    class: "control md",
+    onChange: () => void api.saveConfig({ download_quality: quality.value }).catch(saveFailed),
+  }, api.DOWNLOAD_QUALITIES.map((q) => el("option", { value: q.label }, [q.label]))) as HTMLSelectElement;
+  quality.value = api.defaultDownloadQuality().label;
   return block("Downloads", [
+    row(
+      "Download quality",
+      "Every Download menu offers this first. A conversion that would be bigger than the original is swapped for it.",
+      quality
+    ),
     row(
       "Downloads at once",
       "One at a time is easiest on a server that has to convert each.",
@@ -534,7 +550,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "The player's controls are always dark.",
         segmented<ThemePref>(
           [
-            ["auto", "System"],
+            ["auto", "Match system"],
             ["light", "Light"],
             ["dark", "Dark"],
           ],
@@ -634,87 +650,101 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       dot ? el("span", { class: "status-dot", "aria-hidden": "true" }) : null,
       text,
     ]);
-  into(
-    "account",
-    block("Server", [
-      row(
-        s?.server ?? "Not connected",
-        s ? `Signed in as ${s.userName}` : "",
-        el("button", {
-          class: "btn danger",
-          onClick: (ev: Event) => {
-            const btn = ev.currentTarget as HTMLButtonElement;
-            // One click used to end the session. It is asked first now, as
-            // anything that needs a password to undo should be.
-            openDialog({
-              title: `Sign out of ${serverName}?`,
-              body: [
-                el("p", {}, [
-                  "Your session on the server is ended and this account is forgotten on this device. Downloads stay where they are; signing in again asks for the password.",
-                ]),
-              ],
-              actions: [
-                { label: "Cancel", primary: true },
-                { label: "Sign Out", danger: true, run: () => void signOut(btn) },
-              ],
-            });
-          },
-        }, ["Sign out…"])
-      ),
-      s
-        ? row(
-            "Status",
-            "Offline means the server didn't answer the last time Aquarium asked.",
-            pill(!offline, offline ? "Offline" : "Connected", true)
-          )
-        : null,
-      // Whether the link to the server is encrypted. A LAN-only server over
-      // plain HTTP is a defensible choice; not knowing which one you have is
-      // not, and this used to be invisible.
-      row(
-        "Connection",
-        info.server_secure
-          ? "Encrypted with HTTPS."
-          : "Not encrypted. Anyone on the network can see your sign-in and what you watch.",
-        pill(!!info.server_secure, info.server_secure ? "HTTPS" : "HTTP")
-      ),
-      // The server's own id, recorded at sign-in. Re-checked before the app
-      // authenticates, so an edited config.json can't quietly redirect the
-      // token to somewhere else.
-      row(
-        "Server identity",
-        info.server_pinned
-          ? "Aquarium won't sign in if a different server answers at this address."
-          : "Recorded the next time this server answers.",
-        pill(!!info.server_pinned, info.server_pinned ? "Pinned" : "Unpinned")
-      ),
-      // Where the access token actually lives. It used to be written in
-      // plaintext into config.json; it now goes to the desktop keyring, and
-      // when that isn't available the user deserves to know it fell back.
-      row(
-        "Sign-in saved in",
-        info.token_storage === "keyring"
-          ? "Your sign-in is kept in the desktop keyring."
-          : "No keyring is available, so your sign-in is in ~/.config/aquarium/config.json. Install or unlock one (gnome-keyring, KWallet) to secure it.",
-        pill(info.token_storage === "keyring", info.token_storage === "keyring" ? "Keyring" : "Config file")
-      ),
-      // A previous sign-out never got confirmed by the server, so that token is
-      // still valid over there. The retry runs at every launch, but the user
-      // may want to kill it from the Jellyfin dashboard rather than wait.
-      info.revocation_pending
-        ? row(
-            "Unfinished sign-out",
-            "A previous sign-out couldn't reach the server, so that session may still be active. Aquarium retries at every launch; to end it now, remove this device in Jellyfin → Dashboard → Devices.",
-            pill(false, "Pending")
-          )
-        : null,
-    ])
-  );
+  const serverBlock = block("Server", [
+    s
+      ? row(
+          "Signed in as",
+          "What you watch here is recorded against this account.",
+          el("span", { class: "settings-value" }, [s.userName])
+        )
+      : null,
+    row(
+      "Server",
+      s ? "The address Aquarium talks to." : "No Jellyfin server is signed in.",
+      el("span", { class: "settings-value" }, [s?.server ?? "Not connected"])
+    ),
+    // Whether the link to the server is encrypted. A LAN-only server over
+    // plain HTTP is a defensible choice; not knowing which one you have is
+    // not, and this used to be invisible.
+    row(
+      "Connection",
+      info.server_secure
+        ? "Encrypted with HTTPS."
+        : "Not encrypted. Anyone on the network can see your sign-in and what you watch.",
+      pill(!!info.server_secure, info.server_secure ? "HTTPS" : "HTTP")
+    ),
+    // The server's own id, recorded at sign-in. Re-checked before the app
+    // authenticates, so an edited config.json can't quietly redirect the
+    // token to somewhere else.
+    row(
+      "Server identity",
+      info.server_pinned
+        ? "Aquarium won't sign in if a different server answers at this address."
+        : "Recorded the next time this server answers.",
+      pill(!!info.server_pinned, info.server_pinned ? "Pinned" : "Unpinned")
+    ),
+    // Where the access token actually lives. It used to be written in
+    // plaintext into config.json; it now goes to the desktop keyring, and
+    // when that isn't available the user deserves to know it fell back.
+    row(
+      "Sign-in saved in",
+      info.token_storage === "keyring"
+        ? "Your sign-in is kept in the desktop keyring."
+        : "No keyring is available, so your sign-in is in ~/.config/aquarium/config.json. Install or unlock one (gnome-keyring, KWallet) to secure it.",
+      pill(info.token_storage === "keyring", info.token_storage === "keyring" ? "Keyring" : "Config file")
+    ),
+    s
+      ? row(
+          "Status",
+          "Offline means the server didn't answer the last time Aquarium asked.",
+          pill(!offline, offline ? "Offline" : "Connected", true)
+        )
+      : null,
+    // A previous sign-out never got confirmed by the server, so that token is
+    // still valid over there. The retry runs at every launch, but the user
+    // may want to kill it from the Jellyfin dashboard rather than wait.
+    info.revocation_pending
+      ? row(
+          "Unfinished sign-out",
+          "A previous sign-out couldn't reach the server, so that session may still be active. Aquarium retries at every launch; to end it now, remove this device in Jellyfin → Dashboard → Devices.",
+          pill(false, "Pending")
+        )
+      : null,
+  ]);
+  // Last on the pane, as it is on a phone: the one row here that undoes the rest.
+  const signOutBlock = block("Sign out", [
+    row(
+      "Sign out",
+      "Ends your session on the server. Downloads stay.",
+      el("button", {
+        class: "btn danger",
+        onClick: (ev: Event) => {
+          const btn = ev.currentTarget as HTMLButtonElement;
+          // One click used to end the session. It is asked first now, as
+          // anything that needs a password to undo should be.
+          openDialog({
+            title: `Sign out of ${serverName}?`,
+            body: [
+              el("p", {}, [
+                "Your session on the server is ended and this account is forgotten on this device. Downloads stay where they are; signing in again asks for the password.",
+              ]),
+            ],
+            actions: [
+              { label: "Cancel", primary: true },
+              { label: "Sign Out", danger: true, run: () => void signOut(btn) },
+            ],
+          });
+        },
+      }, ["Sign out…"])
+    ),
+  ]);
 
   // Accounts: everyone signed in on this device, switched between without a
-  // password, each with its own token in the keyring.
+  // password, each with its own token in the keyring. First on the pane, above
+  // the facts about the connection, as in the Apple app: who is signed in is
+  // what the pane is opened to change.
   const accountsBlock = block("Accounts", []);
-  into("account", accountsBlock);
+  into("account", accountsBlock, serverBlock);
   const drawAccounts = async (): Promise<void> => {
     const list = await api.listAccounts();
     if (!document.contains(accountsBlock)) return;
@@ -758,7 +788,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     }
     accountsBlock.append(
       row(
-        "Add Account…",
+        "Add account",
         "Sign in to another user or server without signing this one out.",
         el("button", {
           class: "btn small",
@@ -842,6 +872,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
     ])
   );
+  if (s) into("account", signOutBlock);
 
   // ---------- Video ----------
   // What the last stream was actually decoded with. Asking for hardware
@@ -891,19 +922,43 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     (v) => setFillDefault(v === "fill")
   );
 
+  // Only Auto measures anything: with a rung held there is nothing to decide.
+  const speedCheckRow = row(
+    "Test connection speed before playing",
+    "Starts at the quality your connection can carry instead of stepping down to it.",
+    toggle({ speed_check: speedCheckEnabled() }, "speed_check")
+  );
+  const speedCheckInput = speedCheckRow.querySelector("input") as HTMLInputElement;
+  const defaultQuality = el("select", {
+    class: "control md",
+    onChange: () => {
+      const v = defaultQuality.value;
+      if (v === "auto") setAdaptiveEnabled(true);
+      else holdQuality(v === "direct" ? undefined : parseInt(v, 10));
+      speedCheckInput.disabled = v !== "auto";
+    },
+  }, [
+    el("option", { value: "auto" }, ["Auto"]),
+    ...QUALITY_CHOICES.map((q) =>
+      el("option", { value: q.maxBitrate === undefined ? "direct" : String(q.maxBitrate) }, [
+        q.maxBitrate === undefined ? "Direct (original)" : q.label,
+      ])
+    ),
+  ]) as HTMLSelectElement;
+  defaultQuality.value = isAdaptiveEnabled() ? "auto" : defaultBitrate() === undefined ? "direct" : String(defaultBitrate());
+  speedCheckInput.disabled = defaultQuality.value !== "auto";
+
   into(
     "video",
     block("Quality", [
+      // The same choice as the player's Quality card, and kept in the same
+      // place: Auto, or one rung held for every stream.
       row(
-        "Adjust quality automatically",
-        "Steps down when playback keeps stalling and back up when the connection is steady. Never goes above the quality you picked.",
-        switchControl(isAdaptiveEnabled(), setAdaptiveEnabled)
+        "Streaming quality",
+        "Auto adjusts to the connection. A quality picked here or in the player holds every stream there until you pick another.",
+        defaultQuality
       ),
-      row(
-        "Test connection speed before playing",
-        "Starts at the quality your connection can carry instead of stepping down to it.",
-        toggle({ speed_check: speedCheckEnabled() }, "speed_check")
-      ),
+      speedCheckRow,
     ]),
     block("Picture", [
       row(
@@ -965,7 +1020,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         toggle(cfg, "smooth_motion")
       ),
       row(
-        "Battery saver rendering",
+        "Battery saver",
         "Simpler picture processing to save power. Automatic uses it on battery or in power-saver mode.",
         batteryRenderChoice(cfg)
       ),
@@ -1034,17 +1089,16 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     { min: 60, max: 100, fallback: 100 },
     (v) => (v >= 99 ? "Bottom" : `${Math.round(100 - v)} up`)
   );
-  // Subtitles are part of Video, after its own blocks: `into` appends.
   into(
-    "video",
-    block("Subtitles", [
+    "subtitles",
+    block("Language", [
       row(
-        "Subtitle language",
+        "Language",
         "Forced only shows just signs and foreign dialogue. Never keeps subtitles off even when a file turns them on.",
         choice(cfg, "sub_lang", [
-          ["", "Only when the file turns them on"],
-          ["off", "Never — no subtitles"],
-          ["forced", "Forced only — signs and foreign lines"],
+          ["", "File's choice"],
+          ["off", "Never"],
+          ["forced", "Forced only"],
           ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
         ], (v) => forcedRow.sync(v))
       ),
@@ -1053,7 +1107,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "A track you change during an episode is remembered for that series."
       ),
     ]),
-    block("Subtitle appearance", [
+    block("Appearance", [
       row(
         "Text size",
         "100% is the size the subtitles ask for.",
@@ -1095,14 +1149,23 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     "music",
     block("Playing", [
       row(
-        "Normalize volume",
+        "Sound check",
         "Plays quiet and loud tracks at a similar level. The same switch as Sound Check in the music player.",
         switchControl(audio.soundCheckOn(), (on) => {
           void audio.setSoundCheck(on).catch(saveFailed);
         })
       ),
+      row(
+        "Keep playing when the queue ends",
+        "Carries on with a mix based on the last song.",
+        // On unless turned off, so it can't go through `toggle`, which reads
+        // a missing key as off.
+        switchControl(cfg.music_autoplay !== false, (on) => {
+          void api.saveConfig({ music_autoplay: on }).catch(saveFailed);
+        })
+      ),
     ]),
-    block("Stations", [
+    block("Mixes", [
       row(
         "Mixes made by",
         "Aquarium builds its own mix. Jellyfin Instant Mix plays the server's as it is.",
@@ -1113,6 +1176,15 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         note(
           "Offline, it's always Aquarium's, from your downloads."
         )
+      ),
+    ]),
+    block("Stations", [
+      row(
+        "Station names in Latin letters",
+        "Names a station after its artist in Latin letters where a reliable spelling exists.",
+        switchControl(cfg.music_romanize !== false, (on) => {
+          void api.saveConfig({ music_romanize: on }).catch(saveFailed);
+        })
       ),
       row(
         "Station mix",
@@ -1179,14 +1251,14 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     { livetv_refresh_min: String(iptv.refreshMinutes()) },
     "livetv_refresh_min",
     [
-      ["0", "Never — only when asked"],
-      ["15", "Every 15 minutes"],
-      ["30", "Every 30 minutes"],
-      ["60", "Every hour"],
-      ["180", "Every 3 hours"],
-      ["360", "Every 6 hours"],
-      ["720", "Every 12 hours"],
-      ["1440", "Every 24 hours"],
+      ["0", "Off"],
+      ["15", "15 minutes"],
+      ["30", "30 minutes"],
+      ["60", "1 hour"],
+      ["180", "3 hours"],
+      ["360", "6 hours"],
+      ["720", "12 hours"],
+      ["1440", "24 hours"],
     ]
   );
 
@@ -1274,8 +1346,8 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     cfg,
     "livetv_source",
     [
-      ["jellyfin", "Jellyfin's Live TV"],
-      ["custom", "My own M3U playlist"],
+      ["jellyfin", "Jellyfin"],
+      ["custom", "Custom playlist (M3U + XMLTV)"],
     ],
     (v) => {
       syncLiveRows(v);
@@ -1370,7 +1442,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
       customRows,
       row(
-        "Channel list and guide",
+        "Refresh channels and guide now",
         "Reads both again straight away.",
         el("button", {
           class: "btn",
@@ -1410,9 +1482,9 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Language", [
       row(
         "Audio language",
-        "Used when a video has more than one soundtrack.",
+        "Used when a video has more than one soundtrack, and for converted downloads.",
         choice(cfg, "audio_lang", [
-          ["", "Whatever the file lists first"],
+          ["", "File's choice"],
           ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
         ])
       ),

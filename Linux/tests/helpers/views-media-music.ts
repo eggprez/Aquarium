@@ -82,6 +82,9 @@ export function fakeAudioModule() {
       listeners.add(fn);
       return () => listeners.delete(fn);
     }),
+    // The music views register the mix a finished queue carries on with.
+    setAutoplayer: vi.fn(),
+    autoplayOn: () => true,
     getStatus: () => st.status,
     isActive: () => st.status.active && st.q.index >= 0,
     current: () => st.q.items[st.q.index] ?? null,

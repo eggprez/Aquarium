@@ -260,6 +260,35 @@ describe("startStation and the Mixes setting", () => {
   });
 });
 
+describe("keep playing at the end: the mix a finished queue carries on with", () => {
+  /** What the module registered with the queue when it loaded. */
+  const autoplayer = (): ((last: any) => Promise<any>) => vi.mocked(audio.setAutoplayer).mock.calls.at(-1)![0] as any;
+
+  it("is a station of the last song by default", async () => {
+    await boot();
+    const more = await autoplayer()(song("z9"));
+    expect(more.items.map((s: any) => s.Id)).toEqual(["st1"]);
+    expect(more.source).toBeTruthy();
+    expect(more.offlineMix).toBe(false);
+    const stations = await import("../../src/stations");
+    expect(vi.mocked(stations.buildStation).mock.calls.at(-1)![0].Id).toBe("z9");
+  });
+
+  it("is Jellyfin's Instant Mix when Mixes says so, and the app's station where the server has none", async () => {
+    await boot();
+    const stations = await import("../../src/stations");
+    vi.mocked(stations.getMixSource).mockReturnValue("jellyfin");
+    const more = await autoplayer()(song("z9"));
+    expect(more.items.map((s: any) => s.Id)).toEqual(["m1", "m2"]);
+    expect(more.source).toBeNull();
+    vi.mocked(stations.buildInstantMix).mockRejectedValueOnce(new Error("no mix for that"));
+    const fallback = await autoplayer()(song("z9"));
+    expect(fallback.items.map((s: any) => s.Id)).toEqual(["st1"]);
+    expect(fallback.source).toBeTruthy();
+    vi.mocked(stations.getMixSource).mockReturnValue("aquarium");
+  });
+});
+
 describe("instantMixFromCurrent", () => {
   it("does nothing with nothing playing, or with a book playing", async () => {
     await boot();

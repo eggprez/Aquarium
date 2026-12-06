@@ -16,7 +16,7 @@
 
 use serde_json::Value;
 
-/// Settings' "Battery saver rendering".
+/// Settings' "Battery saver".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BatteryRender {
     /// mpv's own high-quality chain, always.

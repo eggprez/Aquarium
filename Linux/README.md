@@ -84,11 +84,15 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   drops a rung by itself and picks up where it left off; after five clean
   minutes with a healthy read-ahead it climbs back, and a rung that fails on the
   way up isn't tried again. It never goes above the quality you chose, never
-  touches downloaded files or Live TV, and is switchable per-session from the
-  in-player quality menu or for good in Settings → Playback.
+  touches downloaded files or Live TV. That is Auto, the default; Settings →
+  Video → Streaming quality (or a rung picked in the player's Quality card)
+  holds every stream on one rung, or the original, instead.
 - **Downloads** — original-quality direct download or transcoded downloads
   (4K/1440p/1080p/720p/480p) via the progressive transcode endpoint, stored under
-  `~/.local/share/aquarium/downloads`. A transcode that would come out *larger*
+  `~/.local/share/aquarium/downloads`. Settings → Storage → Download quality
+  puts one of them first in every Download menu, and a transcoded download
+  carries the track in your Audio language (or the one last chosen for that
+  series) where the file has it. A transcode that would come out *larger*
   than the source file is silently replaced by the direct download — an
   efficiently encoded original is the smaller file and the better picture, so
   re-encoding it is a loss twice over. Before anything is queued the estimated
@@ -159,7 +163,7 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   altogether (a subsurface, see
   [`WAYLAND-SUBSURFACE-PLAN.md`](WAYLAND-SUBSURFACE-PLAN.md)), which is what
   takes the main thread from half a core to idle during playback.
-- **Battery saver rendering** — Settings → Playback swaps mpv's default
+- **Battery saver** — Settings → Video swaps mpv's default
   scaler chain for bilinear with 8-bit intermediates, which on a HiDPI panel
   is the difference between the GPU idling and not. Off by default.
 - **Light / dark theme** — Settings → Appearance, with an Auto option that
@@ -196,6 +200,11 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   discovery, surprise), with Balanced, Familiar and Discovery presets
   (Listen Now → Station Mix…). Dealt so one artist or album doesn't come back
   to back, and topped up as the queue runs low.
+  When an album or playlist reaches its last song, a mix of that song is
+  lined up behind it so the music carries on (Settings → Music → Keep playing
+  at the end). A station named after an artist written in another script is
+  named in Latin letters, from the server's sort name or spelled out for
+  kana, hangul, Cyrillic and Greek (Settings → Music → Station names in Latin letters).
 - **Playlists** — create, rename and delete on the server; add songs, albums,
   artists or genres from any menu; Edit drags to reorder and removes, each
   change saved as it's made. **Smart playlists** are rules (genres, artists,

@@ -210,26 +210,24 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Subtitles and audio
 
     func testSubtitlesForcedOnlyIsAChoiceOfTheLanguageRow() {
-        XCTAssertFalse(app.element(Settings.pageLink("subtitles")).exists, "Subtitles still has a page of its own")
-        openSettingsPage("video")
+        openSettingsPage("subtitles")
         XCTAssertFalse(app.element(Settings.subtitlesForcedOnly).exists, "the separate Forced only switch is the Mac's")
         let row = app.element(Settings.subtitlesLanguage)
         XCTAssertTrue(text(row).contains("File's choice"), "reads \(text(row))")
         pick(Settings.subtitlesLanguage, option: "forced", label: "Forced only")
         XCTAssertTrue(waitUntil(5, "Forced only chosen") { [self] in text(row).contains("Forced only") }, "reads \(text(row))")
-        // The first page's row is the page's name alone.
+        // The first page's row says where the page stands.
         goBack()
-        let link = app.element(Settings.pageLink("video"))
-        _ = link.waitForExistence(timeout: 10)
-        XCTAssertFalse(text(link).contains("Forced only"), "reads \(text(link))")
+        let link = app.element(Settings.pageLink("subtitles"))
+        XCTAssertTrue(waitUntil(10, "the Subtitles row to say so") { [self] in text(link).contains("Forced only") }, "reads \(text(link))")
 
         // Kept across a relaunch.
         launch(reset: false)
         app.element(TestID.Home.root).waitToExist(60)
         openSettings()
-        openPage("video")
-        XCTAssertTrue(waitUntil(10, "Forced only after a relaunch") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Forced only") },
-                      "reads \(text(app.element(Settings.subtitlesLanguage)))")
+        XCTAssertTrue(waitUntil(10, "the Subtitles row after a relaunch") { [self] in text(app.element(Settings.pageLink("subtitles"))).contains("Forced only") },
+                      "reads \(text(app.element(Settings.pageLink("subtitles"))))")
+        openPage("subtitles")
         pick(Settings.subtitlesLanguage, option: "off", label: "Never")
         XCTAssertTrue(waitUntil(5, "Never chosen") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Never") })
     }
@@ -339,8 +337,10 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Library copy
 
     func testLibraryCopyStatusRowsSyncAndDelete() {
-        openSettingsPage("libraryCopy")
+        // The library copy is the second half of Storage, under Downloads.
+        openSettingsPage("downloads")
         let keep = app.switches[Settings.libraryCopyKeep]
+        _ = reveal(keep)
         keep.waitToExist(10)
         if (keep.value as? String) != "1" {
             XCTAssertFalse(app.element(Settings.libraryCopyStatus).exists, "no status rows while the copy is off")
@@ -376,19 +376,17 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(waitUntil(15, "the copy emptied") { contents.label.contains(" 0 items") }, "saved: \(contents.label)")
         XCTAssertTrue(waitUntil(10, "Not synced yet") { status.label.contains("Not synced yet") }, "status: \(status.label)")
 
-        // Off: the rows go. The first page's row is the page's name alone.
+        // Off: the rows go.
         flip(keep, to: false)
         XCTAssertTrue(status.waitToVanish(10), "no status rows once the copy is off")
-        goBack()
-        let link = app.element(Settings.pageLink("libraryCopy"))
-        _ = link.waitForExistence(timeout: 10)
-        XCTAssertFalse(text(link).contains("Off"), "reads \(text(link))")
+        XCTAssertFalse(app.element(Settings.libraryCopySyncNow).exists, "nor Sync now")
     }
 
     // MARK: About
 
     func testAboutSaysWhatTheAppIsAndItsEngine() {
-        openSettingsPage("about")
+        // About is the foot of General.
+        openSettingsPage("appearance")
         let engine = app.element(Settings.aboutEngine)
         XCTAssertTrue(reveal(engine))
         XCTAssertTrue(text(engine).contains("Playback engine"), "reads \(text(engine))")

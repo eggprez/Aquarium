@@ -51,10 +51,13 @@ final class PadSettingsTests: PadUITestCase {
         app.button(TestID.Sidebar.settings).padTap()
         splitList.waitToExist(20)
         let title = app.element(TestID.Settings.splitPageTitle)
-        let pages: [(String, String)] = [("account", "Account"), ("appearance", "Appearance"), ("video", "Video"),
-                                         ("audio", "Audio"), ("music", "Music"),
-                                         ("liveTV", "Live TV"), ("downloads", "Downloads"),
-                                         ("libraryCopy", "Library copy"), ("about", "About")]
+        let pages: [(String, String)] = [("account", "Account"), ("appearance", "General"), ("video", "Video"),
+                                         ("audio", "Audio"), ("subtitles", "Subtitles"), ("music", "Music"),
+                                         ("liveTV", "Live TV"), ("downloads", "Storage")]
+        // The groups are the Linux app's panes: About is the foot of General
+        // and the library copy the second half of Storage.
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("libraryCopy")).exists, "no Library copy row of its own")
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("about")).exists, "no About row of its own")
         for (key, name) in pages {
             let link = app.element(TestID.Settings.pageLink(key))
             // A list builds only the rows near the screen: scroll for it.
@@ -161,7 +164,8 @@ final class PadSettingsTests: PadUITestCase {
 
     func testAboutNamesTheVersionAndEngine() {
         openSettings()
-        app.button(TestID.Settings.pageLink("about")).padTap()
+        // About is the foot of General.
+        app.button(TestID.Settings.pageLink("appearance")).padTap()
         let version = app.element(TestID.Settings.aboutVersion)
         XCTAssertTrue(reveal(version))
         XCTAssertFalse(text(version).isEmpty)
@@ -170,7 +174,8 @@ final class PadSettingsTests: PadUITestCase {
     /// The full diagnostic log is saved from About and then offered to share.
     func testAboutSavesTheDiagnosticLog() {
         openSettings()
-        app.button(TestID.Settings.pageLink("about")).padTap()
+        // About is the foot of General.
+        app.button(TestID.Settings.pageLink("appearance")).padTap()
         let save = app.element(TestID.Settings.aboutSaveLog)
         XCTAssertTrue(reveal(save))
         XCTAssertFalse(app.element(TestID.Settings.aboutShareLog).exists, "nothing to share until a log is saved")
