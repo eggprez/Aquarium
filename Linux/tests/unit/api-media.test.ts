@@ -704,6 +704,28 @@ describe("the audio track a converted download carries", () => {
     expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(2);
   });
 
+  it("goes by the Download audio language first, ahead of the series' memory and the Audio language", async () => {
+    const api = await signIn({ audio_lang: "fre,fra", download_audio_lang: "jpn" });
+    localStorage.setItem("aquarium.tracks.show1", JSON.stringify({ audio: "fra" }));
+    expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(3);
+    expect(api.downloadAudioIndex(item())).toBe(3);
+    expect(new URL(api.buildDownload(item(), q480).url).searchParams.get("AudioStreamIndex")).toBe("3");
+  });
+
+  it("falls back to the series' memory, then the Audio language, when the file lacks the download language or it is unset", async () => {
+    let api = await signIn({ audio_lang: "fre,fra", download_audio_lang: "kor" });
+    localStorage.setItem("aquarium.tracks.show1", JSON.stringify({ audio: "jpn" }));
+    expect(api.downloadAudioIndex(item({ SeriesId: "show1" }))).toBe(3);
+    expect(api.downloadAudioIndex(item())).toBe(2);
+    fresh();
+    api = await signIn({ audio_lang: "fra", download_audio_lang: "" });
+    expect(api.downloadAudioIndex(item())).toBe(2);
+    // The file's own default is asked for by asking for nothing.
+    fresh();
+    api = await signIn({ audio_lang: "fra", download_audio_lang: "eng" });
+    expect(api.downloadAudioIndex(item())).toBeNull();
+  });
+
   it("has nothing to choose with one audio track, or none listed", async () => {
     const api = await signIn({ audio_lang: "fra" });
     expect(api.downloadAudioIndex({ Id: "x", MediaSources: [{ MediaStreams: streams.slice(0, 2) }] })).toBeNull();

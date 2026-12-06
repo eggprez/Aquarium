@@ -13,6 +13,8 @@ import {
   getDownloadConcurrency,
   setDownloadConcurrency,
   MAX_DOWNLOAD_CONCURRENCY,
+  isTranscodeSerial,
+  setTranscodeSerial,
   isDownloadsPaused,
   setDownloadsPaused,
   downloadHoldReason,
@@ -613,6 +615,30 @@ function concurrencySelector(): HTMLElement {
   });
   return el("label", { class: "dl-concurrency-wrap" }, [
     el("span", {}, ["Parallel"]),
+    select,
+  ]);
+}
+
+/** Whether conversions run one at a time in a slot of their own, or share
+ *  the parallel limit with original-quality files. */
+function conversionSelector(): HTMLElement {
+  const select = el("select", {
+    class: "control",
+    title: "One at a time: the server converts one download at a time, and original-quality files never wait behind it",
+  }, [
+    el("option", { value: "serial" }, ["1 at a time"]),
+    el("option", { value: "shared" }, ["Within the parallel limit"]),
+  ]) as HTMLSelectElement;
+  select.value = isTranscodeSerial() ? "serial" : "shared";
+  select.addEventListener("change", () => {
+    const on = select.value === "serial";
+    setTranscodeSerial(on).then(
+      () => toast(on ? "Converting one download at a time" : "Conversions share the parallel limit", "ok"),
+      () => toast("Couldn't save that setting", "error")
+    );
+  });
+  return el("label", { class: "dl-concurrency-wrap" }, [
+    el("span", {}, ["Conversions"]),
     select,
   ]);
 }
@@ -1301,6 +1327,7 @@ export async function renderDownloads(
         }, [icon("folder"), "Show in Files"]),
         pauseButton(active.length + waiting.length > 0),
         concurrencySelector(),
+        conversionSelector(),
         el("span", { class: "sync-pill" }, [
           pending > 0 ? `${pending} watch state(s) waiting to sync` : "Watch state in sync",
         ]),

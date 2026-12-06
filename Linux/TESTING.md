@@ -157,6 +157,13 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
+- [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
+  Download audio language Japanese, Audio language English: a 720p download of an episode with
+  English and Japanese tracks plays in Japanese from the file, even for a show last watched in
+  English; with it back on "Same as playback" the next one is English. Downloads page → Parallel
+  1 at a time, Conversions 1 at a time: queue a 720p episode and an original-quality film, and both
+  download at once; a second 720p episode waits ("Waiting for the transcode ahead of it") until
+  the first finishes. Conversions "Within the parallel limit": only one of them runs.
 - [ ] (2026-12-06) Settings that match the Apple app. Settings → Video → Streaming quality set to
   5 Mbps · 720p: the next film opens transcoding at 720p with no pause to measure the connection,
   the Quality pill reads 720p, and "Test connection speed before playing" is greyed out; back on Auto it
@@ -499,6 +506,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | isDownloadsPaused | src/playback.ts:1338 | tests/unit/playback-downloads.test.ts | unit | tested |
 | unmeteredOnly | src/playback.ts:1342 | tests/unit/playback-downloads.test.ts | unit | tested via downloadHoldReason |
 | transcodeSerial | src/playback.ts:1346 | tests/unit/playback-downloads.test.ts | unit | tested via nextStartable, isWaitingForTranscode |
+| isTranscodeSerial | src/playback.ts:1438 | tests/unit/playback-downloads.test.ts | unit | tested |
+| setTranscodeSerial | src/playback.ts:1443 | tests/unit/playback-downloads.test.ts | unit | tested |
 | downloadHoldReason | src/playback.ts:1354 | tests/unit/playback-downloads.test.ts | unit | tested |
 | setAsideRunning | src/playback.ts:1365 | tests/unit/playback-downloads.test.ts | unit | tested via setDownloadsPaused, applyMeteredHold, restoreDownloadQueue |
 | setDownloadsPaused | src/playback.ts:1388 | tests/unit/playback-downloads.test.ts | unit | tested |
@@ -1303,6 +1312,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | localActions | src/views/downloads.ts:411 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | groupActions | src/views/downloads.ts:453 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | concurrencySelector | src/views/downloads.ts:500 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| conversionSelector | src/views/downloads.ts:624 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | renderTvTab | src/views/downloads.ts:523 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | seasonTitle (inner) | src/views/downloads.ts:597 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | toAllShows (inner) | src/views/downloads.ts:599 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |

@@ -702,6 +702,43 @@ describe("one transcode at a time", () => {
     expect(starts()).toEqual(["t1", "o1", "t2"]);
   });
 
+  it("gives conversions a slot of their own: with one at once, an original and a conversion run together, but not two of either", async () => {
+    const { pb, Q } = await booted({ config: { downloads_transcode_serial: true } });
+    pb.setDownloadConcurrency(1);
+    const orig = (id: string) => film(id, { MediaSources: [{ Size: 1e8 }] });
+    await pb.downloadSeason([film("t1"), film("t2"), orig("o1"), orig("o2")], Q["720p"]);
+    await settle();
+    expect(starts()).toEqual(["t1", "o1"]);
+    expect(queued(pb)).toEqual(["t2", "o2"]);
+    progress("o1", "complete");
+    await settle();
+    expect(starts()).toEqual(["t1", "o1", "o2"]);
+    progress("t1", "complete");
+    await settle();
+    expect(starts()).toEqual(["t1", "o1", "o2", "t2"]);
+  });
+
+  it("with the setting off everything shares the limit (regression: the toggle did nothing at one at a time)", async () => {
+    const { pb, Q } = await booted();
+    pb.setDownloadConcurrency(1);
+    await pb.downloadSeason([film("t1"), film("o1", { MediaSources: [{ Size: 1e8 }] })], Q["720p"]);
+    await settle();
+    expect(starts()).toEqual(["t1"]);
+  });
+
+  it("turning it on starts the original that was waiting behind a conversion", async () => {
+    const { pb, Q } = await booted();
+    pb.setDownloadConcurrency(1);
+    await pb.downloadSeason([film("t1"), film("o1", { MediaSources: [{ Size: 1e8 }] })], Q["720p"]);
+    await settle();
+    expect(pb.isTranscodeSerial()).toBe(false);
+    await pb.setTranscodeSerial(true);
+    await settle();
+    expect(pb.isTranscodeSerial()).toBe(true);
+    expect(invokeCalls("config_save").at(-1)!.args).toEqual({ cfg: { downloads_transcode_serial: true } });
+    expect(starts()).toEqual(["t1", "o1"]);
+  });
+
   it("isWaitingForTranscode is false with the setting off, for an original, and with no transcode running", async () => {
     const { pb } = await booted();
     const p = { id: "x", title: "x", series: null, season: null, episode: null, quality: "q", transcode: true };

@@ -1314,16 +1314,30 @@ describe("downloads", () => {
   it("saves each download setting and tells the queue, reading keep-awake as on unless turned off", async () => {
     await mount({ config: { downloads_unmetered_only: true } });
     expect(switchIn("Only download on unmetered connections").checked).toBe(true);
-    expect(switchIn("Convert one download at a time").checked).toBe(false);
+    expect(switchIn("One conversion at a time").checked).toBe(false);
     expect(switchIn("Keep the laptop awake while downloading").checked).toBe(true);
     flip(switchIn("Keep the laptop awake while downloading"), false);
-    flip(switchIn("Convert one download at a time"), true);
+    flip(switchIn("One conversion at a time"), true);
     await settle();
     expect(saved().slice(-2)).toEqual([{ downloads_keep_awake: false }, { downloads_transcode_serial: true }]);
     expect(pb.downloadPrefsChanged).toHaveBeenCalledTimes(2);
 
     await mount({ config: { downloads_keep_awake: false } });
     expect(switchIn("Keep the laptop awake while downloading").checked).toBe(false);
+  });
+
+  it("offers a download audio language, the playback one until picked, and saves it", async () => {
+    await mount();
+    const sel = rowNamed("Download audio language", pane("storage")).querySelector("select")!;
+    expect(sel.value).toBe("");
+    expect(sel.options[0]!.textContent).toBe("Same as playback");
+    expect(sel.options.length).toBeGreaterThan(5);
+    pick(sel, "jpn");
+    await settle();
+    expect(saved()).toEqual([{ download_audio_lang: "jpn" }]);
+    root.remove();
+    await mount({ config: { download_audio_lang: "jpn" } });
+    expect(rowNamed("Download audio language", pane("storage")).querySelector("select")!.value).toBe("jpn");
   });
 
   it("offers every download quality as the default, the original until one is picked", async () => {

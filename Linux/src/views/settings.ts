@@ -418,18 +418,26 @@ function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
     ),
     row(
       "Downloads at once",
-      "One at a time is easiest on a server that has to convert each.",
+      "With one conversion at a time on, this counts original-quality files, and a conversion runs beside them.",
       parallel
+    ),
+    row(
+      "One conversion at a time",
+      "The server converts one download at a time, in a slot of its own, so original-quality files never wait behind it.",
+      toggle(cfg, "downloads_transcode_serial", changed)
+    ),
+    row(
+      "Download audio language",
+      "A converted download keeps one soundtrack: this one when the file has it. Original-quality files keep every soundtrack.",
+      choice(cfg, "download_audio_lang", [
+        ["", "Same as playback"],
+        ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
+      ])
     ),
     row(
       "Only download on unmetered connections",
       "Downloads pause on a hotspot or any network marked metered, and carry on afterwards.",
       toggle(cfg, "downloads_unmetered_only", changed)
-    ),
-    row(
-      "Convert one download at a time",
-      "Converted downloads run one after another. Original-quality files still download side by side.",
-      toggle(cfg, "downloads_transcode_serial", changed)
     ),
     row(
       "Keep the laptop awake while downloading",
@@ -1482,7 +1490,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     block("Language", [
       row(
         "Audio language",
-        "Used when a video has more than one soundtrack, and for converted downloads.",
+        "Used when a video has more than one soundtrack, and for converted downloads unless Download audio language is set.",
         choice(cfg, "audio_lang", [
           ["", "File's choice"],
           ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),

@@ -1682,9 +1682,10 @@ export function downloadQualityChoices(): DownloadQuality[] {
 /**
  * The soundtrack a transcoded download should carry, as the server numbers
  * it, or null to leave it to the server's default. A converted download holds
- * one soundtrack, so it has to be the one the player would have picked: the
- * language last chosen for this series while watching it, else the Audio
- * language setting. Both are mpv language lists ("fre,fra"), tried in order.
+ * one soundtrack, so it goes by the Download audio language setting when one
+ * is set; otherwise it is the one the player would have picked: the language
+ * last chosen for this series while watching it, else the Audio language
+ * setting. All are mpv language lists ("fre,fra"), tried in order.
  */
 export function downloadAudioIndex(item: any): number | null {
   const ms = item?.MediaSources?.[0];
@@ -1697,8 +1698,9 @@ export function downloadAudioIndex(item: any): number | null {
   } catch {
     // No memory of a choice; the setting decides.
   }
-  const setting: string = typeof appConfig.audio_lang === "string" ? appConfig.audio_lang : "";
-  for (const list of [saved, setting]) {
+  const text = (v: unknown): string => (typeof v === "string" ? v : "");
+  const setting = text(appConfig.audio_lang);
+  for (const list of [text(appConfig.download_audio_lang), saved, setting]) {
     for (const lang of list.split(",").map((l) => l.trim().toLowerCase()).filter(Boolean)) {
       const hit = tracks.find((st) => String(st.Language ?? "").toLowerCase() === lang);
       if (hit) return hit.Index === ms.DefaultAudioStreamIndex ? null : hit.Index;

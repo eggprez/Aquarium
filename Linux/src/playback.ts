@@ -1434,6 +1434,18 @@ export async function setDownloadsPaused(paused: boolean): Promise<void> {
   }
 }
 
+/** Whether conversions get one slot of their own ("one conversion at a time"). */
+export function isTranscodeSerial(): boolean {
+  return transcodeSerial();
+}
+
+/** Turn "one conversion at a time" on or off, and let the queue act on it. */
+export async function setTranscodeSerial(on: boolean): Promise<void> {
+  ensureQueueBridge();
+  await api.saveConfig({ downloads_transcode_serial: on });
+  void pumpQueue();
+}
+
 /** A download setting changed in Settings: re-apply the holds. */
 export function downloadPrefsChanged(): void {
   ensureQueueBridge();
@@ -1826,18 +1838,22 @@ function armRetryWake(): void {
 
 /**
  * The next entry allowed to start now, or -1: the first one that is due (a
- * retry waiting out its back-off isn't) and, with "one transcode at a time"
- * on, isn't a second transcode. Originals still run side by side up to the
- * parallel limit.
+ * retry waiting out its back-off isn't) and has room. Normally every download
+ * shares the parallel limit. With "one conversion at a time" on, conversions
+ * get a single slot of their own and the limit counts originals only, so an
+ * original never waits behind a conversion and two conversions never run.
  */
 function nextStartable(): number {
   const now = Date.now();
-  const transcoding = transcodeSerial() && dlActiveTranscodes.size > 0;
+  const serial = transcodeSerial();
+  const transcodeRoom = serial ? dlActiveTranscodes.size === 0 : dlActive.size < dlConcurrency;
+  const originalRoom = serial
+    ? dlActive.size - dlActiveTranscodes.size < dlConcurrency
+    : dlActive.size < dlConcurrency;
   return dlQueue.findIndex((e) => {
     if (dlActive.has(entryId(e))) return false;
     if (isRetry(e) && e.retryAt && e.retryAt > now) return false;
-    if (transcoding && isTranscodeEntry(e)) return false;
-    return true;
+    return isTranscodeEntry(e) ? transcodeRoom : originalRoom;
   });
 }
 
@@ -1852,7 +1868,7 @@ async function pumpQueue(): Promise<void> {
   // in ensureQueueBridge re-pumps when the server comes back.
   armRetryWake();
   if (api.isOffline() || downloadHoldReason()) return;
-  while (dlActive.size < dlConcurrency) {
+  for (;;) {
     const at = nextStartable();
     if (at < 0) return;
     const next = dlQueue.splice(at, 1)[0]!;

@@ -323,6 +323,30 @@ describe("first paint and the header", () => {
   });
 });
 
+describe("conversions selector", () => {
+  it("shows whether conversions run one at a time, and saves the change", async () => {
+    await boot({ downloads_transcode_serial: true });
+    await open();
+    const wrap = Array.from(root.querySelectorAll(".dl-concurrency-wrap")).find((w) => w.textContent?.startsWith("Conversions"))!;
+    const select = wrap.querySelector("select")!;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["1 at a time", "Within the parallel limit"]);
+    expect(select.value).toBe("serial");
+    select.value = "shared";
+    select.dispatchEvent(new Event("change"));
+    await flush(10);
+    expect(invokeCalls("config_save").at(-1)!.args).toEqual({ cfg: { downloads_transcode_serial: false } });
+    expect(playback.isTranscodeSerial()).toBe(false);
+    expect(lastToast()).toBe("Conversions share the parallel limit");
+  });
+
+  it("reads off when the setting was never set", async () => {
+    await boot();
+    await open();
+    const wrap = Array.from(root.querySelectorAll(".dl-concurrency-wrap")).find((w) => w.textContent?.startsWith("Conversions"))!;
+    expect(wrap.querySelector("select")!.value).toBe("shared");
+  });
+});
+
 describe("stale-page guards (regression: a963a95)", () => {
   it("does not draw over a page the user has already navigated away to", async () => {
     await boot();
