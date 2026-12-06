@@ -872,3 +872,109 @@ describe("restoreDownloadQueue", () => {
     expect(queued(pb)).toEqual(["a"]);
   });
 });
+
+describe("downloading again and Stop Downloading", () => {
+  /** The backend's cancel raises a flag; the transfer ends a moment later
+   *  with a `canceled` event, having removed its own folder. */
+  const cancelEndsSoon = (): void =>
+    onInvoke("download_cancel", ({ itemId }: any) => {
+      queueMicrotask(() => progress(itemId, "canceled"));
+    });
+
+  it("isDownloadArriving is true for what runs and what waits, not for anything else", async () => {
+    const { pb, Q } = await booted();
+    await pb.downloadSeason([film("a"), film("b")], Q["720p"]);
+    await settle();
+    expect(pb.isDownloadArriving("a")).toBe(true);
+    expect(pb.isDownloadArriving("b")).toBe(true);
+    expect(pb.isDownloadArriving("c")).toBe(false);
+  });
+
+  it("a running film starts over at the new quality once the old transfer has ended", async () => {
+    const { pb, Q } = await booted();
+    cancelEndsSoon();
+    await pb.startDownload(film("a"), Q["720p"]);
+    expect(starts()).toEqual(["a"]);
+    const r = await pb.redownload([film("a")], Q["1080p"]);
+    expect(r).toMatchObject({ restarted: 1, queued: 0, skipped: 0 });
+    expect(invokeCalls("download_cancel").map((c) => c.args.itemId)).toEqual(["a"]);
+    await settle();
+    expect(starts()).toEqual(["a", "a"]);
+    expect(invokeCalls("download_start")[1]!.args.req.meta.quality).toBe("1080p · 9 Mbps");
+    // The second start came after the old one's end, not alongside it.
+    const order = invokeCalls().map((c) => c.cmd).filter((c) => c === "download_cancel" || c === "download_start");
+    expect(order).toEqual(["download_start", "download_cancel", "download_start"]);
+  });
+
+  it("a season: the waiting and running episodes start over, the rest are queued, downloaded ones are left", async () => {
+    const { pb, state, Q } = await booted();
+    cancelEndsSoon();
+    state.downloads = [download("e1")];
+    const eps = [film("e1"), film("e2"), film("e3"), film("e4")];
+    await pb.downloadSeason([film("e2"), film("e3")], Q["720p"]);
+    await settle();
+    expect(starts()).toEqual(["e2"]);
+    const r = await pb.redownload(eps, Q["480p"] ?? Q["1080p"]);
+    expect(r).toMatchObject({ restarted: 2, queued: 1, skipped: 1 });
+    await settle();
+    expect(starts()).toEqual(["e2", "e2"]);
+    expect(queued(pb)).toEqual(["e3", "e4"]);
+    expect(invokeCalls("download_cancel").map((c) => c.args.itemId)).toEqual(["e2"]);
+  });
+
+  it("declining the space check stops nothing", async () => {
+    const { pb, Q } = await booted();
+    cancelEndsSoon();
+    await pb.startDownload(film("a"), Q["720p"]);
+    onInvoke("disk_free", 1 * GiB);
+    const p = pb.redownload([film("a")], Q["4K"]);
+    await settle();
+    clickDialog("Cancel");
+    expect(await p).toMatchObject({ cancelled: true });
+    expect(invokeCalls("download_cancel")).toHaveLength(0);
+    expect(pb.isDownloadArriving("a")).toBe(true);
+  });
+
+  it("stopDownloads takes the waiting ones out first, deletes a retry's folder, cancels the running one and waits for it", async () => {
+    const { pb, Q } = await booted();
+    cancelEndsSoon();
+    await pb.downloadSeason([film("a"), film("b"), film("other")], Q["720p"]);
+    await settle();
+    pb.retryDownload("r", "Retried");
+    expect(queued(pb)).toEqual(["r", "b", "other"]);
+    expect(await pb.stopDownloads(["a", "b", "r"])).toBe(3);
+    await settle();
+    expect(queued(pb)).toEqual([]); // "other" started when "a" ended
+    expect(starts()).toEqual(["a", "other"]);
+    expect(invokeCalls("download_delete").map((c) => c.args.itemId)).toEqual(["r"]);
+    expect(invokeCalls("download_cancel").map((c) => c.args.itemId)).toEqual(["a"]);
+    expect(await pb.stopDownloads(["a", "b"])).toBe(0);
+  });
+
+  it("a cancel the backend never answers is not waited on for ever", async () => {
+    const { pb, Q } = await booted();
+    onInvoke("download_cancel", null);
+    await pb.startDownload(film("a"), Q["720p"]);
+    let done = false;
+    const p = pb.stopDownloads(["a"]).then((n: number) => ((done = true), n));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(await p).toBe(1);
+  });
+
+  it("arrivingInSeries finds a show's episodes waiting and running", async () => {
+    const { pb, Q } = await booted();
+    await pb.downloadSeason([episode("e1", 1), episode("e2", 2), film("f")], Q["720p"]);
+    await settle();
+    expect(pb.arrivingInSeries("show").sort()).toEqual(["e1", "e2"]);
+    expect(pb.arrivingInSeries("nope")).toEqual([]);
+  });
+
+  it("the warning says what choosing a quality does", async () => {
+    const { pb } = await booted();
+    expect(pb.redownloadWarning()).toBe("Choosing a quality stops the current download and downloads it again");
+    expect(pb.redownloadWarning(1)).toBe("Choosing a quality stops the episode downloading now and downloads it again");
+    expect(pb.redownloadWarning(3)).toBe("Choosing a quality stops the 3 episodes downloading now and downloads them again");
+  });
+});

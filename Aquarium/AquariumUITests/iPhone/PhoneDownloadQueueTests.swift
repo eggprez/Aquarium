@@ -304,6 +304,181 @@ final class PhoneDownloadQueueTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    // MARK: Downloading again
+
+    /// A row of the open menu by identifier, or by label where iOS 27 has
+    /// dropped the identifier of a row inside a menu section.
+    private func menuRow(_ id: String, label: String) -> XCUIElement {
+        let byId = any(id)
+        if byId.exists { return byId }
+        return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    }
+
+    private func openDownloadMenu(_ button: XCUIElement, showing row: XCUIElement,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        button.waitToExist(20, file: file, line: line)
+        for _ in 0..<4 {
+            button.tap()
+            if row.waitForExistence(timeout: 4) { return }
+        }
+        XCTFail("the Download menu never showed \(row.identifier)", file: file, line: line)
+    }
+
+    /// A film asked for again while it is still coming down: its Download
+    /// menu offers the qualities under a warning that choosing one starts
+    /// over, and a red Stop Downloading. A quality starts it again (one
+    /// transfer, not two); Stop takes it away.
+    func testDownloadMenuWhileDownloadingOffersStopAndStartingOver() throws {
+        // Twenty minutes over a slow line: still coming down throughout.
+        let film = try Fixtures.require().item("film.long_direct")
+        PhoneProxy.slow(3_500_000, matching: "/Download")
+        launchThroughProxy()
+        openTitle(film.id, searching: film.name)
+        let download = app.button(TestID.Detail.download)
+        download.tapNow(20)
+        any(TestID.Detail.downloadQuality("Original quality")).tapNow(10)
+        acceptSpacePrompt()
+
+        // Back to the menu while it is on its way. The first menu takes a
+        // moment to go, and a tap while it goes opens nothing.
+        _ = any(TestID.Detail.downloadQuality("Original quality")).waitToVanish(5)
+        let stopLabel = app.buttons.matching(NSPredicate(format: "label == 'Stop Downloading'")).firstMatch
+        openDownloadMenu(download, showing: stopLabel)
+        let stop = menuRow(TestID.Detail.downloadStop, label: "Stop Downloading")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'stops the current download'")).firstMatch.exists,
+                      "no warning over the qualities")
+        let again = menuRow(TestID.Detail.downloadQuality("Original quality"), label: "Original quality")
+        XCTAssertTrue(again.exists, "no qualities beside Stop")
+        attachScreenshot("download menu while downloading")
+        again.tapNow(5)
+        acceptSpacePrompt()
+        _ = again.waitToVanish(5)
+
+        // Started over: still the one film on its way.
+        goBack()
+        goBack()
+        openDownloads()
+        XCTAssertTrue(eventually(timeout: 30) {
+            self.app.element(TestID.Downloads.transfer(film.id)).exists || self.app.element(TestID.Downloads.queued(film.id)).exists
+        }, "the film is not on its way after starting over")
+        XCTAssertEqual(queuedRows.count, 0, "starting over queued a second copy")
+
+        // Stop Downloading.
+        openTitle(film.id, searching: film.name)
+        openDownloadMenu(download, showing: stopLabel)
+        menuRow(TestID.Detail.downloadStop, label: "Stop Downloading").tapNow(5)
+        goBack()
+        goBack()
+        openDownloads()
+        XCTAssertTrue(app.element(TestID.Downloads.transfer(film.id)).waitToVanish(20), "Stop left the transfer")
+        XCTAssertFalse(app.element(TestID.Downloads.queued(film.id)).exists)
+        wipeDownloads()
+    }
+
+    /// A transcode started over at another quality while it comes down, the
+    /// app put away and brought back: the page answers at once and the
+    /// transfer is the new quality's. On a phone in Low Power Mode this
+    /// froze the app — the old quality's late "finished", held while the app
+    /// was away, threw its package away on the main thread as it came back.
+    func testStreamStartedOverThenHomeAndBackStillAnswers() throws {
+        // A real transcode needs a source above the rung: the fixtures are
+        // short or under 2 Mbps, and a rung above the source is downloaded
+        // as the original file. This is the QA server's 10-minute 1080p
+        // episode at 15.6 Mbps (QA server README, "QA Show").
+        let episode = (id: "723e262c08c0209dc7fff61b2ac2972d", name: "QA Show - S01E04")
+        let low = "480p · 2 Mbps (transcoded)", high = "720p · 4.5 Mbps (transcoded)"
+        PhoneProxy.slow(3_500_000, matching: "hls")
+        launchThroughProxy()
+        openTitle(episode.id, searching: episode.name)
+        let download = app.button(TestID.Detail.download)
+        download.tapNow(20)
+        any(TestID.Detail.downloadQuality(low)).tapNow(10)
+        acceptSpacePrompt()
+        _ = any(TestID.Detail.downloadQuality(low)).waitToVanish(5)
+
+        // Some of the 480p package down, then started over at 720p.
+        sleep(8)
+        let stopLabel = app.buttons.matching(NSPredicate(format: "label == 'Stop Downloading'")).firstMatch
+        openDownloadMenu(download, showing: stopLabel)
+        menuRow(TestID.Detail.downloadQuality(high), label: high).tapNow(5)
+        acceptSpacePrompt()
+        _ = stopLabel.waitToVanish(5)
+        goBack()
+        goBack()
+        openDownloads()
+        app.element(TestID.Downloads.transfer(episode.id)).waitToExist(60)
+
+        // Away and back.
+        XCUIDevice.shared.press(.home)
+        sleep(10)
+        app.activate()
+
+        // Answers: Pause and Resume take effect as soon as they are tapped.
+        let pause = any(TestID.Downloads.pause)
+        pause.tapNow(10)
+        XCTAssertTrue(eventually(timeout: 5) { pause.label.contains("Resume") }, "the page didn't answer after coming back")
+        pause.tapNow(5)
+        XCTAssertTrue(eventually(timeout: 5) { pause.label.contains("Pause") })
+        XCTAssertTrue(eventually(timeout: 30) {
+            self.app.element(TestID.Downloads.transfer(episode.id)).exists || self.app.element(TestID.Downloads.queued(episode.id)).exists
+        }, "the episode is not on its way after coming back")
+        XCTAssertTrue(label(high).exists || app.staticTexts.matching(NSPredicate(format: "label CONTAINS '720p'")).firstMatch.exists,
+                      "on its way at 720p, not carried on from the 480p package")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '480p'")).firstMatch.exists,
+                       "the 480p download is still listed")
+        attachScreenshot("after going home and back")
+        wipeDownloads()
+    }
+
+    /// A season asked for again from the show's page while its episodes are
+    /// coming down: the season's submenu has the warning, the qualities and
+    /// Stop Downloading. A quality starts them over at it; Stop takes them
+    /// all away.
+    func testSeasonMenuWhileDownloadingOffersStopAndStartingOver() throws {
+        let show = try Fixtures.require().item("show.long")
+        let season = try XCTUnwrap(PhoneFixtures.season("show.long", 1))
+        let e = try (1...4).map { try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: $0)) }
+        PhoneProxy.slow(3_500_000, matching: "/Download")
+        launchThroughProxy()
+        queueSeasons(of: show, seasonIds: [season])
+
+        openTitle(show.id, searching: show.name)
+        let download = app.button(TestID.Detail.download)
+        let seasonRow = any(TestID.Detail.downloadSeason(season))
+        let stop = app.buttons.matching(NSPredicate(format: "label == 'Stop Downloading'")).firstMatch
+        openDownloadMenu(download, showing: seasonRow)
+        openDownloadMenu(seasonRow, showing: stop)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'episodes downloading now'")).firstMatch.exists,
+                      "no warning over the season's qualities")
+        attachScreenshot("season menu while downloading")
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Original quality")).firstMatch
+        XCTAssertTrue(again.exists, "no qualities beside Stop")
+        again.tapNow(5)
+        // The toast, looked for at once: it is gone in a few seconds. The
+        // space prompt comes instead on a full disk.
+        let toast = app.staticTexts.matching(NSPredicate(format:
+            "identifier == %@ AND label BEGINSWITH 'Downloading ' AND label CONTAINS 'episodes again'", TestID.Shell.toastText)).firstMatch
+        let anyway = any(TestID.Downloads.spacePromptAnyway)
+        XCTAssertTrue(eventually(timeout: 15) { toast.exists || anyway.exists }, "no 'Downloading N episodes again' toast")
+        if anyway.exists {
+            anyway.tap()
+            XCTAssertTrue(toast.waitForExistence(timeout: 10), "no 'Downloading N episodes again' toast")
+        }
+
+        // Stop Downloading, for the whole season.
+        openDownloadMenu(download, showing: seasonRow)
+        openDownloadMenu(seasonRow, showing: stop)
+        stop.tapNow(5)
+        goBack()
+        goBack()
+        openDownloads()
+        for id in e {
+            XCTAssertTrue(app.element(TestID.Downloads.transfer(id)).waitToVanish(20), "Stop left \(id) arriving")
+            XCTAssertFalse(app.element(TestID.Downloads.queued(id)).exists, "Stop left \(id) waiting")
+        }
+        wipeDownloads()
+    }
+
     // MARK: A downloaded show
 
     /// A special and a season of a show: its tile's menu, then its own page

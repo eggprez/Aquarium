@@ -46,6 +46,7 @@ Regression tests are named after their bug and cite the source in a comment.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Rows: Continue Watching, Next Up, My Media, Latest per library, no music rows | `TVHomeTests.testRowsMatchTheBaseline` | UI | pass |
+| Logo and wordmark in the top left corner, level with Refresh | `TVHomeTests.testLogoAndWordmarkSitTopLeft` | UI | pass |
 | Media bar: Play and Details on every page | `TVHomeTests.testTheMediaBarHasPlayAndDetailsForTheTitleShown` | UI | pass |
 | Media bar Details opens the title; Play plays | `TVHomeTests.testDetailsOpensTheTitleOnTheBar`, `testPlayOnTheBarPlaysThatTitle` | UI | pass |
 | Continue Watching resumes at the server's position | `TVHomeTests.testContinueWatchingResumesWhereItStopped` | UI | pass |
@@ -146,7 +147,7 @@ the tab strip rather than to Cancel Request.
 | No Picture tab (removed 2026-11-26; the picture rows are in Settings) | `TVPlayerTests.testSwipeDownOpensInfoWithAFilmsTabs` | UI | pass 2026-11-26 |
 | Skip Intro | `TVPlayerTests.testSkipIntroAppearsAndSkipsTheIntro` | UI | pass |
 | Skip Credits (qa-2026-11-11 B3) | `TVPlayerTests.testSkipCreditsAppearsAtTheOutro` | UI | pass |
-| Up Next card plays the next episode; Menu stops autoplay | `TVPlayerTests.testUpNextCardPlaysTheNextEpisode`, `testMenuOnTheUpNextCardStopsAutoplay` | UI | pass |
+| Up Next card plays the next episode, with no remote hint on it; Menu stops autoplay | `TVPlayerTests.testUpNextCardPlaysTheNextEpisode`, `testMenuOnTheUpNextCardStopsAutoplay` | UI | changed 2026-12-05 |
 | Resume position reported to the server (qa-server-short-title-resume.md) | `TVPlayerTests.testResumeIsReportedToTheServer` | UI | pass |
 | Match Frame Rate asks nothing when off | `TVDeviceTests.testFrameRateMatchingAsksNothingWhereTheSettingIsOff`; real switching `MANUAL.md` §2 | unit, manual | pass |
 | Screensaver held off while playing (bffc9e7) | `MANUAL.md` §2 | manual | manual |
@@ -204,7 +205,8 @@ the tab strip rather than to Cancel Request.
 | Tune a channel; top edge changes channel; live timeline, no scrubber | `TVLiveTVTests.testTuningAChannelAndChangingItWithTheEdges` | UI | pass |
 | Channels tab; no Quality on a channel | `TVLiveTVTests.testTheChannelsTabListsTheLineUp` | UI | pass |
 | Menu back to the guide | `TVLiveTVTests.testMenuLeavesAChannelBackToTheGuide` | UI | pass |
-| Info over a channel: the programme, up to three coming up, no Autoplay | `TVLiveTVMoreTests.testInfoOverAChannelNamesTheProgrammeAndWhatComesNext` | UI | pass 2026-11-22 |
+| Info over a channel: the programme, an Up Next tab beside it, nothing coming up on Info itself, no Autoplay | `TVLiveTVMoreTests.testInfoOverAChannelNamesTheProgrammeAndLeavesWhatComesNextToUpNext` | UI | changed 2026-12-05 |
+| Up Next over a channel: its row of the guide from now on, "On now" first with its times, the selector moves along it | `TVLiveTVMoreTests.testUpNextOverAChannelIsItsRowOfTheGuide` | UI | new 2026-12-05 |
 | A custom playlist source with no playlist: "No channels" in place of a guide, focus not trapped | `TVLiveTVMoreTests.testACustomSourceWithNoPlaylistSaysThereAreNoChannels` | UI | pass 2026-11-22 |
 | Guide error banner and Retry | not automated: needs the guide request to fail while the channel list loads; no hook for it; `MANUAL.md` §6 | manual |
 | Live TV source choice in Settings | `TVSettingsTests.testLiveTVSourceChoices` | UI | pass |

@@ -1,14 +1,14 @@
 //  The panel. On the Apple TV: a row of tabs, and under it the choices for
-//  the tab that is open — Info · Channels · Audio · Subtitles · Quality ·
-//  Speed · Sync — as the card that comes down from the top of the
+//  the tab that is open — Info · Channels · Up Next · Audio · Subtitles ·
+//  Quality · Speed · Sync — as the card that comes down from the top of the
 //  picture on a swipe down: wide and shallow, its tabs focusable, its rows
 //  cards in a row that scrolls sideways, so as much of the picture as
 //  possible stays in view — most of all on Sync, where the picture is
 //  what's being judged.
 //
 //  On an iPhone, an iPad or a Mac there is no row of tabs: the panel is one
-//  page, opened by the button that owns it — Info from its pill, Channels
-//  from the "…" card — as a sheet with medium and large detents on a phone
+//  page, opened by the button that owns it — Info, Channels and a channel's
+//  Up Next each from their pill — as a sheet with medium and large detents on a phone
 //  and a popover off that button on an iPad or a Mac. Info carries the
 //  episode and every fact about the file and the stream. The tracks, speed
 //  and quality are cards there (`PlayerMenus`), and the sync page is the
@@ -153,6 +153,7 @@ struct PlayerPanel: View {
         switch tab {
         case .info: InfoTab(schedule: schedule, artwork: artwork)
         case .channels: ChannelsTab()
+        case .upNext: UpNextTab(schedule: schedule)
         #if os(tvOS)
         case .audio: AudioTab()
         case .subtitles: SubtitlesTab()
@@ -611,6 +612,13 @@ struct InfoTab: View {
         if PlayerMetrics.television { wide } else { tall }
     }
 
+    /// The words under the title, and the quieter ones beside them: the
+    /// stream's line, a fact's label. White, barely stepped. The panel is
+    /// dark glass over a moving picture on every platform, and the theme's
+    /// body and dim greys, made for a flat page, read as grey smudges on it.
+    private static let ink = Color.white.opacity(0.96)
+    private static let quiet = Color.white.opacity(0.82)
+
     /// Across the top of the picture: the poster, the words, what can be
     /// changed, and the stream in a line.
     private var wide: some View {
@@ -627,7 +635,7 @@ struct InfoTab: View {
                 if player.isLive { live } else { onDemand }
                 Text(Self.summary(rows))
                     .font(.caption)
-                    .foregroundStyle(Theme.textDim)
+                    .foregroundStyle(Self.quiet)
                     .lineLimit(2)
                     .accessibilityIdentifier(TestID.Player.infoSummary)
             }
@@ -730,9 +738,10 @@ struct InfoTab: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(alignment: .firstTextBaseline) {
                     Text(row.label)
-                        .foregroundStyle(Theme.textDim)
+                        .foregroundStyle(Self.quiet)
                     Spacer(minLength: 12)
                     Text(row.value)
+                        .foregroundStyle(Self.ink)
                         .multilineTextAlignment(.trailing)
                 }
                 .font(.footnote)
@@ -775,11 +784,11 @@ struct InfoTab: View {
             .font(item?.isEpisode == true ? heading.titleRole(.episode) : tv ? heading.weight(.bold) : heading)
             .accessibilityIdentifier(TestID.Player.infoTitle)
         if let facts = Self.facts(item), !facts.isEmpty {
-            let rest = Text(facts).font(line).foregroundStyle(Theme.textBody)
+            let rest = Text(facts).font(line).foregroundStyle(Self.ink)
             Group {
                 if let item, item.isEpisode, item.episodeLabel != nil {
-                    let names = EpisodeLine.text(for: item, episode: false, font: line)
-                    let gap = Text("  ·  ").font(line).foregroundStyle(Theme.textDim)
+                    let names = EpisodeLine.text(for: item, episode: false, font: line, tone: .focused)
+                    let gap = Text("  ·  ").font(line).foregroundStyle(Self.quiet)
                     Text("\(names)\(gap)\(rest)")
                         .accessibilityIdentifier(TestID.Player.infoDetails)
                 } else {
@@ -793,7 +802,7 @@ struct InfoTab: View {
             // Whole, where the page scrolls.
             Text(overview)
                 .font(tv ? .callout : .subheadline)
-                .foregroundStyle(Theme.textBody)
+                .foregroundStyle(Self.ink)
                 .lineLimit(tv ? 2 : nil)
                 .accessibilityIdentifier(TestID.Player.infoOverview)
         }
@@ -812,19 +821,19 @@ struct InfoTab: View {
             // where the listing has only its number.
             if let episode = now.programmeEpisodeLine {
                 Text(episode)
-                    .titleRole(now.programmeEpisodeRole, font: tv ? .callout : .subheadline)
+                    .titleRole(now.programmeEpisodeRole, font: tv ? .callout : .subheadline, tone: .focused)
                     .lineLimit(tv ? 1 : 2)
             }
             if let start = now.programStart, let end = now.programEnd {
                 Text("\(start.formatted(date: .omitted, time: .shortened)) – \(end.formatted(date: .omitted, time: .shortened))")
                     .font(tv ? .callout : .subheadline)
-                    .foregroundStyle(Theme.textBody)
+                    .foregroundStyle(Self.ink)
                     .accessibilityIdentifier(TestID.Player.infoDetails)
             }
             if let overview = now.Overview, !overview.isEmpty {
                 Text(overview)
                     .font(tv ? .callout : .subheadline)
-                    .foregroundStyle(Theme.textBody)
+                    .foregroundStyle(Self.ink)
                     .lineLimit(tv ? 2 : 3)
                     .accessibilityIdentifier(TestID.Player.infoOverview)
             }
@@ -833,36 +842,7 @@ struct InfoTab: View {
                 .font(tv ? .title3.weight(.bold) : .headline)
                 .accessibilityIdentifier(TestID.Player.infoTitle)
         }
-        if !schedule.upcoming.isEmpty {
-            if tv {
-                HStack(spacing: 30) {
-                    Text("COMING UP")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(Theme.link)
-                    ForEach(schedule.upcoming.prefix(3), id: \.Id) { programme in
-                        Text("\(programme.programStart?.formatted(date: .omitted, time: .shortened) ?? "") \(programme.title)")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textBody)
-                            .lineLimit(1)
-                            .accessibilityIdentifier(TestID.Player.infoUpcoming(programme.Id))
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("COMING UP")
-                        .font(.caption.weight(.heavy))
-                        .foregroundStyle(Theme.link)
-                        .padding(.top, 4)
-                    ForEach(schedule.upcoming.prefix(3), id: \.Id) { programme in
-                        Text("\(programme.programStart?.formatted(date: .omitted, time: .shortened) ?? "") \(programme.title)")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textBody)
-                            .lineLimit(1)
-                            .accessibilityIdentifier(TestID.Player.infoUpcoming(programme.Id))
-                    }
-                }
-            }
-        }
+        // What comes after is the Up Next tab's.
     }
 
     /// The year, the length, the rating, the score, the genres. Not an
@@ -883,6 +863,97 @@ struct InfoTab: View {
         if let score = item.CommunityRating { parts.append("★ " + score.formatted(.number.precision(.fractionLength(1)))) }
         if let genres = item.Genres, !genres.isEmpty { parts.append(genres.prefix(3).joined(separator: ", ")) }
         return parts.joined(separator: "  ·  ")
+    }
+}
+
+// MARK: - Up Next
+
+/// A channel's row of the guide: what is on, then what follows, each with
+/// its times, its show, which episode it is and what that episode is called.
+/// A row of cards that scrolls sideways on a television, a list elsewhere.
+private struct UpNextTab: View {
+    let schedule: ChannelSchedule
+
+    var body: some View {
+        // The clock moves what is "on now" along; nothing else would redraw.
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let programmes = schedule.lineup
+            let now = schedule.now?.Id
+            if programmes.isEmpty {
+                PanelNote(text: "No programme information for this channel.")
+                    .accessibilityIdentifier(TestID.Player.programmesEmpty)
+            } else {
+                PanelRows {
+                    ForEach(programmes, id: \.Id) { programme in
+                        ProgrammeRow(programme: programme, isNow: programme.Id == now)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One programme. Focusable on a television, so the row scrolls under the
+/// selector as the guide's does; choosing one does nothing, the channel
+/// being on already.
+private struct ProgrammeRow: View {
+    let programme: BaseItem
+    let isNow: Bool
+
+    var body: some View {
+        Group {
+            #if os(tvOS)
+            Button {} label: { ProgrammeLabel(programme: programme, isNow: isNow) }
+                .buttonStyle(PlayerFocusStyle())
+            #else
+            ProgrammeLabel(programme: programme, isNow: isNow)
+                .accessibilityElement(children: .combine)
+            #endif
+        }
+        .accessibilityAddTraits(isNow ? [.isSelected] : [])
+        .accessibilityIdentifier(TestID.Player.programme(programme.Id))
+    }
+}
+
+private struct ProgrammeLabel: View {
+    @Environment(\.isFocused) private var isFocused
+    let programme: BaseItem
+    let isNow: Bool
+
+    var body: some View {
+        let tv = PlayerMetrics.television
+        let corner: CGFloat = tv ? 22 : 12
+        let window = Format.programWindow(start: programme.programStart, end: programme.programEnd)
+        let episode = programme.programmeEpisodeNumber != nil || programme.programmeEpisodeName != nil
+        VStack(alignment: .leading, spacing: tv ? 6 : 3) {
+            Text([isNow ? "On now" : nil, window].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isFocused ? .white : isNow ? Theme.link : .white.opacity(0.82))
+                .lineLimit(1)
+            Text(programme.title)
+                .font((tv ? Font.headline : .body).titleRole(.show))
+                .foregroundStyle(.white)
+                // Two lines for a film or a one-off, which has only its own
+                // name to show — as in the guide.
+                .lineLimit(episode ? 1 : 2)
+            if episode {
+                EpisodeLine.text(label: programme.programmeEpisodeNumber, episode: programme.programmeEpisodeName,
+                                 font: tv ? .callout : .subheadline, tone: .focused)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, tv ? 24 : 14)
+        .padding(.vertical, tv ? 14 : 11)
+        .frame(width: tv ? 420 : nil, alignment: .leading)
+        .frame(maxWidth: tv ? nil : .infinity, alignment: .leading)
+        // One height on a television, episode line or none, so the row is
+        // level like the guide's.
+        .frame(height: tv ? 140 : nil)
+        .background(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(.playerFill(focused: isFocused, rest: isNow ? Theme.accentSoft : Color.white.opacity(tv ? 0.08 : 0.06)))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 }
 

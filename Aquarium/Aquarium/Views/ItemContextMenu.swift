@@ -625,6 +625,39 @@ struct ItemMenu: View {
                     Label("Show Download Progress", systemImage: "arrow.down.circle.dotted")
                 }
                 .accessibilityIdentifier(TestID.Item.menuShowDownloadProgress)
+                // Download again: forgotten it was on its way, or wanted at
+                // another rung. A way to stop, first so a long list of rungs
+                // never pushes it out of sight, then the rungs under a warning
+                // that choosing one starts over.
+                Menu {
+                    Section {
+                        Button(role: .destructive) {
+                            DownloadManager.shared.cancel(item.Id)
+                            app.toast("Download stopped", tone: .ok)
+                        } label: {
+                            Label("Stop Downloading", systemImage: "stop.circle")
+                        }
+                        .tint(.red)
+                        .accessibilityIdentifier(TestID.Item.menuStopDownload)
+                    }
+                    Section {
+                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                            Button { redownload(quality) } label: {
+                                #if os(macOS)
+                                DownloadChoiceLabel(quality.label, size: sizeText(quality, startingOver: true))
+                                #else
+                                DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality, startingOver: true))
+                                #endif
+                            }
+                            .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
+                        }
+                    } header: {
+                        Text(DownloadRedo.warning)
+                    }
+                } label: {
+                    Label("Download", systemImage: "arrow.down.circle")
+                }
+                .accessibilityIdentifier(TestID.Item.menuDownload)
             } else {
                 Menu {
                     #if os(macOS)
@@ -668,8 +701,8 @@ struct ItemMenu: View {
     /// About what this would add at `quality`, from the item as the grid has
     /// it, the library copy, or a page that has shown it. A grid's item has
     /// no file, so without either of those an encode's size is all there is.
-    private func sizeText(_ quality: DownloadQuality) -> String? {
-        DownloadSizes.text(DownloadSizes.shared.bytes([item], quality: quality))
+    private func sizeText(_ quality: DownloadQuality, startingOver: Bool = false) -> String? {
+        DownloadSizes.text(DownloadSizes.shared.bytes([item], quality: quality, startingOver: startingOver))
     }
 
     /// The same disk-space gate the detail page applies, reporting rather than
@@ -680,7 +713,13 @@ struct ItemMenu: View {
         Task { await queueDownload(quality) }
     }
 
-    private func queueDownload(_ quality: DownloadQuality) async {
+    /// A rung chosen for an item already on its way: stopped and started
+    /// over, after the same space check, reporting rather than asking.
+    private func redownload(_ quality: DownloadQuality) {
+        Task { await queueDownload(quality, replacing: true) }
+    }
+
+    private func queueDownload(_ quality: DownloadQuality, replacing: Bool = false) async {
         // Grids and shelves leave the media sources out of what they ask for
         // (see `JellyfinClient.listFields`), and a download needs them: which
         // file the server holds decides whether it can come down as it is, and
@@ -703,6 +742,11 @@ struct ItemMenu: View {
             #else
             app.toast(message, tone: .error)
             #endif
+            return
+        }
+        if replacing, DownloadManager.shared.restart(item: item, quality: quality) {
+            let queued = JellyfinClient.effectiveQuality(item: item, quality: quality)
+            app.toast("Downloading again · \(queued.label)" + DownloadManager.shared.pausedNote, tone: .ok)
             return
         }
         guard DownloadManager.shared.enqueue(item: item, quality: quality) else {

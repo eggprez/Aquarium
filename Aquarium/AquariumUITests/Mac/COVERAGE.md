@@ -262,3 +262,5 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 | Quality card and Info share one set of words; a new wrapper with nothing re-encoded is "Original, rewrapped" | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | Quality and download ladders offer nothing bigger than the file (a wide film keeps its width's rungs; the smallest always stays) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| Downloading again: an item, season or series on its way starts over at the rung chosen; Stop Downloading takes it away; the warning and menu sizes | DownloadRedoTests, DownloadSizeTests (shared) | unit | pass 2026-12-05 |
+| Download menus while downloading (film, poster menu, season, series, music) | MANUAL.md "Downloading again" | manual | not run |

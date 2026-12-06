@@ -1,6 +1,7 @@
 //  Live TV beyond the guide grid (`TVLiveTVTests`): the Info tab over a
-//  channel, which says what is on and what comes next from the guide
-//  (PlayerPanel `InfoTab.live`), and the Live TV tab with a custom playlist
+//  channel, which says what is on (PlayerPanel `InfoTab.live`), the Up Next
+//  tab beside it, which is the channel's row of the guide from now on
+//  (`UpNextTab`), and the Live TV tab with a custom playlist
 //  source and no playlist, which says so in place of an empty guide
 //  (Views/LiveTVView.swift, `LiveTV.empty`).
 
@@ -8,7 +9,9 @@
 import XCTest
 
 final class TVLiveTVMoreTests: TVSettingsPagesCase {
-    func testInfoOverAChannelNamesTheProgrammeAndWhatComesNext() throws {
+    /// Tunes the first channel from the guide and waits for the server to
+    /// hear it.
+    private func tuneFirstChannel() throws {
         let channels = try Fixtures.require().liveChannels
         guard !channels.isEmpty else { throw XCTSkip("the QA server has no live channels in fixtures.json") }
         launchHome()
@@ -20,16 +23,43 @@ final class TVLiveTVMoreTests: TVSettingsPagesCase {
         Remote.select()
         app.element(TestID.Player.root).waitToExist(30)
         XCTAssertNotNil(try api().tvWaitForPlayback(of: nil, timeout: 60), "the server never heard the channel play")
+    }
+
+    func testInfoOverAChannelNamesTheProgrammeAndLeavesWhatComesNextToUpNext() throws {
+        try tuneFirstChannel()
         openPanel("info")
         let title = app.element(TestID.Player.infoTitle)
         XCTAssertTrue(title.waitForExistence(timeout: 15), "Info names nothing over a channel")
         XCTAssertFalse(title.label.isEmpty)
-        waitUntil("the programmes coming up", timeout: 30) { [weak self] in
-            (self?.app.elements(prefix: "player.info.upcoming.").count ?? 0) >= 1
-        }
-        XCTAssertLessThanOrEqual(app.elements(prefix: "player.info.upcoming.").count, 3, "more than three coming up")
+        XCTAssertTrue(app.element(TestID.Player.panelTab("upNext")).exists, "no Up Next tab over a channel")
+        XCTAssertEqual(app.elements(prefix: "player.programmes.row.").count, 0, "the programmes coming up are still on Info")
         XCTAssertFalse(app.element(TestID.Player.stopAfterThis).exists, "a channel offers Autoplay")
         attachScreenshot("info over a channel")
+    }
+
+    func testUpNextOverAChannelIsItsRowOfTheGuide() throws {
+        try tuneFirstChannel()
+        openPanel("upNext")
+        waitUntil("the channel's programmes", timeout: 30) { [weak self] in
+            (self?.app.elements(prefix: "player.programmes.row.").count ?? 0) >= 2
+        }
+        let rows = app.elements(prefix: "player.programmes.row.")
+        // What is on leads the row, and says so; each card has its times.
+        let first = try XCTUnwrap(rows.allElementsBoundByIndex.min { $0.frame.minX < $1.frame.minX })
+        XCTAssertTrue(first.label.contains("On now"), first.label)
+        XCTAssertTrue(first.label.contains("–"), "no times on the card: \(first.label)")
+        // The selector goes down into the row and along it.
+        Remote.press(.down)
+        waitUntil("focus on a programme", timeout: 10) { [weak self] in
+            self?.focusedID.hasPrefix("player.programmes.row.") ?? false
+        }
+        let started = focusedID
+        Remote.press(.right)
+        waitUntil("focus on the next programme", timeout: 10) { [weak self] in
+            guard let id = self?.focusedID else { return false }
+            return id.hasPrefix("player.programmes.row.") && id != started
+        }
+        attachScreenshot("up next over a channel")
     }
 
     func testACustomSourceWithNoPlaylistSaysThereAreNoChannels() {

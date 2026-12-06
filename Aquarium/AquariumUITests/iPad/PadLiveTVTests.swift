@@ -75,6 +75,30 @@ final class PadLiveTVTests: PadUITestCase {
         closePlayer()
     }
 
+    func testUpNextPillListsTheChannelsProgrammes() throws {
+        let channels = try channels()
+        openLiveTV()
+        app.element(TestID.Guide.channel(channels[0].id)).padTap(30)
+        player.waitToExist(40)
+        waitForPlaying(60)
+        showControls()
+        XCTAssertTrue(app.button(TestID.Player.pillUpNext).exists, "an Up Next pill on a channel")
+        app.button(TestID.Player.pillUpNext).padTap()
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'player.programmes.row.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20), "no programmes on the Up Next page")
+        XCTAssertTrue(rows.firstMatch.label.contains("On now"), rows.firstMatch.label)
+        attachScreenshot("up next popover")
+        // Nothing on the page to choose, unlike the line-up: a tap on the
+        // picture puts the popover away before the player is closed.
+        let panel = app.element(TestID.Player.panel)
+        for _ in 0..<3 where panel.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+            _ = panel.waitToVanish(4)
+        }
+        closePlayer()
+    }
+
     func testNextChannelWraps() throws {
         let channels = try channels()
         openLiveTV()

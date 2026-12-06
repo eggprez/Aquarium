@@ -2535,19 +2535,32 @@ private struct ToastCard: View {
 
 // MARK: - Small pieces
 
-#if os(iOS)
+#if os(iOS) || os(tvOS)
 /// The application's own mark: the icon it ships with, and the wordmark set the
 /// way the sign-in screen sets it.
 struct BrandMark: View {
+    /// Whether artwork is behind it rather than the page: white with a shadow,
+    /// whatever the appearance, so it reads over any backdrop.
+    var overArtwork = false
+
+    #if os(tvOS)
+    private static let icon: CGFloat = 52
+    private static let gap: CGFloat = 16
+    #else
+    private static let icon: CGFloat = 24
+    private static let gap: CGFloat = 7
+    #endif
+
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Self.gap) {
             Image("Logo")
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
-                .frame(width: 24, height: 24)
-            Wordmark(font: .title3, color: Theme.text)
+                .frame(width: Self.icon, height: Self.icon)
+            Wordmark(font: .title3, color: overArtwork ? .white : Theme.text)
         }
+        .shadow(color: .black.opacity(overArtwork ? 0.6 : 0), radius: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Aquarium")
         .accessibilityAddTraits(.isHeader)
@@ -2555,6 +2568,9 @@ struct BrandMark: View {
     }
 }
 
+#endif
+
+#if os(iOS)
 /// The solid band at the top of the screens whose artwork would otherwise run
 /// to the edge of the display: the page colour, opaque, with whatever the
 /// screen puts in it — the wordmark on Home, the way back on a detail page —

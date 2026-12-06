@@ -416,7 +416,20 @@ struct BaseItem: Codable, Hashable, Sendable, Identifiable {
     /// "Episode 12" with no season — and nothing for a film or a one-off.
     /// Short, since a guide cell is a few words wide.
     var programmeEpisodeLine: String? {
-        if let name = EpisodeTitle?.trimmingCharacters(in: .whitespaces), !name.isEmpty { return name }
+        programmeEpisodeName ?? programmeEpisodeNumber
+    }
+
+    /// What a programme's episode is called, where the listing says.
+    var programmeEpisodeName: String? {
+        guard let name = EpisodeTitle?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        return name
+    }
+
+    /// Which episode a programme is — "S5 E12", or "Episode 12" with no
+    /// season — and nil for a film or a one-off. The player's Up Next tab
+    /// has room for this beside the name; a guide cell shows one or the
+    /// other (`programmeEpisodeLine`).
+    var programmeEpisodeNumber: String? {
         guard let e = IndexNumber else { return nil }
         guard let s = ParentIndexNumber, s > 0 else { return "Episode \(e)" }
         return "S\(s) E\(e)"

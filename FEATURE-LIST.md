@@ -897,3 +897,34 @@ production year, or the year of the premiere date where the server has none
 episode's year off. Tested in `AquariumTests/Shared/ReleaseYearTests.swift`.
 
 The Linux app does the same through `api.releaseYear` (`Linux/src/api.ts`), tested in `api-media`, `views-item` and `main-panels`. **To do:** nothing known.
+
+### Downloading again while a download runs (asked 2026-12-05)
+
+**Wanted:** going back to Download on something already downloading — forgotten,
+or wanted at another quality — offers a red Stop Downloading along with the
+qualities, and a warning that choosing one stops the current download and
+downloads it again. Seasons and whole series too.
+
+**Today:** on the Apple app, a film or episode's page and its poster menu, each
+season in a show's menu, Whole Series and a season's own page all show, while
+anything of them is on its way: Stop Downloading (red, first, so a long list of
+qualities never hides it), the warning (counting the episodes for a season or
+series), then the qualities with sizes that count what starts over. A quality
+stops what was coming down, deletes its part and queues it again at the new
+rung (`DownloadManager.restart`); episodes not asked for yet are queued, ones
+already here are left. Music has one quality, so a song, book, album or playlist
+on its way gets Stop Downloading only. Tested in `DownloadRedoTests`,
+`DownloadSizeTests`, and iPhone UI tests in `PhoneDownloadQueueTests` and
+`PhoneOnDeviceMusicTests`.
+
+The Linux app does the same (`redownload`, `stopDownloads` in
+`Linux/src/playback.ts`, `startOverChoices` in `Linux/src/views/item.ts`): it
+waits for the backend to end a cancelled transfer before starting it again.
+Tested in `playback-downloads`, `views-item`, `views-item-series` and
+`views-musicDownloads`.
+
+**To do:** iPad and Mac menus are checked by hand (their MANUAL.md, "Downloading
+again"): their suites have no slow line to hold a download in flight. A
+playlist's Stop needs its songs known, which they are once its page has been
+opened. Linux has no Stop for a playlist (its downloads aren't tracked by
+playlist).

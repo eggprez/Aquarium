@@ -70,11 +70,13 @@ final class DownloadSizes {
 
     /// About what downloading these at `quality` would add to the device:
     /// what is already on it, or on its way, is left out. Nil when nothing
-    /// can be said.
-    func bytes(_ items: [BaseItem], quality: DownloadQuality) -> Int64? {
+    /// can be said. `startingOver`: what is on its way is counted, for a menu
+    /// whose choices start it again at the rung.
+    func bytes(_ items: [BaseItem], quality: DownloadQuality, startingOver: Bool = false) -> Int64? {
         let manager = DownloadManager.shared
         let fresh = items.filter {
-            manager.record(for: $0.Id)?.status != .complete && !manager.isQueuedOrRunning($0.Id)
+            manager.record(for: $0.Id)?.status != .complete
+                && (startingOver || !manager.isQueuedOrRunning($0.Id))
         }
         guard !fresh.isEmpty else { return nil }
         return DownloadManager.estimateTotal(fresh.map(best), quality: quality)
@@ -114,5 +116,19 @@ struct DownloadChoiceLabel: View {
         if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
         if let size { Text(size) }
         #endif
+    }
+}
+
+/// Words for a Download menu opened again on an item already on its way.
+enum DownloadRedo {
+    /// Over the rungs: choosing one is not a second copy but a fresh start.
+    static let warning = "Choosing a quality stops the current download and downloads it again"
+
+    /// The same over a season's or a series' rungs, for the episodes of it
+    /// on their way; the rest are simply queued at the rung chosen.
+    static func warning(episodes: Int) -> String {
+        episodes == 1
+            ? "Choosing a quality stops the episode downloading now and downloads it again"
+            : "Choosing a quality stops the \(episodes) episodes downloading now and downloads them again"
     }
 }

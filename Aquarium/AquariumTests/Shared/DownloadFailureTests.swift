@@ -376,6 +376,21 @@ final class DownloadFailureTests: DownloadTestCase {
         XCTAssertTrue(queued.isEmpty)
     }
 
+    func testAWholeSongThatWontOpenTwiceIsCalledDamagedNotIncomplete() async throws {
+        // Every byte the server said it had, twice: the server's own file is
+        // the broken one, and the message says so.
+        let id = newId()
+        await arrive(Self.junk, for: id, type: "Audio", fileName: "song.flac") {
+            $0.verifyFailures = 1
+            $0.estimatedBytes = Int64(Self.junk.count)
+        }
+        let rec = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(rec.status, .error)
+        XCTAssertEqual(rec.errorMessage, "The file on the server is damaged and won't play")
+        XCTAssertEqual(rec.verifyFailures, 2)
+        XCTAssertTrue(queued.isEmpty)
+    }
+
     func testAFilmAlreadyRewrappedThatWontOpenTwiceIsAFailure() async throws {
         let id = newId()
         await arrive(Self.junk, for: id, type: "Movie", fileName: "Film.mp4") { $0.verifyFailures = 2 }

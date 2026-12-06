@@ -145,6 +145,17 @@ iOS cancels every background download when the app is swiped away; a
    forward [df8f40a, `restartDemotedTransfers`].
 5. Stop the system download Live Activity: the queue pauses, it is not
    cancelled [0c55b9a].
+6. Low Power Mode on, a transcoded film well under way (a few hundred MB):
+   choose another quality from its Download menu, go home at once, wait a
+   minute, come back by tapping the download Live Activity. The page answers
+   straight away and the row is the new quality, starting from nothing
+   rather than from the old quality's package. It froze before 2026-12-06:
+   the old package was deleted on the main thread as the app came back
+   (`DownloadManager.discard`, `abandonedTasks`). The simulator can't show
+   it: its disk deletes a 3,000-segment package in a fraction of a second.
+7. A stream iOS keeps cancelling with nothing arriving in between waits 2,
+   10, 30, then 60 s between goes ("Up next" shows the wait), and is never
+   marked failed for it (`interruptionDelay`).
 
 ## Thermal behaviour
 

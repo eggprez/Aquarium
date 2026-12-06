@@ -84,6 +84,8 @@ extension PlayerModel {
     var panelTabs: [PlayerTab] {
         var out: [PlayerTab] = [.info]
         if isLive, channelLineup.count > 1 { out.append(.channels) }
+        // What the channel shows next, from the guide.
+        if isLive { out.append(.upNext) }
         #if os(tvOS)
         out.append(.audio)
         out.append(.subtitles)

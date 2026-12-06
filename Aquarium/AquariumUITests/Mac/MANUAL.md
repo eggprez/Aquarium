@@ -215,3 +215,22 @@ Shared with the iPhone and iPad (`PlayerModel+DrawnSubtitles`); not driven here.
 - [ ] A title playing on Apple's player (Info names the engine) with a text
       subtitle: lines come up as they are spoken, and changing the quality
       or the sound track leaves them right.
+
+## Downloading again (added 2026-12-05)
+Driven on the iPhone through the slowed proxy (PhoneDownloadQueueTests); the
+Mac needs a download that stays in flight, which its suite has no slow line
+for. XCUITest on macOS 27 cannot read a button's pop-up menu (see above), so this is by hand.
+
+- [ ] A film still downloading: its Download button's menu has a red Stop
+      Downloading first, then "Choosing a quality stops the current download
+      and downloads it again" over the qualities, each with a size. A quality
+      starts it over (one transfer in Downloads, at the new rung); Stop
+      removes it.
+- [ ] The same from the poster's press-and-hold / right-click menu (Download
+      submenu beside Show Download Progress).
+- [ ] A show with a season downloading: the season's submenu and Whole Series
+      have Stop first, the warning counting the episodes on their way, the
+      qualities; a quality restarts those and queues the rest, Stop takes them
+      away and leaves other titles' downloads.
+- [ ] A song or album with songs on their way: Stop Downloading in its menu.
+

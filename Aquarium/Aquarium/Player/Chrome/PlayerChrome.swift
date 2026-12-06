@@ -65,7 +65,7 @@ final class PlayerChromeState {
     /// The speed to go back to when the hold ends.
     @ObservationIgnored var speedBeforeHold: Double = 1
 
-    enum PanelAnchor: Hashable { case info, channels, more }
+    enum PanelAnchor: Hashable { case info, channels, upNext, more }
 
     enum ChromeMenu: Hashable {
         case audio, subtitles, quality, upNext, more
@@ -602,11 +602,13 @@ struct PlayerChrome: View {
 
 extension PlayerChromeState.PanelAnchor {
     /// The pill a page's popover hangs off: the Info pill for Info, the
-    /// Channels pill for the line-up, the "…" button for anything else.
+    /// Channels pill for the line-up, the Up Next pill for a channel's
+    /// programmes, the "…" button for anything else.
     static func anchor(for tab: PlayerTab) -> Self {
         switch tab {
         case .info: .info
         case .channels: .channels
+        case .upNext: .upNext
         default: .more
         }
     }
