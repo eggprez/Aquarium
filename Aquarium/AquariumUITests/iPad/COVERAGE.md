@@ -349,7 +349,7 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Downloads at once: 1–6, − and + off at the ends, kept | PadSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off starts from the beginning (player and server) | PadSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Video › a default quality rung turns the speed check off; Auto brings it back | PadSettingsControlsTests.testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack | UI | pass 2026-11-26 |
-| General › Hide Continue Watching takes the row off Home and gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-11-26 |
+| General › Hide TV shows thins Continue Watching to the film; Hide movies as well takes the row off Home; both off gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-12-06 |
 | The list's Watch Together row (SyncPlay: Off) and no Apple Watch or iCloud row; iCloud's switch on General (off and explained in test mode) | PadSettingsControlsTests.testWatchTogetherAndICloudRowsInTheList | UI | changed 2026-12-06, not yet run |
 
 ## Sign-in and keyboard

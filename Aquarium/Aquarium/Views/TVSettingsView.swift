@@ -75,8 +75,10 @@ struct SettingsView: View {
                     LibraryCopySettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.libraryCopy.rawValue))
-                SettingToggle(Copy.hideContinueWatching, isOn: $prefs.hidesContinueWatching)
-                    .accessibilityIdentifier(TestID.Settings.hideContinueWatching)
+                SettingToggle(Copy.hideContinueMovies, isOn: $prefs.hidesContinueWatchingMovies)
+                    .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
+                SettingToggle(Copy.hideContinueShows, isOn: $prefs.hidesContinueWatchingShows)
+                    .accessibilityIdentifier(TestID.Settings.hideContinueShows)
                 SettingToggle(Copy.clearAbandoned, isOn: $prefs.clearsAbandonedEpisodes)
                     .accessibilityIdentifier(TestID.Settings.clearAbandoned)
                 SettingChoice(Copy.nextUpDays, selection: $prefs.nextUpDays,

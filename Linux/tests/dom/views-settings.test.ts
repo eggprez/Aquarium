@@ -662,19 +662,29 @@ describe("appearance and Next Up", () => {
   });
 
   it("saves a toggle as a boolean the moment it changes", async () => {
-    await mount({ config: { hide_continue_watching: true } });
-    const sw = switchIn("Hide Continue Watching");
+    await mount({ config: { hide_continue_shows: true } });
+    const sw = switchIn("Hide TV shows in Continue Watching");
     expect(sw.checked).toBe(true);
+    expect(switchIn("Hide movies in Continue Watching").checked).toBe(false);
     // Named by its row, and described by the row's sentence.
-    const row = rowNamed("Hide Continue Watching");
+    const row = rowNamed("Hide TV shows in Continue Watching");
     expect(sw.getAttribute("aria-labelledby")).toBe(row.querySelector(".lbl")!.id);
     expect(sw.getAttribute("aria-describedby")).toBe(row.querySelector(".sub")!.id);
     flip(sw, false);
     await settle();
-    expect(saved().at(-1)).toEqual({ hide_continue_watching: false });
+    expect(saved().at(-1)).toEqual({ hide_continue_shows: false });
     flip(sw, true);
     await settle();
-    expect(saved().at(-1)).toEqual({ hide_continue_watching: true });
+    expect(saved().at(-1)).toEqual({ hide_continue_shows: true });
+  });
+
+  it("starts both Continue Watching switches on for someone who had hidden the whole row (regression: split into movies and TV shows)", async () => {
+    await mount({ config: { hide_continue_watching: true } });
+    expect(switchIn("Hide movies in Continue Watching").checked).toBe(true);
+    expect(switchIn("Hide TV shows in Continue Watching").checked).toBe(true);
+    flip(switchIn("Hide movies in Continue Watching"), false);
+    await settle();
+    expect(saved().at(-1)).toEqual({ hide_continue_movies: false });
   });
 
   it("says when a setting could not be saved", async () => {

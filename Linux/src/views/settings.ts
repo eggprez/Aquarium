@@ -23,6 +23,7 @@ import {
 } from "../playback";
 import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
+import { continueWatchingHides } from "../continueWatching";
 import { seerrSettingsBlock } from "./seerrSettings";
 
 // ---------- Panes ----------
@@ -571,9 +572,14 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
     ]),
     block("Home", [
       row(
-        "Hide Continue Watching",
-        "Takes the row off Home. Titles still resume where you stopped.",
-        toggle(cfg, "hide_continue_watching")
+        "Hide movies in Continue Watching",
+        "Leaves movies off the row. They still resume where you stopped.",
+        toggle({ hide_continue_movies: continueWatchingHides("movies", cfg) }, "hide_continue_movies")
+      ),
+      row(
+        "Hide TV shows in Continue Watching",
+        "Leaves episodes off the row. Next Up still has your shows.",
+        toggle({ hide_continue_shows: continueWatchingHides("shows", cfg) }, "hide_continue_shows")
       ),
     ]),
     // Next Up: what the server's Next Up offers, and for how long. Sent with

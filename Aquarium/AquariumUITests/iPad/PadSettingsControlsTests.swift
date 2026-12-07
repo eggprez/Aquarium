@@ -1,8 +1,8 @@
 //  Settings rows on an iPad that PadSettingsTests and PadSettingsMoreTests
 //  only open, checked for what they do: switches and choices on every page
 //  kept across a relaunch; Downloads' "at once" stepper held to 1–6; Resume
-//  off starting a title from the beginning; Home's "Hide Continue Watching"
-//  taking the row off Home and giving it back; a quality rung chosen as the
+//  off starting a title from the beginning; Home's "Hide movies / TV shows
+//  in Continue Watching" thinning the row, taking it off and giving it back; a quality rung chosen as the
 //  default turning the speed check off; and the list's Watch Together and
 //  iCloud rows.
 //
@@ -225,16 +225,32 @@ final class PadSettingsControlsTests: PadUITestCase {
 
     // MARK: Home
 
-    /// Appearance › Home › Hide Continue Watching takes the row off Home at
-    /// once (Home answers from the same preference) and gives it back.
+    /// General › Home › Hide TV shows takes the baseline episode out of
+    /// Continue Watching and leaves the film; Hide movies as well takes the
+    /// row off Home at once (Home answers from the same preferences), and
+    /// turning both off gives it back.
     func testHidingContinueWatchingTakesTheRowOffHome() throws {
         let film = try fx.item("film.long_direct")
+        let episode = try self.episode("show.long", season: 1, episode: 2).id
         launchHome()
         let resume = app.element(TestID.Home.shelf(TestID.Home.rowResume))
         XCTAssertTrue(reveal(resume), "the baseline has Continue Watching")
+        func inRow(_ id: String) -> Bool {
+            guard resume.exists else { return false }
+            let band = resume.frame
+            return app.descendants(matching: .any).matching(identifier: TestID.Item.card(id)).allElementsBoundByIndex
+                .contains { $0.frame.midY > band.minY && $0.frame.midY < band.maxY }
+        }
+        XCTAssertTrue(inRow(episode), "the baseline episode is in Continue Watching")
 
         openSettingsPage("appearance")
-        setToggle(Settings.hideContinueWatching, true)
+        setToggle(Settings.hideContinueShows, true)
+        showSection("home")
+        XCTAssertTrue(reveal(resume), "the film keeps Continue Watching on Home")
+        XCTAssertTrue(waitUntil(10, "film stays, episode goes") { inRow(film.id) && !inRow(episode) })
+
+        openSettingsPage("appearance")
+        setToggle(Settings.hideContinueMovies, true)
         showSection("home")
         let nextUp = app.element(TestID.Home.shelf(TestID.Home.rowNextUp))
         XCTAssertTrue(reveal(nextUp), "Home is drawn (its Next Up row)")
@@ -243,7 +259,8 @@ final class PadSettingsControlsTests: PadUITestCase {
         attachScreenshot("home without continue watching")
 
         openSettingsPage("appearance")
-        setToggle(Settings.hideContinueWatching, false)
+        setToggle(Settings.hideContinueMovies, false)
+        setToggle(Settings.hideContinueShows, false)
         showSection("home")
         XCTAssertTrue(reveal(app.element(TestID.Home.shelf(TestID.Home.rowResume))), "Continue Watching back")
         XCTAssertTrue(cardButton(film.id).waitForExistence(timeout: 10), "with the film in progress on it")

@@ -54,7 +54,7 @@ Regression tests are named after their bug and cite the source in a comment.
 | Next Up card opens the season on its episode | `TVHomeTests.testNextUpCardOpensTheSeasonOnItsEpisode`, `TVShellTests.testNextUpOpensTheShowWithTheSeasonOnTopAndTheEpisodePicked` | UI, unit | pass |
 | Refresh | `TVHomeTests.testRefreshKeepsFocusAndRows` | UI | pass |
 | Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
-| Hide Continue Watching | `TVSettingsTests.testHideContinueWatchingTakesTheRowOffHome` | UI | pass |
+| Hide movies / TV shows in Continue Watching | `TVSettingsTests.testHideContinueWatchingSplitsMoviesFromShows` | UI | pass 2026-12-06 |
 | Card menu: Add to Favorites reaches the server | `TVCardMenuTests.testAddToFavoritesFromTheCardMenuReachesTheServer` | UI | pass 2026-11-22 |
 | Card menu: Play from Beginning ignores the resume point (offered only when started) | `TVCardMenuTests.testPlayFromBeginningIgnoresTheResumePoint` | UI | pass 2026-11-22 |
 | Card menu: Go to Show, Go to Season, Episode Details on a Next Up card | `TVCardMenuTests.testGoToShowFromAnEpisodeCardOpensTheShow`, `testGoToSeasonFromAnEpisodeCardOpensTheSeason`, `testANextUpCardOffersTheEpisodesOwnPage` | UI | pass 2026-11-22 |

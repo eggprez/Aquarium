@@ -408,7 +408,7 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Theme | testDarkThemeTurnsTheAppDark | UI | pass (17) |
 | Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
 | Subtitles keep a page of their own (the Linux app's pane), and Video's line doesn't claim them | SettingsCopyTests.testSubtitlesHaveAPageOfTheirOwn | unit | changed 2026-12-06, not yet run |
-| Hide Continue Watching | testHideContinueWatchingTakesTheRowOffHome | UI | pass (17) |
+| Hide movies / TV shows in Continue Watching | testHideContinueWatchingSplitsMoviesFromShows | UI | pass 2026-12-06 |
 | Tab Bar page | testTabBarSettingsReorderAndReset | UI | pass (17) (R-0c2a8e9) |
 | App Icon page | testAppIconPageListsIcons | UI | pass (17) |
 | Default quality | testDefaultQualityChoices | UI | pass (17) |
