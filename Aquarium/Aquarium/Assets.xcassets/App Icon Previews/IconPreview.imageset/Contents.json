@@ -15,6 +15,11 @@
           "value": "dark"
         }
       ]
+    },
+    {
+      "filename": "classic-tv.png",
+      "idiom": "tv",
+      "scale": "2x"
     }
   ],
   "info": {

@@ -34,6 +34,62 @@ final class LaunchSplashTests: XCTestCase {
         XCTAssertLessThan(T.wordmarkAt, T.exitAt)
         XCTAssertLessThan(T.iconIn, T.exitAt)
         XCTAssertLessThanOrEqual(T.reducedHold + T.reducedFade, T.total)
+        // The still wait before it moves is short: it is the launch screen
+        // held a moment longer, not a pause anyone should notice.
+        XCTAssertLessThanOrEqual(T.steadyWaitMax, 0.6)
+        XCTAssertLessThanOrEqual(T.total + T.steadyWaitMax, 3.1)
+    }
+
+    // MARK: Smoothness
+
+    /// It starts moving only after a run of frames on time; a late frame
+    /// starts the count again.
+    func testItWaitsForSteadyFrames() {
+        let interval = 1.0 / 60
+        var s = FrameSteadiness()
+        XCTAssertFalse(s.frame(gap: interval, interval: interval))
+        XCTAssertFalse(s.frame(gap: interval, interval: interval))
+        XCTAssertFalse(s.frame(gap: interval * 4, interval: interval), "a hitch resets the run")
+        XCTAssertFalse(s.frame(gap: interval, interval: interval))
+        XCTAssertFalse(s.frame(gap: interval * 1.2, interval: interval))
+        XCTAssertTrue(s.frame(gap: interval, interval: interval))
+    }
+
+    /// The tally the launch log gets: missed frames counted from the gaps.
+    func testTheFrameTallyCountsDroppedFrames() {
+        let interval = 1.0 / 60
+        var t = FrameTally()
+        t.frame(gap: interval, interval: interval)
+        t.frame(gap: interval * 3, interval: interval)   // two missed
+        t.frame(gap: interval * 1.3, interval: interval) // late, none missed
+        XCTAssertEqual(t.frames, 3)
+        XCTAssertEqual(t.dropped, 2)
+        XCTAssertEqual(t.worstGap, interval * 3, accuracy: 1e-9)
+        XCTAssertEqual(t.summary, "3 frames, 2 dropped, longest gap 50 ms")
+    }
+
+    /// The work queued for after the first frame waits while the splash
+    /// holds it, and runs once it lets go: that work running during the
+    /// icon's rise is what made the opening stutter.
+    func testDeferredWorkWaitsForTheSplash() async throws {
+        // The test host's own launch may still be holding; let that pass.
+        let deadline = Date().addingTimeInterval(8)
+        while Launch.isHoldingDeferredWork, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertFalse(Launch.isHoldingDeferredWork)
+
+        Launch.holdDeferredWork(upTo: .seconds(10))
+        var ran = false
+        Launch.afterFirstFrame { ran = true }
+        // Long enough for the first-frame fallback and its 100 ms step.
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertFalse(ran, "ran while held")
+
+        Launch.releaseDeferredWork()
+        let after = Date().addingTimeInterval(3)
+        while !ran, Date() < after { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(ran, "never ran once released")
     }
 
     /// Calm, not darting: every fish keeps to a slow walk the whole time,
@@ -118,7 +174,8 @@ final class LaunchSplashTests: XCTestCase {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         window.rootViewController = host
         window.makeKeyAndVisible()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        // Past the wait for steady frames, so the fish are swimming.
+        RunLoop.main.run(until: Date().addingTimeInterval(LaunchSplash.Timing.steadyWaitMax + 0.6))
         host.view.layoutIfNeeded()
         window.isHidden = true
         #endif

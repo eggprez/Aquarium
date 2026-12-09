@@ -17,8 +17,22 @@
 //  open straight to their window; not on a second iPad window; not when the
 //  app comes back from the background. Reduce Motion gets a plain fade.
 //  UI tests launch without it unless they ask, with `-AquariumTestSplash YES`.
+//
+//  Smoothness. The splash goes up at the busiest moment of the launch: the
+//  first frame of the app is being laid out under it, and the work every
+//  part of the app queued for "after the first frame" (`Launch`) runs a
+//  tenth of a second later, all on the main thread. Started straight away,
+//  the icon's rise was drawn in a handful of late frames. So it waits, on
+//  the plain background the launch screen already showed, until frames come
+//  steadily (`FrameSteadiness`, at most `Timing.steadyWaitMax`), it holds the
+//  queued work back until it has finished (`Launch.holdDeferredWork`), and
+//  the fish, each a canvas with a shadow, are flattened into one layer. How
+//  many frames it dropped goes to the `launch` log at the end.
 
 import SwiftUI
+#if !os(macOS)
+import QuartzCore
+#endif
 
 enum LaunchSplash {
     /// How long each part takes, in seconds from the splash appearing.
@@ -38,6 +52,9 @@ enum LaunchSplash {
         /// Reduce Motion: the whole thing is a hold and a fade.
         static let reducedHold: Double = 0.5
         static let reducedFade: Double = 0.25
+        /// The longest it waits, on a still background, for the launch's
+        /// first burst of work to pass before it starts moving.
+        static let steadyWaitMax: Double = 0.6
 
         static var total: Double { exitAt + exit }
     }
@@ -113,7 +130,14 @@ struct LaunchSplashModifier: ViewModifier {
             .onAppear {
                 if showing == nil {
                     showing = LaunchSplash.claim()
-                    if showing == true { Launch.mark("splash") }
+                    if showing == true {
+                        Launch.mark("splash")
+                        // Its whole length, the wait for steady frames, a
+                        // test's hold, and a margin; released sooner when it
+                        // ends.
+                        let limit = LaunchSplash.Timing.total + LaunchSplash.Timing.steadyWaitMax + LaunchSplash.testHold + 1
+                        Launch.holdDeferredWork(upTo: .seconds(limit))
+                    }
                 }
             }
     }
@@ -205,6 +229,14 @@ struct LaunchSplashView: View {
 
     private func play() async {
         typealias T = LaunchSplash.Timing
+        #if !os(macOS)
+        let clock = SplashFrameClock()
+        clock.start()
+        defer { clock.finish() }
+        await clock.steady(within: T.steadyWaitMax)
+        guard !done else { return }
+        clock.startCounting()
+        #endif
         if reduceMotion {
             withAnimation(.easeOut(duration: 0.2)) { iconIn = true; wordmarkIn = true }
             try? await Task.sleep(for: .seconds(T.reducedHold))
@@ -230,6 +262,7 @@ struct LaunchSplashView: View {
         guard !done else { return }
         done = true
         Launch.mark("splash done")
+        Launch.releaseDeferredWork()
         finished()
     }
 }
@@ -335,6 +368,9 @@ private struct SplashSchool: View {
         GeometryReader { g in
             TimelineView(.animation(paused: start == nil)) { context in
                 let t = start.map { max(0, context.date.timeIntervalSince($0)) } ?? 0
+                // The icon sits above the middle of the screen, the wordmark
+                // under it; the fish swim round the icon.
+                let lift = iconSize * 0.45
                 ZStack {
                     ForEach(SplashFish.school.filter { $0.layer == layer }) { fish in
                         let pose = fish.pose(at: t)
@@ -343,13 +379,15 @@ private struct SplashSchool: View {
                             .frame(width: length, height: length * fish.kind.aspect)
                             .scaleEffect(x: fish.facesLeft ? -1 : 1, y: 1)
                             .rotationEffect(.radians(pose.tilt))
-                            .offset(x: pose.x * iconSize, y: pose.y * iconSize)
+                            .offset(x: pose.x * iconSize, y: pose.y * iconSize - lift)
                     }
                 }
+                // The whole screen, so nothing is cut off when it is
+                // flattened: one layer drawn once a frame, rather than a
+                // canvas and a separate shadow pass for every fish.
+                .frame(width: g.size.width, height: g.size.height)
+                .drawingGroup()
                 .opacity(start == nil ? 0 : min(1, t / LaunchSplash.Timing.fishFadeIn))
-                // The icon sits above the middle of the screen, the wordmark
-                // under it; the fish swim round the icon.
-                .position(x: g.size.width / 2, y: g.size.height / 2 - iconSize * 0.45)
             }
         }
         .ignoresSafeArea()
@@ -539,3 +577,104 @@ private struct FishDrawing {
         gc.stroke(p.applying(transform), with: .color(.white.opacity(0.35)), lineWidth: 0.6)
     }
 }
+
+// MARK: - Frames
+
+/// Whether frames have started coming on time: the splash waits for this
+/// before it moves, so its opening isn't drawn in the launch's late frames.
+struct FrameSteadiness {
+    /// How many frames in a row must be on time.
+    var needed = 3
+    /// How late a frame may be and still count as on time, as a multiple of
+    /// the frame interval.
+    var slack = 1.5
+    private(set) var onTime = 0
+
+    /// One more frame, `gap` seconds after the last, when `interval` was due.
+    /// True once enough have come on time in a row.
+    mutating func frame(gap: Double, interval: Double) -> Bool {
+        onTime = gap <= interval * slack ? onTime + 1 : 0
+        return onTime >= needed
+    }
+}
+
+/// How the frames went while the splash moved: how many there were, how
+/// many were missed, and the longest wait between two.
+struct FrameTally: Equatable {
+    private(set) var frames = 0
+    private(set) var dropped = 0
+    private(set) var worstGap = 0.0
+
+    mutating func frame(gap: Double, interval: Double) {
+        frames += 1
+        worstGap = max(worstGap, gap)
+        guard interval > 0 else { return }
+        dropped += max(0, Int((gap / interval).rounded()) - 1)
+    }
+
+    var summary: String {
+        "\(frames) frames, \(dropped) dropped, longest gap \(Int((worstGap * 1000).rounded())) ms"
+    }
+}
+
+#if !os(macOS)
+/// A display link for the splash: says when frames have become steady, then
+/// counts them for the log.
+@MainActor
+private final class SplashFrameClock: NSObject {
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+    private var steadiness = FrameSteadiness()
+    private var tally = FrameTally()
+    private var counting = false
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var waitStarted = Date()
+
+    func start() {
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    /// Returns once frames come steadily, or after `limit` seconds anyway.
+    func steady(within limit: Double) async {
+        waitStarted = Date()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            waiter = c
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(limit))
+                self?.resumeWaiter(steady: false)
+            }
+        }
+    }
+
+    func startCounting() { counting = true }
+
+    func finish() {
+        link?.invalidate()
+        link = nil
+        resumeWaiter(steady: false)
+        if counting { Launch.mark("splash frames: \(tally.summary)") }
+        counting = false
+    }
+
+    private func resumeWaiter(steady: Bool) {
+        guard let waiter else { return }
+        self.waiter = nil
+        let ms = Int(Date().timeIntervalSince(waitStarted) * 1000)
+        Launch.mark(steady ? "splash frames steady after \(ms) ms" : "splash started unsteady after \(ms) ms")
+        waiter.resume()
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        defer { last = link.timestamp }
+        guard let last else { return }
+        let gap = link.timestamp - last
+        let interval = link.targetTimestamp - link.timestamp
+        if counting { tally.frame(gap: gap, interval: interval) }
+        if waiter != nil, steadiness.frame(gap: gap, interval: interval) {
+            resumeWaiter(steady: true)
+        }
+    }
+}
+#endif

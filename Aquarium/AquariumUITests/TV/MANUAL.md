@@ -400,3 +400,11 @@ eye can judge how it moves.
 3. Send the app to the background and bring it back: no splash.
 4. Settings › Accessibility › Motion › Reduce Motion on: the icon and name
    only fade in and out; no fish or bubbles.
+5. On a real device, the start is smooth too (2026-12-08: it stuttered as
+   the icon rose). After a cold launch, read the log:
+   `log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`
+   (or Console filtered to `launch`). "splash frames steady after N ms"
+   should be under 600, and "splash frames: … dropped, longest gap …" should
+   show a handful of drops at most and no gap much over 50 ms. A big gap
+   right after "splash" means something new is running on the main thread at
+   launch; queue it with `Launch.afterFirstFrame`.

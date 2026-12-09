@@ -37,7 +37,7 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Launch splash plays over the first window, then goes on its own to the app | PadLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
 | A tap ends the splash early | PadLaunchSplashTests.testTapEndsTheSplashEarly | UI | pass |
 | No splash in a launch that didn't ask (test mode) | PadLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
-| How the splash moves; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
+| How the splash moves, and whether its start is smooth on a real device; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Sidebar shell at regular width (no tab bar) | PadSidebarTests.testSidebarIsTheShellNotATabBar | UI | pass |
 | Header: account initial, name, server host | PadSidebarTests.testHeaderNamesTheAccountAndServer | UI | pass |
 | Grouped rows: Browse / Libraries / Live / You, every library, no Settings or More rows | PadSidebarTests.testRowsAreGroupedHomeFirstAndEveryLibraryListed; PadSidebarGroupTests (8) | UI + unit | pass |
