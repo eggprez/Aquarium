@@ -1,0 +1,10 @@
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 19:19:25.634 rate=25000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 19:19:37.601 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] mpv engine made (150MiB cache)
+2026-11-01 19:19:39.217 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] speed check: 18801 kbps measured, 18801 used, opening at 10 Mbps · 1080p
+2026-11-01 19:19:39.230 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 19:19:42.694 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] encoder check: 436.0 fps against 24.0, verdict network
+2026-11-01 19:19:45.683 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] decoder: videotoolbox (mpv)
+2026-11-01 19:19:47.657 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: true)
+2026-11-01 19:19:47.695 I  Aquarium[21867:2a51948] [scottai.FellyJin:player] prefetched next 1ed7db08bc076c0b807549dc7b482768 transcode=true engine=mpv

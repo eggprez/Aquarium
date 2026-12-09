@@ -1,0 +1,10 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 17:48:00.748 rate=8000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 17:48:02.719 I  Aquarium[95636:2a123e9] [scottai.FellyJin:player] speed check: 9192 kbps measured, 9192 used, opening at Direct Play (original)
+2026-11-01 17:48:02.749 I  Aquarium[95636:2a123e9] [scottai.FellyJin:player] opening 9cd94f95847de72cdbda166c37504227 on AVFoundation: transcode, container mkv
+2026-11-01 17:48:16.152 I  Aquarium[95636:2a123e9] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 17:48:16.171 I  Aquarium[95636:2a123e9] [scottai.FellyJin:player] encoder check: no answer, assuming the network
+2026-11-01 17:48:16.185 I  Aquarium[95636:2a123e9] [scottai.FellyJin:player] prefetched next ebf6cf85da91671590d866db15655a1b transcode=true engine=AVFoundation
+Child process terminated with signal 15: Terminated

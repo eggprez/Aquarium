@@ -1,0 +1,19 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 18:31:40.976 rate=15000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 18:31:42.956 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] speed check: 15379 kbps measured, 15379 used, opening at 10 Mbps · 1080p
+2026-11-01 18:31:42.979 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] opening f3876c5d5c1ec8d772fc4101d741e9e1 on AVFoundation: transcode, container mkv
+2026-11-01 18:31:58.588 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 18:32:08.695 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict pending
+2026-11-01 18:32:24.191 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict server
+2026-11-01 18:32:34.551 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:32:45.522 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:32:55.580 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:33:08.133 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:33:23.663 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:33:34.110 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:33:44.109 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:33:57.521 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:34:08.062 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+Child process terminated with signal 15: Terminated

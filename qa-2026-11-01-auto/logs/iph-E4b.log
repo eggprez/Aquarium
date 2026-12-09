@@ -1,0 +1,13 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+Timestamp               Ty Process[PID:TID]
+2026-11-01 18:34:52.472 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:02.918 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:12.918 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:27.460 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:37.535 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:47.564 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:35:57.563 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:36:07.652 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:36:20.424 I  Aquarium[4827:2a2b175] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict pending
+Child process terminated with signal 15: Terminated

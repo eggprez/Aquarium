@@ -1,0 +1,29 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 20:13:35.559 rate=20000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 20:13:37.524 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] speed check: 20542 kbps measured, 20542 used, opening at 10 Mbps · 1080p
+2026-11-01 20:13:37.540 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 20:13:41.608 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 20:15:09.307 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] climb probe: 15063 kbps [fast 4275 slow 5512 kbps, buffer 50.4 s, encoder pending]
+2026-11-01 20:16:13.766 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:16:13.767 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] adapt: Connection slowing → 2.5 Mbps · 480p from 10 Mbps · 1080p [fast 187 slow 294 kbps, buffer 10.0 s, encoder network]
+2026-11-01 20:16:13.768 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] bitrate down: 2.5 Mbps · 480p (Connection slowing)
+2026-11-01 20:16:23.622 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] stall at 161.9 [fast 187 slow 294 kbps, buffer 0.1 s, encoder network]
+2026-11-01 20:16:24.742 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: 1029.0 fps against 24.0, verdict network
+2026-11-01 20:16:34.920 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:16:44.300 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 20:16:57.221 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: false)
+2026-11-01 20:16:57.660 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:17:30.909 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:17:30.909 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] adapt: Lowest quality → 2.5 Mbps · 480p from 2.5 Mbps · 480p [fast 17707 slow 12133 kbps, buffer 108.1 s, encoder network]
+2026-11-01 20:17:40.917 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:17:50.916 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:17:59.403 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] adapt: Connection improved → 5 Mbps · 720p from 2.5 Mbps · 480p [fast 17707 slow 12133 kbps, buffer 79.6 s, encoder pending]
+2026-11-01 20:17:59.404 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] bitrate up: 5 Mbps · 720p (Connection improved)
+2026-11-01 20:18:17.114 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-11-01 20:20:59.660 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] adapt: Connection improved → Direct Play (original) from 5 Mbps · 720p [fast 81912 slow 32429 kbps, buffer 55.2 s, encoder pending]
+2026-11-01 20:20:59.661 Df Aquarium[36919:2a79e4a] [scottai.FellyJin:player] bitrate up: Original quality (Connection improved)
+2026-11-01 20:21:11.988 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-11-01 20:22:52.567 I  Aquarium[36919:2a79e4a] [scottai.FellyJin:player] prefetched next 1ed7db08bc076c0b807549dc7b482768 transcode=true engine=AVFoundation
+Child process terminated with signal 15: Terminated

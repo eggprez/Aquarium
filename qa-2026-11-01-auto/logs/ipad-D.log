@@ -1,0 +1,21 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 18:47:41.835 rate=20000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 18:47:44.061 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] speed check: 20542 kbps measured, 20542 used, opening at 10 Mbps · 1080p
+2026-11-01 18:47:44.095 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 18:47:48.698 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 18:47:48.723 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] encoder check: 377.0 fps against 24.0, verdict network
+2026-11-01 18:50:20.785 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 18:50:31.756 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 18:50:38.906 Df Aquarium[9387:2a36018] [scottai.FellyJin:player] bitrate down: 2.5 Mbps · 480p (Connection slowed)
+2026-11-01 18:50:39.236 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 18:50:55.946 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: false)
+2026-11-01 18:50:55.997 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] encoder check: no answer, assuming the network
+2026-11-01 18:52:07.910 Df Aquarium[9387:2a36018] [scottai.FellyJin:player] bitrate up: 5 Mbps · 720p (Connection improved)
+2026-11-01 18:52:20.330 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-11-01 18:56:48.940 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] prefetched next 1ed7db08bc076c0b807549dc7b482768 transcode=true engine=AVFoundation
+2026-11-01 18:56:50.414 Df Aquarium[9387:2a36018] [scottai.FellyJin:player] bitrate up: Original quality (Connection improved)
+2026-11-01 18:56:51.601 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] prefetched next 1ed7db08bc076c0b807549dc7b482768 transcode=true engine=AVFoundation
+2026-11-01 18:57:03.040 I  Aquarium[9387:2a36018] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+Child process terminated with signal 15: Terminated

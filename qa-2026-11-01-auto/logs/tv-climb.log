@@ -1,0 +1,31 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 20:26:46.794 rate=3000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 20:26:46.918 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] remote hook received aquarium.debug.items
+2026-11-01 20:26:46.936 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] item 0 723e262c08c0209dc7fff61b2ac2972d QA Show - S01E04
+2026-11-01 20:26:46.936 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] item 1 1ed7db08bc076c0b807549dc7b482768 QA Show - S01E05
+2026-11-01 20:26:48.184 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] remote hook received aquarium.debug.play.0
+2026-11-01 20:26:48.240 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] mpv engine made (150MiB cache)
+2026-11-01 20:26:49.837 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] speed check: 3008 kbps measured, 3008 used, opening at 2.5 Mbps · 480p
+2026-11-01 20:26:49.892 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 20:26:58.513 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] decoder: no (mpv)
+2026-11-01 20:26:58.513 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] mpv is decoding in software
+2026-11-01 20:26:58.659 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: true)
+2026-11-01 20:26:59.602 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] stall at 5.9 [fast 1012 slow 1012 kbps, buffer 0.0 s, encoder pending]
+2026-11-01 20:27:02.086 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] stall at 8.2 [fast 2546 slow 2283 kbps, buffer 0.8 s, encoder pending]
+2026-11-01 20:27:02.757 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] encoder check: 1012.0 fps against 24.0, verdict network
+2026-11-01 20:28:30.421 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] climb probe: 6839 kbps [fast 10486 slow 6141 kbps, buffer 68.9 s, encoder pending]
+2026-11-01 20:28:32.145 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] adapt: Connection improved → 5 Mbps · 720p from 2.5 Mbps · 480p [fast 12359 slow 7279 kbps, buffer 85.1 s, encoder pending]
+2026-11-01 20:28:32.149 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] bitrate up: 5 Mbps · 720p (Connection improved)
+2026-11-01 20:28:32.177 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 20:28:35.644 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: false)
+2026-11-01 20:28:36.263 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] stall at 98.2 [fast 9528 slow 6989 kbps, buffer 0.8 s, encoder pending]
+2026-11-01 20:28:36.530 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] encoder check: 833.0 fps against 24.0, verdict network
+2026-11-01 20:31:32.364 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] adapt: Connection improved → 10 Mbps · 1080p from 5 Mbps · 720p [fast 14749 slow 18052 kbps, buffer 235.8 s, encoder pending]
+2026-11-01 20:31:32.364 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] bitrate up: 10 Mbps · 1080p (Connection improved)
+2026-11-01 20:31:32.384 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 20:31:38.495 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: false)
+2026-11-01 20:31:39.826 Df Aquarium[42090:2a84a79] [scottai.FellyJin:player] stall at 275.3 [fast 10420 slow 15783 kbps, buffer 0.8 s, encoder pending]
+2026-11-01 20:31:40.083 I  Aquarium[42090:2a84a79] [scottai.FellyJin:player] encoder check: 512.0 fps against 24.0, verdict network
+Child process terminated with signal 15: Terminated

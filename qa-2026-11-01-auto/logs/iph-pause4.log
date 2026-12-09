@@ -1,0 +1,11 @@
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+Timestamp               Ty Process[PID:TID]
+2026-11-01 20:10:54.237 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] render profile: battery
+2026-11-01 20:11:02.978 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] speed check: 8003 kbps measured, 8003 used, opening at 5 Mbps · 720p
+2026-11-01 20:11:03.008 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 20:11:07.813 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 20:11:46.986 E  Aquarium[36050:2a77982] [scottai.FellyJin:player] stream failure live=false external=false duringPlayback=true: Could not connect to the server.
+2026-11-01 20:11:46.986 Df Aquarium[36050:2a77982] [scottai.FellyJin:player] stream failed while paused at 8.8; reopening on play
+2026-11-01 20:12:34.175 Df Aquarium[36050:2a77982] [scottai.FellyJin:player] resume after 77 s paused (last keep-alive 77 s ago, stream failed meanwhile): reopening at 8.8
+2026-11-01 20:12:34.253 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 20:12:35.211 I  Aquarium[36050:2a77982] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: false)

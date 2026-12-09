@@ -1,0 +1,16 @@
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+Timestamp               Ty Process[PID:TID]
+2026-11-01 19:58:43.187 I  Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] render profile: battery
+2026-11-01 19:58:52.016 I  Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] speed check: 7994 kbps measured, 7994 used, opening at 5 Mbps · 720p
+2026-11-01 19:58:52.060 I  Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 19:58:59.961 I  Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 20:00:38.758 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] prefetched next f3876c5d5c1ec8d772fc4101d741e9e1 transcode=true engine=mpv
+2026-11-01 20:02:03.429 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 20:02:10.247 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] opening f3876c5d5c1ec8d772fc4101d741e9e1 on mpv: transcode, container mkv
+2026-11-01 20:02:16.676 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: true)
+2026-11-01 20:02:21.735 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] encoder check: 91.0 fps against 60.0, verdict network
+2026-11-01 20:06:09.846 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] encoder check: -1.0 fps against 60.0, verdict network
+2026-11-01 20:06:16.960 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] finish: ended live=false external=false position=240.0 error=none
+2026-11-01 20:06:16.985 I  Aquarium[27369:2a61cbd] [scottai.FellyJin:player] mpv engine destroyed
+2026-11-01 20:06:34.908 Df Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] adapt: Connection improved → Direct Play (original) from 5 Mbps · 720p [fast 126429 slow 54405 kbps, buffer 54.9 s, encoder pending]
+2026-11-01 20:06:34.909 Df Aquarium[32792:2a6e3ce] [scottai.FellyJin:player] bitrate up: Original quality (Connection improved)
