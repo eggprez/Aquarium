@@ -71,6 +71,12 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   clock column comes back. Try the front screen in landscape and the inner
   screen upright too (not measured there). The rule is unit-tested
   (`PhonePlayerHeldFrameTests`); the hinge cannot be opened by a UI test.
+- **Status bar fades with the controls**: on either screen, any way up, let
+  the controls hide and tap the picture, then tap again. The clock and the
+  ring fade in and out with the controls, over the same quarter second;
+  they do not snap on ahead of them or cut off as the fade starts
+  [2026-12-09: measured frame by frame on the simulator's front screen;
+  the inner screen and the device by eye only]. No UI test can see a fade.
 
 ## AirPlay
 
@@ -177,6 +183,12 @@ throttle proxy, never under 2.6 Mbps.
 1. Early step down: Auto, an original 1080p title unthrottled, then throttle
    to about 4 Mbps. Within about 20 seconds, before any spinner, the notice
    reads "Connection slowed" and the picture carries on through the switch.
+   The notice's timing (2026-12-09): nothing shows while the new stream is
+   lined up; it goes up about three seconds before the picture changes and
+   stays until the new stream is on screen, then goes. It is not up for four
+   seconds and gone ten seconds before anything changes, as it used to be.
+   Paused during the wait, the swap comes at once and the notice shows for a
+   few seconds after it.
 2. Checked climb, setting on (Settings → Video → Check the connection
    first): lift the throttle after the step down. About a minute and a half
    later the stream climbs, several rungs at once if the line allows; the

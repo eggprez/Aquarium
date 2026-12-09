@@ -347,8 +347,92 @@ extension PlayerModel {
 
     // MARK: - Bitrate notice
 
+    /// How long before a hand-over's swap its notice goes up.
+    static let bitrateNoticeLead: Double = 3
+
+    func clearBitrateNotice() {
+        bitrateNoticeDismissal?.cancel()
+        bitrateNoticeDismissal = nil
+        bitrateNoticeWaiting = nil
+        bitrateNoticeHold = .timed
+        bitrateNoticeShownAt = nil
+        if bitrateNotice != nil { setBitrateNotice(nil) }
+    }
+
+    /// The notice of a move to another stream. Handed over, the old stream
+    /// plays on until `target`, so the notice waits for the playhead to be
+    /// three seconds short of it; cut over, the picture stops now and the
+    /// notice goes up now. Either way it stays until the new stream is on
+    /// screen (2026-12-09: it used to go up as the move was decided and come
+    /// down four seconds later, many seconds before anything changed).
+    func announceMove(_ notice: BitrateNotice, handOverAt target: Double?) {
+        clearBitrateNotice()
+        if let target {
+            bitrateNoticeWaiting = (notice, target - Self.bitrateNoticeLead)
+            raiseWaitingBitrateNotice(at: position)
+        } else {
+            holdBitrateNotice(notice, until: .firstFrame)
+        }
+    }
+
+    /// From the position tick: the waiting notice, once the playhead is there.
+    func raiseWaitingBitrateNotice(at seconds: Double) {
+        guard let waiting = bitrateNoticeWaiting, seconds >= waiting.showAt else { return }
+        bitrateNoticeWaiting = nil
+        holdBitrateNotice(waiting.notice, until: .handOver)
+    }
+
+    private func holdBitrateNotice(_ notice: BitrateNotice, until hold: BitrateNoticeHold) {
+        Self.log.notice("bitrate \(notice.isUp ? "up" : "down", privacy: .public): \(notice.headline, privacy: .public) (\(notice.detail, privacy: .public))")
+        bitrateNoticeDismissal?.cancel()
+        bitrateNoticeDismissal = nil
+        bitrateNoticeHold = hold
+        bitrateNoticeShownAt = Date()
+        setBitrateNotice(notice)
+    }
+
+    /// The hand-over could not be made and the stream is being loaded in the
+    /// ordinary way instead: the notice goes up now if it hasn't, and waits
+    /// for that stream's first frame.
+    func moveBecameCutOver() {
+        if let waiting = bitrateNoticeWaiting {
+            bitrateNoticeWaiting = nil
+            holdBitrateNotice(waiting.notice, until: .firstFrame)
+        } else if bitrateNoticeHold == .handOver {
+            bitrateNoticeHold = .firstFrame
+        }
+    }
+
+    /// The stream a notice announced is on screen. A notice that never went
+    /// up — the swap came early, as it does paused — is shown for its usual
+    /// few seconds, so the change is still said.
+    func moveStreamAppeared(by arrival: BitrateNoticeHold) {
+        if arrival == .handOver, let waiting = bitrateNoticeWaiting {
+            bitrateNoticeWaiting = nil
+            showBitrateNotice(waiting.notice)
+            return
+        }
+        guard bitrateNoticeHold == arrival, arrival != .timed, let notice = bitrateNotice else { return }
+        bitrateNoticeHold = .timed
+        let shown = bitrateNoticeShownAt.map { Date().timeIntervalSince($0) } ?? bitrateNoticeMinimum
+        let left = bitrateNoticeMinimum - shown
+        bitrateNoticeDismissal?.cancel()
+        guard left > 0 else {
+            setBitrateNotice(nil)
+            return
+        }
+        bitrateNoticeDismissal = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(left))
+            guard !Task.isCancelled, self?.bitrateNotice?.id == notice.id else { return }
+            self?.setBitrateNotice(nil)
+        }
+    }
+
     func showBitrateNotice(_ notice: BitrateNotice) {
         Self.log.notice("bitrate \(notice.isUp ? "up" : "down", privacy: .public): \(notice.headline, privacy: .public) (\(notice.detail, privacy: .public))")
+        bitrateNoticeWaiting = nil
+        bitrateNoticeHold = .timed
+        bitrateNoticeShownAt = Date()
         setBitrateNotice(notice)
         bitrateNoticeDismissal?.cancel()
         bitrateNoticeDismissal = Task { [weak self] in

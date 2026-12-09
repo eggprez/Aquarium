@@ -479,6 +479,24 @@ final class PlayerModel {
     }
     var bitrateNotice: BitrateNotice?
     @ObservationIgnored var bitrateNoticeDismissal: Task<Void, Never>?
+    /// What the notice on screen is waiting for before it goes.
+    enum BitrateNoticeHold: Equatable, Sendable {
+        /// Nothing: its own few seconds.
+        case timed
+        /// The stream it announces being swapped in under the picture.
+        case handOver
+        /// The stream it announces putting up its first frame.
+        case firstFrame
+    }
+    @ObservationIgnored var bitrateNoticeHold: BitrateNoticeHold = .timed
+    @ObservationIgnored var bitrateNoticeShownAt: Date?
+    /// The notice of a move being handed over, not yet up: the old stream
+    /// plays on for twelve seconds first, and a notice put up as the move was
+    /// decided was gone again long before anything changed. It goes up when
+    /// the playhead reaches `showAt`.
+    @ObservationIgnored var bitrateNoticeWaiting: (notice: BitrateNotice, showAt: Double)?
+    /// The least a held notice stays up, for a stream that appears at once.
+    @ObservationIgnored var bitrateNoticeMinimum: Double = 3
 
     #if !os(tvOS)
     /// The download playing now, as the server hears about it.
@@ -843,6 +861,7 @@ final class PlayerModel {
         }
         isBuffering = false
         pictureIsStale = false
+        if !awaitingLoad { moveStreamAppeared(by: .firstFrame) }
         seekWatch?.cancel(); seekWatch = nil
         holdScreenAwake(reassert: true)
         holdStartingPoint()
@@ -906,8 +925,7 @@ final class PlayerModel {
         selectedAudioTrack = nil
         selectedSubtitleTrack = nil
         chapters = []
-        bitrateNoticeDismissal?.cancel()
-        bitrateNotice = nil
+        clearBitrateNotice()
     }
 
     /// Give back what a source holds on the server: its encode, and the tuner

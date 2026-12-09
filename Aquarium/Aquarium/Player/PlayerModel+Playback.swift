@@ -204,15 +204,17 @@ extension PlayerModel {
         recentWaits = []
         noVideoTrack = false
         noVideoDetail = nil
-        bitrateNoticeDismissal?.cancel()
-        bitrateNotice = nil
-        if let notice = meta.notice { showBitrateNotice(notice) }
+        clearBitrateNotice()
 
         let startSeconds = startSeconds(for: item, options: opts)
 
         let canHandOver = streamIsPlaying && !meta.forTracks && !meta.atOnce
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
+        // Handed over, the notice waits until the swap is three seconds off.
+        if let notice = meta.notice {
+            announceMove(notice, handOverAt: canHandOver ? startSeconds + Self.handoverLead : nil)
+        }
         // What is playing, for an Auto climb whose new stream can't be lined up.
         let climbingFrom = (options: self.options, bitrate: self.currentBitrate)
 
@@ -368,6 +370,7 @@ extension PlayerModel {
                     if let previous, previous.isTranscode, previous.playSessionId != src.playSessionId {
                         await client.stopTranscode(playSessionId: previous.playSessionId)
                     }
+                    moveStreamAppeared(by: .handOver)
                     await loadExtras(for: item)
                     guard generation == mine else { return }
                     await reportStreamOpened(item, paused: false, continuesViewing: continuesViewing)
@@ -386,7 +389,7 @@ extension PlayerModel {
                    engine.capabilities.contains(.handOver) {
                     self.options = climbingFrom.options
                     self.currentBitrate = climbingFrom.bitrate
-                    bitrateNotice = nil
+                    clearBitrateNotice()
                     adaptive.noteClimbFailed(currentBitrate: climbingFrom.bitrate)
                     Self.log.notice("climb not lined up in time; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
                     await release(src)
@@ -429,6 +432,7 @@ extension PlayerModel {
             }
             #endif
 
+            if canHandOver { moveBecameCutOver() }
             let resumeAt = canHandOver ? max(startSeconds, position) : startSeconds
             expectedStart = !opts.live && resumeAt > 5 ? resumeAt : nil
             sameTitleReopenedAt = sameSitting ? Date() : nil
@@ -455,6 +459,7 @@ extension PlayerModel {
             guard generation == mine else { return }
             resolvingGeneration = nil
             awaitingLoad = false
+            clearBitrateNotice()
             if canHandOver { quiesceOutgoingStream() }
             if !canHandOver, let stale = source {
                 source = nil
@@ -547,7 +552,7 @@ extension PlayerModel {
         errorMessage = nil
         noVideoTrack = false
         noVideoDetail = nil
-        bitrateNoticeDismissal?.cancel(); bitrateNotice = nil
+        clearBitrateNotice()
         item = nil
         source = nil
         options = .init()
@@ -641,7 +646,7 @@ extension PlayerModel {
         errorMessage = nil
         noVideoTrack = false
         noVideoDetail = nil
-        bitrateNoticeDismissal?.cancel(); bitrateNotice = nil
+        clearBitrateNotice()
         item = nil
         source = nil
         options = StreamOptions(live: true)
@@ -753,7 +758,7 @@ extension PlayerModel {
         errorMessage = nil
         noVideoTrack = false
         noVideoDetail = nil
-        bitrateNoticeDismissal?.cancel(); bitrateNotice = nil
+        clearBitrateNotice()
         item = nil
         fullItem = nil
         source = nil

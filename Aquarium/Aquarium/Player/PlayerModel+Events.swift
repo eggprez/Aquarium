@@ -10,6 +10,7 @@ import OSLog
 extension PlayerModel {
     /// Everything a position tick drives beyond the clock itself.
     func onPositionTick(_ seconds: Double) {
+        raiseWaitingBitrateNotice(at: seconds)
         #if !os(tvOS)
         if isActive { PlaybackHandoff.shared.update(position: position) }
         #endif
