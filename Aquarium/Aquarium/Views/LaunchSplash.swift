@@ -18,16 +18,19 @@
 //  app comes back from the background. Reduce Motion gets a plain fade.
 //  UI tests launch without it unless they ask, with `-AquariumTestSplash YES`.
 //
-//  Smoothness. The splash goes up at the busiest moment of the launch: the
-//  first frame of the app is being laid out under it, and the work every
-//  part of the app queued for "after the first frame" (`Launch`) runs a
-//  tenth of a second later, all on the main thread. Started straight away,
-//  the icon's rise was drawn in a handful of late frames. So it waits, on
-//  the plain background the launch screen already showed, until frames come
-//  steadily (`FrameSteadiness`, at most `Timing.steadyWaitMax`), it holds the
-//  queued work back until it has finished (`Launch.holdDeferredWork`), and
-//  the fish, each a canvas with a shadow, are flattened into one layer. How
-//  many frames it dropped goes to the `launch` log at the end.
+//  Smoothness. The splash plays at the busiest moment of the launch: Home
+//  being laid out under it, images decoding, the server being asked for
+//  everything, and the work queued for "after the first frame" (`Launch`),
+//  all on the main thread. Drawn by SwiftUI a frame at a time, the fish,
+//  bubbles and icon stopped whenever that thread did, so it stuttered at
+//  random. So SwiftUI only draws each piece once (`SplashArt`), and Core
+//  Animation moves them (`SplashStageView`): it runs in the system's render
+//  server, which keeps its pace whatever the app's main thread is doing. It
+//  still starts once frames come steadily (`FrameSteadiness`, at most
+//  `Timing.steadyWaitMax`) and holds the queued work back until it ends
+//  (`Launch.holdDeferredWork`), so the launch's first burst doesn't delay
+//  the layers reaching the screen. How busy the main thread was meanwhile
+//  goes to the `launch` log.
 
 import SwiftUI
 #if !os(macOS)
@@ -55,6 +58,9 @@ enum LaunchSplash {
         /// The longest it waits, on a still background, for the launch's
         /// first burst of work to pass before it starts moving.
         static let steadyWaitMax: Double = 0.6
+        /// How far ahead of now it schedules its start, so a late commit of
+        /// the layers doesn't land part way into the first animation.
+        static let startLead: Double = 0.05
 
         static var total: Double { exitAt + exit }
     }
@@ -153,12 +159,15 @@ struct LaunchSplashView: View {
     var finished: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
-    @State private var iconIn = false
-    @State private var wordmarkIn = false
-    @State private var bubblesUp = false
-    /// When the fish started swimming; nil until then.
-    @State private var fishStart: Date?
+    #if canImport(UIKit)
+    /// Every piece, drawn once; nil until it has been.
+    @State private var art: SplashArt?
+    /// The render-server time it started moving; nil until then.
+    @State private var start: CFTimeInterval?
+    #endif
     @State private var exiting = false
     @State private var done = false
 
@@ -175,26 +184,16 @@ struct LaunchSplashView: View {
 
     var body: some View {
         ZStack {
-            Theme.background
-                .ignoresSafeArea()
-                .opacity(exiting ? 0 : 1)
-
-            if !reduceMotion {
-                SplashSchool(layer: .behind, start: fishStart, iconSize: iconSize)
-                    .opacity(exiting ? 0 : 1)
+            #if canImport(UIKit)
+            if let art {
+                SplashStage(art: art, start: start, reduceMotion: reduceMotion, hold: LaunchSplash.testHold)
+                    .ignoresSafeArea()
+            } else {
+                Theme.background.ignoresSafeArea()
             }
-
-            VStack(spacing: iconSize * 0.22) {
-                icon
-                Wordmark(font: wordmarkFont, color: Theme.text)
-                    .opacity(wordmarkIn && !exiting ? 1 : 0)
-                    .offset(y: wordmarkIn ? 0 : 12)
-            }
-
-            if !reduceMotion {
-                SplashSchool(layer: .front, start: fishStart, iconSize: iconSize)
-                    .opacity(exiting ? 0 : 1)
-            }
+            #else
+            Theme.background.ignoresSafeArea()
+            #endif
         }
         .contentShape(Rectangle())
         .onTapGesture { finish() }
@@ -204,57 +203,29 @@ struct LaunchSplashView: View {
         .task { await play() }
     }
 
-    private var icon: some View {
-        ZStack {
-            if !reduceMotion {
-                RisingBubbles(rising: bubblesUp, size: iconSize)
-                    .opacity(exiting ? 0 : 1)
-            }
-            Image(iconName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
-                .shadow(color: .black.opacity(0.25), radius: iconSize * 0.08, y: iconSize * 0.04)
-                .scaleEffect(iconScale)
-                .opacity(iconIn && !exiting ? 1 : 0)
-        }
-        .frame(width: iconSize, height: iconSize)
-    }
-
-    private var iconScale: CGFloat {
-        if reduceMotion { return 1 }
-        if exiting { return 1.35 }
-        return iconIn ? 1 : 0.8
-    }
-
     private func play() async {
         typealias T = LaunchSplash.Timing
-        #if !os(macOS)
+        #if canImport(UIKit)
+        // Every piece drawn once, while the screen is still the launch
+        // screen's plain colour; from here on nothing is drawn again.
+        art = SplashArt.make(iconName: iconName, iconSize: iconSize, wordmarkFont: wordmarkFont,
+                             scheme: colorScheme, scale: displayScale, reduceMotion: reduceMotion)
         let clock = SplashFrameClock()
         clock.start()
         defer { clock.finish() }
         await clock.steady(within: T.steadyWaitMax)
         guard !done else { return }
         clock.startCounting()
-        #endif
-        if reduceMotion {
-            withAnimation(.easeOut(duration: 0.2)) { iconIn = true; wordmarkIn = true }
-            try? await Task.sleep(for: .seconds(T.reducedHold))
-            guard !done else { return }
-            withAnimation(.easeIn(duration: T.reducedFade)) { exiting = true }
-            try? await Task.sleep(for: .seconds(T.reducedFade))
-            finish()
-            return
-        }
-        fishStart = .now
-        withAnimation(.spring(response: T.iconIn, dampingFraction: 0.9)) { iconIn = true }
-        withAnimation(.easeOut(duration: T.bubbleRise)) { bubblesUp = true }
-        try? await Task.sleep(for: .seconds(T.wordmarkAt))
-        withAnimation(.easeOut(duration: 0.6)) { wordmarkIn = true }
-        try? await Task.sleep(for: .seconds(T.exitAt - T.wordmarkAt + LaunchSplash.testHold))
+        // A beat ahead, so a late commit of the layers doesn't land part way
+        // into the first animation.
+        start = CACurrentMediaTime() + T.startLead
+        let exitAt = reduceMotion ? T.reducedHold : T.exitAt
+        let exit = reduceMotion ? T.reducedFade : T.exit
+        try? await Task.sleep(for: .seconds(T.startLead + exitAt + LaunchSplash.testHold))
         guard !done else { return }
-        withAnimation(.easeInOut(duration: T.exit)) { exiting = true }
-        try? await Task.sleep(for: .seconds(T.exit))
+        exiting = true
+        try? await Task.sleep(for: .seconds(exit))
+        #endif
         finish()
     }
 
@@ -267,15 +238,372 @@ struct LaunchSplashView: View {
     }
 }
 
-/// The bubbles from the icon, rising past it and fading as they go.
-private struct RisingBubbles: View {
-    var rising: Bool
-    var size: CGFloat
+#if canImport(UIKit)
+// MARK: - Drawn once
 
-    /// Across, as a fraction of the icon's width from its centre; how big,
-    /// as a fraction of the icon; how far up it goes; and how late it sets
-    /// off, as a fraction of the rise.
-    private static let bubbles: [(x: CGFloat, d: CGFloat, rise: CGFloat, delay: Double)] = [
+/// Every piece of the splash, drawn once into a picture before it moves:
+/// the icon, the wordmark, each bubble, and each fish in three parts (tail,
+/// body, side fin) so the tail can sweep and the fin paddle by turning a
+/// picture, not by drawing it again.
+struct SplashArt {
+    struct Piece {
+        let image: CGImage
+        /// Its size in points.
+        let size: CGSize
+    }
+
+    struct Fish {
+        let fish: SplashFish
+        let tail: Piece
+        let body: Piece
+        let fin: Piece
+        /// Where the tail and the side fin turn, as fractions of the piece.
+        let tailPivot: CGPoint
+        let finPivot: CGPoint
+    }
+
+    let iconSize: CGFloat
+    let icon: Piece?
+    let wordmark: Piece?
+    /// One for each of `SplashBubble.all`, in order.
+    let bubbles: [Piece]
+    let fish: [Fish]
+    let background: CGColor
+
+    /// Room round the fish and the icon for their shadows.
+    static let fishPad: CGFloat = 8
+    static func iconPad(_ iconSize: CGFloat) -> CGFloat { iconSize * 0.2 }
+
+    @MainActor
+    static func make(iconName: String, iconSize: CGFloat, wordmarkFont: Font, scheme: ColorScheme,
+                     scale: CGFloat, reduceMotion: Bool) -> SplashArt {
+        func picture<V: View>(_ view: V) -> Piece? {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme))
+            renderer.scale = scale
+            guard let image = renderer.cgImage else { return nil }
+            return Piece(image: image, size: CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
+        }
+
+        let iconPad = Self.iconPad(iconSize)
+        let icon = picture(
+            Image(iconName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: iconSize, height: iconSize)
+                .shadow(color: .black.opacity(0.25), radius: iconSize * 0.08, y: iconSize * 0.04)
+                .padding(iconPad)
+        )
+        let wordmark = picture(Wordmark(font: wordmarkFont, color: Theme.text).fixedSize())
+
+        var bubbles: [Piece] = []
+        var fish: [Fish] = []
+        if !reduceMotion {
+            bubbles = SplashBubble.all.compactMap { b in
+                let d = iconSize * b.d
+                return picture(
+                    Circle()
+                        .strokeBorder(Wordmark.bubbleColor.opacity(0.9), lineWidth: max(1.5, d * 0.14))
+                        .background(Circle().fill(Wordmark.bubbleColor.opacity(0.18)))
+                        .frame(width: d, height: d)
+                )
+            }
+            for f in SplashFish.school {
+                let look = f.kind.look
+                let w = iconSize * f.length, h = w * f.kind.aspect
+                let pad = fishPad
+                func part(_ parts: FishDrawing.Parts, shadow: Bool) -> Piece? {
+                    picture(
+                        Canvas { gc, size in
+                            FishDrawing(look: look, wag: 0, paddle: 0).draw(in: &gc, size: size, parts: parts)
+                        }
+                        .frame(width: w, height: h)
+                        .shadow(color: shadow ? look.top.opacity(0.35) : .clear, radius: 4, y: 2)
+                        .padding(pad)
+                    )
+                }
+                guard let tail = part(.tail, shadow: false), let body = part(.body, shadow: true),
+                      let fin = part(.sideFin, shadow: false) else { continue }
+                let full = CGSize(width: w + pad * 2, height: h + pad * 2)
+                let tailRoot = FishDrawing.tailRoot(in: CGSize(width: w, height: h))
+                let finBase = FishDrawing.finBase(in: CGSize(width: w, height: h), look: look)
+                fish.append(Fish(
+                    fish: f, tail: tail, body: body, fin: fin,
+                    tailPivot: CGPoint(x: (tailRoot.x + pad) / full.width, y: (tailRoot.y + pad) / full.height),
+                    finPivot: CGPoint(x: (finBase.x + pad) / full.width, y: (finBase.y + pad) / full.height)
+                ))
+            }
+        }
+
+        #if os(tvOS)
+        let style = UIUserInterfaceStyle.dark
+        #else
+        let style: UIUserInterfaceStyle = scheme == .dark ? .dark : .light
+        #endif
+        let background = UIColor(Theme.background)
+            .resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor
+        return SplashArt(iconSize: iconSize, icon: icon, wordmark: wordmark, bubbles: bubbles, fish: fish,
+                         background: background)
+    }
+}
+
+// MARK: - Moved by Core Animation
+
+/// The splash on screen: the drawn pieces in layers, every movement handed
+/// to Core Animation in one go when it starts. Core Animation runs them in
+/// the system's render server, so they keep their pace however busy the
+/// app's main thread is with the launch going on underneath; drawn by
+/// SwiftUI a frame at a time, any pause on the main thread froze them.
+private struct SplashStage: UIViewRepresentable {
+    let art: SplashArt
+    let start: CFTimeInterval?
+    let reduceMotion: Bool
+    let hold: Double
+
+    func makeUIView(context: Context) -> SplashStageView { SplashStageView(art: art) }
+
+    func updateUIView(_ view: SplashStageView, context: Context) {
+        if let start { view.play(at: start, reduceMotion: reduceMotion, hold: hold) }
+    }
+}
+
+final class SplashStageView: UIView {
+    let art: SplashArt
+    private let backdrop = CALayer()
+    /// Zero-sized, at the icon's centre: everything else is placed round it.
+    private let stage = CALayer()
+    let iconLayer = CALayer()
+    let wordmarkLayer = CALayer()
+    let behind = CALayer()
+    let front = CALayer()
+    private(set) var bubbleLayers: [CALayer] = []
+    /// Each fish: the layer that swims (moves and tilts), and its tail and
+    /// side fin.
+    private(set) var fishLayers: [(swimmer: CALayer, tail: CALayer, fin: CALayer)] = []
+    private(set) var started = false
+
+    init(art: SplashArt) {
+        self.art = art
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        layer.addSublayer(backdrop)
+        layer.addSublayer(stage)
+        backdrop.backgroundColor = art.background
+        stage.bounds = .zero
+
+        stage.addSublayer(behind)
+        for (i, b) in art.bubbles.enumerated() {
+            let l = Self.pictureLayer(b)
+            let spec = SplashBubble.all[i]
+            l.position = CGPoint(x: art.iconSize * spec.x, y: art.iconSize * 0.35)
+            stage.addSublayer(l)
+            bubbleLayers.append(l)
+        }
+        if let icon = art.icon {
+            iconLayer.contents = icon.image
+            iconLayer.bounds = CGRect(origin: .zero, size: icon.size)
+        }
+        iconLayer.opacity = 0
+        stage.addSublayer(iconLayer)
+        if let word = art.wordmark {
+            wordmarkLayer.contents = word.image
+            wordmarkLayer.bounds = CGRect(origin: .zero, size: word.size)
+            wordmarkLayer.position = CGPoint(x: 0, y: art.iconSize / 2 + art.iconSize * 0.22 + word.size.height / 2)
+        }
+        wordmarkLayer.opacity = 0
+        stage.addSublayer(wordmarkLayer)
+        stage.addSublayer(front)
+        behind.opacity = 0
+        front.opacity = 0
+
+        for f in art.fish {
+            let swimmer = CALayer()
+            swimmer.bounds = CGRect(origin: .zero, size: f.body.size)
+            let pose = f.fish.pose(at: 0)
+            swimmer.position = CGPoint(x: pose.x * art.iconSize, y: pose.y * art.iconSize)
+            // Drawn facing right; a fish swimming left is mirrored inside the
+            // layer that tilts, as the SwiftUI drawing was.
+            let flip = CALayer()
+            flip.frame = swimmer.bounds
+            if f.fish.facesLeft { flip.transform = CATransform3DMakeScale(-1, 1, 1) }
+            swimmer.addSublayer(flip)
+            let tail = Self.pictureLayer(f.tail, pivot: f.tailPivot)
+            let body = Self.pictureLayer(f.body, pivot: CGPoint(x: 0.5, y: 0.5))
+            let fin = Self.pictureLayer(f.fin, pivot: f.finPivot)
+            for part in [tail, body, fin] { flip.addSublayer(part) }
+            (f.fish.layer == .front ? front : behind).addSublayer(swimmer)
+            fishLayers.append((swimmer, tail, fin))
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// A layer showing `piece`, turning about `pivot` (fractions of it).
+    private static func pictureLayer(_ piece: SplashArt.Piece, pivot: CGPoint = CGPoint(x: 0.5, y: 0.5)) -> CALayer {
+        let l = CALayer()
+        l.contents = piece.image
+        l.bounds = CGRect(origin: .zero, size: piece.size)
+        l.anchorPoint = pivot
+        l.position = CGPoint(x: piece.size.width * pivot.x, y: piece.size.height * pivot.y)
+        return l
+    }
+
+    /// Where the icon's centre goes: the icon and the wordmark under it make
+    /// one column in the middle of the safe area, as the SwiftUI stack did.
+    static func iconCentre(in area: CGRect, iconSize: CGFloat, wordmarkHeight: CGFloat) -> CGPoint {
+        let column = iconSize + iconSize * 0.22 + wordmarkHeight
+        return CGPoint(x: area.midX, y: area.midY - column / 2 + iconSize / 2)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdrop.frame = bounds
+        stage.position = Self.iconCentre(in: bounds.inset(by: safeAreaInsets), iconSize: art.iconSize,
+                                         wordmarkHeight: art.wordmark?.size.height ?? 0)
+        CATransaction.commit()
+    }
+
+    /// Hands every movement to Core Animation, timed from `start` (render-
+    /// server time). Once only.
+    func play(at start: CFTimeInterval, reduceMotion: Bool, hold: Double) {
+        guard !started else { return }
+        started = true
+        typealias T = LaunchSplash.Timing
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        if reduceMotion {
+            let fadeIn = Self.basic("opacity", from: 0, to: 1, at: start, for: 0.2, .easeOut)
+            iconLayer.add(fadeIn, forKey: "in")
+            wordmarkLayer.add(fadeIn, forKey: "in")
+            let out = start + T.reducedHold + hold
+            for l in [iconLayer, wordmarkLayer] {
+                l.add(Self.basic("opacity", from: 1, to: 0, at: out, for: T.reducedFade, .easeIn, exit: true), forKey: "out")
+            }
+            backdrop.add(Self.basic("opacity", from: 1, to: 0, at: out, for: T.reducedFade, .easeIn, exit: true), forKey: "out")
+            return
+        }
+
+        // The icon rises into place on SwiftUI's spring (response 0.7,
+        // damping 0.9), fading in on it too.
+        for (key, from) in [("transform.scale", 0.8), ("opacity", 0.0)] {
+            let spring = CASpringAnimation(keyPath: key)
+            spring.mass = 1
+            spring.stiffness = pow(2 * .pi / T.iconIn, 2)
+            spring.damping = 4 * .pi * 0.9 / T.iconIn
+            spring.fromValue = from
+            spring.toValue = 1
+            spring.duration = spring.settlingDuration
+            spring.beginTime = start
+            spring.fillMode = .both
+            spring.isRemovedOnCompletion = false
+            iconLayer.add(spring, forKey: "in \(key)")
+        }
+
+        // Bubbles drift up past it, staggered, fading as they go.
+        for (i, l) in bubbleLayers.enumerated() {
+            let b = SplashBubble.all[i]
+            let at = start + T.iconIn * b.delay
+            l.add(Self.basic("position.y", from: art.iconSize * 0.35, to: -art.iconSize * b.rise, at: at, for: T.bubbleRise, .easeOut), forKey: "rise")
+            l.add(Self.basic("opacity", from: 1, to: 0, at: at, for: T.bubbleRise, .easeOut), forKey: "fade")
+        }
+
+        // The wordmark settles in under it.
+        wordmarkLayer.add(Self.basic("opacity", from: 0, to: 1, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "in")
+        wordmarkLayer.add(Self.basic("transform.translation.y", from: 12, to: 0, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "settle")
+
+        // The fish fade in as they start, and glide along their curves.
+        for group in [behind, front] {
+            group.add(Self.basic("opacity", from: 0, to: 1, at: start, for: T.fishFadeIn, .linear), forKey: "in")
+        }
+        let span = T.total + hold
+        for (i, f) in art.fish.enumerated() {
+            let (swimmer, tail, fin) = fishLayers[i]
+            let swim = Self.swim(f.fish, iconSize: art.iconSize, over: span)
+            for a in swim {
+                a.beginTime = start
+                swimmer.add(a, forKey: a.keyPath)
+            }
+            // A lazy sweep of the tail, about two beats a second, and a
+            // slower paddle of the side fin; offset per fish so the school
+            // doesn't beat in step.
+            let phase = Double(f.fish.id) * 0.37
+            tail.add(Self.sway(0.18, halfPeriod: .pi / 8, phase: phase), forKey: "wag")
+            fin.add(Self.sway(0.45, halfPeriod: .pi / 5, phase: phase), forKey: "paddle")
+        }
+
+        // At the end the icon swells softly and everything fades into the app.
+        let out = start + T.exitAt + hold
+        iconLayer.add(Self.basic("transform.scale", from: 1, to: 1.35, at: out, for: T.exit, .easeInEaseOut, exit: true), forKey: "swell")
+        for l in [iconLayer, wordmarkLayer, behind, front, backdrop] {
+            l.add(Self.basic("opacity", from: 1, to: 0, at: out, for: T.exit, .easeInEaseOut, exit: true), forKey: "out")
+        }
+    }
+
+    /// A plain animation that holds its end. One that enters holds its start
+    /// until it begins, too; an exit mustn't, or it would cover the entrance.
+    static func basic(_ key: String, from: Double, to: Double, at begin: CFTimeInterval, for duration: Double,
+                      _ timing: CAMediaTimingFunctionName, exit: Bool = false) -> CABasicAnimation {
+        let a = CABasicAnimation(keyPath: key)
+        a.fromValue = from
+        a.toValue = to
+        a.beginTime = begin
+        a.duration = duration
+        a.timingFunction = CAMediaTimingFunction(name: timing)
+        a.fillMode = exit ? .forwards : .both
+        a.isRemovedOnCompletion = false
+        return a
+    }
+
+    /// A fish's glide, sampled from its curve: where it is and how its nose
+    /// tips, both smoothed between samples.
+    static func swim(_ fish: SplashFish, iconSize: CGFloat, over span: Double) -> [CAKeyframeAnimation] {
+        let steps = max(2, Int(span * 20))
+        var points: [NSValue] = [], tilts: [Double] = [], times: [NSNumber] = []
+        for i in 0...steps {
+            let t = span * Double(i) / Double(steps)
+            let pose = fish.pose(at: t)
+            points.append(NSValue(cgPoint: CGPoint(x: pose.x * iconSize, y: pose.y * iconSize)))
+            tilts.append(pose.tilt)
+            times.append(NSNumber(value: Double(i) / Double(steps)))
+        }
+        let move = CAKeyframeAnimation(keyPath: "position")
+        move.values = points
+        let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        tilt.values = tilts
+        for a in [move, tilt] {
+            a.keyTimes = times
+            a.calculationMode = .cubic
+            a.duration = span
+            a.fillMode = .both
+            a.isRemovedOnCompletion = false
+        }
+        return [move, tilt]
+    }
+
+    /// A turn back and forth, `angle` either way, for ever.
+    static func sway(_ angle: Double, halfPeriod: Double, phase: Double) -> CABasicAnimation {
+        let a = CABasicAnimation(keyPath: "transform.rotation.z")
+        a.fromValue = -angle
+        a.toValue = angle
+        a.duration = halfPeriod
+        a.autoreverses = true
+        a.repeatCount = .infinity
+        a.timeOffset = phase
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return a
+    }
+}
+#endif
+
+/// The bubbles from the icon, rising past it and fading as they go: across,
+/// as a fraction of the icon's width from its centre; how big, as a fraction
+/// of the icon; how far up it goes; and how late it sets off, as a fraction
+/// of the icon's rise.
+enum SplashBubble {
+    static let all: [(x: CGFloat, d: CGFloat, rise: CGFloat, delay: Double)] = [
         (-0.42, 0.10, 1.05, 0.00),
         ( 0.38, 0.07, 1.20, 0.08),
         (-0.20, 0.05, 1.35, 0.16),
@@ -283,25 +611,6 @@ private struct RisingBubbles: View {
         ( 0.12, 0.06, 1.25, 0.30),
         (-0.50, 0.06, 1.15, 0.36),
     ]
-
-    var body: some View {
-        ZStack {
-            ForEach(Self.bubbles.indices, id: \.self) { i in
-                let b = Self.bubbles[i]
-                Circle()
-                    .strokeBorder(Wordmark.bubbleColor.opacity(0.9), lineWidth: max(1.5, size * b.d * 0.14))
-                    .background(Circle().fill(Wordmark.bubbleColor.opacity(0.18)))
-                    .frame(width: size * b.d, height: size * b.d)
-                    .offset(x: size * b.x, y: rising ? -size * b.rise : size * 0.35)
-                    .opacity(rising ? 0 : 1)
-                    .animation(
-                        .easeOut(duration: LaunchSplash.Timing.bubbleRise)
-                            .delay(LaunchSplash.Timing.iconIn * b.delay),
-                        value: rising
-                    )
-            }
-        }
-    }
 }
 
 // MARK: - The fish
@@ -357,63 +666,6 @@ struct SplashFish: Identifiable {
     var facesLeft: Bool { speed < 0 }
 }
 
-/// The school's fish in one layer, behind the icon or in front of it, moved
-/// each frame along their curves.
-private struct SplashSchool: View {
-    var layer: SplashFish.Layer
-    var start: Date?
-    var iconSize: CGFloat
-
-    var body: some View {
-        GeometryReader { g in
-            TimelineView(.animation(paused: start == nil)) { context in
-                let t = start.map { max(0, context.date.timeIntervalSince($0)) } ?? 0
-                // The icon sits above the middle of the screen, the wordmark
-                // under it; the fish swim round the icon.
-                let lift = iconSize * 0.45
-                ZStack {
-                    ForEach(SplashFish.school.filter { $0.layer == layer }) { fish in
-                        let pose = fish.pose(at: t)
-                        let length = iconSize * fish.length
-                        FishBody(kind: fish.kind, time: t + Double(fish.id) * 0.37)
-                            .frame(width: length, height: length * fish.kind.aspect)
-                            .scaleEffect(x: fish.facesLeft ? -1 : 1, y: 1)
-                            .rotationEffect(.radians(pose.tilt))
-                            .offset(x: pose.x * iconSize, y: pose.y * iconSize - lift)
-                    }
-                }
-                // The whole screen, so nothing is cut off when it is
-                // flattened: one layer drawn once a frame, rather than a
-                // canvas and a separate shadow pass for every fish.
-                .frame(width: g.size.width, height: g.size.height)
-                .drawingGroup()
-                .opacity(start == nil ? 0 : min(1, t / LaunchSplash.Timing.fishFadeIn))
-            }
-        }
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
-
-/// A fish facing right, drawn in a canvas each frame: a shaded body with
-/// a lighter belly, scales or bands, a shine along the back, a gill line, an
-/// eye with a glint, fins with rays, a side fin that paddles and a forked
-/// tail that sweeps.
-private struct FishBody: View {
-    var kind: SplashFish.Kind
-    /// Seconds into its swim, offset per fish so a school doesn't beat in step.
-    var time: Double
-
-    var body: some View {
-        // A lazy sweep of the tail, about two beats a second, and a slower
-        // paddle of the side fin.
-        Canvas { gc, size in
-            FishDrawing(look: kind.look, wag: sin(time * 8) * 0.18, paddle: sin(time * 5 + 1)).draw(in: &gc, size: size)
-        }
-        .shadow(color: kind.look.top.opacity(0.35), radius: 4, y: 2)
-    }
-}
-
 extension SplashFish.Kind {
     /// The colours and build of each kind.
     var look: FishLook {
@@ -448,24 +700,44 @@ struct FishLook {
 }
 
 /// The drawing itself, in the box's own coordinates, facing right.
-private struct FishDrawing {
+struct FishDrawing {
+    /// Which parts to draw: the splash draws each into its own picture, so
+    /// the tail and side fin can turn on their own.
+    struct Parts: OptionSet {
+        let rawValue: Int
+        static let tail = Parts(rawValue: 1)
+        static let body = Parts(rawValue: 2)
+        static let sideFin = Parts(rawValue: 4)
+        static let all: Parts = [.tail, .body, .sideFin]
+    }
+
+    /// Where the tail joins the body, which it swings about.
+    static func tailRoot(in size: CGSize) -> CGPoint { CGPoint(x: size.width * 0.30, y: size.height / 2) }
+
+    /// Where the side fin joins the body, which it paddles about.
+    static func finBase(in size: CGSize, look: FishLook) -> CGPoint {
+        let mid = size.height / 2
+        return CGPoint(x: size.width * 0.70, y: mid + mid * look.depth * 0.25)
+    }
+
     var look: FishLook
     /// The tail's swing, in radians.
     var wag: Double
     /// The side fin's paddle, -1 to 1.
     var paddle: Double
 
-    func draw(in gc: inout GraphicsContext, size: CGSize) {
+    func draw(in gc: inout GraphicsContext, size: CGSize, parts: Parts = .all) {
         let w = size.width, h = size.height, mid = h / 2
         // The body's half-height, and the room left above and below it for
         // the fins, which must stay inside the box: a canvas cuts off
         // whatever it draws past its edge.
         let half = mid * look.depth
         let k = half * 1.33                    // cubic control reach
-        let root = CGPoint(x: w * 0.30, y: mid)
+        let root = Self.tailRoot(in: size)
         let finColor = look.fin.opacity(0.75)
 
         // Tail, swung about its root.
+        if parts.contains(.tail) {
         var tail = Path()
         tail.move(to: CGPoint(x: w * 0.36, y: mid))
         tail.addQuadCurve(to: CGPoint(x: w * 0.02, y: mid - h * 0.36), control: CGPoint(x: w * 0.16, y: mid - h * 0.10))
@@ -479,7 +751,9 @@ private struct FishDrawing {
         rays(in: &gc, from: root, to: [CGPoint(x: w * 0.05, y: mid - h * 0.28), CGPoint(x: w * 0.10, y: mid - h * 0.12),
                                        CGPoint(x: w * 0.10, y: mid + h * 0.12), CGPoint(x: w * 0.05, y: mid + h * 0.28)],
              transform: swing)
+        }
 
+        if parts.contains(.body) {
         // Back and belly fins, swept back; long on an angelfish.
         let reach = (mid - half) * (0.45 + 0.5 * look.finReach)
         var dorsal = Path()
@@ -545,9 +819,11 @@ private struct FishDrawing {
             inner.stroke(gill, with: .color(.black.opacity(0.25)), lineWidth: max(0.7, w * 0.012))
         }
         gc.stroke(body, with: .color(look.top.opacity(0.9)), lineWidth: max(0.6, w * 0.01))
+        }
 
         // The side fin, paddling.
-        let base = CGPoint(x: w * 0.70, y: mid + half * 0.25)
+        if parts.contains(.sideFin) {
+        let base = Self.finBase(in: size, look: look)
         var pect = Path()
         pect.move(to: base)
         pect.addQuadCurve(to: CGPoint(x: base.x - w * 0.16, y: base.y + h * 0.10), control: CGPoint(x: base.x - w * 0.05, y: base.y - h * 0.06))
@@ -555,7 +831,9 @@ private struct FishDrawing {
         let flap = CGAffineTransform(translationX: base.x, y: base.y).rotated(by: paddle * 0.45).translatedBy(x: -base.x, y: -base.y)
         gc.fill(pect.applying(flap), with: .color(.white.opacity(0.55)))
         gc.stroke(pect.applying(flap), with: .color(look.top.opacity(0.6)), lineWidth: max(0.5, w * 0.008))
+        }
 
+        guard parts.contains(.body) else { return }
         // The eye: white, a dark pupil looking ahead, a glint.
         let eye = CGPoint(x: w * 0.87, y: mid - half * 0.22)
         let er = max(1.5, w * 0.055)
@@ -654,7 +932,7 @@ private final class SplashFrameClock: NSObject {
         link?.invalidate()
         link = nil
         resumeWaiter(steady: false)
-        if counting { Launch.mark("splash frames: \(tally.summary)") }
+        if counting { Launch.mark("main thread during splash: \(tally.summary)") }
         counting = false
     }
 

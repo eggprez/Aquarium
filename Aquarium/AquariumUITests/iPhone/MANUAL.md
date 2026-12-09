@@ -775,11 +775,11 @@ eye can judge how it moves.
 5. Send the app to the background and bring it back: no splash.
 6. Settings › Accessibility › Motion › Reduce Motion on: the icon and name
    only fade in and out; no fish or bubbles.
-7. On a real device, the start is smooth too (2026-12-08: it stuttered as
-   the icon rose). After a cold launch, read the log:
-   `log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`
-   (or Console filtered to `launch`). "splash frames steady after N ms"
-   should be under 600, and "splash frames: … dropped, longest gap …" should
-   show a handful of drops at most and no gap much over 50 ms. A big gap
-   right after "splash" means something new is running on the main thread at
-   launch; queue it with `Launch.afterFirstFrame`.
+7. On a real device, it is smooth from start to finish (2026-12-08/09: it
+   stuttered, first as the icon rose, then at random throughout). It is moved
+   by Core Animation now, so a busy launch shouldn't touch it: any stutter
+   left is a bug in the splash itself. The launch log
+   (`log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`)
+   says "splash frames steady after N ms" (under 600) and "main thread
+   during splash: … dropped, longest gap …", which is how busy the launch
+   kept the main thread meanwhile, not how the splash looked.

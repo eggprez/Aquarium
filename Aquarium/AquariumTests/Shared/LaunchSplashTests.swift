@@ -203,4 +203,124 @@ final class LaunchSplashTests: XCTestCase {
         }
     }
     #endif
+
+    // MARK: Moved by Core Animation
+
+    #if canImport(UIKit)
+    /// The splash stuttered at random on a phone: SwiftUI drew every frame on
+    /// the main thread, which the launch kept busy. Now every piece is drawn
+    /// once and Core Animation moves it.
+    private func art(reduceMotion: Bool = false) -> SplashArt {
+        SplashArt.make(iconName: LaunchSplash.iconImageName, iconSize: 120, wordmarkFont: .largeTitle,
+                       scheme: .dark, scale: 2, reduceMotion: reduceMotion)
+    }
+
+    func testEveryPieceIsDrawnOnceBeforeItMoves() {
+        let a = art()
+        XCTAssertNotNil(a.icon, "the icon")
+        XCTAssertNotNil(a.wordmark, "the wordmark")
+        XCTAssertEqual(a.bubbles.count, SplashBubble.all.count)
+        XCTAssertEqual(a.fish.count, SplashFish.school.count)
+        for f in a.fish {
+            let w = 120 * f.fish.length + SplashArt.fishPad * 2
+            XCTAssertEqual(f.body.size.width, w, accuracy: 0.5, "fish \(f.fish.id)")
+            XCTAssertEqual(f.tail.size, f.body.size, "fish \(f.fish.id): the parts line up")
+            XCTAssertEqual(f.fin.size, f.body.size, "fish \(f.fish.id): the parts line up")
+            for p in [f.tailPivot, f.finPivot] {
+                XCTAssertTrue((0...1).contains(p.x) && (0...1).contains(p.y), "fish \(f.fish.id) pivot \(p)")
+            }
+        }
+    }
+
+    func testReduceMotionDrawsNoFishOrBubbles() {
+        let a = art(reduceMotion: true)
+        XCTAssertTrue(a.fish.isEmpty)
+        XCTAssertTrue(a.bubbles.isEmpty)
+        XCTAssertNotNil(a.icon)
+    }
+
+    /// Everything is handed over at the start, timed from it: nothing is
+    /// left for the main thread to drive frame by frame.
+    func testEveryMovementIsScheduledAtTheStart() throws {
+        typealias T = LaunchSplash.Timing
+        let view = SplashStageView(art: art())
+        let start = CACurrentMediaTime() + 100
+        view.play(at: start, reduceMotion: false, hold: 0)
+
+        let rise = try XCTUnwrap(view.iconLayer.animation(forKey: "in transform.scale") as? CASpringAnimation)
+        XCTAssertEqual(rise.beginTime, start, accuracy: 1e-6)
+        XCTAssertLessThan(rise.settlingDuration, T.exitAt, "the icon settles before the exit")
+
+        let swell = try XCTUnwrap(view.iconLayer.animation(forKey: "swell") as? CABasicAnimation)
+        XCTAssertEqual(swell.beginTime, start + T.exitAt, accuracy: 1e-6)
+        XCTAssertEqual(swell.duration, T.exit, accuracy: 1e-6)
+        XCTAssertEqual(swell.fillMode, .forwards, "an exit mustn't cover the entrance before it begins")
+
+        XCTAssertEqual(view.bubbleLayers.count, SplashBubble.all.count)
+        for l in view.bubbleLayers { XCTAssertNotNil(l.animation(forKey: "rise")) }
+
+        XCTAssertEqual(view.fishLayers.count, SplashFish.school.count)
+        for f in view.fishLayers {
+            let swim = try XCTUnwrap(f.swimmer.animation(forKey: "position") as? CAKeyframeAnimation)
+            XCTAssertEqual(swim.beginTime, start, accuracy: 1e-6)
+            XCTAssertGreaterThanOrEqual(swim.duration, T.total)
+            XCTAssertNotNil(f.swimmer.animation(forKey: "transform.rotation.z"), "it tilts along its curve")
+            XCTAssertNotNil(f.tail.animation(forKey: "wag"))
+            XCTAssertNotNil(f.fin.animation(forKey: "paddle"))
+        }
+        XCTAssertNotNil(view.wordmarkLayer.animation(forKey: "in"))
+    }
+
+    func testATestHoldPushesTheExitBackAndTheFishSwimOn() throws {
+        let view = SplashStageView(art: art())
+        view.play(at: 50, reduceMotion: false, hold: 4)
+        let swell = try XCTUnwrap(view.iconLayer.animation(forKey: "swell"))
+        XCTAssertEqual(swell.beginTime, 50 + LaunchSplash.Timing.exitAt + 4, accuracy: 1e-6)
+        let swim = try XCTUnwrap(view.fishLayers.first?.swimmer.animation(forKey: "position"))
+        XCTAssertGreaterThanOrEqual(swim.duration, LaunchSplash.Timing.total + 4)
+    }
+
+    func testItIsScheduledOnlyOnce() throws {
+        let view = SplashStageView(art: art())
+        view.play(at: 10, reduceMotion: false, hold: 0)
+        view.play(at: 20, reduceMotion: false, hold: 0)
+        let rise = try XCTUnwrap(view.iconLayer.animation(forKey: "in transform.scale"))
+        XCTAssertEqual(rise.beginTime, 10, accuracy: 1e-6)
+    }
+
+    func testReduceMotionOnlyFades() throws {
+        let view = SplashStageView(art: art(reduceMotion: true))
+        view.play(at: 10, reduceMotion: true, hold: 0)
+        XCTAssertNil(view.iconLayer.animation(forKey: "in transform.scale"), "no rise")
+        XCTAssertNotNil(view.iconLayer.animation(forKey: "in"))
+        let out = try XCTUnwrap(view.iconLayer.animation(forKey: "out"))
+        XCTAssertEqual(out.beginTime, 10 + LaunchSplash.Timing.reducedHold, accuracy: 1e-6)
+        XCTAssertTrue(view.fishLayers.isEmpty)
+    }
+
+    /// The fish's keyframes are its curve: they start and end where the
+    /// curve does, and none is NaN.
+    func testTheGlideFollowsTheCurve() throws {
+        for fish in SplashFish.school {
+            let span = LaunchSplash.Timing.total
+            let anims = SplashStageView.swim(fish, iconSize: 100, over: span)
+            let move = try XCTUnwrap(anims.first { $0.keyPath == "position" })
+            let values = try XCTUnwrap(move.values as? [NSValue]).map(\.cgPointValue)
+            XCTAssertEqual(values.count, move.keyTimes?.count)
+            for p in values { XCTAssertTrue(p.x.isFinite && p.y.isFinite) }
+            let first = fish.pose(at: 0), last = fish.pose(at: span)
+            XCTAssertEqual(values.first!.x, first.x * 100, accuracy: 1e-6)
+            XCTAssertEqual(values.last!.y, last.y * 100, accuracy: 1e-6)
+        }
+    }
+
+    /// The icon and wordmark make one column in the middle, as before.
+    func testTheIconSitsAboveTheMiddle() {
+        let area = CGRect(x: 0, y: 50, width: 400, height: 700)
+        let c = SplashStageView.iconCentre(in: area, iconSize: 120, wordmarkHeight: 40)
+        XCTAssertEqual(c.x, 200)
+        // Column 120 + 26.4 + 40 = 186.4 tall, centred on 400.
+        XCTAssertEqual(c.y, 400 - 186.4 / 2 + 60, accuracy: 1e-6)
+    }
+    #endif
 }
