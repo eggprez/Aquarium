@@ -397,6 +397,7 @@ final class AVEngine: PlaybackEngine {
         } else {
             ok = false
         }
+        if ok { request.onLinedUp?() }
         // 3. Wait for the picture to reach where the new stream starts. Paused,
         //    it never will, and the swap is worth making immediately instead.
         while ok, transport != .paused, (clock ?? 0) < target - 0.2, Date() < deadline {

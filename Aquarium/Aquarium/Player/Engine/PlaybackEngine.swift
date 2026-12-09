@@ -201,6 +201,9 @@ struct EngineLoadRequest {
     /// reads; nil leaves it to the engine. Set when the far end of a stream
     /// is known to be unreadable, so playback gets as near to it as it can.
     var readAhead: Double?
+    /// For a hand-over: called once the new stream is ready to be swapped
+    /// in, and only the playhead reaching the swap point is left to wait for.
+    var onLinedUp: (@MainActor () -> Void)?
     /// Settings' Downmix surround to stereo: the engine folds every track to
     /// two channels itself, rather than only a stream the server transcodes.
     var stereoOnly = false

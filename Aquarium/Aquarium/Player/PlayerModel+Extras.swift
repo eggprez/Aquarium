@@ -357,19 +357,20 @@ extension PlayerModel {
         bitrateNoticeHold = .timed
         bitrateNoticeShownAt = nil
         if bitrateNotice != nil { setBitrateNotice(nil) }
+        if handingOverFrom != nil { handingOverFrom = nil }
     }
 
     /// The notice of a move to another stream. Handed over, the old stream
     /// plays on until `target`, so the notice waits for the playhead to be
-    /// three seconds short of it; cut over, the picture stops now and the
-    /// notice goes up now. Either way it stays until the new stream is on
+    /// three seconds short of it — and for the new stream to be lined up, so
+    /// a climb the line can't carry is never announced; cut over, the
+    /// picture stops now and the notice goes up now. Either way it stays until the new stream is on
     /// screen (2026-12-09: it used to go up as the move was decided and come
     /// down four seconds later, many seconds before anything changed).
     func announceMove(_ notice: BitrateNotice, handOverAt target: Double?) {
         clearBitrateNotice()
         if let target {
-            bitrateNoticeWaiting = (notice, target - Self.bitrateNoticeLead)
-            raiseWaitingBitrateNotice(at: position)
+            bitrateNoticeWaiting = (notice, target - Self.bitrateNoticeLead, false)
         } else {
             holdBitrateNotice(notice, until: .firstFrame)
         }
@@ -377,9 +378,16 @@ extension PlayerModel {
 
     /// From the position tick: the waiting notice, once the playhead is there.
     func raiseWaitingBitrateNotice(at seconds: Double) {
-        guard let waiting = bitrateNoticeWaiting, seconds >= waiting.showAt else { return }
+        guard let waiting = bitrateNoticeWaiting, waiting.linedUp, seconds >= waiting.showAt else { return }
         bitrateNoticeWaiting = nil
         holdBitrateNotice(waiting.notice, until: .handOver)
+    }
+
+    /// The engine has the hand-over's stream ready to swap in.
+    func moveLinedUp() {
+        guard bitrateNoticeWaiting != nil else { return }
+        bitrateNoticeWaiting?.linedUp = true
+        raiseWaitingBitrateNotice(at: position)
     }
 
     private func holdBitrateNotice(_ notice: BitrateNotice, until hold: BitrateNoticeHold) {
@@ -395,6 +403,7 @@ extension PlayerModel {
     /// ordinary way instead: the notice goes up now if it hasn't, and waits
     /// for that stream's first frame.
     func moveBecameCutOver() {
+        handingOverFrom = nil
         if let waiting = bitrateNoticeWaiting {
             bitrateNoticeWaiting = nil
             holdBitrateNotice(waiting.notice, until: .firstFrame)
@@ -407,6 +416,7 @@ extension PlayerModel {
     /// up — the swap came early, as it does paused — is shown for its usual
     /// few seconds, so the change is still said.
     func moveStreamAppeared(by arrival: BitrateNoticeHold) {
+        if arrival == .handOver { handingOverFrom = nil }
         if arrival == .handOver, let waiting = bitrateNoticeWaiting {
             bitrateNoticeWaiting = nil
             showBitrateNotice(waiting.notice)

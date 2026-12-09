@@ -189,6 +189,12 @@ throttle proxy, never under 2.6 Mbps.
    seconds and gone ten seconds before anything changes, as it used to be.
    Paused during the wait, the swap comes at once and the notice shows for a
    few seconds after it.
+   While the new stream is lined up the quality pill and the Quality card's
+   Auto row keep naming the quality on screen, and change with the picture.
+   On a line that falls as a climb begins (lift the throttle, then drop it
+   again within ten seconds of the log's climb), nothing is announced and
+   the pill never names the higher quality; the log says "climb not lined up
+   in time".
 2. Checked climb, setting on (Settings → Video → Check the connection
    first): lift the throttle after the step down. About a minute and a half
    later the stream climbs, several rungs at once if the line allows; the

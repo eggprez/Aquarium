@@ -494,7 +494,17 @@ final class PlayerModel {
     /// plays on for twelve seconds first, and a notice put up as the move was
     /// decided was gone again long before anything changed. It goes up when
     /// the playhead reaches `showAt`.
-    @ObservationIgnored var bitrateNoticeWaiting: (notice: BitrateNotice, showAt: Double)?
+    @ObservationIgnored var bitrateNoticeWaiting: (notice: BitrateNotice, showAt: Double, linedUp: Bool)?
+    /// The quality on screen while a hand-over lines the next one up behind
+    /// it. `currentBitrate` is the move's from the moment it is decided, and
+    /// the pill and the Quality card said so for up to half a minute before
+    /// the picture changed — and went back without a word when a climb
+    /// couldn't be lined up, so the next try announced a quality the player
+    /// had seemed to be at already (reported on aeroplane Wi-Fi, 2026-12-09).
+    struct HandingOver: Equatable, Sendable { var bitrate: Int? }
+    var handingOverFrom: HandingOver?
+    /// What is on screen, as against what has been asked for.
+    var playingBitrate: Int? { handingOverFrom.map(\.bitrate) ?? currentBitrate }
     /// The least a held notice stays up, for a stream that appears at once.
     @ObservationIgnored var bitrateNoticeMinimum: Double = 3
 

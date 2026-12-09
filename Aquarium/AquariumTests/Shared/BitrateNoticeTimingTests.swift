@@ -29,6 +29,7 @@ final class BitrateNoticeTimingTests: XCTestCase {
     /// Handed over, nothing shows until the swap is three seconds away.
     func testAHandedOverMoveIsAnnouncedThreeSecondsBeforeTheSwap() {
         player.announceMove(notice, handOverAt: 112)
+        player.moveLinedUp()
         XCTAssertNil(player.bitrateNotice, "up twelve seconds early")
         player.raiseWaitingBitrateNotice(at: 105)
         XCTAssertNil(player.bitrateNotice, "up seven seconds early")
@@ -42,6 +43,7 @@ final class BitrateNoticeTimingTests: XCTestCase {
     func testTheNoticeStaysUntilTheNewStreamIsSwappedIn() async {
         player.bitrateNoticeMinimum = 0.2
         player.announceMove(notice, handOverAt: 112)
+        player.moveLinedUp()
         player.raiseWaitingBitrateNotice(at: 109)
         try? await Task.sleep(for: .seconds(4.5))
         XCTAssertEqual(player.bitrateNotice?.id, notice.id, "came down on a timer, before the stream changed")
@@ -97,10 +99,70 @@ final class BitrateNoticeTimingTests: XCTestCase {
         XCTAssertNil(player.bitrateNotice)
     }
 
+    /// A move is not announced until its stream is ready to swap in: a climb
+    /// the line can't carry is given up without a word, where it used to
+    /// say "Quality up" and then stay where it was.
+    func testAMoveNotYetLinedUpIsNotAnnounced() {
+        player.announceMove(notice, handOverAt: 112)
+        player.raiseWaitingBitrateNotice(at: 111)
+        XCTAssertNil(player.bitrateNotice, "announced a stream that isn't ready")
+        // Given up: nothing was ever shown.
+        player.clearBitrateNotice()
+        XCTAssertNil(player.bitrateNotice)
+    }
+
+    /// Lined up late, past the three-second mark, it goes up as it is ready.
+    func testAMoveLinedUpLateIsAnnouncedThen() {
+        player.announceMove(notice, handOverAt: 112)
+        player.position = 111
+        player.raiseWaitingBitrateNotice(at: 111)
+        XCTAssertNil(player.bitrateNotice)
+        player.moveLinedUp()
+        XCTAssertEqual(player.bitrateNotice?.id, notice.id)
+    }
+
+    /// While the next stream is lined up the pill and the Quality card stay
+    /// on the one playing; they used to claim the new one for up to half a
+    /// minute, and go back without a word when a climb was given up.
+    func testTheQualityShownStaysOnWhatIsPlayingUntilTheSwap() {
+        player.currentBitrate = 4_000_000
+        player.handingOverFrom = .init(bitrate: 1_500_000)
+        XCTAssertEqual(player.playingBitrate, 1_500_000)
+        player.moveStreamAppeared(by: .handOver)
+        XCTAssertEqual(player.playingBitrate, 4_000_000)
+
+        // From the original (no bitrate) down to a transcode.
+        player.handingOverFrom = .init(bitrate: nil)
+        XCTAssertNil(player.playingBitrate)
+        // A hand-over that falls back to an ordinary load shows the new one.
+        player.moveBecameCutOver()
+        XCTAssertEqual(player.playingBitrate, 4_000_000)
+
+        // A climb given up clears it too.
+        player.handingOverFrom = .init(bitrate: 1_500_000)
+        player.clearBitrateNotice()
+        XCTAssertNil(player.handingOverFrom)
+        player.currentBitrate = nil
+    }
+
+    /// An Auto move that, by its turn, asks for the rung already playing is
+    /// dropped rather than reloaded and announced.
+    func testAnAutoMoveToTheRungAlreadyPlayingIsNoMove() {
+        var options = StreamOptions()
+        XCTAssertTrue(PlayerModel.isNoMove(to: 4_000_000, from: 4_000_000, options: options))
+        XCTAssertTrue(PlayerModel.isNoMove(to: nil, from: nil, options: options))
+        XCTAssertFalse(PlayerModel.isNoMove(to: 4_000_000, from: 1_500_000, options: options))
+        XCTAssertFalse(PlayerModel.isNoMove(to: nil, from: 4_000_000, options: options))
+        // Leaving a forced transcode of the original is a move.
+        options.forceTranscode = true
+        XCTAssertFalse(PlayerModel.isNoMove(to: nil, from: nil, options: options))
+    }
+
     /// Clearing drops a notice still waiting, so it can't surface on the
     /// next stream.
     func testClearingDropsANoticeStillWaiting() {
         player.announceMove(notice, handOverAt: 112)
+        player.moveLinedUp()
         player.clearBitrateNotice()
         player.raiseWaitingBitrateNotice(at: 200)
         XCTAssertNil(player.bitrateNotice)

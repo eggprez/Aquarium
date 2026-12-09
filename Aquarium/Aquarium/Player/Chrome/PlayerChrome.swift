@@ -409,7 +409,7 @@ struct PlayerChrome: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: skips)
         .sensoryFeedback(.impact(weight: .light), trigger: chrome.skipTotal) { _, now in now != 0 }
-        .sensoryFeedback(trigger: player.currentBitrate) { was, _ in was == nil ? nil : .selection }
+        .sensoryFeedback(trigger: player.playingBitrate) { was, _ in was == nil ? nil : .selection }
         #endif
         #if os(macOS)
         // The pointer: moving over the picture brings the controls up and

@@ -1148,7 +1148,7 @@ private struct QualityTab: View {
                         .accessibilityIdentifier(TestID.Player.qualityAuto)
                     }
                     ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
-                        let current = player.currentBitrate == choice.maxBitrate
+                        let current = player.playingBitrate == choice.maxBitrate
                         PanelRow(title: Self.title(choice),
                                  detail: PlayerMetrics.television ? nil
                                     : current && player.isTranscoding ? "Playing now · \(player.deliveryWords)" : current ? "Playing now" : nil,
@@ -1177,7 +1177,7 @@ private struct QualityTab: View {
     /// What Auto is playing right now, for its card: "Original", or the
     /// rung's size.
     private static func playingNow(_ player: PlayerModel) -> String {
-        guard let bitrate = player.currentBitrate else { return "Original" }
+        guard let bitrate = player.playingBitrate else { return "Original" }
         return Quality.shortLabel(for: bitrate)
     }
 

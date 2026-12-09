@@ -215,6 +215,8 @@ extension PlayerModel {
         if let notice = meta.notice {
             announceMove(notice, handOverAt: canHandOver ? startSeconds + Self.handoverLead : nil)
         }
+        // And the pill and the Quality card stay on what is playing.
+        if canHandOver, sameSitting { handingOverFrom = HandingOver(bitrate: currentBitrate) }
         // What is playing, for an Auto climb whose new stream can't be lined up.
         let climbingFrom = (options: self.options, bitrate: self.currentBitrate)
 
@@ -353,6 +355,10 @@ extension PlayerModel {
                     url: src.url, headers: client.authHeaders(for: src.url), startAt: handoverTarget)
                 request.hints = hints
                 request.stereoOnly = prefs.stereoDownmix
+                request.onLinedUp = { [weak self] in
+                    guard let self, self.generation == mine else { return }
+                    self.moveLinedUp()
+                }
                 if await engine.handOver(to: request, at: handoverTarget) {
                     // Overtaken while the new stream was being lined up: a
                     // later choice is on its way, and taking this one as the
@@ -919,6 +925,14 @@ extension PlayerModel {
             return
         }
         guard let item else { return }
+        // Auto's moves wait their turn, and the one before may have ended
+        // somewhere else than it set out for: a climb that couldn't be lined
+        // up stays put. A move to the rung already playing is no move, and
+        // reloading for it announced a change to where the viewer already was.
+        if meta.notice != nil, Self.isNoMove(to: bitrate, from: currentBitrate, options: options) {
+            Self.log.notice("auto move to \(Quality.label(for: bitrate), privacy: .public) dropped: already playing it")
+            return
+        }
         var opts = options
         opts.maxBitrate = bitrate
         opts.bitrateIsChosen = true
@@ -926,6 +940,11 @@ extension PlayerModel {
         opts.forceFullEncode = false
         opts.startSeconds = isLive ? nil : position
         await play(item: item, options: opts, meta: meta)
+    }
+
+    /// Whether an Auto move asks for the stream that is already playing.
+    nonisolated static func isNoMove(to bitrate: Int?, from current: Int?, options: StreamOptions) -> Bool {
+        bitrate == current && !options.forceTranscode && !options.forceFullEncode
     }
 
     func maybeAdapt() {
