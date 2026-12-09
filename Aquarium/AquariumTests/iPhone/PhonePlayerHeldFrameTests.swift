@@ -62,9 +62,17 @@ final class PhonePlayerHeldFrameTests: PhoneUnitTestCase {
         XCTAssertEqual(insets(live: withColumn, held: nil, barHidden: true, barReturning: true), withColumn)
     }
 
-    /// The hold outlasts the chrome's quarter-second fade.
+    /// The hold outlasts the chrome's fade — and the status bar's, which
+    /// fades for as long as the controls do rather than cutting in ahead of
+    /// them: the column must not come back into the layout while either is
+    /// still moving.
     func testTheHoldOutlastsTheFade() {
-        XCTAssertGreaterThan(PlayerScreen.HeldFrame.barReturn, .milliseconds(250))
+        for reduceMotion in [false, true] {
+            let fade = Duration.seconds(PlayerMetrics.chromeFade(reduceMotion: reduceMotion))
+            XCTAssertGreaterThan(PlayerScreen.HeldFrame.barReturn, fade)
+        }
+        XCTAssertEqual(PlayerMetrics.chromeFade(reduceMotion: false), 0.25)
+        XCTAssertLessThan(PlayerMetrics.chromeFade(reduceMotion: true), PlayerMetrics.chromeFade(reduceMotion: false))
     }
 }
 #endif

@@ -91,6 +91,12 @@ enum PlayerMetrics {
     /// A Mac window narrower than this takes the compact metrics.
     static let narrowWindow: CGFloat = 640
 
+    /// How long the controls take to fade in or out, in seconds. The status
+    /// bar fades for as long (`PlayerScreen`), so the two come and go as one.
+    static func chromeFade(reduceMotion: Bool) -> Double {
+        reduceMotion ? 0.15 : 0.25
+    }
+
     /// The chrome's inset from the picture's edges.
     static func edge(compact: Bool) -> CGFloat {
         #if os(tvOS)

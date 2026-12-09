@@ -107,7 +107,7 @@ struct PlayerFoldPanel: View {
         }
         .chromeFade(shown: showsControls)
         .allowsHitTesting(showsControls || lingers)
-        .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.25), value: showsControls)
+        .animation(.easeOut(duration: PlayerMetrics.chromeFade(reduceMotion: reduceMotion)), value: showsControls)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black)
         // A tap on the flat half brings the controls back — or, while they
