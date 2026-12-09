@@ -71,6 +71,14 @@ enum TestLaunch {
     /// default even in test mode; the launcher turns them off.
     static let animations = "AquariumTestAnimations"
 
+    /// `-AquariumTestSplash YES`: play the launch splash (iPhone, iPad,
+    /// Apple TV), which test mode otherwise skips. See Views/LaunchSplash.swift.
+    static let splash = "AquariumTestSplash"
+    /// `-AquariumTestSplashHold 6`: the splash stays this many seconds longer
+    /// before it goes, so a test sees it: XCUITest's launch only returns once
+    /// the app is idle, after the 1.35 s splash has long gone.
+    static let splashHold = "AquariumTestSplashHold"
+
     /// Where test mode keeps its preferences.
     static let defaultsSuite = "scottai.FellyJin.uitest"
     /// The folder test mode keeps its files in, inside each of Application

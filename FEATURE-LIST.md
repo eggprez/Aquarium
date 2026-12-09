@@ -525,6 +525,36 @@ Settings → About.
 - Check the bubble by eye on hardware (iPhone MANUAL.md "The wordmark", Linux
   TESTING.md 29, the Top Shelf in TV MANUAL.md §4).
 
+### Animated launch splash (2026-12-08)
+
+**Wanted:** the short animation many apps play as they open: the icon on
+screen for a moment, moving, then the app.
+
+**Built 2026-12-08**, iPhone, iPad and Apple TV. `Views/LaunchSplash.swift`
+lays it over the first window: the icon the person picked (its Settings → App
+Icon picture) rises gently into place, bubbles drift up past it, five fish
+of three kinds (drawn in SwiftUI: shading, scales or bands, fins, an eye, a
+lazily sweeping tail) glide round it both ways, each along one smooth curve, two of them
+behind the icon, the wordmark comes in under it, and at about 2 s the icon
+swells softly and fades through into the app; 2.5 s in all, calm rather than
+showy (the first version, with darting fish, was 1.45 s and asked to be
+calmer on 2026-12-08; the fish then rode sine waves, and their noses swinging back at a crest read as a glitch, so each now follows one unbroken curve). The system launch screen is painted the app's
+background colour
+(`LaunchBackground`, named in Info.plist's `UILaunchScreen`) so the hand-over
+is seamless. The app loads underneath and a tap ends it early. Once per
+process: not on a second iPad window or a return from the background. Reduce
+Motion gets a hold and a fade, with no fish or bubbles. Not on the Mac (Mac apps open straight to their
+window) or the Watch. UI tests skip it unless launched with
+`-AquariumTestSplash YES`.
+
+**To do:**
+
+- Watch it on hardware with a few different icons, light and dark (iPhone,
+  iPad and TV MANUAL.md, "Launch splash").
+- The launch screen follows the system's light or dark setting, the app's
+  own Appearance setting can differ, so a person who forces the other one
+  sees the colour change as the splash starts.
+
 ## Phone layout
 
 ### A top bar that floats over the artwork

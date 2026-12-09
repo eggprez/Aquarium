@@ -106,6 +106,9 @@ struct AquariumApp: App {
                 .environment(music)
                 // Which way a foldable is being held — see DevicePose.
                 .providesDevicePose()
+                // The icon springing up after the launch screen — see
+                // Views/LaunchSplash.swift. Inside the theme and tint below.
+                .launchSplash()
                 // tvOS has no light mode here — see Theme — so it must not be
                 // told to switch to one.
                 #if !os(tvOS)

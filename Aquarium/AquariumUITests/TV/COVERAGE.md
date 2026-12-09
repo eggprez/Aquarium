@@ -16,6 +16,9 @@ Regression tests are named after their bug and cite the source in a comment.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash plays over the first window, then goes on its own to the app | TVLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
+| No splash in a launch that didn't ask (test mode) | TVLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
+| How the splash moves; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Tab strip: Home, Library, Search, Live TV, Settings, in order; no Music, Books, Downloads, More | `TVShellFocusTests.testTheStripHasFiveTabsInOrder`, `TVShellTests.testStripIsHomeLibrariesSearchLiveTVSettings` | UI, unit | pass |
 | Every tab can be entered from the strip and left back to it (focus never lost or trapped) | `TVShellFocusTests.testEveryTabCanBeEnteredAndLeft` | UI | pass |
 | Home: Down from the strip reaches the media bar's Play (f3ea7ed; master-fix-list "Down … lands on Refresh") | `TVShellFocusTests.testDownFromTheStripOnHomeReachesThePlayButton` | UI | pass |

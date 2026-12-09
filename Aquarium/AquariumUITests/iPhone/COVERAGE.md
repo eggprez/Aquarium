@@ -19,6 +19,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash | LaunchSplashTests | unit | pass |
 | `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
@@ -166,6 +167,10 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash plays over the first window, then goes on its own to the app | PhoneLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
+| A tap ends the splash early | PhoneLaunchSplashTests.testTapEndsTheSplashEarly | UI | pass |
+| No splash in a launch that didn't ask (test mode) | PhoneLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
+| How the splash moves; the new icon after a change; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Connect to a server, banner (name, security) | testPasswordSignInReachesHome | UI | skip |
 | Password sign-in | testPasswordSignInReachesHome | UI | skip |
 | Sign-in shows the one-word wordmark (bubble for the dot on the i), read as "Aquarium" | testSignInShowsTheWordmark | UI | pass 2026-11-26 |
