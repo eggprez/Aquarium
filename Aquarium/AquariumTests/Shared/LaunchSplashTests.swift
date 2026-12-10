@@ -34,10 +34,36 @@ final class LaunchSplashTests: XCTestCase {
         XCTAssertLessThan(T.wordmarkAt, T.exitAt)
         XCTAssertLessThan(T.iconIn, T.exitAt)
         XCTAssertLessThanOrEqual(T.reducedHold + T.reducedFade, T.total)
-        // The still wait before it moves is short: it is the launch screen
-        // held a moment longer, not a pause anyone should notice.
-        XCTAssertLessThanOrEqual(T.steadyWaitMax, 0.6)
-        XCTAssertLessThanOrEqual(T.total + T.steadyWaitMax, 3.1)
+        // Even with the fish as late as they may be, it stays short.
+        XCTAssertLessThanOrEqual(T.longest, 3.1)
+        XCTAssertGreaterThanOrEqual(T.longest, T.total)
+    }
+
+    /// The icon is first on screen and the fish follow (2026-12-09: they
+    /// still stuttered starting together): never with the icon, never so
+    /// late the icon is left alone for long, and given time to swim.
+    func testTheLogoComesFirstThenTheFish() {
+        typealias T = LaunchSplash.Timing
+        XCTAssertGreaterThan(T.schoolEarliest, 0, "the fish never start with the icon")
+        XCTAssertLessThan(T.schoolEarliest, T.iconIn, "the fish come while the icon is still settling")
+        XCTAssertGreaterThan(T.steadyWaitMax, T.schoolEarliest)
+        XCTAssertLessThanOrEqual(T.steadyWaitMax, 1.0, "the icon isn't left alone for long")
+        XCTAssertGreaterThanOrEqual(T.fishSwim, 1.2, "the fish are on screen long enough to be seen swimming")
+    }
+
+    /// The exit waits for the fish to have swum, but never comes sooner than
+    /// it did when everything started together.
+    func testTheExitWaitsForTheFish() {
+        typealias T = LaunchSplash.Timing
+        // Fish as early as they may: the usual exit.
+        XCTAssertEqual(LaunchSplash.exitTime(logo: 10, school: 10 + T.schoolEarliest, hold: 0), 10 + T.exitAt, accuracy: 1e-9)
+        // Fish as late as they may: they still get their swim.
+        let late = 10 + T.steadyWaitMax
+        XCTAssertEqual(LaunchSplash.exitTime(logo: 10, school: late, hold: 0),
+                       max(10 + T.exitAt, late + T.fishSwim), accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(LaunchSplash.exitTime(logo: 10, school: late, hold: 0) - late, T.fishSwim - 1e-9)
+        // A test's hold goes on top.
+        XCTAssertEqual(LaunchSplash.exitTime(logo: 10, school: 10.4, hold: 4), 10 + T.exitAt + 4, accuracy: 1e-9)
     }
 
     // MARK: Smoothness
@@ -174,8 +200,8 @@ final class LaunchSplashTests: XCTestCase {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         window.rootViewController = host
         window.makeKeyAndVisible()
-        // Past the wait for steady frames, so the fish are swimming.
-        RunLoop.main.run(until: Date().addingTimeInterval(LaunchSplash.Timing.steadyWaitMax + 0.6))
+        // Past the longest wait for steady frames, so the fish are swimming.
+        RunLoop.main.run(until: Date().addingTimeInterval(LaunchSplash.Timing.startLead + LaunchSplash.Timing.steadyWaitMax + 0.6))
         host.view.layoutIfNeeded()
         window.isHidden = true
         #endif
@@ -239,63 +265,102 @@ final class LaunchSplashTests: XCTestCase {
         XCTAssertNotNil(a.icon)
     }
 
-    /// Everything is handed over at the start, timed from it: nothing is
-    /// left for the main thread to drive frame by frame.
-    func testEveryMovementIsScheduledAtTheStart() throws {
-        typealias T = LaunchSplash.Timing
+    /// The icon and wordmark are handed over first, on their own: nothing
+    /// of the fish, the bubbles or the exit yet, and the bubbles hidden.
+    func testTheLogoIsScheduledAlone() throws {
         let view = SplashStageView(art: art())
         let start = CACurrentMediaTime() + 100
-        view.play(at: start, reduceMotion: false, hold: 0)
+        view.playLogo(at: start, reduceMotion: false, hold: 0)
 
         let rise = try XCTUnwrap(view.iconLayer.animation(forKey: "in transform.scale") as? CASpringAnimation)
         XCTAssertEqual(rise.beginTime, start, accuracy: 1e-6)
-        XCTAssertLessThan(rise.settlingDuration, T.exitAt, "the icon settles before the exit")
+        XCTAssertLessThan(rise.settlingDuration, LaunchSplash.Timing.exitAt, "the icon settles before the exit")
+        XCTAssertNotNil(view.wordmarkLayer.animation(forKey: "in"))
+
+        XCTAssertNil(view.iconLayer.animation(forKey: "swell"), "no exit until the fish are scheduled")
+        for l in view.bubbleLayers {
+            XCTAssertNil(l.animation(forKey: "rise"))
+            XCTAssertEqual(l.opacity, 0, "a bubble showed before the fish came")
+        }
+        for f in view.fishLayers { XCTAssertNil(f.swimmer.animation(forKey: "position"), "a fish swam with the icon") }
+        XCTAssertFalse(view.schoolStarted)
+    }
+
+    /// Once frames are steady the fish and bubbles are handed over, timed
+    /// from then, and the exit with them: nothing is left for the main
+    /// thread to drive frame by frame.
+    func testTheFishFollowOnceFramesAreSteady() throws {
+        typealias T = LaunchSplash.Timing
+        let view = SplashStageView(art: art())
+        let logo = CACurrentMediaTime() + 100
+        let school = logo + 0.5
+        let out = LaunchSplash.exitTime(logo: logo, school: school, hold: 0)
+        view.playLogo(at: logo, reduceMotion: false, hold: 0)
+        view.playSchool(at: school, exitAt: out)
+        XCTAssertTrue(view.schoolStarted)
 
         let swell = try XCTUnwrap(view.iconLayer.animation(forKey: "swell") as? CABasicAnimation)
-        XCTAssertEqual(swell.beginTime, start + T.exitAt, accuracy: 1e-6)
+        XCTAssertEqual(swell.beginTime, out, accuracy: 1e-6)
         XCTAssertEqual(swell.duration, T.exit, accuracy: 1e-6)
         XCTAssertEqual(swell.fillMode, .forwards, "an exit mustn't cover the entrance before it begins")
 
         XCTAssertEqual(view.bubbleLayers.count, SplashBubble.all.count)
-        for l in view.bubbleLayers { XCTAssertNotNil(l.animation(forKey: "rise")) }
+        for l in view.bubbleLayers {
+            let rise = try XCTUnwrap(l.animation(forKey: "rise"))
+            XCTAssertGreaterThanOrEqual(rise.beginTime, school - 1e-6, "a bubble rose before the fish came")
+        }
 
         XCTAssertEqual(view.fishLayers.count, SplashFish.school.count)
         for f in view.fishLayers {
             let swim = try XCTUnwrap(f.swimmer.animation(forKey: "position") as? CAKeyframeAnimation)
-            XCTAssertEqual(swim.beginTime, start, accuracy: 1e-6)
-            XCTAssertGreaterThanOrEqual(swim.duration, T.total)
+            XCTAssertEqual(swim.beginTime, school, accuracy: 1e-6)
+            XCTAssertGreaterThanOrEqual(swim.duration, out - school + T.exit - 1e-6, "they swim until they've faded")
             XCTAssertNotNil(f.swimmer.animation(forKey: "transform.rotation.z"), "it tilts along its curve")
             XCTAssertNotNil(f.tail.animation(forKey: "wag"))
             XCTAssertNotNil(f.fin.animation(forKey: "paddle"))
         }
-        XCTAssertNotNil(view.wordmarkLayer.animation(forKey: "in"))
+        // The icon's rise is still timed from the icon, not from the fish.
+        let rise = try XCTUnwrap(view.iconLayer.animation(forKey: "in transform.scale"))
+        XCTAssertEqual(rise.beginTime, logo, accuracy: 1e-6)
     }
 
     func testATestHoldPushesTheExitBackAndTheFishSwimOn() throws {
         let view = SplashStageView(art: art())
-        view.play(at: 50, reduceMotion: false, hold: 4)
+        let out = LaunchSplash.exitTime(logo: 50, school: 50.4, hold: 4)
+        view.playLogo(at: 50, reduceMotion: false, hold: 4)
+        view.playSchool(at: 50.4, exitAt: out)
         let swell = try XCTUnwrap(view.iconLayer.animation(forKey: "swell"))
         XCTAssertEqual(swell.beginTime, 50 + LaunchSplash.Timing.exitAt + 4, accuracy: 1e-6)
         let swim = try XCTUnwrap(view.fishLayers.first?.swimmer.animation(forKey: "position"))
-        XCTAssertGreaterThanOrEqual(swim.duration, LaunchSplash.Timing.total + 4)
+        XCTAssertGreaterThanOrEqual(swim.duration, out - 50.4 + LaunchSplash.Timing.exit - 1e-6)
     }
 
-    func testItIsScheduledOnlyOnce() throws {
+    func testEachStepIsScheduledOnlyOnceAndInOrder() throws {
         let view = SplashStageView(art: art())
-        view.play(at: 10, reduceMotion: false, hold: 0)
-        view.play(at: 20, reduceMotion: false, hold: 0)
+        view.playSchool(at: 5, exitAt: 8)
+        XCTAssertFalse(view.schoolStarted, "the fish never come before the icon")
+        view.playLogo(at: 10, reduceMotion: false, hold: 0)
+        view.playLogo(at: 20, reduceMotion: false, hold: 0)
         let rise = try XCTUnwrap(view.iconLayer.animation(forKey: "in transform.scale"))
         XCTAssertEqual(rise.beginTime, 10, accuracy: 1e-6)
+        view.playSchool(at: 10.5, exitAt: 12.05)
+        view.playSchool(at: 30, exitAt: 40)
+        let swell = try XCTUnwrap(view.iconLayer.animation(forKey: "swell"))
+        XCTAssertEqual(swell.beginTime, 12.05, accuracy: 1e-6)
     }
 
     func testReduceMotionOnlyFades() throws {
         let view = SplashStageView(art: art(reduceMotion: true))
-        view.play(at: 10, reduceMotion: true, hold: 0)
+        view.playLogo(at: 10, reduceMotion: true, hold: 0)
         XCTAssertNil(view.iconLayer.animation(forKey: "in transform.scale"), "no rise")
         XCTAssertNotNil(view.iconLayer.animation(forKey: "in"))
         let out = try XCTUnwrap(view.iconLayer.animation(forKey: "out"))
         XCTAssertEqual(out.beginTime, 10 + LaunchSplash.Timing.reducedHold, accuracy: 1e-6)
         XCTAssertTrue(view.fishLayers.isEmpty)
+        // No second step: its exit would replace the fade's.
+        view.playSchool(at: 11, exitAt: 13)
+        XCTAssertFalse(view.schoolStarted)
+        XCTAssertNil(view.iconLayer.animation(forKey: "swell"))
     }
 
     /// The fish's keyframes are its curve: they start and end where the

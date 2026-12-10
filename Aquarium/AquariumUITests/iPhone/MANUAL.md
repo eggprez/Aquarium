@@ -776,6 +776,11 @@ the bug showed) with an administrator account that isn't given every library:
 
 ## Launch splash (added 2026-12-08)
 
+**2026-12-09:** the icon and name come up first, on their own, and the fish
+and bubbles join a moment later (once frames are steady, at most 0.9 s
+after the icon). Check on a real device that the icon is never alone for
+long, the fish fade in rather than pop, and neither step stutters.
+
 `Views/LaunchSplash.swift`. The UI tests see that it comes and goes; only an
 eye can judge how it moves.
 
@@ -798,6 +803,6 @@ eye can judge how it moves.
    by Core Animation now, so a busy launch shouldn't touch it: any stutter
    left is a bug in the splash itself. The launch log
    (`log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`)
-   says "splash frames steady after N ms" (under 600) and "main thread
+   says "splash frames steady after N ms" (under 900) and "main thread
    during splash: … dropped, longest gap …", which is how busy the launch
    kept the main thread meanwhile, not how the splash looked.

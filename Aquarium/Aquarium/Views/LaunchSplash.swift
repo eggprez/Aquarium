@@ -25,12 +25,16 @@
 //  bubbles and icon stopped whenever that thread did, so it stuttered at
 //  random. So SwiftUI only draws each piece once (`SplashArt`), and Core
 //  Animation moves them (`SplashStageView`): it runs in the system's render
-//  server, which keeps its pace whatever the app's main thread is doing. It
-//  still starts once frames come steadily (`FrameSteadiness`, at most
-//  `Timing.steadyWaitMax`) and holds the queued work back until it ends
-//  (`Launch.holdDeferredWork`), so the launch's first burst doesn't delay
-//  the layers reaching the screen. How busy the main thread was meanwhile
-//  goes to the `launch` log.
+//  server, which keeps its pace whatever the app's main thread is doing.
+//  It comes in two steps: the icon and wordmark rise at once, on their own
+//  (a few large layers, which the first busy frames can carry), and the fish
+//  and bubbles join only once frames come steadily (`FrameSteadiness`, at
+//  most `Timing.steadyWaitMax` after the icon), so the many small moving
+//  pieces don't open in the launch's late frames (2026-12-09: they still
+//  stuttered when everything started together). The exit waits for the
+//  fish to have swum a while (`exitTime`). The queued work is held back
+//  until it ends (`Launch.holdDeferredWork`). How busy the main thread was
+//  meanwhile goes to the `launch` log.
 
 import SwiftUI
 #if !os(macOS)
@@ -44,25 +48,44 @@ enum LaunchSplash {
         static let iconIn: Double = 0.7
         /// When the wordmark starts to come in.
         static let wordmarkAt: Double = 0.45
-        /// The bubbles' rise, each one; they start staggered over `iconIn`.
+        /// The bubbles' rise, each one; they start with the fish, staggered
+        /// over `iconIn`.
         static let bubbleRise: Double = 1.8
         /// How long the fish take to fade in as they start swimming.
         static let fishFadeIn: Double = 0.5
-        /// When the icon starts swelling through into the app.
+        /// The earliest the icon starts swelling through into the app,
+        /// counted from the icon; later if the fish came late (`exitTime`).
         static let exitAt: Double = 2.05
+        /// The soonest after the icon the fish come, however steady the
+        /// frames already are: the icon is first on screen, then the fish.
+        static let schoolEarliest: Double = 0.35
+        /// How long the fish swim before the exit starts.
+        static let fishSwim: Double = 1.6
         /// The swell and fade.
         static let exit: Double = 0.45
         /// Reduce Motion: the whole thing is a hold and a fade.
         static let reducedHold: Double = 0.5
         static let reducedFade: Double = 0.25
-        /// The longest it waits, on a still background, for the launch's
-        /// first burst of work to pass before it starts moving.
-        static let steadyWaitMax: Double = 0.6
+        /// The longest after the icon the fish wait for the launch's first
+        /// burst of work to pass; they come then anyway.
+        static let steadyWaitMax: Double = 0.9
         /// How far ahead of now it schedules its start, so a late commit of
         /// the layers doesn't land part way into the first animation.
         static let startLead: Double = 0.05
 
+        /// The splash's length when the fish come as soon as they may.
         static var total: Double { exitAt + exit }
+        /// Its length when the fish wait as long as they may.
+        static var longest: Double {
+            startLead + max(exitAt, steadyWaitMax + fishSwim) + exit
+        }
+    }
+
+    /// When the exit starts (render-server time): no sooner than `exitAt`
+    /// after the icon, and not until the fish have had `fishSwim` on screen;
+    /// a test's hold on top.
+    static func exitTime(logo: CFTimeInterval, school: CFTimeInterval, hold: Double) -> CFTimeInterval {
+        max(logo + Timing.exitAt, school + Timing.fishSwim) + hold
     }
 
     /// Extra seconds before the exit, asked for by a UI test; 0 otherwise.
@@ -141,7 +164,7 @@ struct LaunchSplashModifier: ViewModifier {
                         // Its whole length, the wait for steady frames, a
                         // test's hold, and a margin; released sooner when it
                         // ends.
-                        let limit = LaunchSplash.Timing.total + LaunchSplash.Timing.steadyWaitMax + LaunchSplash.testHold + 1
+                        let limit = LaunchSplash.Timing.longest + LaunchSplash.testHold + 1
                         Launch.holdDeferredWork(upTo: .seconds(limit))
                     }
                 }
@@ -165,8 +188,11 @@ struct LaunchSplashView: View {
     #if canImport(UIKit)
     /// Every piece, drawn once; nil until it has been.
     @State private var art: SplashArt?
-    /// The render-server time it started moving; nil until then.
-    @State private var start: CFTimeInterval?
+    /// The render-server time the icon starts rising; nil until then.
+    @State private var logoStart: CFTimeInterval?
+    /// When the fish and bubbles come, and when it all leaves; nil until
+    /// frames are steady.
+    @State private var school: (start: CFTimeInterval, exit: CFTimeInterval)?
     #endif
     @State private var exiting = false
     @State private var done = false
@@ -186,7 +212,8 @@ struct LaunchSplashView: View {
         ZStack {
             #if canImport(UIKit)
             if let art {
-                SplashStage(art: art, start: start, reduceMotion: reduceMotion, hold: LaunchSplash.testHold)
+                SplashStage(art: art, logoStart: logoStart, schoolStart: school?.start, exitTime: school?.exit,
+                            reduceMotion: reduceMotion, hold: LaunchSplash.testHold)
                     .ignoresSafeArea()
             } else {
                 Theme.background.ignoresSafeArea()
@@ -213,18 +240,33 @@ struct LaunchSplashView: View {
         let clock = SplashFrameClock()
         clock.start()
         defer { clock.finish() }
-        await clock.steady(within: T.steadyWaitMax)
-        guard !done else { return }
         clock.startCounting()
-        // A beat ahead, so a late commit of the layers doesn't land part way
-        // into the first animation.
-        start = CACurrentMediaTime() + T.startLead
-        let exitAt = reduceMotion ? T.reducedHold : T.exitAt
-        let exit = reduceMotion ? T.reducedFade : T.exit
-        try? await Task.sleep(for: .seconds(T.startLead + exitAt + LaunchSplash.testHold))
+        // The icon and wordmark come at once, a beat ahead so a late commit
+        // of the layers doesn't land part way into the rise.
+        let logo = CACurrentMediaTime() + T.startLead
+        logoStart = logo
+        let hold = LaunchSplash.testHold
+        if reduceMotion {
+            try? await Task.sleep(for: .seconds(T.startLead + T.reducedHold + hold))
+            guard !done else { return }
+            exiting = true
+            try? await Task.sleep(for: .seconds(T.reducedFade))
+            finish()
+            return
+        }
+        // The fish wait for the launch's first burst to pass: never with
+        // the icon, and no longer than `steadyWaitMax` after it.
+        try? await Task.sleep(for: .seconds(T.startLead + T.schoolEarliest))
+        guard !done else { return }
+        await clock.steady(within: max(0, T.steadyWaitMax - T.schoolEarliest))
+        guard !done else { return }
+        let fish = max(CACurrentMediaTime() + T.startLead, logo + T.schoolEarliest)
+        let out = LaunchSplash.exitTime(logo: logo, school: fish, hold: hold)
+        school = (fish, out)
+        try? await Task.sleep(for: .seconds(max(0, out - CACurrentMediaTime())))
         guard !done else { return }
         exiting = true
-        try? await Task.sleep(for: .seconds(exit))
+        try? await Task.sleep(for: .seconds(T.exit))
         #endif
         finish()
     }
@@ -355,14 +397,17 @@ struct SplashArt {
 /// SwiftUI a frame at a time, any pause on the main thread froze them.
 private struct SplashStage: UIViewRepresentable {
     let art: SplashArt
-    let start: CFTimeInterval?
+    let logoStart: CFTimeInterval?
+    let schoolStart: CFTimeInterval?
+    let exitTime: CFTimeInterval?
     let reduceMotion: Bool
     let hold: Double
 
     func makeUIView(context: Context) -> SplashStageView { SplashStageView(art: art) }
 
     func updateUIView(_ view: SplashStageView, context: Context) {
-        if let start { view.play(at: start, reduceMotion: reduceMotion, hold: hold) }
+        if let logoStart { view.playLogo(at: logoStart, reduceMotion: reduceMotion, hold: hold) }
+        if let schoolStart, let exitTime { view.playSchool(at: schoolStart, exitAt: exitTime) }
     }
 }
 
@@ -380,6 +425,8 @@ final class SplashStageView: UIView {
     /// side fin.
     private(set) var fishLayers: [(swimmer: CALayer, tail: CALayer, fin: CALayer)] = []
     private(set) var started = false
+    private(set) var schoolStarted = false
+    private var reducedMotion = false
 
     init(art: SplashArt) {
         self.art = art
@@ -395,6 +442,8 @@ final class SplashStageView: UIView {
             let l = Self.pictureLayer(b)
             let spec = SplashBubble.all[i]
             l.position = CGPoint(x: art.iconSize * spec.x, y: art.iconSize * 0.35)
+            // Hidden until they rise with the fish; their animation shows them.
+            l.opacity = 0
             stage.addSublayer(l)
             bubbleLayers.append(l)
         }
@@ -464,11 +513,13 @@ final class SplashStageView: UIView {
         CATransaction.commit()
     }
 
-    /// Hands every movement to Core Animation, timed from `start` (render-
-    /// server time). Once only.
-    func play(at start: CFTimeInterval, reduceMotion: Bool, hold: Double) {
+    /// Hands the icon's and wordmark's movements to Core Animation, timed
+    /// from `start` (render-server time); with Reduce Motion, the whole
+    /// splash. Once only. The fish and the exit come with `playSchool`.
+    func playLogo(at start: CFTimeInterval, reduceMotion: Bool, hold: Double) {
         guard !started else { return }
         started = true
+        reducedMotion = reduceMotion
         typealias T = LaunchSplash.Timing
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -502,7 +553,23 @@ final class SplashStageView: UIView {
             iconLayer.add(spring, forKey: "in \(key)")
         }
 
-        // Bubbles drift up past it, staggered, fading as they go.
+        // The wordmark settles in under it.
+        wordmarkLayer.add(Self.basic("opacity", from: 0, to: 1, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "in")
+        wordmarkLayer.add(Self.basic("transform.translation.y", from: 12, to: 0, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "settle")
+    }
+
+    /// Once frames are steady: the bubbles and fish, timed from `start`, and
+    /// the exit at `out` (both render-server time). Once only, after
+    /// `playLogo`; not with Reduce Motion, which has no fish.
+    func playSchool(at start: CFTimeInterval, exitAt out: CFTimeInterval) {
+        guard started, !reducedMotion, !schoolStarted else { return }
+        schoolStarted = true
+        typealias T = LaunchSplash.Timing
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        // Bubbles drift up past the icon, staggered, fading as they go.
         for (i, l) in bubbleLayers.enumerated() {
             let b = SplashBubble.all[i]
             let at = start + T.iconIn * b.delay
@@ -510,15 +577,11 @@ final class SplashStageView: UIView {
             l.add(Self.basic("opacity", from: 1, to: 0, at: at, for: T.bubbleRise, .easeOut), forKey: "fade")
         }
 
-        // The wordmark settles in under it.
-        wordmarkLayer.add(Self.basic("opacity", from: 0, to: 1, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "in")
-        wordmarkLayer.add(Self.basic("transform.translation.y", from: 12, to: 0, at: start + T.wordmarkAt, for: 0.6, .easeOut), forKey: "settle")
-
         // The fish fade in as they start, and glide along their curves.
         for group in [behind, front] {
             group.add(Self.basic("opacity", from: 0, to: 1, at: start, for: T.fishFadeIn, .linear), forKey: "in")
         }
-        let span = T.total + hold
+        let span = max(out - start, 0) + T.exit
         for (i, f) in art.fish.enumerated() {
             let (swimmer, tail, fin) = fishLayers[i]
             let swim = Self.swim(f.fish, iconSize: art.iconSize, over: span)
@@ -535,7 +598,6 @@ final class SplashStageView: UIView {
         }
 
         // At the end the icon swells softly and everything fades into the app.
-        let out = start + T.exitAt + hold
         iconLayer.add(Self.basic("transform.scale", from: 1, to: 1.35, at: out, for: T.exit, .easeInEaseOut, exit: true), forKey: "swell")
         for l in [iconLayer, wordmarkLayer, behind, front, backdrop] {
             l.add(Self.basic("opacity", from: 1, to: 0, at: out, for: T.exit, .easeInEaseOut, exit: true), forKey: "out")
