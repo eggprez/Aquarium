@@ -377,13 +377,18 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         XCTAssertEqual(rows.count, 1, "only Off, for a file with no subtitles")
     }
 
-    func testQualityCardOffersAutoOriginalAndEveryRung() throws {
+    func testQualityCardOffersAutoOriginalAndEveryRungThatFits() throws {
         _ = try play("film.long_direct", resumeAt: 0)
         pause()
         openPill("quality")
         app.button(TestID.Player.qualityAuto).waitToExist(10)
-        for key in ["original", "36000000", "20000000", "16000000", "10000000", "5000000", "2500000"] {
+        // The film is 1280×720. No upscales (2026-11-28): nothing bigger
+        // than the file is offered, and the smallest rung always is.
+        for key in ["original", "5000000", "2500000"] {
             XCTAssertTrue(app.button(TestID.Player.qualityOption(key)).exists, key)
+        }
+        for key in ["36000000", "20000000", "16000000", "10000000"] {
+            XCTAssertFalse(app.button(TestID.Player.qualityOption(key)).exists, "\(key): bigger than the 720p file")
         }
         assertOnScreen(app.element(TestID.Player.cardQuality), "quality card")
         attachScreenshot("quality card (\(device.rawValue))")
@@ -444,9 +449,23 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         for m in [15, 30, 60, 90] { XCTAssertTrue(app.button(TestID.Player.sleepOption(m)).exists, "\(m) min") }
         app.button(TestID.Player.sleepOption(15)).tap()
         openPlayerMore()
-        app.button(TestID.Player.sleepCancel).tapNow(10)
+        // The sleep timer is below Chapters in the More card; on a film with
+        // chapters its row starts off the card (2026-12-09: the cancel tap
+        // landed on nothing and the timer kept running).
+        let cancel = app.button(TestID.Player.sleepCancel)
+        cancel.waitToExist(10)
+        revealInMoreCard(cancel)
+        cancel.tapNow(10)
         openPlayerMore()
         app.button(TestID.Player.sleepOption(15)).waitToExist(10)
+    }
+
+    /// Scrolls the More card until `element` is inside it.
+    private func revealInMoreCard(_ element: XCUIElement) {
+        let card = app.element(TestID.Player.cardMore)
+        for _ in 0..<6 where !(card.exists && element.exists && card.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY))) {
+            card.swipeUp()
+        }
     }
 
     /// Regression R-120c435 (open on main): a running sleep timer was not
@@ -750,7 +769,15 @@ final class PhonePlayerTests: PhonePlayerTestCase {
             return
         }
         showControls()
-        assertOnScreen(app.button(TestID.Player.back), "back (landscape)")
+        // The window reads as landscape before the turn's animation ends; on
+        // the Pro Max (2026-12-09) the frames were measured mid-turn, with the
+        // window itself still at a slant. Let the turn settle first.
+        let back = app.button(TestID.Player.back)
+        _ = eventually(timeout: 3) {
+            let w = window.frame
+            return w.minX == 0 && w.minY == 0 && back.exists && w.contains(back.frame)
+        }
+        assertOnScreen(back, "back (landscape)")
         assertOnScreen(app.button(TestID.Player.more), "… (landscape)")
         assertOnScreen(app.element(TestID.Player.pillRow), "pills (landscape)")
         openPill("quality")

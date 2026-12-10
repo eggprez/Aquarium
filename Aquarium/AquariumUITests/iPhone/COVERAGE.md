@@ -19,7 +19,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash; every piece is drawn once and moved by Core Animation (scheduled at the start, exit after any test hold, scheduled once, Reduce Motion only fades, the glide follows the curve); it waits for steady frames before it moves, logs how busy the main thread was, and holds the after-first-frame work until it ends (that work was the opening's stutter); Apple TV has its own full-size icon picture | LaunchSplashTests | unit | pass |
+| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash; every piece is drawn once and moved by Core Animation (the icon and wordmark scheduled first and alone, the fish and bubbles once frames are steady and never with the icon, the exit waiting for the fish to have swum, exit after any test hold, each step scheduled once and in order, Reduce Motion only fades, the glide follows the curve); the fish wait for steady frames, logs how busy the main thread was, and holds the after-first-frame work until it ends (that work was the opening's stutter); Apple TV has its own full-size icon picture | LaunchSplashTests | unit | pass |
 | `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
@@ -277,7 +277,7 @@ the other four on the standard phone).
 | Subtitle lines on screen in their own three seconds (were 10 s late); a subtitle, a quality and another subtitle picked together all hold | testSubtitleLinesComeUpOnTime, testSubtitleAndQualityChangedTogetherBothHold | UI | pass 2026-11-29 (17) |
 | Sidecar and image subtitles | testSidecarSubtitlesAreOffered, testImageSubtitlesAreOffered | UI | pass (17) |
 | No phantom CC row | testNoPhantomCaptionRow | UI | pass (17) (R-5a0e2d7-cc) |
-| Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRung, testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
+| Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRungThatFits (720p film: Original, 720p, 480p; no row bigger than the file), testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
 | A reopen counts no play | testQualityChangeDoesNotCountAPlay | UI | pass (17) (R-013ead9) |
 | Remux plays (FX Long Remux Multitrack on AVFoundation) | testMultitrackRemuxStartsPlaying | UI | pass (17) |
 | Speed | testSpeedChoices | UI | pass (17) |
@@ -432,7 +432,8 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Pages fit | testSettingsPagesFitTheScreen | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Measure Apple TV sync (camera) | — | manual | needs a camera and an Apple TV |
 | Tab bar drag to reorder | — | none | drag handles carry no identifiers (TESTING.md known gaps) |
-| Switches and choices on General (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Storage (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Switches and choices on General (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Storage (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-12-10 (switches tapped only once settled above the tab bar) |
+| Turning a Next Up switch on General leaves the page where it was (no scroll or rebuild while Home reloads behind it) | PhoneSettingsControlsTests.testFlippingANextUpSwitchKeepsThePageWhereItWas | UI | pass 2026-12-10 |
 | Downloads at once: never below 1 or above 6, kept across a relaunch | PhoneSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off: Play starts at the beginning despite a 5:00 resume point | PhoneSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Live TV › Custom playlist: an M3U served from this Mac fills the guide with its channels; Settings says "2 channels" and names the host | PhoneSettingsControlsTests.testACustomPlaylistFillsTheGuide | UI | pass 2026-11-26 |

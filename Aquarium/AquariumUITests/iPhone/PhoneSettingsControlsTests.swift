@@ -81,6 +81,34 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
     }
 
     /// The number of downloads at once stays between 1 and 6, and is kept.
+    /// A switch on the General page leaves the page where it was: turning a
+    /// Next Up switch reloads Home's rows behind it, and the page must not
+    /// scroll or rebuild under the person meanwhile. (2026-12-09 a relaunch
+    /// test failed with the page at the top; by hand the page stays put, and
+    /// this keeps it so.)
+    func testFlippingANextUpSwitchKeepsThePageWhereItWas() throws {
+        try standardOnly()
+        launchHome()
+        openSettings(page: "appearance")
+        let rewatching = settingSwitch(TestID.Settings.nextUpRewatching)
+        let inProgress = settingSwitch(TestID.Settings.nextUpInProgress)
+        let was = isOn(rewatching)
+        setSwitch(TestID.Settings.nextUpRewatching, !was)
+        // Measured once the switch has turned: whatever scrolling the test
+        // did to reach it is over by then.
+        let before = inProgress.frame
+        attachScreenshot("just after")
+        var frames: [CGFloat] = []
+        for _ in 0..<16 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            frames.append(inProgress.frame.minY)
+        }
+        attachScreenshot("8 s after")
+        setSwitch(TestID.Settings.nextUpRewatching, was)
+        XCTAssertTrue(frames.allSatisfy { abs($0 - before.minY) < 2 },
+                      "the page moved after the switch: \(before.minY) → \(frames.map { Int($0) })")
+    }
+
     func testDownloadsAtOnceStaysInItsRangeAndIsKept() throws {
         try standardOnly()
         launchHome()
