@@ -1,6 +1,6 @@
 //  When the "Quality up / Quality down" notice goes up and comes down
 //  (2026-12-09). An Auto move is handed over: the old stream plays on for
-//  twelve seconds while the new one is lined up. The notice used to go up as
+//  some seconds while the new one is lined up. The notice used to go up as
 //  the move was decided and come down four seconds later, long before
 //  anything changed. It now goes up three seconds before the swap and stays
 //  until the new stream is on screen.
@@ -30,7 +30,7 @@ final class BitrateNoticeTimingTests: XCTestCase {
     func testAHandedOverMoveIsAnnouncedThreeSecondsBeforeTheSwap() {
         player.announceMove(notice, handOverAt: 112)
         player.moveLinedUp()
-        XCTAssertNil(player.bitrateNotice, "up twelve seconds early")
+        XCTAssertNil(player.bitrateNotice, "up many seconds early")
         player.raiseWaitingBitrateNotice(at: 105)
         XCTAssertNil(player.bitrateNotice, "up seven seconds early")
         player.raiseWaitingBitrateNotice(at: 108.9)

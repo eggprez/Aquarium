@@ -659,7 +659,15 @@ final class MPVEngine: @unchecked Sendable {
     /// The model drops what it reports meanwhile.
     func quiesce() {}
 
-    func handOver(to request: EngineLoadRequest, at target: Double) async -> Bool { false }
+    /// mpv has one stream at a time and cuts from it to the next: the model
+    /// is told to make its ordinary load. Fetching the new stream's first
+    /// segments ahead, so the server's encoder would be running when mpv
+    /// asked, was tried and taken out (2026-12-10): ffmpeg's HLS reader
+    /// opens a playlist by fetching its first two segments whatever the
+    /// start, the server starts the encoder again for them and again at
+    /// the place, and the open took 3.0 s warmed or not. What would help is
+    /// a playlist that begins at the place.
+    func handOver(to request: EngineLoadRequest, at target: Double) async -> EngineHandOver { .ready }
 
     func prepare(url: URL, headers: [String: String]) -> (any PreparedStream)? { nil }
 

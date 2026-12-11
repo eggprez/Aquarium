@@ -1,6 +1,6 @@
 //  Where the picture is drawn, on every platform: a plain view hosting
 //  a `CALayer` the engine renders into. For AVPlayer that is an
-//  `AVPlayerLayer`; for mpv the model's `MPVMetalLayer`, which goes in the
+//  `AVPlayerPairLayer`, an `AVPlayerLayer` for each of its two players; for mpv the model's `MPVMetalLayer`, which goes in the
 //  same slot and is given the screen's scale so it draws at Retina size —
 //  or, on an iPhone or iPad, its `MPVSampleBufferLayer` (`mpvOutput`). The
 //  view takes no touches or clicks of its own — the gesture layer above it
@@ -157,7 +157,7 @@ private func sizeDrawable(_ layer: CALayer) {
 }
 
 /// The engine's layer in the host view: the model's Metal layer while mpv is
-/// playing, else an `AVPlayerLayer` made for AVPlayer if the view has none
+/// playing, else an `AVPlayerPairLayer` made for AVPlayer if the view has none
 /// or the engine has changed under it, and kept at Fit or Fill.
 @MainActor
 private enum VideoSurfaceWiring {
@@ -184,18 +184,25 @@ private enum VideoSurfaceWiring {
         }
         #endif
         guard let engine = player.engine as? AVEngine else { return }
-        if let existing = view.videoLayer as? AVPlayerLayer, existing.player === engine.player {
+        if let existing = view.videoLayer as? AVPlayerPairLayer, engine.draws(on: existing) {
             applyGravity(to: existing)
             return
         }
-        let layer = AVPlayerLayer(player: engine.player)
+        // Both of the engine's players, so a change of stream can pass from
+        // one to the other with the picture never off the screen.
+        let layer = engine.makeSurfaceLayer()
         layer.backgroundColor = CGColor(gray: 0, alpha: 1)
         applyGravity(to: layer)
         view.host(layer)
-        pictureInPicture?.attach(to: layer)
+        pictureInPicture?.attach(to: layer.frontLayer)
+        // Picture in Picture lifts one player's layer out: it follows the
+        // playing player when the two change places, and while it is
+        // floating they don't.
+        layer.onFrontChanged = { [weak pictureInPicture] front in pictureInPicture?.attach(to: front) }
+        layer.isFloating = { [weak pictureInPicture] in pictureInPicture?.isActive ?? false }
     }
 
-    static func applyGravity(to layer: AVPlayerLayer) {
+    static func applyGravity(to layer: AVPlayerPairLayer) {
         let gravity: AVLayerVideoGravity = Preferences.shared.fillScreen ? .resizeAspectFill : .resizeAspect
         if layer.videoGravity != gravity { layer.videoGravity = gravity }
     }
