@@ -156,6 +156,12 @@ let dropSample: { at: number; frames: number } | null = null;
 let lastUpshiftAt = 0;
 let drainSince = 0;
 let drainFrom = 0;
+/** What the line was carrying as the read-ahead ran down, worked out from how
+ *  fast it fell, for sizing the step that follows. mpv's readings come while
+ *  its cache fills, and a cache refilling a big stream on a line that has just
+ *  slowed reports from before the fall: the step went one rung down to a
+ *  stream still twice what the line carried, and stalled there. */
+let drainShowed: number | null = null;
 let lowSince = 0;
 let lowFrom = 0;
 /** This stream is one the policy stepped down to; see SLOW_OPENING. */
@@ -264,6 +270,7 @@ function resetStream(): void {
   lastSeekAt = 0;
   floorNoted = false;
   drainSince = 0;
+  drainShowed = null;
   lowSince = 0;
   climbTarget = null;
   downTarget = null;
@@ -327,10 +334,13 @@ function holdClimb(index: number): void {
 }
 
 /** Say what the policy just did. A toast sits on the page, which the picture
- *  covers, so the player bar is told as well (`aquarium-player-note`). */
-function note(text: string, kind?: "ok" | "error" | "info"): void {
+ *  covers, so the player bar is told as well (`aquarium-player-note`). A move
+ *  to another stream is held in the bar until that stream shows. */
+function note(text: string, kind?: "ok" | "error" | "info", move = false): void {
   toast(text, kind as any);
-  document.dispatchEvent(new CustomEvent("aquarium-player-note", { detail: text }));
+  document.dispatchEvent(
+    new CustomEvent("aquarium-player-note", { detail: move ? { text, hold: "move" } : text })
+  );
 }
 
 function log(msg: string): void {
@@ -376,7 +386,9 @@ async function stepDown(reason: DropReason, idx: number): Promise<void> {
     note(
       canKeepUp
         ? "Playback can't keep up — switching to the downloaded copy"
-        : "Buffering — switching to the downloaded copy"
+        : "Buffering — switching to the downloaded copy",
+      undefined,
+      true
     );
     switching = true;
     try {
@@ -409,9 +421,10 @@ async function stepDown(reason: DropReason, idx: number): Promise<void> {
     next = Math.max(next, downTarget);
     downTarget = null;
   } else if (!canKeepUp) {
-    const speed = measured();
-    if (speed != null) next = Math.max(next, fittingIndex(speed));
+    const figures = [measured(), reason === "drain" ? drainShowed : null].filter((v): v is number => v != null);
+    if (figures.length) next = Math.max(next, fittingIndex(Math.min(...figures)));
   }
+  drainShowed = null;
   next = Math.min(next, LOWEST);
   // A stall straight after climbing means that rung is beyond this connection.
   // Hold the climb here, longer each time — but not for good.
@@ -431,7 +444,7 @@ async function stepDown(reason: DropReason, idx: number): Promise<void> {
     network: `Network changed — switching to ${label}`,
   }[reason];
   log(`${reason}: ${QUALITY_CHOICES[idx].label} -> ${label}`);
-  note(text);
+  note(text, undefined, true);
   switching = true;
   lastDecisionWasDrop = true;
   try {
@@ -458,10 +471,13 @@ async function stepUp(idx: number): Promise<void> {
 
   const label = QUALITY_CHOICES[next].label;
   log(`climb: ${QUALITY_CHOICES[idx].label} -> ${label}`);
-  note(`Connection looks steady — back to ${label}`);
+  note(`Connection looks steady — back to ${label}`, undefined, true);
   switching = true;
   lastUpshiftAt = now();
   lastSwitchWasClimb = true;
+  // No check is wanted until the new stream has had its own clean stretch;
+  // the old one's readings would ask for the same climb again.
+  nextCheckAt = now() + CHECK_AFTER;
   lastDecisionWasDrop = false;
   try {
     await switchQuality(QUALITY_CHOICES[next].maxBitrate, { inherited: true, quiet: true });
@@ -619,6 +635,10 @@ function noteRunway(runway: number, t: number, paused: boolean, buffering: boole
   if (emptyIn >= HAND_OVER_RUNWAY && runway >= LOW_RUNWAY) return;
   drainSince = 0;
   stallTimes = [];
+  // The fall is itself a reading of the line: a read-ahead losing `fell`
+  // seconds in `elapsed` is being filled at that much less than the stream
+  // takes.
+  drainShowed = needed * Math.max(1 - fell / elapsed, 0.05);
   queueDown("drain");
 }
 

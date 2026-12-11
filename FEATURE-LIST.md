@@ -719,6 +719,12 @@ to carry, and reacts at once to a change of network.
   no per-device quality cap) and the failed hand-over hold (Linux switches by
   reopening, with no hand-over). A rung picked in the player gets the 90 s
   grace; a fresh title doesn't.
+- Linux (later on 2026-12-10), from the Apple 2026-12-09/10 changes: a
+  move's note is held in the bar (`src/barNote.ts`) until the new stream's
+  picture moves, for at least 3 s (a cut, so it goes up at once rather than
+  3 s before a swap); a drain step is sized by how fast the read-ahead
+  fell; no check for 75 s after a climb. The two-player hand-over and the
+  "already playing" drop don't apply to a cut-over.
 
 **To do:**
 

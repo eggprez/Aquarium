@@ -924,3 +924,60 @@ describe("a rung picked by hand", () => {
     expect(switches).toEqual([18_000_000]);
   });
 });
+
+describe("a move's notice", () => {
+  it("is held in the bar until the new stream shows, not flashed", async () => {
+    const notes: any[] = [];
+    const on = (e: Event) => notes.push((e as CustomEvent).detail);
+    document.addEventListener("aquarium-player-note", on);
+    await wire();
+    await start(1);
+    await playFor(20);
+    stall();
+    stall();
+    await wait(0);
+    document.removeEventListener("aquarium-player-note", on);
+    expect(notes).toEqual([{ text: "Buffering — switching to 18 Mbps · 1440p", hold: "move" }]);
+  });
+
+  it("the floor message is flashed, not held", async () => {
+    const notes: any[] = [];
+    const on = (e: Event) => notes.push((e as CustomEvent).detail);
+    document.addEventListener("aquarium-player-note", on);
+    await wire();
+    await start(5);
+    await playFor(20);
+    stall();
+    stall();
+    await wait(0);
+    document.removeEventListener("aquarium-player-note", on);
+    expect(notes).toEqual(["Still struggling at 2.5 Mbps · 480p — the network or the server is the limit"]);
+  });
+});
+
+describe("a draining read-ahead sizes its step by how fast it fell", () => {
+  it("goes by the fall, not by a reading from before it", async () => {
+    await wire();
+    // Direct Play of a 15.6 Mbps file; mpv last read the line at 12 Mbps.
+    m.q = { ...m.q, sourceBitrate: 15_600_000 };
+    await start(0);
+    // Filling while the stream settles in, so the fall is timed from its top.
+    let ahead = 32;
+    for (let i = 0; i < 4; i++) {
+      await wait(5_000);
+      pos += 5;
+      ahead += 2;
+      tick({ link_bps: 12_000_000, buffered: pos + ahead });
+    }
+    // Losing three quarters of a second every second: about 3.9 Mbps arriving.
+    for (let i = 0; i < 40 && switches.length === 0; i++) {
+      await wait(1_000);
+      pos += 1;
+      ahead -= 0.75;
+      tick({ link_bps: 12_000_000, buffered: pos + ahead });
+      await wait(0);
+    }
+    // 12 Mbps alone would have sized it to 5 Mbps.
+    expect(switches).toEqual([2_500_000]);
+  });
+});

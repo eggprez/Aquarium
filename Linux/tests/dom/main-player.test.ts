@@ -457,3 +457,46 @@ describe("the volume slider can always be reached by the pointer", () => {
     expect(blocking.some((s) => matches(seek, s))).toBe(true);
   });
 });
+
+describe("an Auto quality move's note in the bar", () => {
+  const move = (text: string) =>
+    document.dispatchEvent(new CustomEvent("aquarium-player-note", { detail: { text, hold: "move" } }));
+
+  it("stays while the new stream opens and goes once its picture moves", async () => {
+    const shell = await playing();
+    const t0 = Date.now();
+    const spy = vi.spyOn(Date, "now");
+    let t = t0;
+    spy.mockImplementation(() => t);
+    shell.status({ position: 300 });
+    move("Buffering — switching to 5 Mbps · 720p");
+    expect(text("pb-state")).toBe("Buffering — switching to 5 Mbps · 720p");
+    document.dispatchEvent(new CustomEvent("aquarium-player-started", { detail: { inherited: true } }));
+    // Opening: well past a flashed note's 1.8 s, and buffering.
+    shell.status({ position: 300, buffering: true });
+    t += 6_000;
+    shell.status({ position: 300, buffering: true });
+    expect(text("pb-state")).toBe("Buffering — switching to 5 Mbps · 720p");
+    // The picture moves: the note has had its three seconds, so it goes.
+    t += 1_000;
+    shell.status({ position: 301, buffering: false });
+    t += 1_000;
+    shell.status({ position: 302 });
+    expect(text("pb-state")).toBe("");
+    spy.mockRestore();
+  });
+
+  it("a plain note is still only flashed", async () => {
+    const shell = await playing();
+    const spy = vi.spyOn(Date, "now");
+    let t = Date.now();
+    spy.mockImplementation(() => t);
+    document.dispatchEvent(new CustomEvent("aquarium-player-note", { detail: "Still struggling" }));
+    shell.status({ position: 10 });
+    expect(text("pb-state")).toBe("Still struggling");
+    t += 2_000;
+    shell.status({ position: 12 });
+    expect(text("pb-state")).toBe("");
+    spy.mockRestore();
+  });
+});

@@ -1,6 +1,6 @@
 [package]
 name = "aquarium"
-version = "1.4.3"
+version = "1.4.4"
 description = "Lightweight Jellyfin client"
 edition = "2021"
 

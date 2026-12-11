@@ -88,6 +88,7 @@ import * as seerr from "./seerr";
 import { renderMusic } from "./views/music";
 import { renderBooks } from "./views/books";
 import { wireMusicPlayer } from "./views/musicPlayer";
+import { BarNote } from "./barNote";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -2649,24 +2650,37 @@ function buildPlayerBar(): void {
 /** A short note in the bar's state badge ("Subtitles off", "+10 s"), for
  *  input that has no button of its own to light up. Toasts sit on the page,
  *  which the picture covers. */
-let barNote = { text: "", until: 0 };
+const barNote = new BarNote();
 
 function barNoteShowing(): boolean {
-  return Date.now() < barNote.until;
+  return barNote.showing;
 }
 
-function flashBarNote(text: string): void {
-  barNote = { text, until: Date.now() + 1800 };
+function showBarNote(text: string): void {
   const state = document.getElementById("pb-state");
   if (state) state.textContent = text;
   if (videoFullscreen) fsPokeControls();
 }
 
+function flashBarNote(text: string): void {
+  barNote.flash(text);
+  showBarNote(text);
+}
+
 // What adaptive quality just did, said in the bar: its toast is on the page,
-// under the picture.
+// under the picture. A move's note (`{ text, hold: "move" }`) stays until the
+// stream it announces shows; see barNote.ts.
 document.addEventListener("aquarium-player-note", (e) => {
-  if (playerActive) flashBarNote(String((e as CustomEvent).detail ?? ""));
+  if (!playerActive) return;
+  const detail = (e as CustomEvent).detail;
+  if (detail && typeof detail === "object" && detail.hold === "move") {
+    barNote.holdForMove(String(detail.text ?? ""));
+    showBarNote(barNote.text);
+  } else {
+    flashBarNote(String(detail ?? ""));
+  }
 });
+document.addEventListener("aquarium-player-started", () => barNote.streamStarted());
 
 /** The subtitle track `c` brings back after turning subtitles off. */
 let lastSubTrack: { id: number; lang?: string } | null = null;
@@ -2912,6 +2926,7 @@ function barOutOfSight(): boolean {
 
 function updatePlayerBar(st: any): void {
   lastBarStatus = st.active ? st : null;
+  barNote.status(st);
   const bar = $("player-bar");
   const content = $("content");
   if (!st.active) {
@@ -2922,6 +2937,7 @@ function updatePlayerBar(st: any): void {
     }
     resetMediaExtras(null);
     closeBarPanel();
+    barNote.clear();
     playerActive = false;
     playerEmbedded = false;
     reflectCoverage();

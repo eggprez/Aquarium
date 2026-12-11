@@ -164,7 +164,9 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   (sized by the line), not one rung at a time. Lift the line: about a minute and a half later
   `debug.log` shows `adaptive: speed check mid-stream` and the stream climbs as far as the line
   carries. Make the climbed rung stall within 90 s: it is not tried again for 5 minutes, then 10.
-  Skip forward past the buffer on a transcode several times: quality stays. Switch Wi-Fi network
+  Skip forward past the buffer on a transcode several times: quality stays. Each move's note
+  ("Buffering — switching to …", "Connection looks steady — back to …") stays in the bar's
+  badge until the new stream's picture is moving, not just for a moment as the move starts. Switch Wi-Fi network
   mid-film with "Test connection speed before playing" on: `adaptive: network changed mid-stream`
   and a check follow.
 - [ ] (2026-12-10) Tiling. With the window floating, Super+Left and Super+Right: it fills exactly
@@ -626,13 +628,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | holdClimb | src/adaptive.ts:324 | tests/unit/adaptive.test.ts | unit | tested (5 then 10 minutes) |
 | act | src/adaptive.ts:352 | tests/unit/adaptive.test.ts | unit | tested via every move |
 | stepDown | src/adaptive.ts:371 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| stepUp | src/adaptive.ts:446 | tests/unit/adaptive.test.ts | unit | tested via onStatus, the checked climb |
+| stepUp | src/adaptive.ts:446 | tests/unit/adaptive.test.ts | unit | tested via onStatus, the checked climb (no check for 75 s after it: parity with Apple, not separately observable here) |
+| note | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | tested (moves held, floor flashed) |
 | wantsSpeedCheck | src/adaptive.ts:480 | tests/unit/adaptive.test.ts | unit | tested (75 s, backoff) |
 | noteCheck | src/adaptive.ts:492 | tests/unit/adaptive.test.ts | unit | tested (room, no room, free reading, network change) |
 | maybeCheckSpeed | src/adaptive.ts:515 | tests/unit/adaptive.test.ts | unit | tested (waits for mpv to stop fetching, or 20 s) |
 | runSpeedCheck | src/adaptive.ts:538 | tests/unit/adaptive.test.ts | unit | tested (answer, no answer) |
 | onStall | src/adaptive.ts:568 | tests/unit/adaptive.test.ts | unit | tested via player-stall event |
-| noteRunway | src/adaptive.ts:584 | tests/unit/adaptive.test.ts | unit | tested (draining, carried, stuck low) |
+| noteRunway | src/adaptive.ts:584 | tests/unit/adaptive.test.ts | unit | tested (draining, carried, stuck low; step sized by how fast it fell) |
 | onStatus | src/adaptive.ts:625 | tests/unit/adaptive.test.ts | unit | tested via player-status event (link_bps, fetching, slow opening) |
 | onStarted | src/adaptive.ts:728 | tests/unit/adaptive.test.ts | unit | tested via aquarium-player-started event |
 | onNetworkChanged | src/adaptive.ts:767 | tests/unit/adaptive.test.ts | unit | tested via network-changed event |
@@ -965,6 +968,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | buildPlayerBar | src/main.ts:1908 | tests/dom/main-player.test.ts | dom | tested (every control; pointer handlers in main-fullscreen.test.ts) |
 | barNoteShowing | src/main.ts:2116 | tests/dom/main-controls.test.ts | dom | tested |
 | flashBarNote | src/main.ts:2120 | tests/dom/main-controls.test.ts | dom | tested |
+| aquarium-player-note listener (held move notes) | src/main.ts | tests/dom/main-player.test.ts | dom | tested (held until the picture moves, plain notes flashed) |
+| BarNote (flash, holdForMove, streamStarted, status, clear) | src/barNote.ts | tests/unit/barNote.test.ts | unit | tested |
 | toggleSubtitles | src/main.ts:2131 | tests/dom/main-controls.test.ts | dom | tested |
 | skipSegment | src/main.ts:2153 | tests/dom/main-player.test.ts | dom | tested via s and ctl skip |
 | skipBy | src/main.ts:2161 | tests/dom/main-controls.test.ts | dom | tested (not on live) |
