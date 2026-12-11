@@ -249,6 +249,7 @@ final class MPVEngine: @unchecked Sendable {
     private var handle: OpaquePointer?
     /// `Tuning.readaheadSeconds`, kept for `takeLinkReading`.
     private let readaheadSeconds: Int
+    private let tuning: Tuning
     private let queue = DispatchQueue(label: "aquarium.mpv.events", qos: .userInitiated)
     /// Read and written only on `queue`. Set before the handle is destroyed so
     /// a wakeup already in flight doesn't read a dead handle.
@@ -263,6 +264,9 @@ final class MPVEngine: @unchecked Sendable {
     private var sawFirstFrame = false
     private var loadedLive = false
     private var loadedFromNetwork = false
+    /// A file read as it is, rather than a playlist the server is encoding.
+    /// Main thread.
+    private var loadedIsFile = false
     /// The stream's length as mpv last gave it, to tell an end from a drop.
     private var lastDuration: Double = 0
     /// The layer mpv draws into, kept so a load can wait for it to have a
@@ -287,6 +291,16 @@ final class MPVEngine: @unchecked Sendable {
     private var resizeNudge: DispatchWorkItem?
     /// The profile applied last, so the next can restore it first.
     private var appliedProfile: PowerProfile?
+    /// The layer the handle draws into once a hand-over has been made: the
+    /// standby's, laid over `layer` — see `handOver`. Nil until then.
+    private var overlay: MPVMetalLayer?
+    /// The stream playing ran dry while its replacement was being lined up
+    /// and has been paused where it stands (`handOver`). That pause is the
+    /// engine's own: neither it nor the wait ending is reported. On `queue`.
+    private var heldDry = false
+    /// Counts every stream asked for, stopped, sought in or taken over, so a hand-over
+    /// still lining its stream up knows it has been overtaken. Main thread.
+    private var streamCount = 0
 
     /// What differs between a phone and a box on mains: how much of a stream
     /// is read ahead. Bigger, less frequent reads let a phone's radio sleep
@@ -294,6 +308,13 @@ final class MPVEngine: @unchecked Sendable {
     struct Tuning: Sendable, Hashable {
         var demuxerMaxBytes: String
         var readaheadSeconds: Int
+
+        /// `demuxerMaxBytes` as a number.
+        var demuxerMaxByteCount: Int64 {
+            let digits = demuxerMaxBytes.prefix { $0.isNumber }
+            let unit: Int64 = demuxerMaxBytes.hasSuffix("GiB") ? 1 << 30 : demuxerMaxBytes.hasSuffix("KiB") ? 1 << 10 : 1 << 20
+            return (Int64(digits) ?? 0) * unit
+        }
 
         /// iPhone and iPad.
         static let handheld = Tuning(demuxerMaxBytes: "64MiB", readaheadSeconds: 60)
@@ -307,17 +328,34 @@ final class MPVEngine: @unchecked Sendable {
     /// every platform), is the layer `setOutput` can move the picture to.
     init?(layer: MPVMetalLayer, sampleLayer: Any? = nil, tuning: Tuning = .plugged) {
         (events, continuation) = AsyncStream.makeStream(of: EngineEvent.self)
-        guard let h = mpv_create() else { return nil }
+        #if os(iOS)
+        let composites = sampleLayer is MPVSampleBufferLayer
+        #else
+        let composites = false
+        #endif
+        guard let h = Self.makeHandle(drawingInto: layer, tuning: tuning, compositesSubtitles: composites) else { return nil }
         handle = h
+        self.tuning = tuning
         readaheadSeconds = tuning.readaheadSeconds
         self.layer = layer
         #if os(iOS)
         self.sampleLayer = sampleLayer as? MPVSampleBufferLayer
         #endif
+        layer.onResize = { [weak self] in self?.surfaceResized() }
 
+        listen()
+    }
+
+    /// A handle with every option the app plays with, drawing into `layer`
+    /// and started. `extra` goes on after the rest. Nil if libmpv couldn't
+    /// be started at all.
+    static func makeHandle(
+        drawingInto layer: MPVMetalLayer, tuning: Tuning, compositesSubtitles: Bool = false,
+        extra: [(String, String)] = []
+    ) -> OpaquePointer? {
+        guard let h = mpv_create() else { return nil }
         var wid = Int64(Int(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
         mpv_set_option(h, "wid", MPV_FORMAT_INT64, &wid)
-        layer.onResize = { [weak self] in self?.surfaceResized() }
 
         // The two profiles, from a file of this app's own, so they can be put
         // on and taken off with `apply-profile` exactly as the Linux app does.
@@ -399,11 +437,11 @@ final class MPVEngine: @unchecked Sendable {
         #if os(iOS)
         // Subtitles drawn into each frame rather than on a layer of their
         // own above it: Picture in Picture shows the frames and nothing else.
-        if self.sampleLayer != nil {
+        if compositesSubtitles {
             mpv_set_option_string(h, "avfoundation-composite-osd", "yes")
         }
         #endif
-        for (name, value) in options {
+        for (name, value) in options + extra {
             let status = mpv_set_option_string(h, name, value)
             if status < 0 {
                 Self.log.error("mpv option \(name, privacy: .public)=\(value, privacy: .public): \(String(cString: mpv_error_string(status)), privacy: .public)")
@@ -419,10 +457,15 @@ final class MPVEngine: @unchecked Sendable {
 
         guard mpv_initialize(h) >= 0 else {
             mpv_terminate_destroy(h)
-            handle = nil
             return nil
         }
+        return h
+    }
 
+    /// Ask for the properties the model is told of, and have events drained
+    /// as they come. On a handle just made, and again on one taken over.
+    private func listen() {
+        guard let h = handle else { return }
         observe("time-pos", MPV_FORMAT_DOUBLE)
         observe("duration", MPV_FORMAT_DOUBLE)
         observe("pause", MPV_FORMAT_FLAG)
@@ -461,8 +504,13 @@ final class MPVEngine: @unchecked Sendable {
     func shutdown() {
         guard let h = handle else { return }
         pendingLoad = nil
+        streamCount &+= 1
         resizeNudge?.cancel()
         layer.onResize = nil
+        // The next engine draws into `layer` itself, under anything left on it.
+        let over = overlay
+        overlay = nil
+        if Thread.isMainThread { over?.removeFromSuperlayer() } else { DispatchQueue.main.async { over?.removeFromSuperlayer() } }
         #if os(iOS)
         pacing?.invalidate()
         pacing = nil
@@ -544,6 +592,7 @@ final class MPVEngine: @unchecked Sendable {
 
     func load(_ request: EngineLoadRequest) {
         guard handle != nil else { return }
+        streamCount &+= 1
         command(["change-list", "http-header-fields", "clr", ""])
         for (name, value) in request.headers.sorted(by: { $0.key < $1.key }) {
             // `append` takes the whole string as one element, where setting the
@@ -559,6 +608,7 @@ final class MPVEngine: @unchecked Sendable {
         // start paused, and the model — which begins every stream playing —
         // would never hear otherwise, since the property didn't change.
         setFlag("pause", request.paused)
+        loadedIsFile = request.url.pathExtension.lowercased() != "m3u8"
         queue.sync {
             fileIsOpen = false
             sawFirstFrame = false
@@ -591,7 +641,9 @@ final class MPVEngine: @unchecked Sendable {
 
     private var layerIsSized: Bool {
         let surface = drawingLayer
-        return surface.superlayer != nil && surface.bounds.width >= 2 && surface.bounds.height >= 2
+        // An overlay is always in `layer`; it is `layer` that has to be hosted.
+        let hosted = surface === overlay ? layer.superlayer != nil : surface.superlayer != nil
+        return hosted && surface.bounds.width >= 2 && surface.bounds.height >= 2
     }
 
     /// The layer mpv is drawing into now.
@@ -599,7 +651,23 @@ final class MPVEngine: @unchecked Sendable {
         #if os(iOS)
         if output == .sampleBuffer, let sampleLayer { return sampleLayer }
         #endif
-        return layer
+        return overlay ?? layer
+    }
+
+    /// Every layer laid over `layer` — the one a hand-over left the handle
+    /// drawing into, and a standby's while it is being lined up — kept at
+    /// its size.
+    private func fitOverlays() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for case let over as MPVMetalLayer in layer.sublayers ?? [] {
+            over.contentsScale = layer.contentsScale
+            if over.frame != layer.bounds { over.frame = layer.bounds }
+            if layer.drawableSize.width > 1, over.drawableSize != layer.drawableSize {
+                over.drawableSize = layer.drawableSize
+            }
+        }
+        CATransaction.commit()
     }
 
     private func loadWhenSized(deadline: ContinuousClock.Instant) {
@@ -625,6 +693,7 @@ final class MPVEngine: @unchecked Sendable {
     /// paused no frame would, so a seek to where it is pushes one. Settled
     /// a moment, since a live resize lays out every frame.
     func surfaceResized() {
+        fitOverlays()
         resizeNudge?.cancel()
         let nudge = DispatchWorkItem { [weak self] in self?.reconfigureOutput() }
         resizeNudge = nudge
@@ -651,6 +720,7 @@ final class MPVEngine: @unchecked Sendable {
 
     func stop() {
         pendingLoad = nil
+        streamCount &+= 1
         command(["stop"])
     }
 
@@ -659,15 +729,295 @@ final class MPVEngine: @unchecked Sendable {
     /// The model drops what it reports meanwhile.
     func quiesce() {}
 
-    /// mpv has one stream at a time and cuts from it to the next: the model
-    /// is told to make its ordinary load. Fetching the new stream's first
-    /// segments ahead, so the server's encoder would be running when mpv
-    /// asked, was tried and taken out (2026-12-10): ffmpeg's HLS reader
-    /// opens a playlist by fetching its first two segments whatever the
-    /// start, the server starts the encoder again for them and again at
-    /// the place, and the open took 3.0 s warmed or not. What would help is
-    /// a playlist that begins at the place.
-    func handOver(to request: EngineLoadRequest, at target: Double) async -> EngineHandOver { .ready }
+    // MARK: - Handing over between two handles
+
+    /// Whether a change of stream is made between two handles. The Apple TV,
+    /// where mpv is the only engine and always draws through Metal; on an
+    /// iPhone or iPad the picture may be in the sample layer for Picture in
+    /// Picture, and a Mac has not been tried.
+    static var handsOverBetweenHandles: Bool {
+        #if os(tvOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// How long before the place the standby is told to play, so that it is
+    /// moving as the picture gets there: what the last change showed it
+    /// takes to start, corrected by how far apart the two were found. Below
+    /// nothing where it starts a frame or two on from where it stood.
+    nonisolated(unsafe) private static var startLead: Double = 0.01
+    /// Seconds the standby must hold past its first frame to be taken: a few
+    /// for a step down, which is leaving a stream the line doesn't carry;
+    /// more for a climb, which is not taken unless it can be seen to keep up.
+    private static let handoverEagerAhead: Double = 3
+    private static let handoverClimbAhead: Double = 8
+    /// And for a step down whose place has been missed, or whose picture
+    /// has stopped: every second waited then is a second seen.
+    private static let handoverLateAhead: Double = 1.5
+    /// How much of the old stream is left when it is stopped where it is.
+    private static let handoverHoldAt: Double = 0.4
+    /// How long a stream is given to line up.
+    private static let handoverLimit: TimeInterval = 30
+    private static let handoverEagerLimit: TimeInterval = 45
+
+    /// Options and properties the model has set on the handle playing, which
+    /// a handle taking over from it has to have too.
+    private static let carriedOver = [
+        "speed", "volume", "mute", "audio-delay",
+        "sub-scale", "sub-font", "sub-color", "sub-border-style", "sub-outline-size", "sub-outline-color",
+        "sub-shadow-offset", "sub-shadow-color", "sub-back-color", "sub-pos",
+        "panscan", "video-zoom", "video-aspect-override",
+        "brightness", "contrast", "saturation", "gamma",
+        "display-fps-override", "video-sync",
+    ]
+
+    /// mpv has one stream at a time and cuts from it to the next, so the new
+    /// stream is opened on a second handle behind this one — `MPVStandby` —
+    /// which plays on meanwhile. Once the standby holds a frame at `target`
+    /// and seconds past it, it is started as the picture gets there, its
+    /// layer is shown, and its handle becomes the engine's own.
+    ///
+    /// A standby ready only after the picture has passed its frame is moved
+    /// to a little ahead of the picture — inside what it has cached, so the
+    /// move is quick — and changed there; one the picture is standing still
+    /// in front of, paused or run dry, is changed where the picture stands.
+    ///
+    /// The picture changes hands with no stop. The sound has a gap: only one
+    /// handle can hold the real audio output (see `MPVStandby`), so the new
+    /// one opens it once the old is gone.
+    ///
+    /// Opening still costs what it did: ffmpeg's HLS reader fetches a
+    /// playlist's first two segments whatever the start (measured
+    /// 2026-12-10, 3.0 s on a good line). Here that is paid behind the
+    /// picture rather than in front of it.
+    @MainActor
+    func handOver(to request: EngineLoadRequest, at target: Double) async -> EngineHandOver {
+        guard Self.handsOverBetweenHandles else { return .ready }
+        #if os(iOS)
+        guard output == .metal else { return .ready }
+        #endif
+        guard let old = handle, queue.sync(execute: { fileIsOpen }), pendingLoad == nil else { return .ready }
+        guard let standby = MPVStandby(over: layer, tuning: tuning) else { return .ready }
+
+        streamCount &+= 1
+        let mine = streamCount
+        func stillMine() -> Bool { streamCount == mine && handle == old }
+
+        if let appliedProfile { Self.run(standby.handle, ["apply-profile", Self.profileName(appliedProfile)]) }
+        for name in Self.carriedOver {
+            if let value = getString(name) { standby.set(name, value) }
+        }
+        standby.open(request, at: target)
+
+        // The line is the new stream's: the old one plays on from what it
+        // holds. Only for a step down — a climb is made on a line with room
+        // for both, and may yet not be made at all. With the cache on mpv
+        // reads ahead until `demuxer-max-bytes` is full, whatever
+        // `demuxer-readahead-secs` says, so that is the limit that stops
+        // it. What it already holds is kept.
+        if request.eager { setString("demuxer-max-bytes", "64KiB") }
+        // About to run dry, it is paused rather than left to: dry, mpv reads
+        // on whatever the limit — a third of a 4 Mbps line, with the new
+        // stream waiting on the rest — and starts again on every few frames
+        // that trickle in, so the picture stuttered for thirteen seconds in
+        // front of a stream still lining up (2026-12-11). The model is not
+        // told of that pause — see `heldDry` — and the change is made where
+        // the picture stands.
+        var held = false
+        var made = false
+        defer {
+            if !made {
+                standby.discard()
+                if handle == old {
+                    if request.eager { setString("demuxer-max-bytes", tuning.demuxerMaxBytes) }
+                    if held { setFlag("pause", false) }
+                }
+            }
+            if held { queue.sync { heldDry = false } }
+        }
+
+        let isFile = request.url.pathExtension.lowercased() != "m3u8"
+        let began = Date()
+        let deadline = began.addingTimeInterval(request.eager ? Self.handoverEagerLimit : Self.handoverLimit)
+        var parkedAt = target
+        var settledAfter = 1
+        var linedUp = false
+        var missed = false
+        var catchUp = 1.0
+
+        while true {
+            guard stillMine() else { return .failed }
+            if standby.failed {
+                Self.log.notice("hand-over: the new stream failed to open (\(standby.failureMessage ?? "ended", privacy: .public))")
+                return .failed
+            }
+            guard Date() < deadline else {
+                Self.log.notice("hand-over: the new stream was not ready in \(Int(Date().timeIntervalSince(began)), privacy: .public) s")
+                return .failed
+            }
+            let now = getDouble("time-pos")
+            guard now.isFinite else { return .failed }
+            if request.eager, !held, !getFlag("pause"),
+               getFlag("paused-for-cache") || getDouble("demuxer-cache-duration") < Self.handoverHoldAt {
+                held = true
+                queue.sync { heldDry = true }
+                setFlag("pause", true)
+                Self.log.info("hand-over: the old stream has run out at \(now, format: .fixed(precision: 2), privacy: .public); held there")
+            }
+            let paused = !held && getFlag("pause")
+            let standing = held || paused
+
+            // What the standby holds, and how far past a place it has to
+            // hold to be started there: less once the first place has been
+            // missed, when every second waited is a second stood still.
+            let settled = standby.restarts >= settledAfter
+            let reaches = standby.double("demuxer-cache-time") ?? 0
+            let all = standby.hasAllItWillRead
+            let margin = request.eager ? (missed || held ? Self.handoverLateAhead : Self.handoverEagerAhead) : Self.handoverClimbAhead
+            // And it has to be able to get there without a fetch: a seek
+            // past the last keyframe it has read goes back to the network
+            // (two segments fetched again, seven seconds at 4 Mbps).
+            let seekEnd = standby.seekableEnd ?? parkedAt
+            func holds(_ place: Double) -> Bool {
+                guard settled, reaches >= place + margin || (all && reaches > place + 0.5) else { return false }
+                return abs(place - parkedAt) < 0.25 || place <= seekEnd
+            }
+
+            // Where the change would be made now: where the picture stands,
+            // the place it was opened at, or — that one passed — a little
+            // ahead of the picture. Moved only inside what the standby has
+            // read: a seek past it starts the fetch again from there.
+            var place = parkedAt
+            if standing {
+                place = now
+            } else if now > parkedAt + 0.25 {
+                place = now + catchUp
+            }
+            guard holds(place) else {
+                try? await Task.sleep(for: .milliseconds(50))
+                continue
+            }
+            if !linedUp {
+                linedUp = true
+                request.onLinedUp?()
+            }
+            if abs(place - parkedAt) > (standing ? 0.25 : 0.001) {
+                if !standing {
+                    missed = true
+                    catchUp = min(catchUp * 1.5, 4)
+                }
+                Self.log.info("hand-over: the picture is at \(now, format: .fixed(precision: 2), privacy: .public)\(standing ? ", standing" : ", past the place", privacy: .public); moving the new stream to \(place, format: .fixed(precision: 2), privacy: .public) of the \(reaches, format: .fixed(precision: 1), privacy: .public) it has")
+                parkedAt = place
+                settledAfter = standby.restarts + 1
+                standby.seek(to: place)
+                continue
+            }
+
+            if standing {
+                guard await change(to: standby, from: old, paused: paused, standing: true, isFile: isFile, stillMine: stillMine) else { return .failed }
+                made = true
+                Self.log.info("hand-over: changed with the picture \(paused ? "paused" : "run dry", privacy: .public) at \(now, format: .fixed(precision: 2), privacy: .public)")
+                return .made
+            }
+            let rate = max(getDouble("speed"), 0.1)
+            let left = (parkedAt - now) / rate
+            if left <= Self.startLead {
+                guard await change(to: standby, from: old, paused: false, isFile: isFile, stillMine: stillMine) else { return .failed }
+                made = true
+                return .made
+            }
+            // Fine steps only for the last of it.
+            let nap = left - Self.startLead > 0.3 ? 50.0 : max(min((left - Self.startLead) * 1000 * 0.6, 20), 2)
+            try? await Task.sleep(for: .milliseconds(Int(nap)))
+        }
+    }
+
+    /// Start the standby, show it and take its handle. False if the engine
+    /// was given something else to do meanwhile; nothing is changed then.
+    @MainActor
+    private func change(
+        to standby: MPVStandby, from old: OpaquePointer, paused: Bool, standing: Bool = false, isFile: Bool,
+        stillMine: () -> Bool
+    ) async -> Bool {
+        let began = CACurrentMediaTime()
+        var newClock = standby.double("time-pos") ?? 0
+        if !paused {
+            let from = newClock
+            standby.setFlag("pause", false)
+            // Shown once it is moving, so the picture never stands on a frame.
+            while CACurrentMediaTime() - began < 0.6 {
+                newClock = standby.double("time-pos") ?? from
+                if newClock > from + 0.001 { break }
+                try? await Task.sleep(for: .milliseconds(3))
+            }
+            guard stillMine() else { return false }
+        }
+        let oldClock = getDouble("time-pos")
+        let took = CACurrentMediaTime() - began
+        if !paused {
+            // Behind the old picture, it should have been started sooner.
+            // Nothing to learn from a picture that was standing still.
+            let apart = oldClock - newClock
+            if !standing { Self.startLead = min(max(Self.startLead + apart * 0.7, -0.15), 0.5) }
+            Self.log.info("hand-over: changed with the old stream at \(oldClock, format: .fixed(precision: 3), privacy: .public) and the new at \(newClock, format: .fixed(precision: 3), privacy: .public) (\(Int((apart * 1000).rounded()), privacy: .public) ms apart), started in \(Int(took * 1000), privacy: .public) ms; next lead \(Int(Self.startLead * 1000), privacy: .public) ms")
+        }
+        adopt(standby, replacing: old)
+        loadedIsFile = isFile
+        return true
+    }
+
+    /// The standby's handle becomes the one the engine plays, reports and
+    /// commands; the old one is silenced and destroyed, and the real audio
+    /// output goes to the new one when it has gone.
+    @MainActor
+    private func adopt(_ standby: MPVStandby, replacing old: OpaquePointer) {
+        let audioOutput = getString("current-ao") ?? ""
+        let underneath = overlay
+        // Silent and still from here; what it would have said is not news.
+        mpv_set_wakeup_callback(old, nil, nil)
+        var yes: Int32 = 1
+        mpv_set_property(old, "mute", MPV_FORMAT_FLAG, &yes)
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        standby.layer.opacity = 1
+        CATransaction.commit()
+        CATransaction.flush()
+
+        guard let new = standby.release() else { return }
+        streamCount &+= 1
+        pendingLoad = nil
+        queue.sync {
+            handle = new
+            heldDry = false
+            fileIsOpen = true
+            sawFirstFrame = true
+            loadedLive = false
+            loadedFromNetwork = true
+            lastPosition = (-1, 0)
+            lastDuration = 0
+            lastTracks = []
+        }
+        overlay = standby.layer
+        listen()
+        queue.async { [weak self] in self?.drain() }
+
+        let began = CACurrentMediaTime()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            Self.run(old, ["stop"])
+            mpv_terminate_destroy(old)
+            DispatchQueue.main.async {
+                // Under the new picture all this while; gone with its handle.
+                underneath?.removeFromSuperlayer()
+                guard let self, self.handle == new else { return }
+                if !audioOutput.isEmpty, audioOutput != "null" { self.setString("ao", audioOutput) }
+                self.command(["ao-reload"])
+                Self.log.info("hand-over: the sound is the new stream's \(Int((CACurrentMediaTime() - began) * 1000), privacy: .public) ms after the picture")
+            }
+        }
+    }
 
     func prepare(url: URL, headers: [String: String]) -> (any PreparedStream)? { nil }
 
@@ -679,6 +1029,7 @@ final class MPVEngine: @unchecked Sendable {
     @discardableResult
     func seek(to seconds: Double) -> Bool {
         guard queue.sync(execute: { fileIsOpen }) else { return false }
+        streamCount &+= 1
         command(["seek", String(format: "%.3f", max(0, seconds)), "absolute"])
         return true
     }
@@ -686,6 +1037,7 @@ final class MPVEngine: @unchecked Sendable {
     @discardableResult
     func seek(by seconds: Double) -> Bool {
         guard queue.sync(execute: { fileIsOpen }) else { return false }
+        streamCount &+= 1
         command(["seek", String(format: "%.3f", seconds), "relative"])
         return true
     }
@@ -707,6 +1059,7 @@ final class MPVEngine: @unchecked Sendable {
     }
 
     var transport: EngineTransport {
+        if queue.sync(execute: { heldDry }) { return .waiting }
         if getFlag("pause") { return .paused }
         if getFlag("paused-for-cache") || !queue.sync(execute: { sawFirstFrame }) { return .waiting }
         return .playing
@@ -985,7 +1338,16 @@ final class MPVEngine: @unchecked Sendable {
     func takeLinkReading() -> Double? {
         guard isFetching, let speed = getInt("cache-speed"), speed > 0 else { return nil }
         let ahead = getDouble("demuxer-cache-duration")
-        guard ahead < Double(readaheadSeconds) * 0.75 else { return nil }
+        if ahead < Double(readaheadSeconds) * 0.75 { return Double(speed) * 8 }
+        // With the cache on, what stops mpv reading ahead is the cache's
+        // size in bytes, not those seconds: a 15.6 Mbps file sits at 77 s,
+        // and gave no reading until it had fallen to 15 — which is when
+        // the step down came, too late to line the new stream up behind
+        // the picture (2026-12-11). Well short of full it is reading flat
+        // out. Only for a file: a playlist is never near full, and fills
+        // at the pace of the server's encoder.
+        guard loadedIsFile, let handle, let held = MPVCache.read(handle).forwardBytes,
+              Double(held) < Double(tuning.demuxerMaxByteCount) * 0.75 else { return nil }
         return Double(speed) * 8
     }
 
@@ -1006,12 +1368,19 @@ final class MPVEngine: @unchecked Sendable {
     @discardableResult
     func command(_ args: [String]) -> Int32 {
         guard let handle else { return -1 }
+        return Self.run(handle, args)
+    }
+
+    /// A command on any handle: the engine's own, or a standby's.
+    @discardableResult
+    static func run(_ handle: OpaquePointer?, _ args: [String]) -> Int32 {
+        guard let handle else { return -1 }
         var cargs: [UnsafePointer<CChar>?] = args.map { UnsafePointer(strdup($0)) }
         cargs.append(nil)
         defer { for pointer in cargs where pointer != nil { free(UnsafeMutablePointer(mutating: pointer)) } }
         let status = mpv_command(handle, &cargs)
         if status < 0 {
-            Self.log.error("mpv \(args.first ?? "", privacy: .public) failed: \(String(cString: mpv_error_string(status)), privacy: .public)")
+            log.error("mpv \(args.first ?? "", privacy: .public) failed: \(String(cString: mpv_error_string(status)), privacy: .public)")
         }
         return status
     }
@@ -1116,13 +1485,13 @@ final class MPVEngine: @unchecked Sendable {
             clockHeld.paused = flag(p)
             moveClock()
             #endif
-            deliver(.paused(flag(p)))
+            if !heldDry { deliver(.paused(flag(p))) }
         case ("paused-for-cache", MPV_FORMAT_FLAG):
             #if os(iOS)
             clockHeld.buffering = flag(p)
             moveClock()
             #endif
-            deliver(.buffering(flag(p)))
+            if !heldDry || flag(p) { deliver(.buffering(flag(p))) }
         case ("seeking", MPV_FORMAT_FLAG):
             deliver(.seeking(flag(p)))
         case ("demuxer-cache-time", MPV_FORMAT_DOUBLE):

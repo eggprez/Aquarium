@@ -738,6 +738,8 @@ final class PlayerModel {
         applyFraming()
         applyPicture()
         refreshPowerProfile()
+        // mpv's new stream is slower to line up — see `handOverRunway`.
+        adaptive.handOverRunway = engine.kind == .mpv ? 40 : 20
         NowPlaying.shared.attach(to: self)
     }
 

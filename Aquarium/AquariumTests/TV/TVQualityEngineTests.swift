@@ -93,6 +93,73 @@ final class TVQualityEngineTests: TVUnitTestCase {
         #endif
     }
 
+    // A change of quality between two mpv handles — `MPVEngine.handOver`.
+
+    func testAQualityChangeIsMadeBetweenTwoPlayersOnTheAppleTV() throws {
+        #if canImport(Libmpv)
+        XCTAssertTrue(MPVEngine.handsOverBetweenHandles)
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
+    func testWithNothingPlayingAHandOverAsksForAnOrdinaryLoad() async throws {
+        #if canImport(Libmpv)
+        let layer = MPVMetalLayer()
+        let engine = try XCTUnwrap(MPVEngine(layer: layer), "libmpv started")
+        defer { engine.shutdown() }
+        let request = EngineLoadRequest(url: URL(string: "http://127.0.0.1:9/main.m3u8")!, startAt: 60)
+        let answer = await engine.handOver(to: request, at: 60)
+        XCTAssertEqual(answer, .ready)
+        XCTAssertTrue((layer.sublayers ?? []).isEmpty, "no second player was made")
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
+    func testTheSecondPlayerDrawsIntoAClearLayerOfItsOwnAndHoldsNoAudioOutput() throws {
+        #if canImport(Libmpv)
+        let layer = MPVMetalLayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 320, height: 180)
+        let standby = try XCTUnwrap(MPVStandby(over: layer, tuning: .plugged), "libmpv started")
+        XCTAssertTrue(layer.sublayers?.contains { $0 === standby.layer } ?? false)
+        XCTAssertEqual(standby.layer.opacity, 0)
+        XCTAssertEqual(standby.layer.frame, layer.bounds)
+        // Closing a real output switches the audio session off under the
+        // player still sounding, so this one has none until it takes over.
+        XCTAssertTrue(standby.string("ao")?.contains("null") ?? false, standby.string("ao") ?? "nil")
+        XCTAssertFalse(standby.failed)
+        standby.discard()
+        XCTAssertFalse(layer.sublayers?.contains { $0 === standby.layer } ?? false, "its layer goes with it")
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
+    func testTheNewStreamIsOnlyMovedWithinWhatItCanReachWithoutAFetch() throws {
+        #if canImport(Libmpv)
+        // The seekable stretch ends at the last keyframe read, short of the
+        // last packet: a move to between the two fetched two segments again.
+        let cache = MPVCache(seekable: [235.7...240.0], forwardBytes: 2_000_000)
+        XCTAssertEqual(cache.seekableEnd(from: 235.7), 240.0)
+        XCTAssertEqual(cache.seekableEnd(from: 238), 240.0)
+        XCTAssertNil(cache.seekableEnd(from: 300), "not in any stretch it holds")
+        XCTAssertNil(MPVCache().seekableEnd(from: 10))
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
+    func testTheCachesSizeIsReadFromTheTuning() throws {
+        #if canImport(Libmpv)
+        // What says the cache is well short of full, so reading flat out.
+        XCTAssertEqual(MPVEngine.Tuning.plugged.demuxerMaxByteCount, 150 << 20)
+        XCTAssertEqual(MPVEngine.Tuning.handheld.demuxerMaxByteCount, 64 << 20)
+        #else
+        throw XCTSkip("no libmpv in this build")
+        #endif
+    }
+
     func testChoosingInThePlayerIsKeptAndDecidesWhoSteers() async {
         prefs.adaptiveQuality = false
         prefs.defaultBitrate = 5_000_000

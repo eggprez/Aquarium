@@ -74,6 +74,22 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       8098 proxy unthrottled, then drop it to about 4 Mbps (never under 2.6).
       Within about 20 seconds, and before any spinner, the notice reads
       "Connection slowed" and the picture carries on through the switch.
+- [ ] The change between two players (2026-12-11; simulator only so far, so
+      all of this is unproven on a real Apple TV). With Auto, play a 1080p or
+      4K original through the throttle proxy unthrottled for two minutes,
+      drop it to about 4 Mbps, and watch the step down: the picture should
+      carry straight on into the lower quality with no stop, spinner or
+      black frame, and the notice reads "Connection slowed". Listen at the
+      change: a gap in the sound of a fraction of a second is expected (only
+      one player can hold the audio output); a longer silence, a pop, sound
+      that does not come back, or sound out of step with the picture
+      afterwards is a fault. Repeat on a 4K HDR / Dolby Vision title (two
+      decoders run for a few seconds: watch for a dropped picture or the
+      app closing) and with surround sound to a receiver. If the line is so
+      slow the old stream runs out first, the picture holds its last frame
+      and the new one starts from that frame. Pause during the wait and the
+      change is made paused. Scrub during the wait and it becomes an
+      ordinary reload.
 - [ ] An Apple TV updated from a build without Auto: Streaming quality still
       reads the rung it had (Original if none was picked), not Auto, and a
       phone on the same iCloud account switching Auto on or off changes

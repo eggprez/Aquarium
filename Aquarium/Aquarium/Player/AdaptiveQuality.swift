@@ -108,7 +108,12 @@ final class AdaptiveQuality {
     private let lowRunway: Double = 10
     private let drainBy: Double = 2
     private let drainSettle: TimeInterval = 5
-    private let handOverRunway: TimeInterval = 20
+    /// Longer for an engine whose new stream takes longer to line up: mpv's
+    /// reader fetches a playlist's first two segments before the place, and
+    /// on a 4 Mbps line a 480p stream took 15 s to be ready — asked for with
+    /// ten seconds in hand, the picture stood for five (2026-12-11). Set as
+    /// an engine becomes the one playing (`PlayerModel.configure`).
+    var handOverRunway: TimeInterval = 20
     private let drainDeficit = 1.0
     /// How steeply the read-ahead must fall, in seconds a second, to be
     /// taken for a slow line when the engine has no reading of it. Above
@@ -133,6 +138,17 @@ final class AdaptiveQuality {
     /// The read-ahead over the last `trailSpan` seconds of steady play.
     private var trail: [(at: Date, runway: Double)] = []
     private let trailSpan: TimeInterval = 6
+    /// And over the last `longTrailSpan`, for how soon a read-ahead with
+    /// readings of the line will be empty. Long enough that a hole of a few
+    /// seconds in a good line, as steep as any fall while it lasts, is
+    /// spread thin; short enough that a line gone for good shows at its
+    /// full slope, which the fall averaged from when it began does not —
+    /// a read-ahead that had eased down for a minute first read as half as
+    /// steep as it was, and the step came with half the picture left it
+    /// could have had (2026-12-11, Apple TV).
+    private var longTrail: [(at: Date, runway: Double)] = []
+    private let longTrailSpan: TimeInterval = 20
+    private let longTrailSettle: TimeInterval = 15
     private let fallShowedFor: TimeInterval = 60
     private let lowStuck: TimeInterval = 20
     private let refillMargin = 1.2
@@ -505,9 +521,12 @@ final class AdaptiveQuality {
             drainSince = nil
             lowSince = nil
             trail = []
+            longTrail = []
             return
         }
         trail.append((now, runway))
+        longTrail.append((now, runway))
+        longTrail.removeAll { now.timeIntervalSince($0.at) > longTrailSpan }
         trail.removeAll { now.timeIntervalSince($0.at) > trailSpan }
         if runway < lowRunway {
             // Climbing back off the floor is not stuck on it: watch afresh.
@@ -580,7 +599,11 @@ final class AdaptiveQuality {
         } else {
             return
         }
-        let emptyIn = runway / rate
+        var emptyRate = rate
+        if let first = longTrail.first, case let span = now.timeIntervalSince(first.at), span >= longTrailSettle {
+            emptyRate = max(rate, (first.runway - runway) / span)
+        }
+        let emptyIn = runway / emptyRate
         guard emptyIn < handOverRunway || runway < lowRunway else { return }
         drainSince = nil
         stallTimes = []

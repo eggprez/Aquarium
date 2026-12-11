@@ -241,6 +241,30 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertGreaterThan(caughtAt ?? 0, 14)
     }
 
+    func testAnEngineSlowToLineUpIsGivenMoreOfTheReadAheadToDoItIn() {
+        // The Apple TV's second player took 15 s to have a 480p stream
+        // ready on a 4 Mbps line; told with ten seconds in hand the picture
+        // stood for five. With forty seconds allowed for the hand-over the
+        // same fall is caught with the picture to cover it.
+        func caught(allowing runwayAllowed: TimeInterval?) -> Double {
+            let (policy, advance, position) = runningPolicy()
+            if let runwayAllowed { policy.handOverRunway = runwayAllowed }
+            var runway = 60.0
+            for _ in 0..<70 {
+                policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                              droppedFrames: nil, throughput: 4_000_000, needed: 15_600_000)
+                if policy.decide(currentBitrate: nil, measured: 4_000_000) != nil { return runway }
+                advance(1)
+                runway -= 0.74
+            }
+            return 0
+        }
+        let usual = caught(allowing: nil)
+        XCTAssertGreaterThan(usual, 10)
+        XCTAssertLessThan(usual, 16)
+        XCTAssertGreaterThan(caught(allowing: 40), 25)
+    }
+
     func testAStepDownForARunningDownReadAheadIsSizedByHowFastItFell() {
         // The engine's last reading is from before the line slowed (a big
         // segment still on its way reports nothing), and says 12 Mbps. The
