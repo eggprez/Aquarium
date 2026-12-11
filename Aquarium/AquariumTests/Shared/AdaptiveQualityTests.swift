@@ -261,6 +261,152 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertLessThanOrEqual(decision?.bitrate ?? .max, 4_000_000)
     }
 
+    // A plain file: one long request the engine reports nothing of, with a
+    // read-ahead that sits near eleven seconds on any line.
+
+    func testWithNoReadingOfTheLineASteepFallUnderTheFloorStepsDown() {
+        let (policy, advance, position) = runningPolicy()
+        var runway = 11.0
+        var caught: (runway: Double, decision: AdaptiveQuality.Decision)?
+        for _ in 0..<20 where caught == nil {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 15_600_000)
+            if let decision = policy.decide(currentBitrate: nil, measured: nil) { caught = (runway, decision) }
+            advance(1)
+            runway -= 0.75
+        }
+        XCTAssertGreaterThan(caught?.runway ?? 0, 5, "with picture left to hand over")
+        // Sized by the fall: a quarter of 15.6 Mbps carries only the lowest rung.
+        XCTAssertEqual(caught?.decision.bitrate, 2_500_000)
+        XCTAssertEqual(caught?.decision.reason, "Connection slowed")
+    }
+
+    func testTheFallIsCaughtAfterAMinuteOfHovering() {
+        // As it happens: the read-ahead sits at its ceiling while the line
+        // is good, and the fall is measured from when it began, not from
+        // the last time the read-ahead was higher (the first build of this
+        // rule passed its test and missed a real one for that, 2026-12-11).
+        let (policy, advance, position) = runningPolicy()
+        func feed(_ runway: Double) -> AdaptiveQuality.Decision? {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 15_600_000)
+            defer { advance(1) }
+            return policy.decide(currentBitrate: nil, measured: nil)
+        }
+        for second in 0..<60 { XCTAssertNil(feed([10.6, 11.0, 11.3, 11.9, 11.2, 10.4][second % 6])) }
+        var runway = 10.8
+        var caught: (runway: Double, decision: AdaptiveQuality.Decision)?
+        for _ in 0..<14 where caught == nil {
+            if let decision = feed(runway) { caught = (runway, decision) }
+            runway -= 0.75
+        }
+        XCTAssertGreaterThan(caught?.runway ?? 0, 4.5, "with picture left to hand over")
+        XCTAssertEqual(caught?.decision.bitrate, 2_500_000)
+    }
+
+    func testAFallThatBeganInsideTheWindowIsNotReadAsGentler() {
+        // Caught five seconds after the line went, the six-second window
+        // still holds a second of hovering: sized by the fall's newest half.
+        let (policy, advance, position) = runningPolicy()
+        func feed(_ runway: Double) -> AdaptiveQuality.Decision? {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 15_600_000)
+            defer { advance(0.5) }
+            return policy.decide(currentBitrate: nil, measured: nil)
+        }
+        for _ in 0..<40 { XCTAssertNil(feed(9.6)) }
+        var runway = 9.6
+        var decision: AdaptiveQuality.Decision?
+        for _ in 0..<24 where decision == nil {
+            runway -= 0.375
+            decision = feed(runway)
+        }
+        XCTAssertEqual(decision?.bitrate, 2_500_000)
+    }
+
+    func testWithNoReadingOfTheLineASlowFallIsCaughtUnderTheFloor() {
+        // A 4.4 Mbps file on a 3.2 Mbps line: a quarter of a second a second.
+        let (policy, advance, position) = runningPolicy()
+        var runway = 40.0
+        var caught: (runway: Double, decision: AdaptiveQuality.Decision)?
+        for _ in 0..<160 where caught == nil {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 4_400_000)
+            if let decision = policy.decide(currentBitrate: nil, measured: nil) { caught = (runway, decision) }
+            advance(1)
+            runway -= 0.27
+        }
+        XCTAssertLessThan(caught?.runway ?? 99, 8, "not while there is plenty in hand")
+        XCTAssertGreaterThan(caught?.runway ?? 0, 6)
+        XCTAssertEqual(caught?.decision.bitrate, 2_500_000)
+    }
+
+    func testWithNoReadingOfTheLineAReadAheadHoveringIsLeftAlone() {
+        let (policy, advance, position) = runningPolicy()
+        for runway in [10.6, 11.0, 11.3, 11.2, 11.7, 11.9, 11.2, 10.4, 10.6, 9.9, 10.8, 11.4, 9.6, 10.9] {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 15_600_000)
+            XCTAssertNil(policy.decide(currentBitrate: nil, measured: nil))
+            advance(4)
+        }
+    }
+
+    func testWithNoReadingOfTheLineAHeavyFileHoveringLowIsLeftAlone() {
+        // A read-ahead is so many bytes: at 22 Mbps it hovers under the
+        // floor, sawing up and down by more than a second as it does.
+        let (policy, advance, position) = runningPolicy()
+        let saw = [8.4, 8.1, 7.7, 7.3, 6.9, 6.5, 6.4, 7.6, 8.3, 8.4, 8.0, 7.5, 7.1, 6.6, 6.4, 7.9]
+        for turn in 0..<160 {
+            policy.sample(position: position(), buffered: position() + saw[turn % saw.count], paused: false,
+                          buffering: false, droppedFrames: nil, throughput: nil, needed: 22_000_000)
+            XCTAssertNil(policy.decide(currentBitrate: nil, measured: nil))
+            advance(0.5)
+        }
+    }
+
+    func testAStaleLowReadingDoesNotMakeAFullReadAheadResettlingAFall() {
+        // After a climb from a small stream to the file: the only reading
+        // is the small stream's, and the file's read-ahead drops by a
+        // third in a moment as it settles.
+        let (policy, advance, position) = runningPolicy()
+        for runway in [95.0, 96, 97, 96, 95, 94, 66, 65, 64, 63, 62, 61, 60, 59, 58, 57] {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: 900_000, needed: 4_400_000, throughputIsFresh: false)
+            XCTAssertNil(policy.decide(currentBitrate: nil, measured: nil))
+            advance(1)
+        }
+    }
+
+    func testWithNoReadingOfTheLineAFullReadAheadEasingDownIsLeftAlone() {
+        // An engine that has read as far ahead as it means to stops, and
+        // the read-ahead falls a second a second until it reads again.
+        let (policy, advance, position) = runningPolicy()
+        for second in 0..<90 {
+            policy.sample(position: position(), buffered: position() + 60 - Double(second % 30), paused: false,
+                          buffering: false, droppedFrames: nil, throughput: nil, needed: 4_400_000)
+            XCTAssertNil(policy.decide(currentBitrate: nil, measured: nil))
+            advance(1)
+        }
+    }
+
+    func testAStallAfterAFallWithNoReadingIsSizedByTheFall() {
+        // The fall was too quick to catch (a seek's thin read-ahead, say):
+        // the stall's step still goes by what it showed, not one rung.
+        let (policy, advance, position) = runningPolicy()
+        var runway = 20.0
+        for _ in 0..<7 {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 15_600_000)
+            advance(1)
+            runway -= 0.75
+        }
+        XCTAssertNil(policy.decide(currentBitrate: nil, measured: nil), "still well above the floor")
+        policy.noteStall()
+        advance(9)
+        XCTAssertTrue(policy.noteStillStalled(for: 9))
+        XCTAssertEqual(policy.decide(currentBitrate: nil, measured: nil)?.bitrate, 2_500_000)
+    }
+
     func testAReadAheadStuckNearTheFloorStepsDown() {
         // A line carrying just the stream's own rate holds the read-ahead at
         // four seconds: not falling, but one dip from a stall.

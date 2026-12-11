@@ -1002,13 +1002,28 @@ extension PlayerModel {
             return
         }
         openingAfterAutoDrop = decision.isDrop
+        let bitrate = decision.isDrop
+            ? decision.bitrate
+            : Self.climbTarget(decision.bitrate, sourceBitrate: source?.mediaSource.Bitrate)
         let notice = BitrateNotice(
             isUp: !decision.isDrop,
-            headline: decision.bitrate == nil ? "Original quality" : Quality.label(for: decision.bitrate),
+            headline: bitrate == nil ? "Original quality" : Quality.label(for: bitrate),
             detail: decision.reason)
         // In turn with any change the viewer is making — see
         // `PlayerModel+ChangeQueue`.
-        Task { await changeQuality(to: decision.bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
+        Task { await changeQuality(to: bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
+    }
+
+    /// Where a climb to `rung` goes: to the original when the rung is no
+    /// smaller than the file itself. A climb without a speed check goes up
+    /// one rung, and from 480p under a 4.4 Mbps film that rung is 5 Mbps —
+    /// a transcode asked to spend more than the file it is made from, and
+    /// the server's encoder kept working when sending the file costs it
+    /// nothing (2026-12-11; a checked climb already goes by the file's
+    /// size).
+    nonisolated static func climbTarget(_ rung: Int?, sourceBitrate: Int?) -> Int? {
+        guard let rung, let sourceBitrate, sourceBitrate > 0, rung >= sourceBitrate else { return rung }
+        return nil
     }
 
     // MARK: - Choosing a quality

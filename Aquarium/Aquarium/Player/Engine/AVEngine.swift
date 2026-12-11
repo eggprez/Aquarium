@@ -18,6 +18,7 @@
 //  stays in the model.
 
 import AVFoundation
+import CoreImage
 import Combine
 import Foundation
 import OSLog
@@ -394,6 +395,12 @@ final class AVEngine: PlaybackEngine {
     /// And with less than this, it is stopped where it is until the new one
     /// can take over — see `heldForHandOver`.
     private static let handoverHoldAt: Double = 2
+    /// A picture stopped this close to the point the new stream was opened
+    /// at is as good as there. Moving a stream that has not finished
+    /// opening has it start its fetch again from segments back (a move of
+    /// 0.2 s sent one from segment 45 to segment 40, 2026-12-11), which on
+    /// the line a step down is made on is most of a minute.
+    private static let handoverNear: Double = 1
     /// The stream being replaced has been stopped just short of the end of
     /// what it holds, with the new one not yet ready. Left to run dry it
     /// would start fetching again, flat out, at the bitrate the line has
@@ -460,6 +467,19 @@ final class AVEngine: PlaybackEngine {
 
         let outgoingAhead = outgoing.preferredForwardBufferDuration
         outgoing.preferredForwardBufferDuration = Self.handoverOutgoingAhead
+        // A plain file takes no notice of that once it is short: it reads
+        // flat out for as long as it is installed — see step 2a.
+        let outgoingIsFile = currentURL.map { $0.pathExtension.lowercased() != "m3u8" } ?? false
+        // For the frame it stops on, should it come to that.
+        var stillOutput: AVPlayerItemVideoOutput?
+        if outgoingIsFile, request.eager {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            ])
+            outgoing.add(output)
+            stillOutput = output
+        }
+        defer { if let stillOutput, outgoing.outputs.contains(stillOutput) { outgoing.remove(stillOutput) } }
         var changed = false
         defer {
             if heldForHandOver {
@@ -567,6 +587,42 @@ final class AVEngine: PlaybackEngine {
             }
             guard ready, let at = parking.at else {
                 let point = parking.at ?? target
+                // 2a. A plain file that has run out, or is about to, hands
+                //     the line over with the picture. Held on its last
+                //     frame it goes on reading as hard as it can — a file
+                //     is one long request, and nothing asks it to stop —
+                //     and the line is the one thing the new stream is
+                //     waiting for: a 2.5 Mbps stream lining up behind a
+                //     held 15.6 Mbps file on a 4 Mbps line was left a third
+                //     of it, and the wait ran out the 30 s limit
+                //     (2026-12-11). The new stream is put in front as it
+                //     is, to finish opening with the line to itself.
+                if request.eager, outgoingIsFile, wantsPlay, !holding,
+                   stopped || (outgoingLeft < Self.handoverHoldAt && (now >= point - 0.3 || outgoingLeft < 0.6)) {
+                    Self.log.info("hand-over: the old file is out at \(now, format: .fixed(precision: 1), privacy: .public) with \(filled, format: .fixed(precision: 1), privacy: .public) s of the new stream in hand; the new stream takes the line")
+                    request.onLinedUp?()
+                    guard stillMine() else { return false }
+                    // The other player's layer comes forward with nothing
+                    // drawn on it yet, and the file's goes blank as the
+                    // file is let go: the frame the picture stopped on is
+                    // held under both until the new stream draws one. (A
+                    // new item put in the file's own player blanks it just
+                    // the same, and throws away what the new stream had
+                    // fetched: 6 s to a picture against 3, 2026-12-11.)
+                    let still = Self.still(from: stillOutput, of: outgoing)
+                    // Left where it was aimed unless the picture stopped
+                    // well away: a second skipped, or a few played again,
+                    // against a move that starts the fetch over.
+                    if point - now > Self.handoverNear || now - point > Self.handoverNear * 4 {
+                        candidate.seek(to: CMTime(seconds: now, preferredTimescale: 600),
+                                       toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
+                    }
+                    changePlayers(to: candidate, asset: asset, request: request, paused: false)
+                    changed = true
+                    if let still { for surface in surfaces.allObjects { surface.hold(still: still) } }
+                    startPlaying()
+                    return true
+                }
                 // The old stream is stopped as it comes to the end of what
                 // it holds — see `heldForHandOver`. At the point, that is,
                 // or with next to nothing left: a picture stopped short of
@@ -583,7 +639,7 @@ final class AVEngine: PlaybackEngine {
                 // nothing of the new stream where it stands: the new one is
                 // moved there rather than filled where the picture isn't.
                 if request.eager, stopped, parking.settled,
-                   abs(point - now) > 0.05, Self.loaded(candidate, from: now) < 0.2,
+                   abs(point - now) > Self.handoverNear, Self.loaded(candidate, from: now) < 0.2,
                    stoodAt.map({ abs($0 - now) > 3 }) ?? true {
                     stoodAt = now
                     Self.log.info("hand-over: the picture stopped at \(now, format: .fixed(precision: 1), privacy: .public); moving the new stream there")
@@ -653,6 +709,14 @@ final class AVEngine: PlaybackEngine {
             return true
         }
         return false
+    }
+
+    /// The frame `item` is showing, as a picture.
+    private static func still(from output: AVPlayerItemVideoOutput?, of item: AVPlayerItem) -> CGImage? {
+        guard let output,
+              let buffer = output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else { return nil }
+        let image = CIImage(cvPixelBuffer: buffer)
+        return CIContext().createCGImage(image, from: image.extent)
     }
 
     /// Where a hand-over's candidate has been sent, and whether it is there.

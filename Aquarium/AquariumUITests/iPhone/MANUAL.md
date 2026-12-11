@@ -221,6 +221,28 @@ throttle proxy, never under 2.6 Mbps.
    with Picture in Picture floating, while AirPlaying, and in a SharePlay
    session the change is made inside the one player (a short pause, as
    before).
+   An original that plays as a plain file (mp4 or mov, not remuxed), from
+   2026-12-11: the engine has no reading of the line for one, so the step
+   down goes by the read-ahead alone — falling, under eight seconds, and
+   down by a third of where it stood — and is sized by how fast it fell.
+   Such a file reads flat out once it is short and can't be told to stop,
+   so the new stream lines up behind it on a share of the line; if the file
+   runs out first the new stream is put in front at once to finish opening
+   with the line to itself (the log says "the old file is out at … ; the
+   new stream takes the line"). The frame the picture stopped on stays on
+   screen for that wait — look for it: a black screen there is a failure.
+   Not in the first 90 seconds of a title: a stream just opened is left to
+   settle, as before. A climb from there whose next rung is no smaller than
+   the file goes to the original, not to a transcode bigger than the file.
+   Scripted 2026-12-11 (iPhone 18 Pro Max simulator, private proxy, QA Show
+   S01E20 — E04's picture in an mp4, 15.6 Mbps — 40 → 4 Mbps at 100 s): the
+   step down was asked for 6 s after the line fell, with 8 s in hand, went
+   straight to 2.5 Mbps · 480p, and the new picture was up 2.8 s after the
+   old one stopped, the last frame held meanwhile. Before the change the
+   same run stalled after 15 s, stepped down 33 s later, and took two steps
+   to get to 480p. Against demo.jellyfin.org ("Dracula", 4.4 Mbps mp4) the
+   app does the same, but that server takes 30–45 s to start a 480p encode,
+   and the held frame is up for all of it.
 5. Unsteady lines, scripted (done on simulators 2026-12-01; repeat on
    hardware when the policy changes): a private copy of `rproxy.py` on its
    own port (with its token bucket floored at 32 KB, so it can't hang at low

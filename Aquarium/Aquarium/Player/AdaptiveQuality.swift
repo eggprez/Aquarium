@@ -110,6 +110,30 @@ final class AdaptiveQuality {
     private let drainSettle: TimeInterval = 5
     private let handOverRunway: TimeInterval = 20
     private let drainDeficit = 1.0
+    /// How steeply the read-ahead must fall, in seconds a second, to be
+    /// taken for a slow line when the engine has no reading of it. Above
+    /// what a hovering read-ahead wanders by, and no more: a line carrying
+    /// three quarters of the file falls a quarter of a second a second,
+    /// and stalls all the same.
+    private let blindFall = 0.15
+    /// And how far down it must have come: clear of where a plain file's
+    /// read-ahead hovers on a good line (ten to twelve seconds), and far
+    /// enough into the fall that its newest seconds are all fall — caught
+    /// at ten, half the window was still hovering and a 4 Mbps line was
+    /// read as carrying 9.8.
+    private let blindFloor: Double = 8
+    /// And by how much of where it stood. A file's read-ahead is so many
+    /// bytes, so a heavier file hovers lower — one of 22 Mbps around eight
+    /// seconds, where the hover's own wander (a second or two, and as
+    /// steep as half a second a second while it lasts) would pass for a
+    /// fall by the two rules above.
+    private let blindShare = 0.3
+    /// What the last steady fall of the read-ahead showed the line carrying.
+    private var fallShowed: (at: Date, bitsPerSecond: Double)?
+    /// The read-ahead over the last `trailSpan` seconds of steady play.
+    private var trail: [(at: Date, runway: Double)] = []
+    private let trailSpan: TimeInterval = 6
+    private let fallShowedFor: TimeInterval = 60
     private let lowStuck: TimeInterval = 20
     private let refillMargin = 1.2
     private var drainSince: Date?
@@ -410,7 +434,7 @@ final class AdaptiveQuality {
     /// `needed` what the stream playing takes; with both, a read-ahead that
     /// keeps running down is caught before it runs out.
     func sample(position: Double, buffered: Double, paused: Bool, buffering: Bool, droppedFrames: Int?,
-                throughput: Double? = nil, needed: Double? = nil) {
+                throughput: Double? = nil, needed: Double? = nil, throughputIsFresh: Bool = true) {
         let now = clock()
         isPaused = paused
         isBuffering = buffering
@@ -455,7 +479,8 @@ final class AdaptiveQuality {
         }
 
         let runway = buffered - position
-        noteRunway(runway, at: now, throughput: throughput, needed: needed)
+        noteRunway(runway, at: now, throughput: throughput, needed: needed,
+                   blind: throughput == nil || !throughputIsFresh)
 
         // Health, for the climb back. Paused doesn't count: a buffer that fills
         // while nothing is playing says nothing about whether it can be kept
@@ -474,12 +499,16 @@ final class AdaptiveQuality {
     }
 
     /// The early step down — see `lowRunway`.
-    private func noteRunway(_ runway: Double, at now: Date, throughput: Double?, needed: Double?) {
+    private func noteRunway(_ runway: Double, at now: Date, throughput: Double?, needed: Double?,
+                            blind: Bool = false) {
         guard !isPaused, !isBuffering, let needed, needed > 0 else {
             drainSince = nil
             lowSince = nil
+            trail = []
             return
         }
+        trail.append((now, runway))
+        trail.removeAll { now.timeIntervalSince($0.at) > trailSpan }
         if runway < lowRunway {
             // Climbing back off the floor is not stuck on it: watch afresh.
             if lowSince == nil || runway > lowFrom + drainBy {
@@ -505,16 +534,60 @@ final class AdaptiveQuality {
         }
         let elapsed = now.timeIntervalSince(since)
         let fell = drainFrom - runway
-        guard elapsed >= drainSettle, fell >= drainBy,
-              let throughput, throughput < needed * drainDeficit, !settling else { return }
-        let emptyIn = runway / (fell / elapsed)
+        // How fast it is falling now, over the last few seconds rather than
+        // since it was last higher: a read-ahead that hovered at its
+        // ceiling for a minute before the line went would otherwise have
+        // its fall spread over the minute and read as gentle.
+        var falling: Double?
+        if let first = trail.first, case let span = now.timeIntervalSince(first.at), span >= drainSettle {
+            falling = (first.runway - runway) / span
+            // And over its newest half, the steeper of the two: the first
+            // seconds of the window are often from before the line went,
+            // and a fall read as gentler than it is sizes the step too
+            // big (5 Mbps picked for a 4 Mbps line, 2026-12-11).
+            if let mid = trail.first(where: { now.timeIntervalSince($0.at) <= trailSpan / 2 }),
+               case let half = now.timeIntervalSince(mid.at), half >= trailSpan / 3 {
+                falling = max(falling ?? 0, (mid.runway - runway) / half)
+            }
+        }
+        guard elapsed >= drainSettle, fell >= drainBy else { return }
+        // Only where there is nothing else to go by: with readings, a hole
+        // of a few seconds in a good line falls just as steeply, and the
+        // readings are what tell the two apart.
+        let rate = blind ? max(falling ?? 0, fell / elapsed) : fell / elapsed
+        // A steady fall says what the line is carrying whether or not the
+        // engine does: kept a while, for sizing a step a stall then asks for.
+        if blind { fallShowed = (now, needed * max(1 - rate, 0.05)) }
+        guard !settling else { return }
+        if !blind, let throughput, throughput < needed * drainDeficit {
+            // The line's own readings say it is short. Fresh ones: a
+            // reading kept from the stream before says nothing of this
+            // one — two minutes after a climb from 480p to the file, what
+            // the 480p stream had shown passed for the file's line being
+            // short, and a full read-ahead resettling was taken for a
+            // fall (stepped down with 66 s in hand, 2026-12-11).
+        } else if blind {
+            // No reading of the line to go by. A plain file is fetched in
+            // one long request the engine reports nothing of: on a 15.6 Mbps
+            // original the estimate stayed empty, the read-ahead (which sits
+            // near eleven seconds for such a file on any line) ran out in
+            // fifteen with this rule silent, and the stall's own step came
+            // 33 s later, a rung at a time (2026-12-11). The fall is the
+            // reading then, taken only when it is steep and already under
+            // the floor — an engine easing off a full read-ahead on a good
+            // line lets it fall too, but not to there.
+            guard rate >= blindFall, runway < blindFloor, fell >= drainFrom * blindShare else { return }
+        } else {
+            return
+        }
+        let emptyIn = runway / rate
         guard emptyIn < handOverRunway || runway < lowRunway else { return }
         drainSince = nil
         stallTimes = []
         // The fall is itself a reading of the line: a read-ahead losing
         // `fell` seconds in `elapsed` is being filled at that much less
         // than the stream takes.
-        drainShowed = needed * max(1 - fell / elapsed, 0.05)
+        drainShowed = needed * max(1 - rate, 0.05)
         queueStepDown(reason: .drain)
     }
 
@@ -609,6 +682,12 @@ final class AdaptiveQuality {
 
     private enum DropReason { case stall, drops, drain, network }
 
+    /// `fallShowed` while it is still news.
+    private var recentFall: Double? {
+        guard let fallShowed, clock().timeIntervalSince(fallShowed.at) < fallShowedFor else { return nil }
+        return fallShowed.bitsPerSecond
+    }
+
     private var lastReason: DropReason = .stall
     private var lastReasonWasDrop: Bool { lastReason == .drops }
     private var wantDown = false
@@ -682,7 +761,7 @@ final class AdaptiveQuality {
                 downTarget = nil
                 next = max(next, checked)
             } else if !lastReasonWasDrop,
-                      let speed = [measured(), lastReason == .drain ? drainShowed : nil].compactMap({ $0 }).min() {
+                      let speed = [measured(), lastReason == .drain ? drainShowed : nil, recentFall].compactMap({ $0 }).min() {
                 let fit = rungIndex(Quality.fitting(speed, source: nil))
                 if fit > next { next = fit }
                 sizedBy = speed

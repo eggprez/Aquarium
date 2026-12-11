@@ -39,7 +39,8 @@ extension PlayerModel {
             // stopped reading ahead to leave the line to its replacement,
             // and a read-ahead running down on purpose is not a line
             // falling behind.
-            throughput: throughput.estimate, needed: handingOverFrom == nil ? neededBitrate : nil
+            throughput: throughput.estimate, needed: handingOverFrom == nil ? neededBitrate : nil,
+            throughputIsFresh: throughput.isFresh(within: 45)
         )
         maybeAdapt()
         maybeCheckSpeed()

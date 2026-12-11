@@ -208,4 +208,23 @@ final class AVEngineHandOverTests: XCTestCase {
         surface.videoGravity = .resizeAspectFill
         XCTAssertTrue(surface.sublayers?.allSatisfy { ($0 as? AVPlayerLayer)?.videoGravity == .resizeAspectFill } ?? false)
     }
+
+    /// The frame a file stopped on, held while the stream that replaces it
+    /// has nothing to draw (2026-12-11).
+    func testAStillIsHeldUnderThePlayersUntilThePictureChangesHands() throws {
+        let players = [AVPlayer(), AVPlayer()]
+        let surface = AVPlayerPairLayer(players: players, front: 0)
+        surface.videoGravity = .resizeAspectFill
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        let still = try XCTUnwrap(context.makeImage())
+        surface.hold(still: still)
+        XCTAssertNotNil(surface.contents)
+        XCTAssertEqual(surface.contentsGravity, .resizeAspectFill, "drawn the way the picture is")
+        surface.bring(forward: players[0])
+        XCTAssertNotNil(surface.contents, "the same player in front is no change")
+        surface.bring(forward: players[1])
+        XCTAssertNil(surface.contents)
+    }
 }

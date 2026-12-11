@@ -60,10 +60,51 @@ final class AVPlayerPairLayer: CALayer {
         CATransaction.commit()
     }
 
+    private var stillWatch: NSKeyValueObservation?
+    private var stillLimit: Task<Void, Never>?
+
+    /// Draw `still` under both players' layers until the one in front has a
+    /// picture of its own: the frame a stream stopped on, for a change in
+    /// which the new stream is put in front before it has anything to show.
+    @MainActor
+    func hold(still: CGImage) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        contents = still
+        switch videoGravity {
+        case .resizeAspectFill: contentsGravity = .resizeAspectFill
+        case .resize: contentsGravity = .resize
+        default: contentsGravity = .resizeAspect
+        }
+        CATransaction.commit()
+        stillWatch = frontLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            Task { @MainActor in self?.dropStill() }
+        }
+        stillLimit?.cancel()
+        stillLimit = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(90))
+            if !Task.isCancelled { self?.dropStill() }
+        }
+    }
+
+    @MainActor
+    private func dropStill() {
+        stillWatch?.invalidate()
+        stillWatch = nil
+        stillLimit?.cancel()
+        stillLimit = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        contents = nil
+        CATransaction.commit()
+    }
+
     /// Put `player`'s layer in front, at once.
     @MainActor
     func bring(forward player: AVPlayer) {
         guard let index = layers.firstIndex(where: { $0.player === player }), index != front else { return }
+        if contents != nil { dropStill() }
         front = index
         CATransaction.begin()
         CATransaction.setDisableActions(true)
