@@ -113,6 +113,14 @@ final class AdaptiveQuality {
     private let lowStuck: TimeInterval = 20
     private let refillMargin = 1.2
     private var drainSince: Date?
+    /// What the line was carrying as the read-ahead ran down, worked out
+    /// from how fast it fell, for sizing the step that follows. The
+    /// engine's own readings come a segment at a time, and a segment of a
+    /// big stream on a line that has just slowed takes most of the
+    /// read-ahead to arrive: the step was sized by a figure from before the
+    /// fall, went one rung down to a stream still twice what the line
+    /// carried, and stalled again there (2026-12-10).
+    private var drainShowed: Double?
     private var drainFrom: Double = 0
     private var lowSince: Date?
     private var lowFrom: Double = 0
@@ -303,6 +311,7 @@ final class AdaptiveQuality {
         urgentDown = false
         pendingDecision = nil
         drainSince = nil
+        drainShowed = nil
         lowSince = nil
         climbTarget = nil
         downTarget = nil
@@ -502,6 +511,10 @@ final class AdaptiveQuality {
         guard emptyIn < handOverRunway || runway < lowRunway else { return }
         drainSince = nil
         stallTimes = []
+        // The fall is itself a reading of the line: a read-ahead losing
+        // `fell` seconds in `elapsed` is being filled at that much less
+        // than the stream takes.
+        drainShowed = needed * max(1 - fell / elapsed, 0.05)
         queueStepDown(reason: .drain)
     }
 
@@ -668,11 +681,13 @@ final class AdaptiveQuality {
             if let checked = downTarget {
                 downTarget = nil
                 next = max(next, checked)
-            } else if !lastReasonWasDrop, let speed = measured() {
+            } else if !lastReasonWasDrop,
+                      let speed = [measured(), lastReason == .drain ? drainShowed : nil].compactMap({ $0 }).min() {
                 let fit = rungIndex(Quality.fitting(speed, source: nil))
                 if fit > next { next = fit }
                 sizedBy = speed
             }
+            drainShowed = nil
             next = min(next, lowest)
             // A stall straight after climbing means that rung is beyond this
             // connection. Hold the climb here, longer each time, so the
@@ -732,6 +747,13 @@ final class AdaptiveQuality {
             lastUpshiftAt = clock()
             lastSwitchAt = clock()
             lastSwitchWasClimb = true
+            // The climb takes some seconds to make, with the old stream
+            // still playing and this policy still its judge: no check is
+            // wanted until the new stream has had its own clean stretch.
+            // Without this the next tick's reading asked for the same
+            // climb again, and again — 48 times in one twelve-second
+            // hand-over on the Apple TV (2026-12-10).
+            nextCheckAt = clock().addingTimeInterval(checkAfter)
             return Decision(
                 bitrate: Quality.choices[next].maxBitrate,
                 message: "Connection looks steady — back to \(Quality.choices[next].label)",

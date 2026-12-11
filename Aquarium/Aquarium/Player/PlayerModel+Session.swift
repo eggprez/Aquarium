@@ -398,7 +398,10 @@ extension PlayerModel {
     /// otherwise it waits for the engine to stop fetching, so the check has
     /// the line to itself — or 20 seconds, on a line that never goes quiet.
     func maybeCheckSpeed() {
+        // Not while one move is being made: `currentBitrate` already names
+        // the stream being lined up, and the line is carrying two.
         guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive, !speedCheckRunning,
+              handingOverFrom == nil,
               adaptive.wantsSpeedCheck(currentBitrate: currentBitrate) else {
             speedCheckWaitingSince = nil
             return

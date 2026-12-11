@@ -204,6 +204,12 @@ struct EngineLoadRequest {
     /// For a hand-over: called once the new stream is ready to be swapped
     /// in, and only the playhead reaching the swap point is left to wait for.
     var onLinedUp: (@MainActor () -> Void)?
+    /// A hand-over away from a stream the line no longer carries: the new
+    /// one is taken as soon as it has a few seconds in hand — sooner still
+    /// once the old one has run dry — rather than waited for until it is
+    /// sure to keep up, which on that line it may never be. A climb is not
+    /// eager: a bigger stream that can't be seen to keep up is not taken.
+    var eager = false
     /// Settings' Downmix surround to stereo: the engine folds every track to
     /// two channels itself, rather than only a stream the server transcodes.
     var stereoOnly = false
@@ -301,6 +307,17 @@ enum EngineEvent: Sendable {
     case failed(EngineFailure)
 }
 
+/// How a hand-over ended.
+enum EngineHandOver: Sendable {
+    /// The new stream is on screen in the old one's place.
+    case made
+    /// This engine can only cut between streams: nothing was changed, the
+    /// old one is still playing, and the new one is to be loaded now.
+    case ready
+    /// Nothing was changed, and the new stream could not be got ready.
+    case failed
+}
+
 /// What the model needs from an engine, and nothing AVFoundation- or
 /// mpv-shaped. Every engine is driven from the main actor.
 @MainActor
@@ -324,10 +341,11 @@ protocol PlaybackEngine: AnyObject {
     /// stream that is opening. An engine with `.playsOnWhileReloading` may
     /// keep drawing it.
     func quiesce()
-    /// Put `request` on screen in place of the stream playing, at `target`
-    /// seconds, without the picture going black between the two. Returns
-    /// whether the swap was made; false leaves everything as it was.
-    func handOver(to request: EngineLoadRequest, at target: Double) async -> Bool
+    /// Get `request` ready behind the stream playing, which plays on
+    /// meanwhile, and put it on screen in its place at `target` seconds —
+    /// or, from an engine that can only cut between streams, say that it is
+    /// to be loaded. See `EngineHandOver`.
+    func handOver(to request: EngineLoadRequest, at target: Double) async -> EngineHandOver
     /// Start reading a stream's playlist ahead of its load. Nil from an
     /// engine that has nothing to gain by it.
     func prepare(url: URL, headers: [String: String]) -> (any PreparedStream)?

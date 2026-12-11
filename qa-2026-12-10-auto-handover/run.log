@@ -1,0 +1,32 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-10 15:40:41.112 I  Aquarium[64151:8207859] [scottai.FellyJin:player] render profile: battery
+2026-12-10 15:40:56.192 I  Aquarium[64151:8207859] [scottai.FellyJin:player] speed check: 40043 kbps, opening at Direct Play (original)
+2026-12-10 15:40:56.227 I  Aquarium[64151:8207859] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-12-10 15:40:56.227 I  Aquarium[64151:8207859] [scottai.FellyJin:player] tracks asked: audio nil subtitle nil; address says audio 1; prefetched false
+2026-12-10 15:41:04.350 I  Aquarium[64151:8207859] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-12-10 15:42:27.097 I  Aquarium[64151:8207859] [scottai.FellyJin:player] change: quality 2500000
+2026-12-10 15:42:27.162 I  Aquarium[64151:8207859] [scottai.FellyJin:player] handing over to 2.5 Mbps · 480p at 122.5, 10.0 s ahead with 13.6 s read ahead
+2026-12-10 15:42:37.622 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: lined up at 122.5 with 3.6 s in hand, picture at 123.3
+2026-12-10 15:42:37.622 I  Aquarium[64151:8207859] [scottai.FellyJin:player] hand-over lined up in 10.5 s, opened 10.0 s ahead
+2026-12-10 15:42:37.622 Df Aquarium[64151:8207859] [scottai.FellyJin:player] bitrate down: 2.5 Mbps · 480p (Connection slowed)
+2026-12-10 15:42:37.622 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: ready after the picture passed 122.5; moving the change to 124.3
+2026-12-10 15:42:38.624 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: changed at 124.26, on the clock
+2026-12-10 15:42:38.635 I  Aquarium[64151:8207859] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-12-10 15:44:13.964 I  Aquarium[64151:8207859] [scottai.FellyJin:player] speed check mid-stream: 39816 kbps, staying
+2026-12-10 15:46:14.367 I  Aquarium[64151:8207859] [scottai.FellyJin:player] speed check: the stream's own 23141 kbps has room; climbing
+2026-12-10 15:46:14.581 I  Aquarium[64151:8207859] [scottai.FellyJin:player] change: quality original
+2026-12-10 15:46:14.642 I  Aquarium[64151:8207859] [scottai.FellyJin:player] handing over to Direct Play (original) at 352.0, 12.0 s ahead with 92.1 s read ahead
+2026-12-10 15:46:20.444 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: lined up at 352.0 with 8.4 s in hand, picture at 346.1
+2026-12-10 15:46:20.445 I  Aquarium[64151:8207859] [scottai.FellyJin:player] hand-over lined up in 5.8 s, opened 12.0 s ahead
+2026-12-10 15:46:23.867 Df Aquarium[64151:8207859] [scottai.FellyJin:player] bitrate up: Original quality (Connection improved)
+2026-12-10 15:46:26.395 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: changed at 352.00, on the clock
+2026-12-10 15:46:26.419 I  Aquarium[64151:8207859] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-12-10 15:48:06.586 I  Aquarium[64151:8207859] [scottai.FellyJin:player] change: quality 2500000
+2026-12-10 15:48:06.712 I  Aquarium[64151:8207859] [scottai.FellyJin:player] handing over to 2.5 Mbps · 480p at 459.8, 7.8 s ahead with 10.5 s read ahead
+2026-12-10 15:48:14.012 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: lined up at 459.8 with 3.0 s in hand, picture at 459.6
+2026-12-10 15:48:14.012 I  Aquarium[64151:8207859] [scottai.FellyJin:player] hand-over lined up in 7.3 s, opened 7.8 s ahead
+2026-12-10 15:48:14.012 Df Aquarium[64151:8207859] [scottai.FellyJin:player] bitrate down: 2.5 Mbps · 480p (Connection slowed)
+2026-12-10 15:48:14.012 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: ready after the picture passed 459.8; moving the change to 460.6
+2026-12-10 15:48:15.019 I  Aquarium[64151:8207859] [scottai.FellyJin:avengine] hand-over: changed at 460.64, on the clock
+2026-12-10 15:48:15.028 I  Aquarium[64151:8207859] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-12-10 15:48:31.698 I  Aquarium[64151:8207859] [scottai.FellyJin:player] finish: debug hook live=false external=false position=477.0 error=none

@@ -203,6 +203,24 @@ throttle proxy, never under 2.6 Mbps.
 4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
    to mobile data. With the setting on, a line that can't carry the stream
    steps down at once with "Network changed".
+   The change itself (2026-12-10): the new stream is opened in a second
+   player behind the picture, aimed at a point a few seconds ahead that is
+   set by how much the old stream has read ahead (4–12 s), and the two are
+   swapped on the clock as the picture reaches it. There is no spinner, no
+   frozen frame and no jump in the sound; the `avengine` log says "hand-over:
+   lined up at …" then "changed at …, on the clock". If the new stream is
+   ready after the picture has passed the point, the log says "moving the
+   change to …" and it still changes on the clock. Only when the old stream
+   runs out first does the picture hold ("holding the picture"), and then
+   the change is made where it stands.
+   Scripted 2026-12-10 (iPhone 18 Pro Max simulator, private proxy, QA Show
+   S01E04 at 15.6 Mbps, 40 → 4 → 40 → 5 Mbps): the step down went to
+   2.5 Mbps · 480p, lined up in 10.4 s and changed on the clock with no
+   stall; the climb back lined up in 5.6 s and changed on the clock.
+   Not handed over between players, by design, and still to check by hand:
+   with Picture in Picture floating, while AirPlaying, and in a SharePlay
+   session the change is made inside the one player (a short pause, as
+   before).
 5. Unsteady lines, scripted (done on simulators 2026-12-01; repeat on
    hardware when the policy changes): a private copy of `rproxy.py` on its
    own port (with its token bucket floored at 32 KB, so it can't hang at low

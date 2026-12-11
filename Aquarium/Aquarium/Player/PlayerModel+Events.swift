@@ -35,7 +35,11 @@ extension PlayerModel {
         adaptive.sample(
             position: seconds, buffered: buffered, paused: isPaused,
             buffering: isBuffering, droppedFrames: droppedFrames,
-            throughput: throughput.estimate, needed: neededBitrate
+            // Not while a stream is being handed over: the one playing has
+            // stopped reading ahead to leave the line to its replacement,
+            // and a read-ahead running down on purpose is not a line
+            // falling behind.
+            throughput: throughput.estimate, needed: handingOverFrom == nil ? neededBitrate : nil
         )
         maybeAdapt()
         maybeCheckSpeed()

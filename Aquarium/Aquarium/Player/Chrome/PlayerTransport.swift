@@ -812,6 +812,8 @@ struct PlayerAirPlayButton: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AVRoutePickerView, context: Context) {
+        // Read so a hand-over, which changes the player, comes back here.
+        _ = player.applePlayerChanges
         view.player = player.appleEngine.player
     }
 }

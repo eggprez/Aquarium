@@ -15,9 +15,30 @@ import OSLog
 import QuartzCore
 
 extension PlayerModel {
-    /// How far ahead of the playhead a replacement stream is opened, and how
-    /// long the whole hand-over may take.
+    /// The furthest ahead of the playhead a replacement stream is opened.
     static let handoverLead: Double = 12
+    /// And the nearest, and where it is opened before any has been timed.
+    static let handoverLeadFloor: Double = 4
+    static let handoverLeadUntimed: Double = 10
+
+    /// How far ahead of the playhead a replacement stream is opened: the
+    /// point the picture changes streams at, since a transcode begins where
+    /// it was asked to and has nothing before it.
+    ///
+    /// As near as the new stream can be ready by — what the last one took to
+    /// line up, and a little — so the change comes as soon as it can be made
+    /// rather than a fixed twelve seconds on. And inside what the stream
+    /// playing already holds (`runway`, seconds read ahead of the picture):
+    /// that is the time there is to line the new one up in without the old
+    /// one fetching another byte, which on a line that has just slowed is
+    /// the whole point of changing. A stream that takes longer than this
+    /// allows is not waited for at the point; the engine moves the point
+    /// ahead of the picture once it is ready (`AVEngine.handOver`).
+    static func handoverLead(runway: Double, lastLineUp: TimeInterval?) -> Double {
+        let expected = min(max(lastLineUp.map { $0 + 2 } ?? handoverLeadUntimed, handoverLeadFloor + 1), handoverLead)
+        guard runway > 0 else { return expected }
+        return min(expected, max(runway - 2, handoverLeadFloor))
+    }
     /// How close to the end the next title's stream is asked for.
     static let prefetchLead: Double = 90
     static let streamRecoveryLimit = 2
@@ -208,12 +229,13 @@ extension PlayerModel {
 
         let startSeconds = startSeconds(for: item, options: opts)
 
+        let handoverLead = Self.handoverLead(runway: buffered - position, lastLineUp: lastHandoverLineUp)
         let canHandOver = streamIsPlaying && !meta.forTracks && !meta.atOnce
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
         // Handed over, the notice waits until the swap is three seconds off.
         if let notice = meta.notice {
-            announceMove(notice, handOverAt: canHandOver ? startSeconds + Self.handoverLead : nil)
+            announceMove(notice, handOverAt: canHandOver ? startSeconds + handoverLead : nil)
         }
         // And the pill and the Quality card stay on what is playing.
         if canHandOver, sameSitting { handingOverFrom = HandingOver(bitrate: currentBitrate) }
@@ -314,7 +336,7 @@ extension PlayerModel {
             }
         }
 
-        let handoverTarget = startSeconds + Self.handoverLead
+        let handoverTarget = startSeconds + handoverLead
         let requestedStart = canHandOver ? handoverTarget : startSeconds
         let requestedTicks = Int64(requestedStart * 10_000_000)
         SharePlayCoordinator.shared.playerStarted(item, at: requestedStart)
@@ -348,18 +370,29 @@ extension PlayerModel {
             let previous = self.source
             let hints = streamHints(for: src.mediaSource)
 
-            if canHandOver, src.isTranscode {
+            // A transcode, or the file itself where no audio offset has to be
+            // built into it: the climb back to the original is a change of
+            // stream like any other, and cut over it stood still while the
+            // file opened.
+            if canHandOver, src.isTranscode || appliedAudioDelay == 0 {
                 awaitingLoad = false
                 engine.audioDelay = appliedAudioDelay
                 var request = EngineLoadRequest(
                     url: src.url, headers: client.authHeaders(for: src.url), startAt: handoverTarget)
                 request.hints = hints
                 request.stereoOnly = prefs.stereoDownmix
+                request.eager = meta.notice?.isUp != true
+                let handoverBegan = Date()
+                Self.log.info("handing over to \(Quality.label(for: opts.maxBitrate), privacy: .public) at \(handoverTarget, format: .fixed(precision: 1), privacy: .public), \(handoverLead, format: .fixed(precision: 1), privacy: .public) s ahead with \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
                 request.onLinedUp = { [weak self] in
                     guard let self, self.generation == mine else { return }
+                    let took = Date().timeIntervalSince(handoverBegan)
+                    self.lastHandoverLineUp = took
+                    Self.log.info("hand-over lined up in \(took, format: .fixed(precision: 1), privacy: .public) s, opened \(handoverLead, format: .fixed(precision: 1), privacy: .public) s ahead")
                     self.moveLinedUp()
                 }
-                if await engine.handOver(to: request, at: handoverTarget) {
+                let handOver = await engine.handOver(to: request, at: handoverTarget)
+                if handOver == .made {
                     // Overtaken while the new stream was being lined up: a
                     // later choice is on its way, and taking this one as the
                     // source put a stale stream in place and left the next
@@ -391,8 +424,7 @@ extension PlayerModel {
                 // to the bigger one instead, as a step down rightly is, and a
                 // line that fell as the climb began froze the picture for
                 // most of a minute while a 10 Mbps stream opened over 5.
-                if generation == mine, meta.inherited, meta.notice?.isUp == true,
-                   engine.capabilities.contains(.handOver) {
+                if generation == mine, handOver == .failed, meta.inherited, meta.notice?.isUp == true {
                     self.options = climbingFrom.options
                     self.currentBitrate = climbingFrom.bitrate
                     clearBitrateNotice()
