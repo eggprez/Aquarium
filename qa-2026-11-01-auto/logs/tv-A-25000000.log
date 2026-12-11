@@ -1,0 +1,4 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 18:52:55.064 rate=25000000
+Child process terminated with signal 15: Terminated

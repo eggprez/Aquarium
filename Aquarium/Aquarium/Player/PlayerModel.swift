@@ -61,8 +61,8 @@ struct StartMeta: Sendable {
     var carriesSubtitleTranscode: Bool = false
     /// The same title reopened for a different audio or subtitle track. Loaded
     /// straight away rather than handed over: a hand-over opens the new
-    /// stream twelve seconds ahead and swaps when the playhead gets there,
-    /// which for a quality change is seamless and for a subtitle is twelve
+    /// stream some seconds ahead and swaps when the playhead gets there,
+    /// which for a quality change is seamless and for a subtitle is those
     /// seconds of the old stream with none, under a menu saying it is on.
     var forTracks: Bool = false
     /// A download left for the server's stream of the same title, for a
@@ -72,7 +72,7 @@ struct StartMeta: Sendable {
     var leavingDownloadForTrack: Bool = false
     /// A quality somebody picked from the menu, as against one Auto moved
     /// to. Loaded straight away for the same reason: handed over, the old
-    /// stream played on for twelve seconds and more while the new one was
+    /// stream played on for many seconds while the new one was
     /// lined up behind it, and a choice that changes nothing for that long
     /// reads as a choice that didn't take. Auto's own moves, which nobody
     /// is waiting on, are still handed over without a break in the picture.
@@ -332,6 +332,13 @@ final class PlayerModel {
     /// needs an `AVPlayer` whichever engine is on. On the Apple TV it is
     /// never the one playing.
     let appleEngine = AVEngine()
+    /// Counts the times `appleEngine.player` became another player — a
+    /// hand-over passes the picture from one of the engine's two to the
+    /// other — for the Mac's AirPlay picker, which holds the player.
+    var applePlayerChanges = 0
+    /// How long the last hand-over's stream took to line up, which is what
+    /// the next one's is opened ahead of the picture by: see `handoverLead`.
+    @ObservationIgnored var lastHandoverLineUp: TimeInterval?
 
     #if canImport(Libmpv)
     /// The surface mpv draws into, hosted by `VideoSurface` while the mpv
@@ -479,6 +486,34 @@ final class PlayerModel {
     }
     var bitrateNotice: BitrateNotice?
     @ObservationIgnored var bitrateNoticeDismissal: Task<Void, Never>?
+    /// What the notice on screen is waiting for before it goes.
+    enum BitrateNoticeHold: Equatable, Sendable {
+        /// Nothing: its own few seconds.
+        case timed
+        /// The stream it announces being swapped in under the picture.
+        case handOver
+        /// The stream it announces putting up its first frame.
+        case firstFrame
+    }
+    @ObservationIgnored var bitrateNoticeHold: BitrateNoticeHold = .timed
+    @ObservationIgnored var bitrateNoticeShownAt: Date?
+    /// The notice of a move being handed over, not yet up: the old stream
+    /// plays on for some seconds first, and a notice put up as the move was
+    /// decided was gone again long before anything changed. It goes up when
+    /// the playhead reaches `showAt`.
+    @ObservationIgnored var bitrateNoticeWaiting: (notice: BitrateNotice, showAt: Double, linedUp: Bool)?
+    /// The quality on screen while a hand-over lines the next one up behind
+    /// it. `currentBitrate` is the move's from the moment it is decided, and
+    /// the pill and the Quality card said so for up to half a minute before
+    /// the picture changed — and went back without a word when a climb
+    /// couldn't be lined up, so the next try announced a quality the player
+    /// had seemed to be at already (reported on aeroplane Wi-Fi, 2026-12-09).
+    struct HandingOver: Equatable, Sendable { var bitrate: Int? }
+    var handingOverFrom: HandingOver?
+    /// What is on screen, as against what has been asked for.
+    var playingBitrate: Int? { handingOverFrom.map(\.bitrate) ?? currentBitrate }
+    /// The least a held notice stays up, for a stream that appears at once.
+    @ObservationIgnored var bitrateNoticeMinimum: Double = 3
 
     #if !os(tvOS)
     /// The download playing now, as the server hears about it.
@@ -628,6 +663,10 @@ final class PlayerModel {
         wireEngineEvents(for: appleEngine)
         configure(appleEngine)
         #endif
+        // A SharePlay session coordinates the player it was given; and the
+        // Mac's AirPlay picker has to be shown the player that is playing.
+        appleEngine.keepsPlayer = { SharePlayCoordinator.shared.isActive }
+        appleEngine.onPlayerChanged = { [weak self] in self?.applePlayerChanges += 1 }
         observeForeground()
         observePower()
         observeNetwork()
@@ -843,6 +882,7 @@ final class PlayerModel {
         }
         isBuffering = false
         pictureIsStale = false
+        if !awaitingLoad { moveStreamAppeared(by: .firstFrame) }
         seekWatch?.cancel(); seekWatch = nil
         holdScreenAwake(reassert: true)
         holdStartingPoint()
@@ -906,8 +946,7 @@ final class PlayerModel {
         selectedAudioTrack = nil
         selectedSubtitleTrack = nil
         chapters = []
-        bitrateNoticeDismissal?.cancel()
-        bitrateNotice = nil
+        clearBitrateNotice()
     }
 
     /// Give back what a source holds on the server: its encode, and the tuner

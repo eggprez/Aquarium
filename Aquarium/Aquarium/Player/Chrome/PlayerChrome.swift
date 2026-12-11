@@ -382,7 +382,7 @@ struct PlayerChrome: View {
 
         }
         .playerChromeScheme()
-        .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.25), value: showsControls)
+        .animation(.easeOut(duration: PlayerMetrics.chromeFade(reduceMotion: reduceMotion)), value: showsControls)
         .animation(chrome.skipTotal == 0 ? .easeOut(duration: 0.15) : nil, value: chrome.skipTotal)
         .animation(.easeOut(duration: 0.2), value: chrome.holdingDoubleSpeed)
         .background(GeometryReader { geo in
@@ -409,7 +409,7 @@ struct PlayerChrome: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: skips)
         .sensoryFeedback(.impact(weight: .light), trigger: chrome.skipTotal) { _, now in now != 0 }
-        .sensoryFeedback(trigger: player.currentBitrate) { was, _ in was == nil ? nil : .selection }
+        .sensoryFeedback(trigger: player.playingBitrate) { was, _ in was == nil ? nil : .selection }
         #endif
         #if os(macOS)
         // The pointer: moving over the picture brings the controls up and

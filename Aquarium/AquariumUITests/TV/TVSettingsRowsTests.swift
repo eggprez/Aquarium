@@ -321,9 +321,10 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         }
         choose(TestID.TVSettings.choiceOption("off"))
         app.element(page).waitToExist(10)
-        back(to: TestID.Settings.root)
-        let link = app.element(TestID.Settings.pageLink("subtitles"))
-        waitUntil("Subtitles' summary to say Never", timeout: 5) { link.label.contains("Never") }
+        // The front page's rows carry no summaries since 2026-12-05, so the
+        // choice is read on the page's own Language row.
+        let language = app.element(TestID.Settings.subtitlesLanguage)
+        waitUntil("Language to read Never", timeout: 5) { language.label.contains("Never") }
     }
 
     func testAChoiceListOpensOnTheCurrentChoice() {

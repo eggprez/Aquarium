@@ -241,6 +241,26 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertGreaterThan(caughtAt ?? 0, 14)
     }
 
+    func testAStepDownForARunningDownReadAheadIsSizedByHowFastItFell() {
+        // The engine's last reading is from before the line slowed (a big
+        // segment still on its way reports nothing), and says 12 Mbps. The
+        // read-ahead losing three quarters of a second every second under a
+        // 15.6 Mbps original says about 4: the step goes to what 4 carries,
+        // not one rung down to a stream the line cannot fill either.
+        let (policy, advance, position) = runningPolicy()
+        var runway = 40.0
+        var decision: AdaptiveQuality.Decision?
+        for _ in 0..<40 where decision == nil {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: 12_000_000, needed: 15_600_000)
+            decision = policy.decide(currentBitrate: nil, measured: 12_000_000)
+            advance(1)
+            runway -= 0.75
+        }
+        XCTAssertNotNil(decision)
+        XCTAssertLessThanOrEqual(decision?.bitrate ?? .max, 4_000_000)
+    }
+
     func testAReadAheadStuckNearTheFloorStepsDown() {
         // A line carrying just the stream's own rate holds the read-ahead at
         // four seconds: not falling, but one dip from a stall.
@@ -395,6 +415,24 @@ final class AdaptiveQualityTests: XCTestCase {
         let decision = policy.decide(currentBitrate: 5_000_000)
         XCTAssertEqual(decision?.bitrate, 20_000_000)
         XCTAssertEqual(decision?.isDrop, false)
+    }
+
+    func testWhileAClimbIsBeingMadeNoOtherCheckIsWanted() {
+        // The player goes on asking on every tick while the new stream is
+        // lined up, already naming the rung it is going to.
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 2_500_000))
+        XCTAssertTrue(policy.noteCheck(8_000_000, currentBitrate: 2_500_000))
+        XCTAssertEqual(policy.decide(currentBitrate: 2_500_000)?.bitrate, 5_000_000)
+        // Ten seconds a turn: a minute of lining up and settling in.
+        for _ in 0..<6 {
+            playHealthy(policy, advance, position, for: 1)
+            XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+        }
+        // And asked for again once the new stream has had its stretch.
+        playHealthy(policy, advance, position, for: 30)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
     }
 
     func testACheckNeverClimbsPastWhatWasAskedFor() {

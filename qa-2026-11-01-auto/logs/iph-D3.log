@@ -1,0 +1,18 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 18:07:23.518 rate=20000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 18:07:25.471 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] speed check: 20367 kbps measured, 20367 used, opening at 10 Mbps · 1080p
+2026-11-01 18:07:25.493 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 18:07:29.577 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 18:10:06.213 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 18:10:16.735 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] encoder check: -1.0 fps against 24.0, verdict network
+2026-11-01 18:10:22.944 Df Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] bitrate down: 2.5 Mbps · 480p (Connection slowed)
+2026-11-01 18:10:22.991 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on AVFoundation: transcode, container mkv
+2026-11-01 18:10:39.650 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: false)
+2026-11-01 18:10:39.696 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] encoder check: no answer, assuming the network
+2026-11-01 18:11:50.412 Df Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] bitrate up: 5 Mbps · 720p (Connection improved)
+2026-11-01 18:12:08.091 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+2026-11-01 18:14:59.651 Df Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] bitrate up: Original quality (Connection improved)
+2026-11-01 18:15:11.952 I  Aquarium[99579:2a1d9a6] [scottai.FellyJin:player] first frame on AVFoundation (was opening: false, cover: false)
+Child process terminated with signal 15: Terminated

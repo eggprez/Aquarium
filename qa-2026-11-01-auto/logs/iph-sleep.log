@@ -1,0 +1,9 @@
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+Timestamp               Ty Process[PID:TID]
+2026-11-01 20:24:49.439 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] render profile: battery
+2026-11-01 20:24:56.821 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] speed check: 14904716 kbps measured, 14904716 used, opening at Direct Play (original)
+2026-11-01 20:24:56.843 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] opening 1ed7db08bc076c0b807549dc7b482768 on AVFoundation: transcode, container mkv
+2026-11-01 20:24:57.266 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 20:25:30.331 Df Aquarium[41123:2a82c7b] [scottai.FellyJin:player] resume after 21 s paused (asleep 119 s, last keep-alive 1 s ago): reopening at 11.4
+2026-11-01 20:25:30.346 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] opening 1ed7db08bc076c0b807549dc7b482768 on AVFoundation: transcode, container mkv
+2026-11-01 20:25:30.686 I  Aquarium[41123:2a82c7b] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: false)

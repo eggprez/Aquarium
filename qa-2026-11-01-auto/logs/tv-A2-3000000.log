@@ -1,0 +1,16 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 19:02:02.142 rate=3000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 19:02:02.266 Df Aquarium[14895:2a42902] [scottai.FellyJin:player] remote hook received aquarium.debug.items
+2026-11-01 19:02:02.284 Df Aquarium[14895:2a42902] [scottai.FellyJin:player] item 0 723e262c08c0209dc7fff61b2ac2972d QA Show - S01E04
+2026-11-01 19:02:02.284 Df Aquarium[14895:2a42902] [scottai.FellyJin:player] item 1 1ed7db08bc076c0b807549dc7b482768 QA Show - S01E05
+2026-11-01 19:02:03.517 Df Aquarium[14895:2a42902] [scottai.FellyJin:player] remote hook received aquarium.debug.play.0
+2026-11-01 19:02:03.544 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] mpv engine made (150MiB cache)
+2026-11-01 19:02:05.123 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] speed check: 3010 kbps measured, 3010 used, opening at 2.5 Mbps · 480p
+2026-11-01 19:02:05.175 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 19:02:09.840 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] encoder check: 904.0 fps against 24.0, verdict network
+2026-11-01 19:02:13.804 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] decoder: no (mpv)
+2026-11-01 19:02:13.804 Df Aquarium[14895:2a42902] [scottai.FellyJin:player] mpv is decoding in software
+2026-11-01 19:02:13.992 I  Aquarium[14895:2a42902] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: true)
+Child process terminated with signal 15: Terminated

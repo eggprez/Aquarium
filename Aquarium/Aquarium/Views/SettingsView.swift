@@ -283,16 +283,19 @@ struct SettingsView: View {
     private var homeSection: some View {
         @Bindable var prefs = prefs
         return Section {
-            Toggle(isOn: $prefs.hidesContinueWatching) { MacSettingLabel(Copy.hideContinueWatching) }
-                .accessibilityIdentifier(TestID.Settings.hideContinueWatching)
-                .note(Copy.hideContinueWatching)
+            Toggle(isOn: $prefs.hidesContinueWatchingMovies) { MacSettingLabel(Copy.hideContinueMovies) }
+                .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
+                .note(Copy.hideContinueMovies)
+            Toggle(isOn: $prefs.hidesContinueWatchingShows) { MacSettingLabel(Copy.hideContinueShows) }
+                .accessibilityIdentifier(TestID.Settings.hideContinueShows)
+                .note(Copy.hideContinueShows)
             Toggle(isOn: $prefs.clearsAbandonedEpisodes) { MacSettingLabel(Copy.clearAbandoned) }
                 .accessibilityIdentifier(TestID.Settings.clearAbandoned)
                 .note(Copy.clearAbandoned)
         } header: {
             Text("Home")
         } footer: {
-            MacSettingFooter(Copy.hideContinueWatching, Copy.clearAbandoned)
+            MacSettingFooter(Copy.hideContinueMovies, Copy.hideContinueShows, Copy.clearAbandoned)
         }
     }
 
@@ -1394,12 +1397,14 @@ private struct AppearanceSettingsPage: View {
             }
 
             Section {
-                Toggle(Copy.hideContinueWatching.name ?? "", isOn: $prefs.hidesContinueWatching)
-                    .accessibilityIdentifier(TestID.Settings.hideContinueWatching)
+                Toggle(Copy.hideContinueMovies.name ?? "", isOn: $prefs.hidesContinueWatchingMovies)
+                    .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
+                Toggle(Copy.hideContinueShows.name ?? "", isOn: $prefs.hidesContinueWatchingShows)
+                    .accessibilityIdentifier(TestID.Settings.hideContinueShows)
             } header: {
                 Text("Home")
             } footer: {
-                SettingsFooter(Copy.hideContinueWatching)
+                SettingsFooter(Copy.hideContinueMovies, Copy.hideContinueShows)
             }
 
             Section {
@@ -2590,9 +2595,13 @@ enum SettingsCopy {
         name: "Resume where I left off",
         text: "Off, everything starts from the beginning."
     )
-    static let hideContinueWatching = SettingNote(
-        name: "Hide Continue Watching",
-        text: "Takes the row off Home. Titles still resume where you stopped."
+    static let hideContinueMovies = SettingNote(
+        name: "Hide movies in Continue Watching",
+        text: "Leaves movies off the row. They still resume where you stopped."
+    )
+    static let hideContinueShows = SettingNote(
+        name: "Hide TV shows in Continue Watching",
+        text: "Leaves episodes off the row. Next Up still has your shows."
     )
     static let clearAbandoned = SettingNote(
         name: "Clear old unfinished episodes",

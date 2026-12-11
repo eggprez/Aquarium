@@ -19,6 +19,7 @@ import { favoritesRow } from "./favorites";
 import { onNow, onNowCard } from "./livetv";
 import * as iptv from "../iptv";
 import { getCached, setCached, itemSignature } from "../cache";
+import { continueWatchingHides, shownContinueWatching } from "../continueWatching";
 
 const CACHE_KEY = "home";
 
@@ -41,16 +42,11 @@ interface HomeData {
   featured?: any[];
 }
 
-/** Whether the Continue Watching row is turned off in Settings. */
-function continueWatchingHidden(): boolean {
-  return api.getConfig()?.hide_continue_watching === true;
-}
-
 function homeSignature(d: HomeData): string {
   return [
     // A setting that changes what the page shows has to count as a change,
     // or toggling it would do nothing until the server data moved too.
-    continueWatchingHidden() ? "nocw" : "cw",
+    `cw:${continueWatchingHides("movies") ? 0 : 1}${continueWatchingHides("shows") ? 0 : 1}`,
     itemSignature(d.resume),
     itemSignature(d.nextUp),
     itemSignature(d.favorites),
@@ -338,6 +334,7 @@ function heroRotator(items: { item: any; eyebrow: string }[]): HTMLElement | nul
 function paintHome(page: HTMLElement, data: HomeData): void {
   clear(page);
   const { resume, nextUp, favorites, mediaViews, latest } = data;
+  const shownResume = shownContinueWatching(resume);
 
   // The spotlight is Next Up: the episode each show in progress is waiting
   // on. Continue Watching keeps its own row below; it only stands in up here
@@ -352,7 +349,7 @@ function paintHome(page: HTMLElement, data: HomeData): void {
   const fresh = (i: any): boolean => !!i?.Id && !seen.has(i.Id) && !!seen.add(i.Id);
   const featured = (data.featured ?? []).filter(fresh).slice(0, 6).map((item: any) => ({ item, eyebrow: "Featured" }));
   const fromNextUp = nextUp.length > 0;
-  const fallback = (fromNextUp ? nextUp : resume)
+  const fallback = (fromNextUp ? nextUp : shownResume)
     .filter(fresh)
     .slice(0, 5)
     .map((item: any) => ({ item, eyebrow: fromNextUp ? "Next up" : "Continue watching" }));
@@ -387,10 +384,10 @@ function paintHome(page: HTMLElement, data: HomeData): void {
       }
       case "resume":
         // Continue Watching is a row of stills, because it points at a moment
-        // you were in the middle of. It can be switched off in Settings for
-        // anyone who only wants the one row.
-        if (resume.length && !continueWatchingHidden()) {
-          page.append(section("Continue Watching", cardRow(resume, { wide: true })));
+        // you were in the middle of. Settings can leave movies, TV episodes
+        // or both out of it, for anyone who only wants Next Up for shows.
+        if (shownResume.length) {
+          page.append(section("Continue Watching", cardRow(shownResume, { wide: true })));
         }
         break;
       case "nextUp":

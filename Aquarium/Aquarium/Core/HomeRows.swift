@@ -8,6 +8,15 @@
 import Foundation
 
 enum HomeRows {
+    /// Continue Watching as Home shows it, with the kinds Settings hides
+    /// taken out: episodes are TV shows, everything else in the row counts
+    /// as a movie. See `Preferences.hidesContinueWatchingMovies` and
+    /// `hidesContinueWatchingShows`.
+    static func continueWatching(_ resume: [BaseItem], hidingMovies: Bool, hidingShows: Bool) -> [BaseItem] {
+        guard hidingMovies || hidingShows else { return resume }
+        return resume.filter { $0.isEpisode ? !hidingShows : !hidingMovies }
+    }
+
     /// How long an episode left partway through keeps counting as one you
     /// are watching, once Next Up has moved past it. See `standsIn`.
     static let recentWindow: TimeInterval = 30 * 24 * 60 * 60

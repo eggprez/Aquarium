@@ -236,16 +236,44 @@ final class TVSettingsTests: TVTestCase {
         XCTAssertFalse(app.element(TestID.Settings.aboutVersion).label.contains("1.0.0"), "the version read is the bundle's")
     }
 
-    func testHideContinueWatchingTakesTheRowOffHome() {
-        openSettings()
-        let toggle = app.element(TestID.Settings.hideContinueWatching)
-        XCTAssertTrue(toggle.label.hasSuffix("Off"), toggle.label)
-        choose(TestID.Settings.hideContinueWatching)
-        waitUntil("the toggle to read On", timeout: 5) { toggle.label.hasSuffix("On") }
-        XCTAssertTrue(focusTabStrip(max: 25))
-        openTab("home", title: "Home", anchor: TestID.Home.root)
-        XCTAssertTrue(app.element(TestID.Home.shelf(TestID.Home.rowResume)).waitToVanish(15),
-                      "Continue Watching is still on Home")
+    /// Hide TV shows takes the baseline episode out of Continue Watching
+    /// and leaves the film; Hide movies as well takes the row off Home.
+    func testHideContinueWatchingSplitsMoviesFromShows() throws {
+        let fx = try Fixtures.require()
+        let film = try fx.item("film.long_direct").id
+        let episode = try fx.episode("show.long", season: 1, episode: 2)
+        // Launched once: a relaunch would start the test settings afresh.
+        var launched = false
+        func turnOn(_ id: String) {
+            if launched {
+                XCTAssertTrue(focusTabStrip(max: 25))
+                openTab("settings", title: "Settings", anchor: TestID.Settings.root)
+                Remote.press(.down)
+            } else {
+                openSettings()
+                launched = true
+            }
+            let toggle = app.element(id)
+            XCTAssertTrue(toggle.label.hasSuffix("Off"), toggle.label)
+            choose(id)
+            waitUntil("\(id) to read On", timeout: 5) { toggle.label.hasSuffix("On") }
+            XCTAssertTrue(focusTabStrip(max: 25))
+            openTab("home", title: "Home", anchor: TestID.Home.root)
+        }
+        var row: XCUIElement { app.element(TestID.Home.shelf(TestID.Home.rowResume)) }
+        func inRow(_ id: String) -> Bool {
+            let row = row
+            guard row.exists else { return false }
+            return app.elements(prefix: "item.card.").matching(identifier: TestID.Item.card(id))
+                .allElementsBoundByIndex.contains { row.frame.intersects($0.frame) }
+        }
+
+        turnOn(TestID.Settings.hideContinueShows)
+        row.waitToExist(30)
+        waitUntil("the film to stay and the episode to go", timeout: 15) { inRow(film) && !inRow(episode) }
+
+        turnOn(TestID.Settings.hideContinueMovies)
+        XCTAssertTrue(row.waitToVanish(15), "Continue Watching is still on Home")
     }
 
     func testNoMusicPageOnTheTV() {

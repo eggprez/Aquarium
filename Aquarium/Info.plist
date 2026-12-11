@@ -50,6 +50,11 @@
 	<array>
 		<string>scottai.FellyJin.watchrelay.catchup</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

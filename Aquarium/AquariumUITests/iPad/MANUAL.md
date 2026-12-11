@@ -544,3 +544,36 @@ the bug showed) with an administrator account that isn't given every library:
 3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
 4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
    device says the account may not control other people's sessions; the dashboard stays.
+
+## Launch splash (added 2026-12-08)
+
+**2026-12-09:** the icon and name come up first, on their own, and the fish
+and bubbles join a moment later (once frames are steady, at most 0.9 s
+after the icon). Check on a real device that the icon is never alone for
+long, the fish fade in rather than pop, and neither step stutters.
+
+`Views/LaunchSplash.swift`. The UI tests see that it comes and goes; only an
+eye can judge how it moves.
+
+1. Quit the app from the app switcher and open it from the Home Screen.
+   The launch screen is the app's background colour (near-black in dark
+   mode, near-white in light), with no white or black flash before the icon.
+2. The icon rises gently in the middle, small bubbles drift up past it,
+   five fish glide slowly round it both ways (two behind it) each on one
+   smooth curve with no turning back, tails sweeping, "aquarium" comes in under it, and after about two
+   seconds the icon swells softly and fades into the app. Calm: nothing
+   darts or snaps. No stutter, and Home is already there under it.
+3. Change the icon in Settings → App Icon, quit, reopen: the splash shows the
+   new icon.
+4. Open again and tap during the splash: it goes at once.
+5. Send the app to the background and bring it back: no splash.
+6. Settings › Accessibility › Motion › Reduce Motion on: the icon and name
+   only fade in and out; no fish or bubbles.
+7. On a real device, it is smooth from start to finish (2026-12-08/09: it
+   stuttered, first as the icon rose, then at random throughout). It is moved
+   by Core Animation now, so a busy launch shouldn't touch it: any stutter
+   left is a bug in the splash itself. The launch log
+   (`log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`)
+   says "splash frames steady after N ms" (under 900) and "main thread
+   during splash: … dropped, longest gap …", which is how busy the launch
+   kept the main thread meanwhile, not how the splash looked.

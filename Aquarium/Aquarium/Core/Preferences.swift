@@ -613,11 +613,30 @@ final class Preferences {
         didSet { write(autoplayNext, forKey: "autoplay_next") }
     }
 
-    /// Leave Home's Continue Watching row out, keeping Next Up: the next
-    /// episode of each show, without a row of stills from the ones you are
-    /// partway through.
-    var hidesContinueWatching: Bool {
-        didSet { write(hidesContinueWatching, forKey: "home_hide_continue_watching") }
+    /// Leave movies (and anything else that isn't an episode) out of Home's
+    /// Continue Watching row. They still resume where you stopped.
+    var hidesContinueWatchingMovies: Bool {
+        didSet { write(hidesContinueWatchingMovies, forKey: "home_hide_continue_movies") }
+    }
+
+    /// Leave TV episodes out of Home's Continue Watching row, keeping Next
+    /// Up: the next episode of each show, without a row of stills from the
+    /// ones you are partway through.
+    var hidesContinueWatchingShows: Bool {
+        didSet { write(hidesContinueWatchingShows, forKey: "home_hide_continue_shows") }
+    }
+
+    /// Both kinds hidden: the row has nothing left to show and is left out.
+    var hidesContinueWatching: Bool { hidesContinueWatchingMovies && hidesContinueWatchingShows }
+
+    /// The one switch these two replaced (until 2026-12-06). Read only, so a
+    /// row someone had turned off stays off for both kinds.
+    static let legacyHideContinueWatchingKey = "home_hide_continue_watching"
+
+    /// One of the two switches as saved, or — never set — what the old
+    /// single switch said, so the upgrade keeps Home as it was.
+    static func hidesContinueKind(_ key: String, in d: UserDefaults) -> Bool {
+        d.object(forKey: key) == nil ? d.bool(forKey: legacyHideContinueWatchingKey) : d.bool(forKey: key)
     }
 
     /// Have the server forget the position of episodes left partway through
@@ -1213,7 +1232,8 @@ final class Preferences {
         powerAwareQuality = d.object(forKey: "power_aware_quality") == nil ? true : d.bool(forKey: "power_aware_quality")
         speedCheck = d.bool(forKey: "speed_check")
         autoplayNext = d.object(forKey: "autoplay_next") == nil ? true : d.bool(forKey: "autoplay_next")
-        hidesContinueWatching = d.bool(forKey: "home_hide_continue_watching")
+        hidesContinueWatchingMovies = Self.hidesContinueKind("home_hide_continue_movies", in: d)
+        hidesContinueWatchingShows = Self.hidesContinueKind("home_hide_continue_shows", in: d)
         clearsAbandonedEpisodes = d.bool(forKey: "home_clear_abandoned")
         nextUpHidden = (d.dictionary(forKey: "next_up_hidden") as? [String: String]) ?? [:]
         nextUpDays = Self.nextUpDayChoices.contains(d.integer(forKey: "next_up_days")) ? d.integer(forKey: "next_up_days") : 0
@@ -1396,7 +1416,8 @@ final class Preferences {
         }
         publish(theme.rawValue, forKey: "theme")
         publish(autoplayNext, forKey: "autoplay_next")
-        publish(hidesContinueWatching, forKey: "home_hide_continue_watching")
+        publish(hidesContinueWatchingMovies, forKey: "home_hide_continue_movies")
+        publish(hidesContinueWatchingShows, forKey: "home_hide_continue_shows")
         publish(clearsAbandonedEpisodes, forKey: "home_clear_abandoned")
         publish(nextUpHidden, forKey: "next_up_hidden")
         publish(nextUpDays, forKey: "next_up_days")
@@ -1487,7 +1508,8 @@ final class Preferences {
         if let v = CloudSync.object(forKey: "theme") as? String,
            let t = ThemePref(rawValue: v), t != theme { theme = t }
         if let v = CloudSync.object(forKey: "autoplay_next") as? Bool, v != autoplayNext { autoplayNext = v }
-        if let v = CloudSync.object(forKey: "home_hide_continue_watching") as? Bool, v != hidesContinueWatching { hidesContinueWatching = v }
+        if let v = CloudSync.object(forKey: "home_hide_continue_movies") as? Bool, v != hidesContinueWatchingMovies { hidesContinueWatchingMovies = v }
+        if let v = CloudSync.object(forKey: "home_hide_continue_shows") as? Bool, v != hidesContinueWatchingShows { hidesContinueWatchingShows = v }
         if let v = CloudSync.object(forKey: "home_clear_abandoned") as? Bool, v != clearsAbandonedEpisodes { clearsAbandonedEpisodes = v }
         if let v = CloudSync.object(forKey: "next_up_hidden") as? [String: String], v != nextUpHidden { nextUpHidden = v }
         if let v = (CloudSync.object(forKey: "next_up_days") as? NSNumber)?.intValue,

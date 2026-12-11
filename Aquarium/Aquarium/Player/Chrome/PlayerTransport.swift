@@ -668,9 +668,9 @@ struct PlayerTransport: View {
     private var qualitySpoken: String {
         if player.isLocal { return "Downloaded copy" }
         return switch player.qualitySelection {
-        case .auto: player.currentBitrate == nil && player.isTranscoding
+        case .auto: player.playingBitrate == nil && player.isTranscoding
             ? "Auto, playing the original, converted by the server"
-            : "Auto, playing \(Quality.label(for: player.currentBitrate))"
+            : "Auto, playing \(Quality.label(for: player.playingBitrate))"
         case .downloaded: "Downloaded copy"
         case .stream(let bitrate): Quality.label(for: bitrate)
         }
@@ -812,6 +812,8 @@ struct PlayerAirPlayButton: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AVRoutePickerView, context: Context) {
+        // Read so a hand-over, which changes the player, comes back here.
+        _ = player.applePlayerChanges
         view.player = player.appleEngine.player
     }
 }

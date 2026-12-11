@@ -18,7 +18,8 @@ final class PhoneSettingsTests: PhoneUITestCase {
     /// What each page must show on a phone.
     static let rows: [String: [String]] = [
         "account": [TestID.Settings.accountSignedInAs, TestID.Settings.accountServer, TestID.Settings.signOut],
-        "appearance": [TestID.Settings.theme, TestID.Settings.appIcon, TestID.Settings.tabBar, TestID.Settings.hideContinueWatching,
+        "appearance": [TestID.Settings.theme, TestID.Settings.appIcon, TestID.Settings.tabBar,
+                       TestID.Settings.hideContinueMovies, TestID.Settings.hideContinueShows,
                        TestID.Settings.nextUpDays, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching,
                        TestID.Settings.cloudSync, TestID.Settings.aboutVersion, TestID.Settings.aboutSaveLog],
         "video": [TestID.Settings.videoQuality, TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext],
@@ -191,21 +192,53 @@ final class PhoneSettingsTests: PhoneUITestCase {
         XCTAssertTrue(eventually(timeout: 10) { row.exists && row.label.contains("Dark") }, "theme row did not change to Dark")
     }
 
-    func testHideContinueWatchingTakesTheRowOffHome() throws {
+    /// Hide TV shows takes the episode out of Continue Watching and leaves
+    /// the film; Hide movies as well takes the row off Home.
+    func testHideContinueWatchingSplitsMoviesFromShows() throws {
         try standardOnly()
-        try self.api.setResume(try Fixtures.require().item("film.long_direct").id, seconds: 300)
+        let film = try Fixtures.require().item("film.long_direct").id
+        let episode = try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: 2))
+        try self.api.setResume(film, seconds: 300)
+        try self.api.setResume(episode, seconds: 200)
         launchHome()
-        app.element(TestID.Home.shelf(TestID.Home.rowResume)).waitToExist(30)
-        openSettings()
-        openPage("appearance")
-        let toggle = app.switches[TestID.Settings.hideContinueWatching]
-        app.reveal(toggle)
-        toggle.waitToExist(10)
-        // The switch is at the row's trailing end; the row's middle is text.
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        XCTAssertTrue(eventually(timeout: 5) { (toggle.value as? String) == "1" }, "switch did not turn on")
-        tab("Home")
-        XCTAssertTrue(app.element(TestID.Home.shelf(TestID.Home.rowResume)).waitToVanish(20), "Continue Watching still shown")
+        let row = app.element(TestID.Home.shelf(TestID.Home.rowResume))
+        row.waitToExist(30)
+        /// A card of `id` lying across the Continue Watching row (Next Up
+        /// carries the same episode, in its own row).
+        func inRow(_ id: String) -> Bool {
+            guard row.exists else { return false }
+            let band = row.frame
+            return app.descendants(matching: .any).matching(identifier: TestID.Item.card(id)).allElementsBoundByIndex
+                .contains { $0.frame.midY > band.minY && $0.frame.midY < band.maxY }
+        }
+        XCTAssertTrue(eventually(timeout: 15) { inRow(episode) }, "the baseline episode is in Continue Watching")
+
+        // The first time through More, Settings › Appearance; the second, the
+        // More tab is still on that page.
+        var onAppearance = false
+        func turnOn(_ id: String) {
+            if onAppearance {
+                tab("More")
+            } else {
+                openSettings()
+                openPage("appearance")
+                onAppearance = true
+            }
+            let toggle = app.switches[id]
+            app.reveal(toggle)
+            toggle.waitToExist(10)
+            // The switch is at the row's trailing end; the row's middle is text.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            XCTAssertTrue(eventually(timeout: 5) { (toggle.value as? String) == "1" }, "\(id) did not turn on")
+            tab("Home")
+        }
+
+        turnOn(TestID.Settings.hideContinueShows)
+        XCTAssertTrue(eventually(timeout: 20) { inRow(film) && !inRow(episode) },
+                      "with TV shows hidden, the film stays and the episode goes")
+
+        turnOn(TestID.Settings.hideContinueMovies)
+        XCTAssertTrue(row.waitToVanish(20), "with both hidden, Continue Watching is still shown")
     }
 
     func testTabBarSettingsReorderAndReset() throws {

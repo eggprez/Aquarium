@@ -356,6 +356,24 @@ describe("the rows", () => {
     expect(sectionTitles()).toContain("Next Up");
   });
 
+  it("leaves TV episodes or movies out of Continue Watching apart", async () => {
+    const ids = (): string[] =>
+      [...byText(root, ".section", "Continue Watching")!.querySelectorAll<HTMLElement>(".card")].map((c) => c.getAttribute("data-item-id")!);
+    srv = { resume: [film("r1"), ep("e1"), film("r2")], nextUp: [ep("n1")] };
+    await boot({ hide_continue_shows: true });
+    await home.renderHome(root);
+    expect(ids()).toEqual(["r1", "r2"]);
+
+    await boot({ hide_continue_movies: true });
+    await home.renderHome(root);
+    expect(ids()).toEqual(["e1"]);
+
+    await boot({ hide_continue_movies: true, hide_continue_shows: true });
+    await home.renderHome(root);
+    expect(sectionTitles()).not.toContain("Continue Watching");
+    expect(sectionTitles()).toContain("Next Up");
+  });
+
   it("shows Next Up as portrait season posters that open the show (regression: 849e879 season posters on Next Up)", async () => {
     srv = { nextUp: [ep("n1", { SeasonId: "se1", SeriesPrimaryImageTag: "sp" })] };
     await boot();
@@ -463,6 +481,10 @@ describe("cache-first paint (Linux/CLAUDE.md: getCached/setCached with a signatu
     api.getConfig().hide_continue_watching = true;
     await home.renderHome(root);
     expect(sectionTitles()).not.toContain("Continue Watching");
+    // One of the two switches alone, set over the old one, counts too.
+    api.getConfig().hide_continue_movies = false;
+    await home.renderHome(root);
+    expect(sectionTitles()).toContain("Continue Watching");
   });
 
   it("doesn't paint over a page the user has moved to", async () => {

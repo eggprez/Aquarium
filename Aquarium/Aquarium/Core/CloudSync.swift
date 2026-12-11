@@ -43,7 +43,7 @@ enum CloudSync {
         // the rung itself. Synced, a phone's Auto overruled the quality
         // picked on an Apple TV.
         "autoplay_next", "stereo_downmix",
-        "home_hide_continue_watching", "home_clear_abandoned", "next_up_hidden",
+        "home_hide_continue_movies", "home_hide_continue_shows", "home_clear_abandoned", "next_up_hidden",
         "next_up_days", "next_up_in_progress", "next_up_rewatching",
         // No `audio_delay`: it is the lag of one room's soundbar, and two
         // Apple TVs are two rooms. No `default_bitrate` either: the quality a

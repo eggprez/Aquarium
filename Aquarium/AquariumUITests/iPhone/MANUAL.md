@@ -71,6 +71,12 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   clock column comes back. Try the front screen in landscape and the inner
   screen upright too (not measured there). The rule is unit-tested
   (`PhonePlayerHeldFrameTests`); the hinge cannot be opened by a UI test.
+- **Status bar fades with the controls**: on either screen, any way up, let
+  the controls hide and tap the picture, then tap again. The clock and the
+  ring fade in and out with the controls, over the same quarter second;
+  they do not snap on ahead of them or cut off as the fade starts
+  [2026-12-09: measured frame by frame on the simulator's front screen;
+  the inner screen and the device by eye only]. No UI test can see a fade.
 
 ## AirPlay
 
@@ -177,6 +183,18 @@ throttle proxy, never under 2.6 Mbps.
 1. Early step down: Auto, an original 1080p title unthrottled, then throttle
    to about 4 Mbps. Within about 20 seconds, before any spinner, the notice
    reads "Connection slowed" and the picture carries on through the switch.
+   The notice's timing (2026-12-09): nothing shows while the new stream is
+   lined up; it goes up about three seconds before the picture changes and
+   stays until the new stream is on screen, then goes. It is not up for four
+   seconds and gone ten seconds before anything changes, as it used to be.
+   Paused during the wait, the swap comes at once and the notice shows for a
+   few seconds after it.
+   While the new stream is lined up the quality pill and the Quality card's
+   Auto row keep naming the quality on screen, and change with the picture.
+   On a line that falls as a climb begins (lift the throttle, then drop it
+   again within ten seconds of the log's climb), nothing is announced and
+   the pill never names the higher quality; the log says "climb not lined up
+   in time".
 2. Checked climb, setting on (Settings → Video → Check the connection
    first): lift the throttle after the step down. About a minute and a half
    later the stream climbs, several rungs at once if the line allows; the
@@ -185,6 +203,24 @@ throttle proxy, never under 2.6 Mbps.
 4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
    to mobile data. With the setting on, a line that can't carry the stream
    steps down at once with "Network changed".
+   The change itself (2026-12-10): the new stream is opened in a second
+   player behind the picture, aimed at a point a few seconds ahead that is
+   set by how much the old stream has read ahead (4–12 s), and the two are
+   swapped on the clock as the picture reaches it. There is no spinner, no
+   frozen frame and no jump in the sound; the `avengine` log says "hand-over:
+   lined up at …" then "changed at …, on the clock". If the new stream is
+   ready after the picture has passed the point, the log says "moving the
+   change to …" and it still changes on the clock. Only when the old stream
+   runs out first does the picture hold ("holding the picture"), and then
+   the change is made where it stands.
+   Scripted 2026-12-10 (iPhone 18 Pro Max simulator, private proxy, QA Show
+   S01E04 at 15.6 Mbps, 40 → 4 → 40 → 5 Mbps): the step down went to
+   2.5 Mbps · 480p, lined up in 10.4 s and changed on the clock with no
+   stall; the climb back lined up in 5.6 s and changed on the clock.
+   Not handed over between players, by design, and still to check by hand:
+   with Picture in Picture floating, while AirPlaying, and in a SharePlay
+   session the change is made inside the one player (a short pause, as
+   before).
 5. Unsteady lines, scripted (done on simulators 2026-12-01; repeat on
    hardware when the policy changes): a private copy of `rproxy.py` on its
    own port (with its token bucket floored at 32 KB, so it can't hang at low
@@ -755,3 +791,36 @@ the bug showed) with an administrator account that isn't given every library:
 3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
 4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
    device says the account may not control other people's sessions; the dashboard stays.
+
+## Launch splash (added 2026-12-08)
+
+**2026-12-09:** the icon and name come up first, on their own, and the fish
+and bubbles join a moment later (once frames are steady, at most 0.9 s
+after the icon). Check on a real device that the icon is never alone for
+long, the fish fade in rather than pop, and neither step stutters.
+
+`Views/LaunchSplash.swift`. The UI tests see that it comes and goes; only an
+eye can judge how it moves.
+
+1. Quit the app from the app switcher and open it from the Home Screen.
+   The launch screen is the app's background colour (near-black in dark
+   mode, near-white in light), with no white or black flash before the icon.
+2. The icon rises gently in the middle, small bubbles drift up past it,
+   five fish glide slowly round it both ways (two behind it) each on one
+   smooth curve with no turning back, tails sweeping, "aquarium" comes in under it, and after about two
+   seconds the icon swells softly and fades into the app. Calm: nothing
+   darts or snaps. No stutter, and Home is already there under it.
+3. Change the icon in Settings → App Icon, quit, reopen: the splash shows the
+   new icon.
+4. Open again and tap during the splash: it goes at once.
+5. Send the app to the background and bring it back: no splash.
+6. Settings › Accessibility › Motion › Reduce Motion on: the icon and name
+   only fade in and out; no fish or bubbles.
+7. On a real device, it is smooth from start to finish (2026-12-08/09: it
+   stuttered, first as the icon rose, then at random throughout). It is moved
+   by Core Animation now, so a busy launch shouldn't touch it: any stutter
+   left is a bug in the splash itself. The launch log
+   (`log show --last 5m --predicate 'subsystem == "scottai.FellyJin" AND category == "launch"'`)
+   says "splash frames steady after N ms" (under 900) and "main thread
+   during splash: … dropped, longest gap …", which is how busy the launch
+   kept the main thread meanwhile, not how the splash looked.

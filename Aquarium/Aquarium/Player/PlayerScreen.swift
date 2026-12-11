@@ -254,7 +254,7 @@ struct PlayerScreen: View {
         #if os(iOS)
         // The status bar comes and goes with the controls, as in Apple's
         // player; the home indicator dims on its own over a full-screen video.
-        .statusBarHidden(statusBarHidden)
+        .background(StatusBarFade(hidden: statusBarHidden))
         .persistentSystemOverlays(.hidden)
         // The shell is portrait on a phone; a film is the reason the phone gets
         // turned, so the player follows the phone either way up. See
@@ -271,6 +271,29 @@ struct PlayerScreen: View {
         .testAnchor(TestID.Player.root)
     }
 }
+
+// MARK: - The status bar
+
+#if os(iOS)
+/// The status bar, faded with the controls rather than cut. Asked for
+/// plainly, the bar came and went in a single frame while the controls took
+/// a quarter second over it — and on the way in it was up two frames before
+/// they began. On most phones that is a sliver along the top; on a Duo it is
+/// the clock and the ring down the side of either screen, and the cut read
+/// as the whole fade stuttering. The request lives on a view of its own so
+/// the animation is the bar's alone: nothing in the player's layout is
+/// animated by it.
+private struct StatusBarFade: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let hidden: Bool
+
+    var body: some View {
+        Color.clear
+            .statusBarHidden(hidden)
+            .animation(.easeOut(duration: PlayerMetrics.chromeFade(reduceMotion: reduceMotion)), value: hidden)
+    }
+}
+#endif
 
 // MARK: - The front screen's camera
 

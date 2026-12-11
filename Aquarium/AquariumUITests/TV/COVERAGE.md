@@ -16,6 +16,9 @@ Regression tests are named after their bug and cite the source in a comment.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash plays over the first window, then goes on its own to the app | TVLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
+| No splash in a launch that didn't ask (test mode) | TVLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
+| How the splash moves, and whether its start is smooth on a real device; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Tab strip: Home, Library, Search, Live TV, Settings, in order; no Music, Books, Downloads, More | `TVShellFocusTests.testTheStripHasFiveTabsInOrder`, `TVShellTests.testStripIsHomeLibrariesSearchLiveTVSettings` | UI, unit | pass |
 | Every tab can be entered from the strip and left back to it (focus never lost or trapped) | `TVShellFocusTests.testEveryTabCanBeEnteredAndLeft` | UI | pass |
 | Home: Down from the strip reaches the media bar's Play (f3ea7ed; master-fix-list "Down … lands on Refresh") | `TVShellFocusTests.testDownFromTheStripOnHomeReachesThePlayButton` | UI | pass |
@@ -54,7 +57,7 @@ Regression tests are named after their bug and cite the source in a comment.
 | Next Up card opens the season on its episode | `TVHomeTests.testNextUpCardOpensTheSeasonOnItsEpisode`, `TVShellTests.testNextUpOpensTheShowWithTheSeasonOnTopAndTheEpisodePicked` | UI, unit | pass |
 | Refresh | `TVHomeTests.testRefreshKeepsFocusAndRows` | UI | pass |
 | Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
-| Hide Continue Watching | `TVSettingsTests.testHideContinueWatchingTakesTheRowOffHome` | UI | pass |
+| Hide movies / TV shows in Continue Watching | `TVSettingsTests.testHideContinueWatchingSplitsMoviesFromShows` | UI | pass 2026-12-06 |
 | Card menu: Add to Favorites reaches the server | `TVCardMenuTests.testAddToFavoritesFromTheCardMenuReachesTheServer` | UI | pass 2026-11-22 |
 | Card menu: Play from Beginning ignores the resume point (offered only when started) | `TVCardMenuTests.testPlayFromBeginningIgnoresTheResumePoint` | UI | pass 2026-11-22 |
 | Card menu: Go to Show, Go to Season, Episode Details on a Next Up card | `TVCardMenuTests.testGoToShowFromAnEpisodeCardOpensTheShow`, `testGoToSeasonFromAnEpisodeCardOpensTheSeason`, `testANextUpCardOffersTheEpisodesOwnPage` | UI | pass 2026-11-22 |
@@ -170,6 +173,8 @@ the tab strip rather than to Cancel Request.
 | Auto at the top of Settings' list and first in the panel, ticked on a new TV | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice`, `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Auto picked in the panel goes back to the original and is ticked | `TVPlayerTests.testChoosingAutoInThePlayerGoesBackToTheOriginal` | UI | pass 2026-11-26 |
 | The climb's checks are on under Auto with no row; an idle mpv reads no line and isn't fetching (1.7) | `TVQualityEngineTests.testTheClimbsChecksAreOnWithNoRowForThemEither`, `testAnIdleMPVReadsNoLineAndIsNotFetching` | unit | pass 2026-12-01 |
+| Under Auto no second check is asked for while a climb is being made (48 repeats in one change on the TV sim, 2026-12-10) | `AdaptiveQualityTests.testWhileAClimbIsBeingMadeNoOtherCheckIsWanted` | unit | pass 2026-12-10 |
+| A quality change on the TV is still a cut (mpv has one stream): not changed by the iPhone's two-player hand-over | scripted run 2026-12-10, Apple TV sim, 40 → 4 Mbps: about 9 s from the cut to the new picture on the slow line | scripted | known limit |
 | Auto stepping down on a slow line (and early, 1.7) and climbing back | not automated: needs a throttle proxy; the policy is `AdaptiveQualityTests` and `AutoQualityScenarioTests` (unit, shared, mpv's 20 s read-ahead simulated); `MANUAL.md` §2 | manual; scripted run 2026-12-01 on the Apple TV 4K sim through a private proxy, 10 min each at 10 ±25%, 14 ±25% and 3–40 Mbps lurches: opened at 720p from an accurate check, no switches, no mid-play stalls |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |

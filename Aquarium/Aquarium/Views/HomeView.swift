@@ -66,10 +66,15 @@ struct HomeView: View {
     @State private var featured: BaseItem?
     #endif
 
-    /// What there is to carry on with, as Home shows it: nothing, with the
-    /// Continue Watching row turned off — the bar and the fallbacks below
-    /// then lead with Next Up, as the page does.
-    private var shownResume: [BaseItem] { prefs.hidesContinueWatching ? [] : resume }
+    /// What there is to carry on with, as Home shows it: less the movies or
+    /// the TV episodes Settings leaves out of Continue Watching — nothing,
+    /// with both left out, and the bar and the fallbacks below then lead
+    /// with Next Up, as the page does. See `HomeRows.continueWatching`.
+    private var shownResume: [BaseItem] {
+        HomeRows.continueWatching(resume,
+                                  hidingMovies: prefs.hidesContinueWatchingMovies,
+                                  hidingShows: prefs.hidesContinueWatchingShows)
+    }
 
     private var hero: BaseItem? { heroItems.first ?? shownResume.first ?? shownNextUp.first }
 
@@ -723,12 +728,10 @@ struct HomeView: View {
                 .testAnchor(TestID.Home.shelf(TestID.Home.rowLibraries))
             #endif
         case .resume:
-            // Turned off in Settings, the slot draws nothing — Next Up keeps
-            // its own place below.
-            if !prefs.hidesContinueWatching {
-                MediaShelf(title: "Continue Watching", items: resume, wide: true) { open($0) }
-                    .testShelfKey(TestID.Home.rowResume)
-            }
+            // Less what Settings leaves out (movies, TV episodes or both).
+            // An empty shelf draws nothing — Next Up keeps its own place below.
+            MediaShelf(title: "Continue Watching", items: shownResume, wide: true) { open($0) }
+                .testShelfKey(TestID.Home.rowResume)
         case .nextUp:
             // Portrait, and a picture of the *season* rather than of the
             // episode. Continue Watching is a row of stills because it

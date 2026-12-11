@@ -21,6 +21,8 @@ extension TestID {
         static let signedOut = "shell.signedOut.root"
         /// Signed in, the saved Home still being read off disk (a few ms).
         static let launching = "shell.launching.root"
+        /// The animated launch splash over the first window.
+        static let splash = "shell.splash.root"
         /// The "Switching to <user>…" cover.
         static let switchingAccount = "shell.switchingAccount.root"
         static let switchingAccountText = "shell.switchingAccount.text"

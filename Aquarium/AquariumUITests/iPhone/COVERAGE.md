@@ -19,6 +19,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash; every piece is drawn once and moved by Core Animation (the icon and wordmark scheduled first and alone, the fish and bubbles once frames are steady and never with the icon, the exit waiting for the fish to have swum, exit after any test hold, each step scheduled once and in order, Reduce Motion only fades, the glide follows the curve); the fish wait for steady frames, logs how busy the main thread was, and holds the after-first-frame work until it ends (that work was the opening's stutter); Apple TV has its own full-size icon picture | LaunchSplashTests | unit | pass |
 | `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
@@ -71,8 +72,13 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings | ThroughputEstimatorTests (shared) | unit | pass 2026-12-01 |
 | Auto on unsteady lines, simulated half an hour each on both engines' read-aheads: wobbling around 10 and 14 Mbps (no flapping), lurching 2–40 Mbps and drifting (no stalls), short holes ridden out, a 1080p·10 stream held or stepped down once | AutoQualityScenarioTests (shared, `AutoQualitySimulation`) | unit | pass 2026-12-01 |
 | Mid-stream checks follow "Test connection speed before playing" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
+| A quality change is made between two players on the clock: the new stream opened behind the picture and aimed at the point before a player holds it, swapped as the picture arrives with the clock unbroken; made where it stands when paused; moved ahead when ready late; made in the one player for SharePlay/AirPlay/PiP; an unopenable stream leaves everything as it was (2026-12-10) | `AVEngineHandOverTests` (shared; real AVPlayers on two made-up films) | unit | pass 2026-12-10 |
+| How far ahead a hand-over opens: by the read-ahead in hand and how long the last one took, 4–12 s | `HandoverLeadTests` (shared) | unit | pass 2026-12-10 |
+| A step down for a read-ahead running down is sized by how fast it fell, not by a reading from before the fall | `AdaptiveQualityTests.testAStepDownForARunningDownReadAheadIsSizedByHowFastItFell` | unit | pass 2026-12-10 |
+| The change on a real slow line: no stall stepping down, none climbing | scripted run, `MANUAL.md` "Auto quality on a changing line" | scripted | pass 2026-12-10 (iPhone 18 Pro Max sim, 40 → 4 → 40 Mbps: both changed "on the clock") |
 | Engines' line readings, the hand-over on an early step down, Wi-Fi → mobile data | `MANUAL.md`, "Auto quality on a changing line" | manual | manual |
 | A climb whose hand-over gives up stays on the stream playing and is held off | `AdaptiveQualityTests.testAClimbThatCouldNotBeLinedUpIsHeldOffToo` (policy); the player's back-out by scripted run | unit + scripted | pass 2026-12-01 (iPhone 18 Pro Max sim, 3–40 Mbps lurch: "climb not lined up in time; staying at 720p", no stall) |
+| The quality notice goes up three seconds before a hand-over's swap and stays until the new stream is on screen; cut over, up at once and held for the first frame; not announced until the new stream is lined up; the pill and Quality card stay on the quality playing until the swap; an Auto move to the rung already playing is dropped (2026-12-09) | `BitrateNoticeTimingTests` (the model's timing); on a real switch, `MANUAL.md`, "Auto quality on a changing line" step 1 | unit, manual | unit pass 2026-12-09 (iPhone 17 sim, Apple TV sim, Mac; full suite, no failures); a real throttled switch not run |
 | Pause rules: reopen after a sleep, a 10-minute pause or an unanswered transcode; keep-alive inside Jellyfin's minute; early end vs missing tail | PauseRulesTests (shared) | unit | pass 2026-11-28 |
 | Original download of a source that must be encoded keeps its size (`DownloadQualities.encodeOfOriginal`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
 | mpv end of file short of the length is a lost connection (`StreamEnd.stoppedShort`) | QAPortFixesTests (shared) | unit | pass 2026-11-28 |
@@ -124,7 +130,8 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | Siri phrases, spoken replies, intents that start playback, Spotlight | — | manual | no headless driver for Siri/Shortcuts on the simulator |
 | Jellyfin models: permissive decoding, `ItemsResponse` totals, episode labels, a guide programme's episode line and airtime, progress fraction, kinds (audio, not-video, folder-like, opens as container), artist line, picture subtitles, a track's menu label, a source's tracks, chapters and segments, lyrics, people, a song's slot in a playlist, track order, albums from songs; `HomeSection` names, case and fallback | CoreModelsTests, CoreHomeSectionTests (shared) | unit | new, not yet run |
 | `PlayerChromeState`: when the controls hide (paused, loading, VoiceOver, an error, a card, the panel, a scrub, hold, toggle), one card or the panel at a time, a new stream starts clean, a run of skips, the double-tap ripple; `PlayerTab` names and symbols | PlayChromeStateTests (shared) | unit | new, not yet run |
-| A foldable's player chrome keeps the frame it had with the status bar up, while the bar is hidden and for half a second after it is asked back (`PlayerScreen.HeldFrame.insets`); dropped on a turn or another screen | PhonePlayerHeldFrameTests | unit | pass (17, 2026-11-27); seen on the Duo's inner screen by hand: MANUAL, The real iPhone Duo |
+| A foldable's player chrome keeps the frame it had with the status bar up, while the bar is hidden and for half a second after it is asked back (`PlayerScreen.HeldFrame.insets`); dropped on a turn or another screen; the hold outlasts the controls' fade, which is also the status bar's (`PlayerMetrics.chromeFade`) | PhonePlayerHeldFrameTests | unit | pass (17, 2026-11-27); seen on the Duo's inner screen by hand: MANUAL, The real iPhone Duo |
+| The status bar fades in and out with the player's controls instead of cutting (a Duo's clock column on either screen) | — | manual | MANUAL.md (The real iPhone Duo: Status bar fades with the controls) |
 | Engine values and wording: `EngineTrack.label`, resolutions, `PictureAdjustment.isNeutral`, `AVEngine.isRecoverableStreamFailure` (wrapped errors too), `EnginePolicy.videoDecodesInHardware/fileContainer`, `AdaptiveQuality.powerRung`, Mbps, frame-rate, speed and audio-offset names, the player's and Up Next's titles, "forced only" subtitles, SyncPlay id and ticks | PlayEngineValuesTests (shared) | unit | new, not yet run |
 | Measure Apple TV sync, the sums: median and weighted median, pairing flashes with beeps (reach, nearest, once each), band averaging and the rolling-shutter slope, the advice and the Sync tab's number; `SyncBeepDetector` and `SyncFlashDetector` on made-up microphone and camera signals (onset, sample rates, two beats, silence, a click, warm-up, a partly-lit frame, a light left on, a faint flicker) | PlaySyncMeasurementTests, PlaySyncDetectorTests (shared) | unit | new, not yet run; the camera page itself is manual |
 | `TrickplayStore`: a thumbnail is its cell cut from its sheet, the next sheet asked for ahead, clamped to the last thumbnail, each sheet fetched once, no description or no spacing is no thumbnail, a new title forgets the old sheets | PlayTrickplayStoreTests (shared) | unit | new, not yet run |
@@ -166,6 +173,10 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash plays over the first window, then goes on its own to the app | PhoneLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
+| A tap ends the splash early | PhoneLaunchSplashTests.testTapEndsTheSplashEarly | UI | pass |
+| No splash in a launch that didn't ask (test mode) | PhoneLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
+| How the splash moves, and whether its start is smooth on a real device; the new icon after a change; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Connect to a server, banner (name, security) | testPasswordSignInReachesHome | UI | skip |
 | Password sign-in | testPasswordSignInReachesHome | UI | skip |
 | Sign-in shows the one-word wordmark (bubble for the dot on the i), read as "Aquarium" | testSignInShowsTheWordmark | UI | pass 2026-11-26 |
@@ -270,7 +281,7 @@ the other four on the standard phone).
 | Subtitle lines on screen in their own three seconds (were 10 s late); a subtitle, a quality and another subtitle picked together all hold | testSubtitleLinesComeUpOnTime, testSubtitleAndQualityChangedTogetherBothHold | UI | pass 2026-11-29 (17) |
 | Sidecar and image subtitles | testSidecarSubtitlesAreOffered, testImageSubtitlesAreOffered | UI | pass (17) |
 | No phantom CC row | testNoPhantomCaptionRow | UI | pass (17) (R-5a0e2d7-cc) |
-| Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRung, testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
+| Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRungThatFits (720p film: Original, 720p, 480p; no row bigger than the file), testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
 | A reopen counts no play | testQualityChangeDoesNotCountAPlay | UI | pass (17) (R-013ead9) |
 | Remux plays (FX Long Remux Multitrack on AVFoundation) | testMultitrackRemuxStartsPlaying | UI | pass (17) |
 | Speed | testSpeedChoices | UI | pass (17) |
@@ -408,7 +419,7 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Theme | testDarkThemeTurnsTheAppDark | UI | pass (17) |
 | Setting names and descriptions stay short: every description two short sentences at most, every name fits a row, one name for iCloud sync | SettingsCopyTests | unit | pass 2026-12-04 |
 | Subtitles keep a page of their own (the Linux app's pane), and Video's line doesn't claim them | SettingsCopyTests.testSubtitlesHaveAPageOfTheirOwn | unit | changed 2026-12-06, not yet run |
-| Hide Continue Watching | testHideContinueWatchingTakesTheRowOffHome | UI | pass (17) |
+| Hide movies / TV shows in Continue Watching | testHideContinueWatchingSplitsMoviesFromShows | UI | pass 2026-12-06 |
 | Tab Bar page | testTabBarSettingsReorderAndReset | UI | pass (17) (R-0c2a8e9) |
 | App Icon page | testAppIconPageListsIcons | UI | pass (17) |
 | Default quality | testDefaultQualityChoices | UI | pass (17) |
@@ -425,7 +436,8 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Pages fit | testSettingsPagesFitTheScreen | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Measure Apple TV sync (camera) | — | manual | needs a camera and an Apple TV |
 | Tab bar drag to reorder | — | none | drag handles carry no identifiers (TESTING.md known gaps) |
-| Switches and choices on General (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Storage (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-11-26 |
+| Switches and choices on General (Next Up rewatching, in progress, days), Video (Resume, Autoplay next), Audio (language), Subtitles (Never), Music (normalize, romanize, mix source) and Storage (Wi-Fi only) are kept across a relaunch | PhoneSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch | UI | pass 2026-12-10 (switches tapped only once settled above the tab bar) |
+| Turning a Next Up switch on General leaves the page where it was (no scroll or rebuild while Home reloads behind it) | PhoneSettingsControlsTests.testFlippingANextUpSwitchKeepsThePageWhereItWas | UI | pass 2026-12-10 |
 | Downloads at once: never below 1 or above 6, kept across a relaunch | PhoneSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off: Play starts at the beginning despite a 5:00 resume point | PhoneSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Live TV › Custom playlist: an M3U served from this Mac fills the guide with its channels; Settings says "2 channels" and names the host | PhoneSettingsControlsTests.testACustomPlaylistFillsTheGuide | UI | pass 2026-11-26 |

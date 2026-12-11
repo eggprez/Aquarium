@@ -1,0 +1,20 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 19:04:27.402 rate=20000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 19:04:27.529 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] remote hook received aquarium.debug.items
+2026-11-01 19:04:27.547 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] item 0 723e262c08c0209dc7fff61b2ac2972d QA Show - S01E04
+2026-11-01 19:04:27.547 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] item 1 1ed7db08bc076c0b807549dc7b482768 QA Show - S01E05
+2026-11-01 19:04:28.780 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] remote hook received aquarium.debug.play.0
+2026-11-01 19:04:28.806 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] mpv engine made (150MiB cache)
+2026-11-01 19:04:30.363 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] speed check: 20044 kbps measured, 20044 used, opening at 10 Mbps · 1080p
+2026-11-01 19:04:30.384 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] opening 723e262c08c0209dc7fff61b2ac2972d on mpv: transcode, container mkv
+2026-11-01 19:04:33.210 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] encoder check: 456.0 fps against 24.0, verdict network
+2026-11-01 19:04:34.954 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] decoder: no (mpv)
+2026-11-01 19:04:34.954 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] mpv is decoding in software
+2026-11-01 19:04:35.101 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] first frame on mpv (was opening: true, cover: true)
+2026-11-01 19:04:42.173 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] remote hook received aquarium.debug.tab.quality
+2026-11-01 19:04:55.477 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] remote hook received aquarium.remote.menu
+2026-11-01 19:04:55.477 Df Aquarium[15713:2a44d21] [scottai.FellyJin:player] remote hook: menu
+2026-11-01 19:13:01.500 I  Aquarium[15713:2a44d21] [scottai.FellyJin:player] prefetched next 1ed7db08bc076c0b807549dc7b482768 transcode=true engine=mpv
+Child process terminated with signal 15: Terminated

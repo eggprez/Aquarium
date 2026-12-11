@@ -21,7 +21,7 @@ final class SettingsCopyTests: XCTestCase {
             ("addAccount", C.addAccount), ("signOut", C.signOut), ("theme", C.theme),
             ("powerAwareQuality", C.powerAwareQuality), ("speedCheck", C.speedCheck),
             ("defaultQualityAuto", C.defaultQualityAuto), ("defaultQuality", C.defaultQuality), ("resume", C.resume),
-            ("hideContinueWatching", C.hideContinueWatching), ("clearAbandoned", C.clearAbandoned),
+            ("hideContinueMovies", C.hideContinueMovies), ("hideContinueShows", C.hideContinueShows), ("clearAbandoned", C.clearAbandoned),
             ("nextUpDays", C.nextUpDays), ("nextUpInProgress", C.nextUpInProgress),
             ("nextUpRewatching", C.nextUpRewatching), ("autoplayNext", C.autoplayNext), ("downmix", C.downmix),
             ("audioDelay", C.audioDelay), ("measureSync", C.measureSync), ("audioLanguage", C.audioLanguage),

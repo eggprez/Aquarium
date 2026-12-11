@@ -53,7 +53,14 @@ enum Launch {
     @MainActor
     private static func queue(_ work: @escaping @MainActor () -> Void) {
         if drawn {
-            work()
+            if held {
+                Task { @MainActor in
+                    await untilReleased()
+                    work()
+                }
+            } else {
+                work()
+            }
             return
         }
         pending.append(work)
@@ -81,12 +88,51 @@ enum Launch {
         for item in work {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(100))
+                await untilReleased()
                 item()
             }
         }
     }
 
+    /// Keep the work queued for after the first frame waiting a while longer:
+    /// the launch splash asks, so that its first second isn't spent competing
+    /// with the busiest moment of the launch (that competition is what made
+    /// its opening stutter). Released by `releaseDeferredWork`, or after
+    /// `limit` whatever happens, so nothing can wait on it for ever.
+    @MainActor
+    static func holdDeferredWork(upTo limit: Duration) {
+        guard !held else { return }
+        held = true
+        mark("deferred work held")
+        Task { @MainActor in
+            try? await Task.sleep(for: limit)
+            releaseDeferredWork()
+        }
+    }
+
+    /// Let held work go. Harmless when nothing is held.
+    @MainActor
+    static func releaseDeferredWork() {
+        guard held else { return }
+        held = false
+        mark("deferred work released")
+        let waiting = waiters
+        waiters = []
+        for waiter in waiting { waiter.resume() }
+    }
+
+    /// Whether work queued for after the first frame is being held back.
+    @MainActor static var isHoldingDeferredWork: Bool { held }
+
+    @MainActor
+    private static func untilReleased() async {
+        guard held else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
     @MainActor private static var drawn = false
     @MainActor private static var pending: [@MainActor () -> Void] = []
     @MainActor private static var fallback: Task<Void, Never>?
+    @MainActor private static var held = false
+    @MainActor private static var waiters: [CheckedContinuation<Void, Never>] = []
 }

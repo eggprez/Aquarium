@@ -34,6 +34,10 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Launch splash plays over the first window, then goes on its own to the app | PadLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
+| A tap ends the splash early | PadLaunchSplashTests.testTapEndsTheSplashEarly | UI | pass |
+| No splash in a launch that didn't ask (test mode) | PadLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
+| How the splash moves, and whether its start is smooth on a real device; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Sidebar shell at regular width (no tab bar) | PadSidebarTests.testSidebarIsTheShellNotATabBar | UI | pass |
 | Header: account initial, name, server host | PadSidebarTests.testHeaderNamesTheAccountAndServer | UI | pass |
 | Grouped rows: Browse / Libraries / Live / You, every library, no Settings or More rows | PadSidebarTests.testRowsAreGroupedHomeFirstAndEveryLibraryListed; PadSidebarGroupTests (8) | UI + unit | pass |
@@ -349,7 +353,7 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Downloads at once: 1–6, − and + off at the ends, kept | PadSettingsControlsTests.testDownloadsAtOnceStaysInItsRangeAndIsKept | UI | pass 2026-11-26 |
 | Video › Resume off starts from the beginning (player and server) | PadSettingsControlsTests.testResumeOffStartsFromTheBeginning | UI | pass 2026-11-26 |
 | Video › a default quality rung turns the speed check off; Auto brings it back | PadSettingsControlsTests.testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack | UI | pass 2026-11-26 |
-| General › Hide Continue Watching takes the row off Home and gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-11-26 |
+| General › Hide TV shows thins Continue Watching to the film; Hide movies as well takes the row off Home; both off gives it back | PadSettingsControlsTests.testHidingContinueWatchingTakesTheRowOffHome | UI | pass 2026-12-06 |
 | The list's Watch Together row (SyncPlay: Off) and no Apple Watch or iCloud row; iCloud's switch on General (off and explained in test mode) | PadSettingsControlsTests.testWatchTogetherAndICloudRowsInTheList | UI | changed 2026-12-06, not yet run |
 
 ## Sign-in and keyboard
@@ -421,6 +425,7 @@ engine-rule duplicates of AquariumTests/Shared went).
 | Not offered in a card's menu to an account that may not delete | `PadContextMenuTests.testFilmMenuHasThePlayAndLibraryActions` | UI | pass 2026-11-26 |
 | Against a real Seerr, Radarr and Sonarr (`AquariumQA/arr`): the title page's button and a card's menu both offer Delete from Server, the question has Jellyfin, Seerr and Both, leaving it deletes nothing; Both takes a film off Radarr and out of Jellyfin | `PadServerDeleteLiveTests` (3 tests; skip when the stack is down) | UI, live | pass 2026-11-26 |
 | Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
+| A quality change under Auto is made between two players on the clock (2026-12-10): opened behind the picture, swapped as it arrives, where it stands when paused, in the one player for SharePlay/AirPlay/PiP; how far ahead it opens; a draining read-ahead sizes its own step | AVEngineHandOverTests, HandoverLeadTests, AdaptiveQualityTests (shared) | unit | pass 2026-12-10 (iPhone sim; no iPad run); on a real slow line only on the iPhone simulator |
 | Subtitle names lose codec and "External"; a file mpv adds reopens nothing; "reopens the stream" said once, not on a download | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A subtitle the server burnt in unasked (its default or remembered pick on a transcode) is ticked, and Off reopens without it | PlaybackSourceSubtitleTests (shared); manual MANUAL.md | unit | pass 2026-11-29 |
 | Text subtitles on Apple's player are drawn by the app: which are drawn (not picture, ASS, mpv, live, AirPlay), the stream asked for without them, no reopen, the server's file read from bytes | DrawnSubtitleTests (shared) | unit | pass 2026-11-29 |

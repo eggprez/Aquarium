@@ -820,7 +820,8 @@ setting's explanation shows beside it when you select it.
 | Autoplay next episode | Video | Lets the Up Next card start the next episode by itself. |
 | Audio language | Audio (📺 Video) | The spoken language videos open with. |
 | Subtitles language | Video | **File's choice**, **Never**, **Forced only** or a language. |
-| Hide Continue Watching | 📱 Appearance · 📺 General | Leaves the part-watched row off Home. You can still resume. |
+| Hide movies in Continue Watching | 📱 Appearance · 📺 General | Leaves part-watched movies off the row. You can still resume. |
+| Hide TV shows in Continue Watching | 📱 Appearance · 📺 General | Leaves part-watched episodes off the row; Next Up still has your shows. Both on, the row is gone. |
 | Keep shows on Next Up for | 📱 Appearance · 📺 General | How long a show stays on Next Up after you last watched it: from a week to **Forever**. |
 | Show part-watched episodes | 📱 Appearance · 📺 General | Lets Next Up offer an episode you're partway through. |
 | Show rewatches | 📱 Appearance · 📺 General | Keeps a show you're watching again on Next Up. |

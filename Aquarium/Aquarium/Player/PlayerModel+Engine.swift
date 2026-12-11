@@ -109,7 +109,7 @@ extension PlayerModel {
     /// why it isn't sending the file in the stream's address; any reason to do
     /// with the picture means it is being encoded.
     var isRewrapping: Bool {
-        Self.isRewrapping(transcoding: isTranscoding, bitrate: currentBitrate,
+        Self.isRewrapping(transcoding: isTranscoding, bitrate: playingBitrate,
                           forceFullEncode: options.forceFullEncode, streamURL: source?.url)
     }
 
@@ -125,7 +125,7 @@ extension PlayerModel {
     /// How the stream is reaching the player, in the words the quality card
     /// and the Info panel share.
     var deliveryWords: String {
-        Self.deliveryWords(transcoding: isTranscoding, bitrate: currentBitrate, rewrapping: isRewrapping)
+        Self.deliveryWords(transcoding: isTranscoding, bitrate: playingBitrate, rewrapping: isRewrapping)
     }
 
     nonisolated static func deliveryWords(transcoding: Bool, bitrate: Int?, rewrapping: Bool) -> String {

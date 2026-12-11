@@ -1,0 +1,18 @@
+getpwuid_r did not find a match for uid 501
+Filtering the log data using "subsystem == "scottai.FellyJin" AND category == "player""
+T0 18:58:04.154 rate=15000000
+Timestamp               Ty Process[PID:TID]
+2026-11-01 18:58:06.172 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] speed check: 15243 kbps measured, 15243 used, opening at 10 Mbps · 1080p
+2026-11-01 18:58:06.200 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] opening f3876c5d5c1ec8d772fc4101d741e9e1 on AVFoundation: transcode, container mkv
+2026-11-01 18:58:22.025 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] first frame on AVFoundation (was opening: true, cover: true)
+2026-11-01 18:58:22.045 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict pending
+2026-11-01 18:58:33.047 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict server
+2026-11-01 18:58:48.046 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict server
+2026-11-01 18:58:58.178 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:59:08.235 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 47.0 fps against 60.0, verdict server
+2026-11-01 18:59:18.235 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:59:28.713 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:59:43.639 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 18:59:53.639 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+2026-11-01 19:00:03.702 I  Aquarium[13636:2a3f3f2] [scottai.FellyJin:player] encoder check: 48.0 fps against 60.0, verdict server
+Child process terminated with signal 15: Terminated

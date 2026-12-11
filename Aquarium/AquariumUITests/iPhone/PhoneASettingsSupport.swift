@@ -37,6 +37,28 @@ class PhoneSettingsDriverCase: PhoneUITestCase {
         }
     }
 
+    /// Waits for a row to stop moving, then nudges it up if it sits under
+    /// the floating tab bar, and waits again.
+    func settle(_ element: XCUIElement) {
+        func still() {
+            var last = element.frame
+            for _ in 0..<12 {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+                let now = element.frame
+                if now == last { return }
+                last = now
+            }
+        }
+        still()
+        let bar = app.tabBars.firstMatch
+        let window = app.windows.firstMatch
+        for _ in 0..<3 where element.exists && bar.exists && element.frame.maxY > bar.frame.minY - 8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+            still()
+        }
+    }
+
     /// Brings a row into view, clear of the tab bar.
     @discardableResult
     func bring(_ element: XCUIElement) -> XCUIElement {
@@ -96,11 +118,18 @@ class PhoneSettingsDriverCase: PhoneUITestCase {
     func setSwitch(_ id: String, _ on: Bool, file: StaticString = #filePath, line: UInt = #line) -> Bool {
         let toggle = settingSwitch(id, file: file, line: line)
         let was = isOn(toggle)
-        if was != on {
+        // Two tries: a tap that lands while the list is still coasting from
+        // the scroll that brought the row up only stops the scroll, and one
+        // on a row under the floating tab bar hits the bar (2026-12-09: the
+        // Appearance page's Next Up rows, one row lower since the Continue
+        // Watching split). By hand the switches turn at the first tap.
+        for _ in 0..<2 where isOn(toggle) != on {
+            settle(toggle)
             // The switch is at the row's trailing end; the row's middle is text.
             toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            if eventually(timeout: 3, { self.isOn(toggle) == on }) { break }
         }
-        XCTAssertTrue(eventually(timeout: 5) { self.isOn(toggle) == on }, "\(id) did not turn \(on ? "on" : "off")", file: file, line: line)
+        XCTAssertTrue(eventually(timeout: 2) { self.isOn(toggle) == on }, "\(id) did not turn \(on ? "on" : "off")", file: file, line: line)
         return was
     }
 
