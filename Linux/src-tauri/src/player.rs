@@ -52,6 +52,14 @@ pub struct Status {
     /// falls back to software silently, and the only symptom is a warm laptop.
     /// Empty until mpv has opened the file and reported one.
     pub hwdec: String,
+    /// What the line carried in the last second, in bits per second, read
+    /// off mpv's cache only while it fills flat out (`link_reading`). None
+    /// while the cache is idle or topped up, when it reads at the stream's own
+    /// pace or not at all. Feeds the adaptive policy's throughput estimate.
+    pub link_bps: Option<f64>,
+    /// True while mpv's demuxer is reading from the network. The climb's speed
+    /// check waits for a quiet moment so it has the line to itself.
+    pub fetching: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -561,6 +569,8 @@ impl Player {
                 drops_decoder: 0,
                 drops_vo: 0,
                 hwdec: String::new(),
+                link_bps: None,
+                fetching: false,
             };
         }
 
@@ -706,6 +716,7 @@ impl Player {
                         // while paused — a stall stands just as still, and
                         // the adaptive-quality policy times stalls off these
                         // ticks, so they must keep coming then.
+                        sample_link(&session_task, &status);
                         let payload = status_payload(&status.lock().unwrap());
                         let unchanged = payload.get("paused") == Some(&Value::Bool(true))
                             && last_tick.as_ref() == Some(&payload);
@@ -1040,7 +1051,42 @@ fn status_payload(st: &Status) -> Value {
             "buffering": st.buffering,
             "dropped_frames": st.drops_decoder + st.drops_vo,
             "hwdec": st.hwdec,
+            "link_bps": st.link_bps,
+            "fetching": st.fetching,
         })
+}
+
+/// The demuxer's byte cap (`demuxer-max-bytes` in mpv.rs, 150 MiB).
+const CACHE_CAP_BYTES: f64 = 150.0 * 1024.0 * 1024.0;
+
+/// What the line carries, from mpv's cache: its read speed, but only while it
+/// is filling flat out. Near the cap mpv reads at the pace the picture plays,
+/// and an idle cache reads nothing; neither is the line's speed. On a
+/// transcode the server's encoder can be the slower of the two, which reads
+/// low — a lower bound, the safe side for every use of it. The Apple app's
+/// `MPVEngine.takeLinkReading`, with the byte cap standing in for its
+/// read-ahead in seconds.
+fn link_reading(idle: Option<&str>, speed: Option<f64>, ahead_bytes: Option<f64>) -> Option<f64> {
+    if idle != Some("no") {
+        return None;
+    }
+    let speed = speed.filter(|s| *s > 0.0 && s.is_finite())?;
+    if ahead_bytes.unwrap_or(0.0) >= CACHE_CAP_BYTES * 0.75 {
+        return None;
+    }
+    Some(speed * 8.0)
+}
+
+/// Read the cache's state into `status` for the next tick. Asked for on the
+/// tick rather than observed: mpv updates these several times a second, and
+/// nothing needs them sooner.
+fn sample_link(session: &mpv::Session, status: &Arc<StdMutex<Status>>) {
+    let idle = session.get_string("demuxer-cache-idle");
+    let num = |name: &str| session.get_string(name).and_then(|v| v.trim().parse::<f64>().ok());
+    let reading = link_reading(idle.as_deref(), num("cache-speed"), num("demuxer-cache-state/fw-bytes"));
+    let mut st = status.lock().unwrap();
+    st.fetching = idle.as_deref() == Some("no");
+    st.link_bps = reading;
 }
 
 fn report_body(ctx: &PlayContext, st: &Status, event: Option<&str>) -> Value {
@@ -1469,6 +1515,21 @@ mod tests {
         assert_eq!(tracks.last(), list);
     }
 
+    /// The line's speed is read only while the cache fills flat out: an idle
+    /// cache, or one near its cap sipping at the stream's pace, says nothing
+    /// about the line.
+    #[test]
+    fn a_link_reading_comes_only_from_a_cache_filling_flat_out() {
+        let mib = 1024.0 * 1024.0;
+        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), Some(10.0 * mib)), Some(8_000_000.0));
+        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), None), Some(8_000_000.0));
+        assert_eq!(link_reading(Some("yes"), Some(1_000_000.0), Some(10.0 * mib)), None);
+        assert_eq!(link_reading(None, Some(1_000_000.0), None), None);
+        assert_eq!(link_reading(Some("no"), Some(0.0), None), None);
+        assert_eq!(link_reading(Some("no"), None, None), None);
+        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), Some(120.0 * mib)), None);
+    }
+
     /// The scrubber's buffer band and chapter marks read these; they were
     /// once tracked but never sent.
     #[test]
@@ -1490,7 +1551,7 @@ mod tests {
         assert_eq!(p["hwdec"], json!("vaapi"));
         for key in [
             "active", "position", "duration", "paused", "title", "item_id", "embedded", "volume", "mute",
-            "speed", "sub_delay", "audio_delay", "buffering",
+            "speed", "sub_delay", "audio_delay", "buffering", "link_bps", "fetching",
         ] {
             assert!(p.get(key).is_some(), "{key} missing");
         }

@@ -713,11 +713,12 @@ async function findDownload(itemId: string): Promise<any | null> {
   return items.find((d: any) => d.item_id === itemId && d.status === "complete" && d.path) ?? null;
 }
 
-/** Bytes fetched for the pre-flight bandwidth probe: enough that connection
- *  setup and raw round-trip latency don't dominate the measurement, small
- *  enough that even a slow link doesn't spend long on it — and its own
- *  timeout (server.rs) bounds the worst case regardless. */
-const BITRATE_PROBE_BYTES = 1_000_000;
+/** Bytes asked for by the pre-flight bandwidth probe. The backend reads the
+ *  body for a second and a half (three on a slow line) and stops, taking the
+ *  median of quarter-second slices after a warm-up (server.rs `speed_rate`),
+ *  so this is an upper bound that a fast line never runs out of, not a
+ *  download anyone waits for in full. */
+const BITRATE_PROBE_BYTES = 8_000_000;
 /** How much of the measured throughput to actually plan around. A number
  *  measured once, over Wi-Fi, on a link other things may also be using, is
  *  optimistic almost by definition — planning against all of it is exactly
@@ -741,6 +742,9 @@ async function pickStartingBitrate(item: any): Promise<number | undefined> {
   if (!speedCheckEnabled()) return undefined;
   const measured = await api.probeBandwidth(BITRATE_PROBE_BYTES);
   if (!measured) return undefined;
+  // Adaptive quality keeps it: a stall on this stream steps straight down to
+  // what the line carries rather than one rung at a time.
+  document.dispatchEvent(new CustomEvent("aquarium-link-measured", { detail: { bps: measured } }));
   const budget = measured * BITRATE_PROBE_SAFETY;
   const source = item?.MediaSources?.[0]?.Bitrate;
   if (typeof source !== "number" || source <= 0 || source <= budget) return undefined;

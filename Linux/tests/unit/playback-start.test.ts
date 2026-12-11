@@ -248,7 +248,7 @@ describe("playItem", () => {
       const { pb } = await boot({ probe: 100_000_000 });
       mockServer();
       await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
-      expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 1_000_000 });
+      expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 8_000_000 });
       expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
     });
 

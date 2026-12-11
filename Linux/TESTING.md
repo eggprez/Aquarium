@@ -147,9 +147,9 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 
 | Module | Tests | Runs |
 |---|---|---|
-| config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 269 (1 ignored) | portable and CI |
+| config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 271 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 168 | CI only |
+| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 170 | CI only |
 
 Rust line coverage is not measured yet. The GTK/libmpv modules' pure logic was extracted into small
 functions (geometry, argument building, status mapping, test-hook parsing) that the tests drive; the
@@ -157,6 +157,25 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
+- [ ] (2026-12-10) Auto quality on an unsteady line (the Apple 1.7 policy). Quality on Auto, a
+  film streamed from a server off this machine, with `wondershaper` or `tc` (or a phone hotspot)
+  to shape the link. Drop the line to about 4 Mbps under a Direct Play stream: the bar says
+  "Connection slowing — switching to …" or "Buffering — switching to 2.5 Mbps · 480p" in one step
+  (sized by the line), not one rung at a time. Lift the line: about a minute and a half later
+  `debug.log` shows `adaptive: speed check mid-stream` and the stream climbs as far as the line
+  carries. Make the climbed rung stall within 90 s: it is not tried again for 5 minutes, then 10.
+  Skip forward past the buffer on a transcode several times: quality stays. Switch Wi-Fi network
+  mid-film with "Test connection speed before playing" on: `adaptive: network changed mid-stream`
+  and a check follow.
+- [ ] (2026-12-10) Tiling. With the window floating, Super+Left and Super+Right: it fills exactly
+  half the screen with no part of it over the other half or off the edge, and the sidebar is a
+  rail of icons (hovering one names it). Drag the title bar to a screen edge and to a corner: the
+  same for the half and the quarter. Super+KP_7/9/1/3 give quarters whose bottom edge stops at the
+  middle of the screen. Super+Up maximizes and the full sidebar is back. Tile a half while a film
+  plays: the picture and the 72px bar follow the new size. Shrink the window to its 480px
+  minimum while it plays: no two buttons in the bar overlap (Stop, Info, Fill and picture in
+  picture are gone until it is wider than 600px). Quit while tiled and reopen: the
+  window comes back at a size that fits the screen.
 - [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
   Download audio language Japanese, Audio language English: a 720p download of an episode with
   English and Japanese tracks plays in Japanese from the file, even for a show last watched in
@@ -438,7 +457,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | secondsToClock | src/api.ts:1597 | tests/unit/api-media.test.ts | unit | tested |
 | bytesToText | src/api.ts:1607 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
 
-### src/playback.ts, src/adaptive.ts, src/prefetch.ts
+### src/playback.ts, src/adaptive.ts, src/throughput.ts, src/prefetch.ts
 
 | Function | Source | Test file | Kind | Status |
 | --- | --- | --- | --- | --- |
@@ -591,18 +610,39 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | getStreamSource | src/playback.ts:2291 | tests/unit/playback-start.test.ts; tests/dom/main-panels.test.ts | unit, dom | tested |
 | getNowPlayingFull | src/playback.ts:2295 | tests/unit/playback-start.test.ts | unit | tested |
 | syncOfflineProgress | src/playback.ts:2300 | tests/unit/playback-prefs.test.ts | unit | tested |
-| now | src/adaptive.ts:78 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| rungIndex | src/adaptive.ts:80 | tests/unit/adaptive.test.ts | unit | tested via currentRung, onStarted |
-| resetStream | src/adaptive.ts:86 | tests/unit/adaptive.test.ts | unit | tested via onStarted, onStatus |
-| currentRung | src/adaptive.ts:102 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| settling | src/adaptive.ts:110 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| nextRungDown | src/adaptive.ts:132 | tests/unit/adaptive.test.ts | unit | tested via stepDown |
-| stepDown | src/adaptive.ts:145 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| stepUp | src/adaptive.ts:203 | tests/unit/adaptive.test.ts | unit | tested via onStatus |
-| onStall | src/adaptive.ts:224 | tests/unit/adaptive.test.ts | unit | tested via player-stall event |
-| onStatus | src/adaptive.ts:235 | tests/unit/adaptive.test.ts | unit | tested via player-status event |
-| onStarted | src/adaptive.ts:297 | tests/unit/adaptive.test.ts | unit | tested via aquarium-player-started event |
-| registerAdaptiveQuality | src/adaptive.ts:313 | tests/unit/adaptive.test.ts | unit | tested |
+| rungIndex | src/adaptive.ts:193 | tests/unit/adaptive.test.ts | unit | tested (unknown bitrates snap to a rung) |
+| untouchedRung | src/adaptive.ts:209 | tests/unit/adaptive.test.ts | unit | tested via the Direct Play step-down tests |
+| effectiveIndex | src/adaptive.ts:221 | tests/unit/adaptive.test.ts | unit | tested via stepDown, stepUp |
+| fittingIndex | src/adaptive.ts:226 | tests/unit/adaptive.test.ts | unit | tested (stall and drain sized by the line) |
+| bestAllowed | src/adaptive.ts:235 | tests/unit/adaptive.test.ts | unit | tested via the hold tests |
+| target | src/adaptive.ts:243 | tests/unit/adaptive.test.ts | unit | tested via the checked climb and network change |
+| measured | src/adaptive.ts:249 | tests/unit/adaptive.test.ts | unit | tested (stream readings, opening probe) |
+| resetStream | src/adaptive.ts:256 | tests/unit/adaptive.test.ts | unit | tested via onStarted, onStatus |
+| resetChecks | src/adaptive.ts:278 | tests/unit/adaptive.test.ts | unit | tested via onStarted, network change, end of playback |
+| currentRung | src/adaptive.ts:290 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
+| neededBitrate | src/adaptive.ts:299 | tests/unit/adaptive.test.ts | unit | tested via the early step down |
+| settling | src/adaptive.ts:307 | tests/unit/adaptive.test.ts | unit | tested (start-up, cooldown, seek, hand-picked grace) |
+| isSeekRefill | src/adaptive.ts:320 | tests/unit/adaptive.test.ts | unit | tested (30 s refill limit, grace from the picture's return) |
+| holdClimb | src/adaptive.ts:324 | tests/unit/adaptive.test.ts | unit | tested (5 then 10 minutes) |
+| act | src/adaptive.ts:352 | tests/unit/adaptive.test.ts | unit | tested via every move |
+| stepDown | src/adaptive.ts:371 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
+| stepUp | src/adaptive.ts:446 | tests/unit/adaptive.test.ts | unit | tested via onStatus, the checked climb |
+| wantsSpeedCheck | src/adaptive.ts:480 | tests/unit/adaptive.test.ts | unit | tested (75 s, backoff) |
+| noteCheck | src/adaptive.ts:492 | tests/unit/adaptive.test.ts | unit | tested (room, no room, free reading, network change) |
+| maybeCheckSpeed | src/adaptive.ts:515 | tests/unit/adaptive.test.ts | unit | tested (waits for mpv to stop fetching, or 20 s) |
+| runSpeedCheck | src/adaptive.ts:538 | tests/unit/adaptive.test.ts | unit | tested (answer, no answer) |
+| onStall | src/adaptive.ts:568 | tests/unit/adaptive.test.ts | unit | tested via player-stall event |
+| noteRunway | src/adaptive.ts:584 | tests/unit/adaptive.test.ts | unit | tested (draining, carried, stuck low) |
+| onStatus | src/adaptive.ts:625 | tests/unit/adaptive.test.ts | unit | tested via player-status event (link_bps, fetching, slow opening) |
+| onStarted | src/adaptive.ts:728 | tests/unit/adaptive.test.ts | unit | tested via aquarium-player-started event |
+| onNetworkChanged | src/adaptive.ts:767 | tests/unit/adaptive.test.ts | unit | tested via network-changed event |
+| registerAdaptiveQuality | src/adaptive.ts:784 | tests/unit/adaptive.test.ts | unit | tested |
+| ThroughputEstimator.add | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (three readings, junk ignored) |
+| ThroughputEstimator.climbable | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (low end, sparse look-back) |
+| ThroughputEstimator.addCheck | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested |
+| ThroughputEstimator.estimate | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (fast/slow, stale after 60 s) |
+| ThroughputEstimator.isFresh | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested |
+| ThroughputEstimator.reset | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested |
 | schedule | src/prefetch.ts:18 | tests/unit/prefetch.test.ts | unit | tested via wirePrefetch |
 | cancel | src/prefetch.ts:32 | tests/unit/prefetch.test.ts | unit | tested via wirePrefetch |
 | cardElFrom | src/prefetch.ts:40 | tests/unit/prefetch.test.ts | unit | tested via wirePrefetch |
@@ -873,6 +913,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | buildNav | src/main.ts:502 | tests/dom/main-shell.test.ts | dom | tested (cached paint, failure, refresh) |
 | paintNav | src/main.ts:531 | tests/dom/main-shell.test.ts | dom | tested (libraries, music, books, Collections, Live TV) |
 | updateSidebarFooter | src/main.ts:602 | tests/dom/main-shell.test.ts | dom | tested |
+| narrow-window rules (`@media (max-width: 760px)`, sidebar rail) | src/styles.css | tests/dom/main-shell.test.ts | dom (reads the stylesheet) | tested (rule present and wide enough; rows keep tooltips). Real tiling is on the manual checklist |
 | cacheOwner | src/main.ts:643 | tests/dom/main-shell.test.ts | dom | tested via showShell/boot |
 | showShell | src/main.ts:648 | tests/dom/main-boot.test.ts | dom | tested (boot; first sign-in in main-shell.test.ts) |
 | showLogin | src/main.ts:682 | tests/dom/main-boot.test.ts | dom | tested (boot, Settings sign-out, auth expired, identity change) |
@@ -1501,7 +1542,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `image` | src-tauri/src/server.rs:333 | src-tauri/src/server.rs `tests` | unit | tested |
 | `image` (live trickplay tile) | src-tauri/src/server.rs:333 | src-tauri/src/server.rs `qa_tests` | integration (QA server) | tested |
 | `BITRATE_TEST_TIMEOUT` (const) | src-tauri/src/server.rs:381 | src-tauri/src/server.rs `tests` | unit | untested: a 4 s timeout; no test waits that long |
-| `bitrate_test` | src-tauri/src/server.rs:399 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested |
+| `bitrate_test` | src-tauri/src/server.rs:485 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested |
+| `speed_rate` | src-tauri/src/server.rs:424 | src-tauri/src/server.rs `tests` | unit | tested (median of slices, short downloads) |
+| `link_reading` | src-tauri/src/player.rs:1069 | src-tauri/src/player.rs `tests` | unit | tested |
+| `sample_link` | src-tauri/src/player.rs:1083 | — | manual | needs a live mpv; manual checklist (auto quality on an unsteady line) |
 | `warm` | src-tauri/src/server.rs:438 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested |
 | `ping` | src-tauri/src/server.rs:491 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested (fast-failure retry, slow failure not repeated, no cache, identity) |
 | `login` | src-tauri/src/server.rs:527 | src-tauri/src/server.rs `tests` | unit | tested |

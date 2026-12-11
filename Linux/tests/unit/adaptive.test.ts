@@ -1,15 +1,17 @@
-// src/adaptive.ts: the policy that moves a stream down a rung when it stalls
-// or drops frames, and back up after a long clean stretch.
+// src/adaptive.ts: the policy that moves a stream down a rung when it stalls,
+// drops frames or drains its read-ahead, and back up after a clean stretch
+// (checked by a speed test when that is on, blind after five minutes when not).
 //
 // The player half (src/playback.ts) is replaced by a stand-in whose quality
 // state the tests set, and whose switchQuality behaves like the real one: the
 // stream restarts at the new rung and announces itself as an inherited start.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emitEvent } from "../helpers/tauri";
+import { emitEvent, onInvoke } from "../helpers/tauri";
 
 const m = vi.hoisted(() => ({
   q: null as any,
   enabled: true,
+  checks: false,
   switchQuality: null as any,
   switchToDownload: null as any,
 }));
@@ -20,6 +22,7 @@ vi.mock("../../src/playback", async (importOriginal) => {
     ...real,
     getQualityState: () => m.q,
     isAdaptiveEnabled: () => m.enabled,
+    speedCheckEnabled: () => m.checks,
     switchQuality: (...a: any[]) => m.switchQuality(...a),
     switchToDownload: (...a: any[]) => m.switchToDownload(...a),
   };
@@ -27,8 +30,8 @@ vi.mock("../../src/playback", async (importOriginal) => {
 
 const RUNGS = [undefined, 35_000_000, 18_000_000, 10_000_000, 5_000_000, 2_500_000];
 
-const started = (inherited = false): void => {
-  document.dispatchEvent(new CustomEvent("aquarium-player-started", { detail: { inherited } }));
+const started = (inherited = false, continuation = false): void => {
+  document.dispatchEvent(new CustomEvent("aquarium-player-started", { detail: { inherited, continuation } }));
 };
 
 let switches: Array<number | undefined>;
@@ -42,6 +45,7 @@ beforeEach(async () => {
   vi.setSystemTime(10_000_000);
   document.body.innerHTML = '<div id="toasts"></div>';
   m.enabled = true;
+  m.checks = false;
   m.q = { current: undefined, isLocal: false, live: false };
   switches = [];
   metas = [];
@@ -205,6 +209,22 @@ describe("stalls", () => {
     stall();
     await wait(0);
     expect(switches).toEqual([]);
+    // The picture back 13 s on: the grace runs again from here, so stalls
+    // 5 s later (18 s after the seek) are still the seek's.
+    await wait(13_000);
+    pos += 13;
+    tick();
+    await wait(5_000);
+    pos += 5;
+    tick();
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([]);
+    // That refill over too, and 13 clean seconds after it, a stall counts.
+    await wait(1_000);
+    pos += 1;
+    tick();
     await wait(13_000);
     pos += 13;
     tick();
@@ -212,6 +232,28 @@ describe("stalls", () => {
     stall();
     await wait(0);
     expect(switches).toEqual([35_000_000]);
+  });
+
+  it("a seek's refill is given 30 s before it counts as a long stall", async () => {
+    await wire();
+    await start(1);
+    await playFor(30);
+    await wait(1_000);
+    pos += 300;
+    tick();
+    stall();
+    for (let i = 0; i < 25; i++) {
+      await wait(1_000);
+      tick({ buffering: true });
+    }
+    await wait(0);
+    expect(switches).toEqual([]);
+    for (let i = 0; i < 6; i++) {
+      await wait(1_000);
+      tick({ buffering: true });
+    }
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
   });
 
   it("a backward jump also counts as a seek", async () => {
@@ -458,7 +500,7 @@ describe("climbing back", () => {
     expect(switches).toEqual([35_000_000]);
   });
 
-  it("a rung that stalls within 90 s of climbing to it becomes the ceiling for the session", async () => {
+  it("a rung that stalls within 90 s of climbing to it is held off for 5 minutes, then 10", async () => {
     await wire();
     await start(1);
     await playFor(20);
@@ -476,9 +518,24 @@ describe("climbing back", () => {
     stall();
     await wait(0);
     expect(switches).toEqual([18_000_000, 35_000_000, 18_000_000]);
+    // Held for five minutes: the clean stretch that ends inside it doesn't climb.
     pos = 0;
-    await playFor(900);
+    await playFor(290);
     expect(switches).toEqual([18_000_000, 35_000_000, 18_000_000]);
+    // After it, the next clean five minutes climbs again.
+    for (let i = 0; i < 40 && switches.length < 4; i++) await playFor(10);
+    expect(switches).toEqual([18_000_000, 35_000_000, 18_000_000, 35_000_000]);
+    // A second failure is held twice as long.
+    pos = 0;
+    await playFor(50);
+    stall();
+    stall();
+    await wait(0);
+    pos = 0;
+    await playFor(590);
+    expect(switches.length).toBe(5);
+    await playFor(320);
+    expect(switches.length).toBe(6);
   });
 
   it("a stall long after climbing does not lower the ceiling", async () => {
@@ -544,7 +601,7 @@ describe("when it stays out of the way", () => {
     expect(toDownload).toBe(0);
   });
 
-  it("an unknown bitrate reads as the top rung", async () => {
+  it("an unknown bitrate reads as the rung it snaps to, not as Direct Play", async () => {
     await wire();
     m.q = { ...m.q, current: 7_777_777 };
     started(false);
@@ -552,7 +609,7 @@ describe("when it stays out of the way", () => {
     stall();
     stall();
     await wait(0);
-    expect(switches).toEqual([35_000_000]);
+    expect(switches).toEqual([5_000_000]);
   });
 
   it("the end of playback resets the session's ceiling", async () => {
@@ -574,5 +631,296 @@ describe("when it stays out of the way", () => {
     m.q = { current: 35_000_000, isLocal: false, live: false };
     await playFor(320);
     expect(switches).toEqual([undefined]);
+  });
+});
+
+describe("sizing a step down by the measured line", () => {
+  it("a stall steps straight to the rung the line carries, from the stream's own readings", async () => {
+    await wire();
+    await start(0);
+    // mpv's cache filling at about 4 Mbps: 0.7 of it fits the 2.5 Mbps rung.
+    for (let i = 0; i < 4; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 4_000_000 });
+    }
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([2_500_000]);
+  });
+
+  it("the opening probe's figure counts too", async () => {
+    await wire();
+    document.dispatchEvent(new CustomEvent("aquarium-link-measured", { detail: { bps: 9_000_000 } }));
+    await start(0);
+    await playFor(20);
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([5_000_000]);
+  });
+
+  it("dropped frames step one rung whatever the line", async () => {
+    await wire();
+    await start(1);
+    for (let i = 0; i < 4; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 3_000_000, dropped_frames: 0 });
+    }
+    await wait(20_000);
+    pos += 20;
+    tick({ dropped_frames: 500 });
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
+  });
+});
+
+describe("the early step down", () => {
+  it("a read-ahead draining towards empty on a line short of the stream steps down before it stalls", async () => {
+    await wire();
+    await start(3); // 10 Mbps
+    let ahead = 30;
+    for (let i = 0; i < 6; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 6_000_000, buffered: pos + ahead });
+    }
+    expect(switches).toEqual([]);
+    // Falling 3 s a second from 30 s: empty well inside 20 s.
+    for (let i = 0; i < 4 && switches.length === 0; i++) {
+      await wait(2_000);
+      pos += 2;
+      ahead -= 6;
+      tick({ link_bps: 6_000_000, buffered: pos + ahead });
+      await wait(0);
+    }
+    // Sized by the line: 0.7 of 6 Mbps fits the 2.5 Mbps rung.
+    expect(switches).toEqual([2_500_000]);
+    expect(toastTexts()).toContain("Connection slowing — switching to 2.5 Mbps · 480p");
+  });
+
+  it("a draining read-ahead on a line that carries the stream is left alone", async () => {
+    await wire();
+    await start(3);
+    let ahead = 30;
+    for (let i = 0; i < 6; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 20_000_000, buffered: pos + ahead });
+    }
+    for (let i = 0; i < 8; i++) {
+      await wait(2_000);
+      pos += 2;
+      ahead -= 3;
+      tick({ link_bps: 20_000_000, buffered: pos + ahead });
+    }
+    await wait(0);
+    expect(switches).toEqual([]);
+  });
+
+  it("a read-ahead stuck under 10 s for 20 s on a line without room to refill steps down", async () => {
+    await wire();
+    await start(3);
+    for (let i = 0; i < 4; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 11_000_000, buffered: pos + 30 });
+    }
+    for (let i = 0; i < 6; i++) {
+      await wait(5_000);
+      pos += 5;
+      tick({ link_bps: 11_000_000, buffered: pos + 5 });
+      await wait(0);
+    }
+    expect(switches).toEqual([5_000_000]);
+  });
+});
+
+describe("the checked climb", () => {
+  beforeEach(() => {
+    m.checks = true;
+  });
+
+  async function droppedTo(idx: number): Promise<void> {
+    await wire();
+    await start(0);
+    await playFor(20);
+    m.q = { ...m.q };
+    stall();
+    stall();
+    await wait(0);
+    switches = [];
+    metas = [];
+    m.q = { ...m.q, current: RUNGS[idx] };
+    started(true);
+    pos = 0;
+  }
+
+  it("after 75 clean seconds a speed check says how far to climb", async () => {
+    let probes = 0;
+    onInvoke("jf_bitrate_test", () => {
+      probes++;
+      return 30_000_000; // 0.7 of it fits 18 Mbps
+    });
+    await droppedTo(4);
+    await playFor(70, { fetching: false });
+    expect(probes).toBe(0);
+    await playFor(20, { fetching: false });
+    await wait(0);
+    expect(probes).toBe(1);
+    expect(switches).toEqual([18_000_000]);
+  });
+
+  it("a check that finds no room waits two minutes, then four, before asking again", async () => {
+    let probes = 0;
+    onInvoke("jf_bitrate_test", () => {
+      probes++;
+      return 6_000_000; // fits 2.5 Mbps: no room above 5
+    });
+    await droppedTo(4);
+    await playFor(90, { fetching: false });
+    await wait(0);
+    expect(probes).toBe(1);
+    await playFor(110, { fetching: false });
+    expect(probes).toBe(1);
+    await playFor(20, { fetching: false });
+    await wait(0);
+    expect(probes).toBe(2);
+    await playFor(220, { fetching: false });
+    expect(probes).toBe(2);
+    await playFor(30, { fetching: false });
+    await wait(0);
+    expect(probes).toBe(3);
+    expect(switches).toEqual([]);
+  });
+
+  it("the stream's own fresh readings can stand in for a check", async () => {
+    let probes = 0;
+    onInvoke("jf_bitrate_test", () => {
+      probes++;
+      return null;
+    });
+    await droppedTo(4);
+    await playFor(90, { fetching: false, link_bps: 40_000_000 });
+    await wait(0);
+    expect(probes).toBe(0);
+    expect(switches.length).toBe(1);
+  });
+
+  it("waits for mpv to stop fetching, or 20 s", async () => {
+    let probes = 0;
+    onInvoke("jf_bitrate_test", () => {
+      probes++;
+      return 6_000_000;
+    });
+    await droppedTo(4);
+    await playFor(100, { fetching: true });
+    expect(probes).toBe(0);
+    await playFor(10, { fetching: true });
+    await wait(0);
+    expect(probes).toBe(1);
+  });
+
+  it("a server that doesn't answer the check climbs the old way, blind", async () => {
+    onInvoke("jf_bitrate_test", () => {
+      throw new Error("offline");
+    });
+    await droppedTo(4);
+    await playFor(320, { fetching: false });
+    await wait(0);
+    expect(switches).toEqual([10_000_000]);
+  });
+});
+
+describe("a change of network", () => {
+  it("is timed at once, and a line that can't carry the stream steps straight down", async () => {
+    m.checks = true;
+    onInvoke("jf_bitrate_test", () => 4_000_000);
+    await wire();
+    await start(1);
+    await playFor(30);
+    emitEvent("network-changed", { available: true });
+    await wait(0);
+    await wait(0);
+    expect(switches).toEqual([2_500_000]);
+    expect(toastTexts()).toContain("Network changed — switching to 2.5 Mbps · 480p");
+  });
+
+  it("going offline is not a change to act on", async () => {
+    m.checks = true;
+    let probes = 0;
+    onInvoke("jf_bitrate_test", () => {
+      probes++;
+      return 4_000_000;
+    });
+    await wire();
+    await start(1);
+    await playFor(30);
+    emitEvent("network-changed", { available: false });
+    await wait(0);
+    expect(probes).toBe(0);
+  });
+});
+
+describe("a step down that can't open", () => {
+  it("with no picture 25 s after the policy's own step down, steps again at once", async () => {
+    await wire();
+    await start(1);
+    await playFor(20);
+    m.switchQuality = vi.fn(async (b: number | undefined, meta: any) => {
+      switches.push(b);
+      metas.push(meta);
+      m.q = { ...m.q, current: b };
+      started(true);
+    });
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
+    // The new stream sits at its opening position.
+    for (let i = 0; i < 26; i++) {
+      await wait(1_000);
+      tick();
+    }
+    await wait(0);
+    expect(switches).toEqual([18_000_000, 10_000_000]);
+  });
+
+  it("a stream that shows its picture is left to settle", async () => {
+    await wire();
+    await start(1);
+    await playFor(20);
+    stall();
+    stall();
+    await wait(0);
+    pos = 0;
+    tick();
+    for (let i = 0; i < 30; i++) {
+      await wait(1_000);
+      pos += 1;
+      tick();
+    }
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
+  });
+});
+
+describe("a rung picked by hand", () => {
+  it("is left alone for 90 s in the player", async () => {
+    await wire();
+    m.q = { ...m.q, current: RUNGS[1] };
+    started(false, true);
+    await playFor(60);
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([]);
+    await playFor(40);
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
   });
 });
