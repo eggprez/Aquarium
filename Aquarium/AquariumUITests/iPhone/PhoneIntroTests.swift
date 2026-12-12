@@ -1,7 +1,8 @@
 //  The first-run intro on the iPhone (Views/IntroView.swift): the basic and
 //  the advanced path walked to the end, skipping, someone who had the app
 //  already, and opening it again from Settings. A test launch only gets the
-//  intro when it asks (`TestLaunch.intro`).
+//  intro when it asks (`TestLaunch.intro`). Each screen's animation slot says
+//  which animation it holds; they are held still unless the test asks.
 
 #if os(iOS)
 import XCTest
@@ -14,10 +15,15 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         app.element(TestID.Intro.root).waitToExist(90)
     }
 
-    private func onStep(_ step: String, file: StaticString = #filePath, line: UInt = #line) {
+    /// On this screen, with this animation in its slot, held still (a UI
+    /// test never lets them run unless it asks).
+    private func onStep(_ step: String, art: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(app.element(TestID.Intro.step(step)).waitForExistence(timeout: 15),
                       "the intro isn't on its \(step) screen", file: file, line: line)
-        XCTAssertTrue(app.element(TestID.Intro.art(step)).exists, "no video slot on \(step)", file: file, line: line)
+        let slot = app.element(TestID.Intro.art(step))
+        XCTAssertTrue(slot.exists, "no animation slot on \(step)", file: file, line: line)
+        XCTAssertEqual(slot.value as? String, "\(art) still", "the wrong animation on \(step)", file: file, line: line)
+        attachScreenshot("intro art \(art)")
     }
 
     private func next() { app.button(TestID.Intro.next).tapNow(15) }
@@ -40,19 +46,19 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
 
     func testANewPersonWalksTheBasicPath() {
         launchIntro()
-        onStep("mode")
+        onStep("mode", art: "fishWelcome")
         XCTAssertEqual(app.staticTexts[TestID.Intro.title].firstMatch.label, "Welcome to Aquarium")
         XCTAssertTrue(selected(TestID.Intro.basic), "a new person starts on basic")
         attachScreenshot("intro mode")
         next()
 
-        onStep("quality")
+        onStep("quality", art: "qualityBuffering")
         XCTAssertEqual(app.staticTexts[TestID.Intro.qualityValue].firstMatch.label, "Auto")
         XCTAssertFalse(app.element(TestID.Settings.videoQuality).exists, "nothing to set in basic")
         attachScreenshot("intro basic quality")
         next()
 
-        onStep("languages")
+        onStep("languages", art: "languages")
         let language = app.element(TestID.Intro.language)
         language.tapNow(15)
         app.buttons["Spanish"].firstMatch.tapNow(15)
@@ -61,16 +67,16 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         attachScreenshot("intro basic language")
         next()
 
-        onStep("seerr")
+        onStep("seerr", art: "seerrRequest")
         XCTAssertTrue(app.element(TestID.Intro.seerrAskOwner).exists, "the ask-the-owner line")
         XCTAssertTrue(app.button(TestID.Intro.seerrConnect).exists)
         next()
 
-        onStep("downloads")
+        onStep("downloads", art: "downloadOffline")
         XCTAssertFalse(app.element(TestID.Settings.downloadsQuality).exists, "an explanation only in basic")
         next()
 
-        onStep("audioSync")
+        onStep("audioSync", art: "audioSync")
         attachScreenshot("intro audio sync")
         XCTAssertEqual(app.button(TestID.Intro.next).label, "Done")
         next()
@@ -87,55 +93,82 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
 
     func testTheAdvancedPathHasEveryScreenAndItsControls() {
         launchIntro()
-        onStep("mode")
+        onStep("mode", art: "fishWelcome")
         app.button(TestID.Intro.advanced).tapNow(15)
         XCTAssertTrue(eventually(timeout: 5) { self.selected(TestID.Intro.advanced) })
         next()
 
-        onStep("quality")
+        onStep("quality", art: "qualityHandOver")
         XCTAssertTrue(app.element(TestID.Settings.videoQuality).exists)
         XCTAssertTrue(app.switches[TestID.Settings.videoSpeedCheck].firstMatch.exists)
         attachScreenshot("intro advanced quality")
         next()
 
-        onStep("downloads")
+        onStep("downloads", art: "downloadConverted")
         XCTAssertTrue(app.element(TestID.Settings.downloadsQuality).exists)
         attachScreenshot("intro advanced downloads")
         next()
 
-        onStep("languages")
+        onStep("languages", art: "languages")
         XCTAssertTrue(app.element(TestID.Settings.audioLanguage).exists)
         XCTAssertTrue(app.element(TestID.Settings.subtitlesLanguage).exists)
         XCTAssertFalse(app.element(TestID.Intro.language).exists, "the one-language menu is basic's")
         next()
 
-        onStep("appearance")
+        onStep("appearance", art: "appearance")
         XCTAssertTrue(app.element(TestID.Settings.theme).exists)
         XCTAssertTrue(app.button(TestID.Intro.appIcon).exists)
         next()
 
-        onStep("liveTV")
+        onStep("liveTV", art: "channelSurfing")
         XCTAssertTrue(app.element(TestID.Settings.liveTVSource).exists)
         next()
 
-        onStep("seerr")
+        onStep("seerr", art: "seerrRequest")
         XCTAssertFalse(app.element(TestID.Intro.seerrAskOwner).exists)
         // Back goes one screen back and Continue returns.
         app.button(TestID.Intro.back).tapNow(15)
-        onStep("liveTV")
+        onStep("liveTV", art: "channelSurfing")
         next()
-        onStep("seerr")
+        onStep("seerr", art: "seerrRequest")
         next()
 
-        onStep("audioSync")
+        onStep("audioSync", art: "audioSync")
         next()
         app.element(TestID.Home.root).waitToExist(30)
         XCTAssertTrue(advancedModeIsOn(), "the intro's advanced choice is the mode")
     }
 
+    /// The debug argument that pins every animation at a moment, for
+    /// capturing a frame, and the one that lets them run.
+    func testTheAnimationsCanBePinnedAtAMoment() {
+        launch(arguments: Self.intro + ["-\(TestLaunch.introArt)", "8"])
+        app.element(TestID.Intro.root).waitToExist(90)
+        XCTAssertEqual(app.element(TestID.Intro.art("mode")).value as? String, "fishWelcome still 8.0")
+        attachScreenshot("intro art fishWelcome at 8")
+        next()
+        XCTAssertTrue(app.element(TestID.Intro.step("quality")).waitForExistence(timeout: 15))
+        XCTAssertEqual(app.element(TestID.Intro.art("quality")).value as? String, "qualityBuffering still 8.0")
+        attachScreenshot("intro art qualityBuffering at 8")
+    }
+
+    func testTheAnimationsRunWhenAskedAndTheScreenStillAnswers() {
+        launch(arguments: Self.intro + ["-\(TestLaunch.introArt)", "run"])
+        app.element(TestID.Intro.root).waitToExist(90)
+        XCTAssertEqual(app.element(TestID.Intro.art("mode")).value as? String, "fishWelcome running")
+        app.button(TestID.Intro.advanced).tapNow(15)
+        XCTAssertTrue(eventually(timeout: 5) { self.selected(TestID.Intro.advanced) })
+        next()
+        XCTAssertTrue(app.element(TestID.Intro.step("quality")).waitForExistence(timeout: 15))
+        XCTAssertEqual(app.element(TestID.Intro.art("quality")).value as? String, "qualityHandOver running")
+        attachScreenshot("intro art qualityHandOver running")
+        app.button(TestID.Intro.skip).tapNow(15)
+        app.element(TestID.Home.root).waitToExist(30)
+    }
+
     func testANewPersonWhoSkipsStartsInBasic() {
         launchIntro()
-        onStep("mode")
+        onStep("mode", art: "fishWelcome")
         app.button(TestID.Intro.skip).tapNow(15)
         app.element(TestID.Home.root).waitToExist(30)
         XCTAssertFalse(advancedModeIsOn())
@@ -143,7 +176,7 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
 
     func testSomeoneWhoHadTheAppKeepsAdvancedWhenTheySkip() {
         launchIntro(returning: true)
-        onStep("mode")
+        onStep("mode", art: "fishWelcome")
         XCTAssertEqual(app.staticTexts[TestID.Intro.title].firstMatch.label, "Set up Aquarium your way")
         XCTAssertTrue(selected(TestID.Intro.advanced), "it starts on the mode they are in")
         attachScreenshot("intro after updating")
@@ -159,7 +192,7 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         let again = app.button(TestID.Intro.runAgain)
         again.tapNow(20)
         app.element(TestID.Intro.root).waitToExist(20)
-        onStep("mode")
+        onStep("mode", art: "fishWelcome")
         app.button(TestID.Intro.skip).tapNow(15)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(15))
         XCTAssertTrue(app.switches[TestID.Settings.advancedMode].firstMatch.waitForExistence(timeout: 15), "back on Settings › Advanced")

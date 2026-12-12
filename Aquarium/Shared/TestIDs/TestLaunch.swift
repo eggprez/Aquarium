@@ -80,6 +80,12 @@ enum TestLaunch {
     /// `-AquariumTestIntroReturning YES`: the intro treats the person as one
     /// who had the app before this build, not as new.
     static let introReturning = "AquariumTestIntroReturning"
+    /// `-AquariumTestIntroArt run` or `-AquariumTestIntroArt 3.5`: let the
+    /// intro's animations run (test mode otherwise holds each at its still
+    /// moment, so the app goes idle), or pin every one at that many seconds
+    /// into its loop to capture a frame. Read in any debug launch. See
+    /// Core/IntroAnimation.swift.
+    static let introArt = "AquariumTestIntroArt"
 
     /// `-AquariumTestSplashHold 6`: the splash stays this many seconds longer
     /// before it goes, so a test sees it: XCUITest's launch only returns once

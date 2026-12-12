@@ -21,9 +21,14 @@ final class PadIntroTests: PadUITestCase {
         onStep("mode")
         XCTAssertEqual(app.button(TestID.Intro.basic).value as? String, "selected")
         attachScreenshot("ipad intro mode")
+        XCTAssertEqual(app.element(TestID.Intro.art("mode")).value as? String, "fishWelcome still")
+        let art = ["quality": "qualityBuffering", "languages": "languages", "seerr": "seerrRequest",
+                   "downloads": "downloadOffline", "audioSync": "audioSync"]
         for step in ["quality", "languages", "seerr", "downloads", "audioSync"] {
             app.button(TestID.Intro.next).tapNow(15)
             onStep(step)
+            XCTAssertEqual(app.element(TestID.Intro.art(step)).value as? String, "\(art[step]!) still")
+            attachScreenshot("ipad intro art \(art[step]!)")
         }
         attachScreenshot("ipad intro audio sync")
         app.button(TestID.Intro.next).tapNow(15)

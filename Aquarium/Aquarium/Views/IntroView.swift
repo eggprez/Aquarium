@@ -2,7 +2,7 @@
 //  skipping does) is `Intro` in Core/Intro.swift.
 //
 //  One screen at a time: a slot for a video or animation at the top
-//  (`IntroArt`, a placeholder until the real ones are made), a title, a few
+//  (`IntroArt`: a small looping animation of what the screen is about), a title, a few
 //  plain sentences, and at most a handful of controls. Skip is on every
 //  screen. The controls write straight to `Preferences`, so what someone
 //  already had set is what they see, and leaving half-way keeps what was
@@ -51,7 +51,7 @@ struct IntroView: View {
             topBar
             ScrollView {
                 VStack(alignment: .leading, spacing: Layout.gap) {
-                    IntroArt(step: step)
+                    IntroArt(step: step, advanced: chose ? prefs.advancedMode : advancedSelected)
                     Text(title)
                         .font(Layout.titleFont)
                         .foregroundStyle(Theme.text)
@@ -557,49 +557,33 @@ private extension View {
 
 // MARK: - The video slot
 
-/// Where a step's video or animation goes. Until the real ones are made this
-/// is a placeholder: the step's symbol, drifting gently, on a tinted card.
-/// To put a film in, replace the body for that step; the frame, the corner
-/// and the identifier stay.
+/// The slot at the top of each screen: a small looping animation of what the
+/// screen is about, drawn in code (Views/IntroAnimations.swift). Which one,
+/// and whether it runs or holds still, is Core/IntroAnimation.swift: still
+/// under Reduce Motion, and in a UI test, where a view that never rests is
+/// never idle.
 struct IntroArt: View {
     let step: IntroStep
+    /// The path being walked: streaming quality and downloads tell a
+    /// different story on each.
+    var advanced = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var up = false
-
-    private var symbol: String {
-        switch step {
-        case .mode: "slider.horizontal.3"
-        case .quality: "wand.and.stars"
-        case .downloads: "arrow.down.circle"
-        case .languages: "captions.bubble"
-        case .appearance: "circle.lefthalf.filled"
-        case .liveTV: "antenna.radiowaves.left.and.right"
-        case .seerr: "plus.rectangle.on.rectangle"
-        case .audioSync: "waveform"
-        }
-    }
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let animation = IntroAnimation.animation(for: step, advanced: advanced)
+        let playback = IntroArtPlayback.now(reduceMotion: reduceMotion)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        shape
             .fill(Theme.accent.opacity(0.14))
             .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: Self.height * 0.36, weight: .medium))
-                    .foregroundStyle(Theme.accent)
-                    .offset(y: up ? -6 : 6)
+                IntroAnimationView(animation: animation, playback: playback, iconName: LaunchSplash.iconImageName)
+                    .id(animation)
             }
+            .clipShape(shape)
             .frame(maxWidth: .infinity)
             .frame(height: Self.height)
-            .onAppear {
-                #if DEBUG
-                // Still for a UI test: a view that never rests is never idle.
-                if TestRuntime.isUITest { return }
-                #endif
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { up = true }
-            }
             .accessibilityHidden(true)
-            .testAnchor(TestID.Intro.art(step.rawValue))
+            .introArtAnchor(TestID.Intro.art(step.rawValue), value: "\(animation.rawValue) \(playback.label)")
     }
 
     private static var height: CGFloat {
@@ -607,6 +591,32 @@ struct IntroArt: View {
         260
         #else
         170
+        #endif
+    }
+}
+
+private extension View {
+    /// `testAnchor`, with a value a UI test can read: which animation the
+    /// slot holds and whether it is running.
+    @ViewBuilder
+    func introArtAnchor(_ id: String, value: String) -> some View {
+        #if DEBUG
+        if TestRuntime.isUITest {
+            background {
+                Color.clear
+                    .accessibilityElement()
+                    .accessibilityIdentifier(id)
+                    // Both: a Mac hands a test the label of a plain element
+                    // but not its value.
+                    .accessibilityLabel(value)
+                    .accessibilityValue(value)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
+        #else
+        self
         #endif
     }
 }
