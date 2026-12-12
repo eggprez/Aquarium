@@ -292,6 +292,10 @@ struct SettingsView: View {
             Toggle(isOn: $prefs.advancedMode) { MacSettingLabel(Copy.advancedMode) }
                 .accessibilityIdentifier(TestID.Settings.advancedMode)
                 .note(Copy.advancedMode)
+            // The first-run intro again, in the main window.
+            Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
+                .note(Copy.runSetupAgain)
         } footer: {
             Text(Copy.advancedMode.text)
         }
@@ -1783,8 +1787,10 @@ private struct AdvancedSettingsPage: View {
             Section {
                 Toggle(Copy.advancedMode.name ?? "", isOn: $prefs.advancedMode)
                     .accessibilityIdentifier(TestID.Settings.advancedMode)
+                Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                    .accessibilityIdentifier(TestID.Intro.runAgain)
             } footer: {
-                SettingsFooter(Copy.advancedMode)
+                SettingsFooter(Copy.advancedMode, Copy.runSetupAgain)
             }
 
             Group {
@@ -2824,6 +2830,10 @@ enum SettingsCopy {
     static let advancedMode = SettingNote(
         name: "Advanced mode",
         text: "Off, Aquarium sets everything on this page for you, and the rows show what it uses. Your own choices are kept and come back when you turn this on."
+    )
+    static let runSetupAgain = SettingNote(
+        name: "Run Setup Again",
+        text: "Opens the short setup you saw when you first signed in, with what you have set now filled in."
     )
     static let transcodeOneAtATime = SettingNote(
         name: "Transcode one at a time",

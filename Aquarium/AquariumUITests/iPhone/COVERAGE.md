@@ -669,3 +669,5 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given says it can't see the library, and the dashboard stays | `PhoneAdminRestrictedTests.testScanningALibraryNotGivenSaysWhyAndKeepsTheDashboard` | UI | pass |
 | Same account: a message to a session says it may not control other people's sessions, nothing is delivered, and the dashboard stays | `PhoneAdminRestrictedTests.testAMessageWithoutRemoteControlSaysWhyAndKeepsTheDashboard` | UI | pass |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
+| First-run intro plan: both paths' order, no download screen without downloads, due once, new vs had-the-app, skip rules, one language, server limits (`Intro`) | IntroTests (shared) | unit | pass 2026-12-12 |
+| First-run intro on screen: basic path to the end, advanced path with every control, skip (new and had-the-app), not shown twice, Run Setup Again | PhoneIntroTests | UI | pass 2026-12-12 (standard iPhone) |

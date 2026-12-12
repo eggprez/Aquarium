@@ -74,6 +74,13 @@ enum TestLaunch {
     /// `-AquariumTestSplash YES`: play the launch splash (iPhone, iPad,
     /// Apple TV), which test mode otherwise skips. See Views/LaunchSplash.swift.
     static let splash = "AquariumTestSplash"
+    /// `-AquariumTestIntro YES`: show the first-run intro after sign-in, which
+    /// test mode otherwise never does. See Core/Intro.swift.
+    static let intro = "AquariumTestIntro"
+    /// `-AquariumTestIntroReturning YES`: the intro treats the person as one
+    /// who had the app before this build, not as new.
+    static let introReturning = "AquariumTestIntroReturning"
+
     /// `-AquariumTestSplashHold 6`: the splash stays this many seconds longer
     /// before it goes, so a test sees it: XCUITest's launch only returns once
     /// the app is idle, after the 1.35 s splash has long gone.

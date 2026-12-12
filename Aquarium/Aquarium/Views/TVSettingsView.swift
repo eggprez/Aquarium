@@ -454,6 +454,10 @@ struct AdvancedSettingsPage: View {
             SettingGroup(nil, page: .advanced) {
                 SettingToggle(Copy.advancedMode, isOn: $prefs.advancedMode, isFirst: true)
                     .accessibilityIdentifier(TestID.Settings.advancedMode)
+                SettingButton(Copy.runSetupAgain.name ?? "", notes: [Copy.runSetupAgain]) {
+                    AppModel.shared.showsIntro = true
+                }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
             }
             Group {
                 SettingGroup("Home", page: .advanced) {

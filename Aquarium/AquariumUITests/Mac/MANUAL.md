@@ -488,3 +488,31 @@ asks. What a test cannot see:
 6. Signed in as an administrator: the Server Dashboard rows are at the foot of
    Settings › Advanced (not on Account), and open in basic mode as well as
    advanced. An ordinary account sees none.
+
+## First-run intro (added 2026-12-12)
+
+The automated tests walk both paths, skipping, "had the app before", and
+Run Setup Again. These need a person or a real server:
+
+1. Fresh install, sign in. Expect: the intro after sign-in, starting on Basic,
+   titled "Welcome to Aquarium". After the launch splash, not over it.
+2. Install over a build from before the intro, already signed in. Expect: the
+   intro once, titled "Set up Aquarium your way", starting on Advanced, with
+   your own language, theme and download quality shown. Skip changes nothing.
+3. With an account the server admin has stopped converting video for
+   (Dashboard, Users, the user, "Allow video playback that requires
+   transcoding" off): the Streaming quality screen says the server doesn't
+   convert video and links to Jellyfin's transcoding page; in advanced the
+   quality menu offers only the original; the Downloads screen says downloads
+   are saved at original quality. With downloading switched off for the
+   account, the Downloads screen says so.
+4. Each screen's video slot shows its placeholder card (a drifting symbol);
+   with Reduce Motion on it is still.
+5. Connect to Seerr from the intro's Seerr screen: the row then reads
+   "Connected to" with the server.
+6. On a second device signed in to the same iCloud account: the intro runs
+   there too, and the language and theme from the first device are shown.
+7. The Mac UI test (`MacIntroUITests`) was written 2026-12-12 and not yet run
+   (the suite refuses while Aquarium is open). Run it, and check by eye that
+   the intro is a sheet over the main window, and that Run Setup Again on
+   Settings, Advanced brings the main window's sheet up.
