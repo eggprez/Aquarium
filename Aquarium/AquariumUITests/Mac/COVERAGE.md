@@ -382,4 +382,4 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given and a message to a session each say why they're refused, nothing is delivered, and the dashboard stays | `MacAdminRestrictedTests.testRefusedScanAndMessageSayWhyAndKeepTheDashboard` | UI | pending |
 | Branding's sign-in message is changed, read back from the server and on the reopened page, and put back | `MacAdminConfigTests.testBrandingSignInMessageChangesReadsBackAndIsRestored` | UI | not run (macOS Gatekeeper "unidentified developer… differs from previously opened versions" prompt blocked the test app, 2026-12-05) |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
-| First-run intro: advanced path to the end as a sheet, skip | MacIntroUITests | UI | written 2026-12-12, not yet run |
+| First-run intro: advanced path to the end as a sheet, skip | MacIntroUITests | UI | pass 2026-12-12 |

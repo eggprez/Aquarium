@@ -512,7 +512,6 @@ Run Setup Again. These need a person or a real server:
    "Connected to" with the server.
 6. On a second device signed in to the same iCloud account: the intro runs
    there too, and the language and theme from the first device are shown.
-7. The Mac UI test (`MacIntroUITests`) was written 2026-12-12 and not yet run
-   (the suite refuses while Aquarium is open). Run it, and check by eye that
-   the intro is a sheet over the main window, and that Run Setup Again on
-   Settings, Advanced brings the main window's sheet up.
+7. Check by eye that the intro is a sheet over the main window, and that Run
+   Setup Again on Settings, Advanced brings the main window's sheet up when
+   the Settings window is in front.
