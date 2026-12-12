@@ -233,6 +233,52 @@ describe("audio and subtitle tracks", () => {
     expect(card()).toBeNull();
   });
 
+  // Regression: a transcode carries one soundtrack, so mpv's list had only
+  // the one the server picked (Zootopia's English commentary) and the card
+  // offered nothing else.
+  it("lists every soundtrack of the file while a transcode plays, and restarts the stream on the one picked", async () => {
+    const streams = [
+      { Index: 0, Type: "Video" },
+      { Index: 1, Type: "Audio", Language: "eng", Title: "Commentary", Codec: "ac3", Channels: 2 },
+      { Index: 2, Type: "Audio", Language: "eng", Title: "English", Codec: "flac", Channels: 8 },
+      { Index: 3, Type: "Audio", Language: "ita", Codec: "flac", Channels: 6, IsDefault: true },
+    ];
+    const shell = await bootPlayer({
+      config: { audio_lang: "eng" },
+      routes: [
+        [
+          /\/Items\/[^/]+\/PlaybackInfo/,
+          (a: any) => ({
+            PlaySessionId: "ps-1",
+            MediaSources: [
+              { Id: "ms-heat", Container: "mkv", DefaultAudioStreamIndex: 1, MediaStreams: streams, TranscodingUrl: `/videos/heat/master.m3u8?AudioStreamIndex=${a.body.AudioStreamIndex}` },
+            ],
+          }),
+        ],
+      ],
+    });
+    const film = { ...MOVIE, MediaSources: [{ Id: "ms-heat", DefaultAudioStreamIndex: 1, MediaStreams: streams }] };
+    await shell.play(film, {}, { maxBitrate: 2_500_000 });
+    // mpv sees only the transcode's one track.
+    sendTracks([{ id: 1, type: "audio", lang: "eng", title: "English", selected: true }]);
+    openCard("pb-audio");
+    expect(rows()).toEqual([
+      ["Commentary", "English · AC3 · Stereo"],
+      ["English", "English · FLAC · 7.1"],
+      ["Italian", "FLAC · 5.1 · Default"],
+    ]);
+    expect(ticked()).toEqual(["English"]);
+    const infos = (): any[] => invokeCalls("jf_request").filter((c) => /PlaybackInfo/.test(c.args.path));
+    expect(infos().at(-1)!.args.body.AudioStreamIndex).toBe(2);
+    pickRow("Italian");
+    await flush();
+    await settle();
+    expect(infos().at(-1)!.args.body).toMatchObject({ MediaSourceId: "ms-heat", AudioStreamIndex: 3, MaxStreamingBitrate: 2_500_000 });
+    expect(invokeCalls("player_set_track")).toEqual([]);
+    openCard("pb-audio");
+    expect(ticked()).toEqual(["Italian"]);
+  });
+
   it("says when no audio tracks have been reported", async () => {
     await startPlaying();
     openCard("pb-audio");

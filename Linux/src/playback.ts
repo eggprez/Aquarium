@@ -292,6 +292,7 @@ async function maybePrefetch(st: any): Promise<void> {
       maxBitrate,
       forceTranscode: maxBitrate !== undefined,
       startTicks,
+      audio: maxBitrate !== undefined ? transcodeAudio(next) : undefined,
     });
     if (nowPlaying !== np) return;
     prefetched = { itemId: next.Id, maxBitrate, startTicks, src, at: Date.now() };
@@ -518,39 +519,17 @@ function writeTrackChoice(key: string, choice: TrackChoice): void {
  */
 function onTrackList(tracks: any[]): void {
   lastTracks = Array.isArray(tracks) ? tracks : [];
-  const key = seriesTrackKey();
-  if (!key || !Array.isArray(tracks) || !tracks.length) return;
+  if (!lastTracks.length) return;
   const selected = (type: string): any => tracks.find((t) => t.type === type && t.selected);
+  const key = seriesTrackKey();
 
   if (!tracksApplied) {
     tracksApplied = true;
-    const saved = readTrackChoice(key);
-    if (saved) {
-      let touched = false;
-      if (saved.audio) {
-        const want = tracks.find((t) => t.type === "audio" && t.lang === saved.audio);
-        if (want && !want.selected) {
-          void playerCtl.setTrack("audio", want.id).catch(() => {});
-          touched = true;
-        }
-      }
-      if (saved.sub === "off") {
-        if (selected("sub")) {
-          void playerCtl.setTrack("sub", "no").catch(() => {});
-          touched = true;
-        }
-      } else if (saved.sub) {
-        const want = tracks.find((t) => t.type === "sub" && t.lang === saved.sub);
-        if (want && !want.selected) {
-          void playerCtl.setTrack("sub", want.id).catch(() => {});
-          touched = true;
-        }
-      }
-      // The changes above produce another track list; that one is what gets
-      // recorded, so there's nothing to write here.
-      if (touched) return;
-    }
+    // The changes below produce another track list; that one is what gets
+    // recorded, so there's nothing to write on this one.
+    if (applyFirstTracks(tracks, key)) return;
   }
+  if (!key) return;
 
   const audio = selected("audio")?.lang;
   const sub = selected("sub");
@@ -558,6 +537,113 @@ function onTrackList(tracks: any[]): void {
     ...(audio ? { audio } : {}),
     sub: sub ? (sub.lang ?? "und") : "off",
   });
+}
+
+/**
+ * The first track list of a file: put back the audio track asked for (a
+ * direct stream restarted from a transcode, where it was chosen), else what
+ * was chosen for this series last time; and never open on a commentary when
+ * the film's own track in that language is there. True when it changed one.
+ */
+function applyFirstTracks(tracks: any[], key: string | null): boolean {
+  const audioTracks = tracks.filter((t) => t.type === "audio");
+  const playing = audioTracks.find((t) => t.selected);
+  let touched = false;
+  const selectAudio = (want: any): void => {
+    if (!want || want.selected || want === playing) return;
+    void playerCtl.setTrack("audio", want.id).catch(() => {});
+    touched = true;
+  };
+  const asked = nowPlaying?.source?.playMethod === "DirectStream" ? nowPlaying.opts.audio : undefined;
+  const saved = key ? readTrackChoice(key) : null;
+  if (asked) {
+    selectAudio(audioTracks.find((t) => t["ff-index"] === asked.index && !t.external));
+  } else if (saved?.audio) {
+    const lang = saved.audio;
+    selectAudio(
+      audioTracks.find((t) => t.lang === lang && !api.isCommentaryTrack(t)) ?? audioTracks.find((t) => t.lang === lang)
+    );
+  } else if (playing && api.isCommentaryTrack(playing)) {
+    selectAudio(audioTracks.find((t) => t.lang === playing.lang && !api.isCommentaryTrack(t)));
+  }
+  if (saved?.sub === "off") {
+    if (tracks.some((t) => t.type === "sub" && t.selected)) {
+      void playerCtl.setTrack("sub", "no").catch(() => {});
+      touched = true;
+    }
+  } else if (saved?.sub) {
+    const want = tracks.find((t) => t.type === "sub" && t.lang === saved.sub);
+    if (want && !want.selected) {
+      void playerCtl.setTrack("sub", want.id).catch(() => {});
+      touched = true;
+    }
+  }
+  return touched;
+}
+
+/** The audio a transcode of this item is asked for (see `api.streamAudioIndex`). */
+function transcodeAudio(item: any): StreamOptions["audio"] {
+  const id = item?.MediaSources?.[0]?.Id;
+  const index = api.streamAudioIndex(item);
+  return typeof id === "string" && index != null ? { mediaSourceId: id, index } : undefined;
+}
+
+/** One of the source's soundtracks, for the audio menus while a transcode plays. */
+export interface StreamAudioTrack {
+  /** The server's index for it. */
+  index: number;
+  title?: string;
+  lang?: string;
+  codec?: string;
+  channels?: number;
+  default: boolean;
+  selected: boolean;
+}
+
+/**
+ * Every soundtrack the file has, while a transcode plays, which carries only
+ * the one it was asked for (so mpv's own track list has just that one).
+ * Null for a direct stream, a download, or live TV, where mpv's list is the
+ * whole story.
+ */
+export function streamAudioTracks(): StreamAudioTrack[] | null {
+  const np = nowPlaying;
+  const src = np?.source;
+  if (!np || np.isLocal || np.opts.live || src?.playMethod !== "Transcode") return null;
+  const ms = src.mediaSource;
+  const streams: any[] = (ms?.MediaStreams ?? []).filter((st: any) => st?.Type === "Audio" && Number.isInteger(st.Index));
+  if (!streams.length) return null;
+  const current = np.opts.audio?.index ?? ms?.DefaultAudioStreamIndex ?? streams[0].Index;
+  return streams.map((st) => ({
+    index: st.Index,
+    title: st.Title || undefined,
+    lang: st.Language || undefined,
+    codec: st.Codec || undefined,
+    channels: typeof st.Channels === "number" ? st.Channels : undefined,
+    default: !!st.IsDefault,
+    selected: st.Index === current,
+  }));
+}
+
+/**
+ * Restart a transcode on another of the file's soundtracks, keeping the
+ * position and the bitrate. Remembered for the series the way a pick from
+ * mpv's own list is.
+ */
+export async function switchStreamAudio(index: number): Promise<void> {
+  const np = nowPlaying;
+  const src = np?.source;
+  if (!np || np.isLocal || !src || src.playMethod !== "Transcode") return;
+  const pos = lastPosition;
+  invoke("ui_log", { msg: `audio-switch index=${index} lastPosition=${pos}` }).catch(() => {});
+  const key = seriesTrackKey();
+  const lang = (src.mediaSource?.MediaStreams ?? []).find((st: any) => st?.Index === index)?.Language;
+  if (key && lang) writeTrackChoice(key, { ...(readTrackChoice(key) ?? { sub: "off" }), audio: lang });
+  await playItem(
+    np.item,
+    { ...np.opts, startSeconds: np.opts.live ? undefined : pos, audio: { mediaSourceId: src.mediaSourceId, index } },
+    { stream: true, continuation: true, quiet: true }
+  );
 }
 
 /** What's on screen, for the Up Next card and the segment lookups. */
@@ -627,11 +713,12 @@ async function findDownload(itemId: string): Promise<any | null> {
   return items.find((d: any) => d.item_id === itemId && d.status === "complete" && d.path) ?? null;
 }
 
-/** Bytes fetched for the pre-flight bandwidth probe: enough that connection
- *  setup and raw round-trip latency don't dominate the measurement, small
- *  enough that even a slow link doesn't spend long on it — and its own
- *  timeout (server.rs) bounds the worst case regardless. */
-const BITRATE_PROBE_BYTES = 1_000_000;
+/** Bytes asked for by the pre-flight bandwidth probe. The backend reads the
+ *  body for a second and a half (three on a slow line) and stops, taking the
+ *  median of quarter-second slices after a warm-up (server.rs `speed_rate`),
+ *  so this is an upper bound that a fast line never runs out of, not a
+ *  download anyone waits for in full. */
+const BITRATE_PROBE_BYTES = 8_000_000;
 /** How much of the measured throughput to actually plan around. A number
  *  measured once, over Wi-Fi, on a link other things may also be using, is
  *  optimistic almost by definition — planning against all of it is exactly
@@ -655,6 +742,9 @@ async function pickStartingBitrate(item: any): Promise<number | undefined> {
   if (!speedCheckEnabled()) return undefined;
   const measured = await api.probeBandwidth(BITRATE_PROBE_BYTES);
   if (!measured) return undefined;
+  // Adaptive quality keeps it: a stall on this stream steps straight down to
+  // what the line carries rather than one rung at a time.
+  document.dispatchEvent(new CustomEvent("aquarium-link-measured", { detail: { bps: measured } }));
   const budget = measured * BITRATE_PROBE_SAFETY;
   const source = item?.MediaSources?.[0]?.Bitrate;
   if (typeof source !== "number" || source <= 0 || source <= budget) return undefined;
@@ -729,7 +819,11 @@ export async function playItem(
       : defaultBitrate();
   // Set on the same object, not a copy: the identity checks below (recording
   // the source, the "This didn't play" card) compare against startedPlaying.
-  if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate };
+  // A transcode holds one soundtrack, so it is asked for the one the player
+  // would pick (the prefetch above asks the same way); kept in the options so
+  // a later quality switch carries it on.
+  const audio = opts.audio ?? (maxBitrate !== undefined && !opts.live ? transcodeAudio(item) : undefined);
+  if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate, ...(audio ? { audio } : {}) };
   try {
     const src =
       (!opts.live && !opts.audio && takePrefetched(item.Id, maxBitrate, startTicks)) ||
@@ -738,7 +832,7 @@ export async function playItem(
         forceTranscode: maxBitrate !== undefined,
         live: opts.live,
         startTicks,
-        audio: opts.audio,
+        audio,
       }));
     if (nowPlaying === startedPlaying) nowPlaying.source = src;
     invoke("ui_log", { msg: `playItem ${item.Id} method=${src.playMethod} startTicks=${startTicks} maxBitrate=${maxBitrate}` }).catch(() => {});
@@ -2373,6 +2467,9 @@ async function handlePlayerMessage(args: any[]): Promise<void> {
       break;
     case "aquarium-chapter":
       await playerCtl.seek(parseFloat(arg), true);
+      break;
+    case "aquarium-stream-audio":
+      await switchStreamAudio(parseInt(arg, 10));
       break;
     case "aquarium-ctl":
       document.dispatchEvent(new CustomEvent("aquarium-player-input", { detail: { name: "aquarium-ctl", arg } }));

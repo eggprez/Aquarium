@@ -18,6 +18,8 @@ import {
   noteVolume,
   getTracks,
   playerCtl,
+  streamAudioTracks,
+  switchStreamAudio,
   PICTURE_CONTROLS,
   QUALITY_CHOICES,
   registerPlayerBridge,
@@ -86,6 +88,7 @@ import * as seerr from "./seerr";
 import { renderMusic } from "./views/music";
 import { renderBooks } from "./views/books";
 import { wireMusicPlayer } from "./views/musicPlayer";
+import { BarNote } from "./barNote";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -1420,6 +1423,23 @@ function trackDetail(t: any): string {
  *  the current one ticked. */
 function toggleAudioPanel(): void {
   toggleBarCard("audio", "Audio", PB_ICONS.audio, "pb-audio", (card) => {
+    // A transcode carries only the track it was asked for; the file's others
+    // come from the server, and picking one restarts the stream on it.
+    const fromServer = streamAudioTracks();
+    if (fromServer) {
+      fromServer.forEach((t, i) => {
+        const shaped = { type: "audio", title: t.title, lang: t.lang, codec: t.codec, "demux-channel-count": t.channels, default: t.default };
+        card.row({
+          title: trackLabel(shaped, i),
+          detail: trackDetail(shaped),
+          selected: t.selected,
+          onClick: () => {
+            if (!t.selected) void switchStreamAudio(t.index).catch((e) => toast(String(e), "error"));
+          },
+        });
+      });
+      return;
+    }
     const tracks = getTracks().filter((t) => t.type === "audio");
     if (!tracks.length) {
       card.note("No audio tracks reported yet.");
@@ -2630,24 +2650,37 @@ function buildPlayerBar(): void {
 /** A short note in the bar's state badge ("Subtitles off", "+10 s"), for
  *  input that has no button of its own to light up. Toasts sit on the page,
  *  which the picture covers. */
-let barNote = { text: "", until: 0 };
+const barNote = new BarNote();
 
 function barNoteShowing(): boolean {
-  return Date.now() < barNote.until;
+  return barNote.showing;
 }
 
-function flashBarNote(text: string): void {
-  barNote = { text, until: Date.now() + 1800 };
+function showBarNote(text: string): void {
   const state = document.getElementById("pb-state");
   if (state) state.textContent = text;
   if (videoFullscreen) fsPokeControls();
 }
 
+function flashBarNote(text: string): void {
+  barNote.flash(text);
+  showBarNote(text);
+}
+
 // What adaptive quality just did, said in the bar: its toast is on the page,
-// under the picture.
+// under the picture. A move's note (`{ text, hold: "move" }`) stays until the
+// stream it announces shows; see barNote.ts.
 document.addEventListener("aquarium-player-note", (e) => {
-  if (playerActive) flashBarNote(String((e as CustomEvent).detail ?? ""));
+  if (!playerActive) return;
+  const detail = (e as CustomEvent).detail;
+  if (detail && typeof detail === "object" && detail.hold === "move") {
+    barNote.holdForMove(String(detail.text ?? ""));
+    showBarNote(barNote.text);
+  } else {
+    flashBarNote(String(detail ?? ""));
+  }
 });
+document.addEventListener("aquarium-player-started", () => barNote.streamStarted());
 
 /** The subtitle track `c` brings back after turning subtitles off. */
 let lastSubTrack: { id: number; lang?: string } | null = null;
@@ -2748,7 +2781,17 @@ function openPictureMenu(): void {
     ],
   });
   const audio = tracks.filter((t) => t.type === "audio");
-  if (audio.length > 1) {
+  const fromServer = streamAudioTracks();
+  if (fromServer && fromServer.length > 1) {
+    items.push({
+      title: "Audio",
+      items: fromServer.map((t, i) => ({
+        title: trackLabel({ title: t.title, lang: t.lang }, i),
+        active: t.selected,
+        value: t.selected ? "ignore" : `script-message aquarium-stream-audio ${t.index}`,
+      })),
+    });
+  } else if (!fromServer && audio.length > 1) {
     items.push({
       title: "Audio",
       items: audio.map((t, i) => ({ title: trackLabel(t, i), active: !!t.selected, value: `set aid ${t.id}` })),
@@ -2883,6 +2926,7 @@ function barOutOfSight(): boolean {
 
 function updatePlayerBar(st: any): void {
   lastBarStatus = st.active ? st : null;
+  barNote.status(st);
   const bar = $("player-bar");
   const content = $("content");
   if (!st.active) {
@@ -2893,6 +2937,7 @@ function updatePlayerBar(st: any): void {
     }
     resetMediaExtras(null);
     closeBarPanel();
+    barNote.clear();
     playerActive = false;
     playerEmbedded = false;
     reflectCoverage();

@@ -715,9 +715,12 @@ fn video_layout(
     }
 }
 
-/// The `minWidth`/`minHeight` from tauri.conf.json, in CSS pixels.
-const MIN_WIDTH_CSS: f64 = 900.0;
-const MIN_HEIGHT_CSS: f64 = 600.0;
+/// The `minWidth`/`minHeight` from tauri.conf.json, in CSS pixels. Small on
+/// purpose: a tiled window is given half or a quarter of the screen, and one
+/// that cannot shrink that far overhangs its tile. The page folds its sidebar
+/// to a rail below 760px (styles.css) so it stays usable down here.
+const MIN_WIDTH_CSS: f64 = 480.0;
+const MIN_HEIGHT_CSS: f64 = 360.0;
 
 /// Remembering the window size is ours, not `tauri-plugin-window-state`'s.
 ///
@@ -1569,7 +1572,7 @@ mod tests {
         assert_eq!(clamp_window_size(1300, 850, 1.0, Some((800, 500))), (800, 500));
         // No monitor known: only the floor applies.
         assert_eq!(clamp_window_size(1300, 850, 1.0, None), (1300, 850));
-        assert_eq!(clamp_window_size(-5, 0, 1.0, None), (900, 600));
+        assert_eq!(clamp_window_size(-5, 0, 1.0, None), (MIN_WIDTH_CSS as i32, MIN_HEIGHT_CSS as i32));
         // A nonsense scale is treated as 0.1 rather than dividing by zero.
         assert_eq!(clamp_window_size(100_000, 100_000, 0.0, Some((100, 100))), (1000, 1000));
     }
@@ -1580,6 +1583,19 @@ mod tests {
         let win = &conf["app"]["windows"][0];
         assert_eq!(win["minWidth"].as_f64(), Some(MIN_WIDTH_CSS));
         assert_eq!(win["minHeight"].as_f64(), Some(MIN_HEIGHT_CSS));
+    }
+
+    /// The desktop's tiling hands the window half or a quarter of the screen
+    /// and the compositor will not shrink it below its minimum, so a minimum
+    /// wider than half a laptop screen leaves a "tiled" window hanging over
+    /// its neighbour (regression: 900x600 against the 720-wide half of a
+    /// 1440x960 desktop; stock GNOME refused to tile it at all). The floor
+    /// has to fit a quarter of the smallest screen worth supporting: 1280x800
+    /// less a 32px top bar.
+    #[test]
+    fn the_minimum_size_fits_a_quarter_tile_of_a_small_laptop() {
+        assert!(MIN_WIDTH_CSS <= 1280.0 / 2.0, "minimum width {MIN_WIDTH_CSS} is wider than half of 1280");
+        assert!(MIN_HEIGHT_CSS <= (800.0 - 32.0) / 2.0, "minimum height {MIN_HEIGHT_CSS} is taller than a quarter tile of 1280x800");
     }
 
     #[test]
