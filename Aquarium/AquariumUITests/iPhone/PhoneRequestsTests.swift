@@ -274,5 +274,52 @@ final class PhoneRequestsTests: PhoneUITestCase {
         XCTAssertTrue(app.button(TestID.Requests.settingsConnect).waitForExistence(timeout: 30))
         XCTAssertTrue(eventually(timeout: 20) { SeerrQA.sessionCount == sessionsBefore }, "Seerr was told the session is over")
     }
+
+    /// Someone the Seerr server knows by an account of its own signs in with
+    /// its email and password, a wrong password saying so first.
+    func testConnectingWithASeerrAccount() throws {
+        try standardOnly()
+        launchHome()
+        openSettings()
+        app.button(TestID.Settings.pageLink("account")).tapNow(20)
+        let connect = app.button(TestID.Requests.settingsConnect)
+        app.reveal(connect)
+        connect.tapNow(20)
+        app.element(TestID.Requests.connectRoot).waitToExist(20)
+        let address = app.textFields[TestID.Requests.connectAddress].firstMatch
+        address.tapNow(20)
+        address.typeText(SeerrQA.server)
+        app.element(TestID.Requests.connectAccount).buttons["Seerr account"].firstMatch.tapNow(20)
+        app.button(TestID.Requests.connectContinue).tapNow(20)
+        app.element(TestID.Requests.connectInsecure).waitToExist(30)
+        app.button(TestID.Requests.connectAnyway).tapNow(20)
+
+        let email = app.textFields[TestID.Requests.connectEmail].firstMatch
+        email.tapNow(30)
+        email.typeText(SeerrQA.localEmail)
+        let password = app.secureTextFields[TestID.Requests.connectLocalPassword].firstMatch
+        password.tapNow(20)
+        password.typeText("wrong")
+        app.button(TestID.Requests.connectLocalSignIn).tapNow(20)
+        let error = app.element(TestID.Requests.connectError)
+        error.waitToExist(30)
+        XCTAssertTrue(error.label.contains("email or password"), error.label)
+        attachScreenshot("Seerr account, wrong password")
+
+        password.tapNow(20)
+        password.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + SeerrQA.localPassword)
+        app.button(TestID.Requests.connectLocalSignIn).tapNow(20)
+
+        let user = app.staticTexts[TestID.Requests.settingsUser].firstMatch
+        XCTAssertTrue(user.waitForExistence(timeout: 40), "connected with the Seerr account")
+        XCTAssertTrue(user.label.hasSuffix(SeerrQA.localEmail), user.label)
+        attachScreenshot("connected with a Seerr account")
+
+        let disconnect = app.button(TestID.Requests.settingsDisconnect)
+        app.reveal(disconnect)
+        disconnect.tapNow(20)
+        app.buttons["Disconnect"].firstMatch.tapNow(10)
+        XCTAssertTrue(app.button(TestID.Requests.settingsConnect).waitForExistence(timeout: 30))
+    }
 }
 #endif

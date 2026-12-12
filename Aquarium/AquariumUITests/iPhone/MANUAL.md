@@ -375,6 +375,16 @@ for the same Jellyfin server), which the test Mac cannot run.
    it loads without asking anything.
 8. A collection whose Jellyfin entry has a TMDB id (the QA library has none):
    its page lists "Missing From This Collection" with the films not yet here.
+9. (added 2026-12-12) With a local user made in Seerr's Users page (email and
+   password, not imported from Jellyfin): Connect to Seerr…, pick "Seerr
+   account", type them. Expect: connected, "Signed in as" showing that user,
+   and requests made as that user in Seerr. A wrong password says "That email
+   or password isn't right." With Seerr's local sign-in turned off in its
+   settings, expect a plain refusal, not a crash.
+10. As that Seerr account, delete its session in Seerr, then open Requests:
+    expect "Reconnect to Seerr"; Reconnect in Settings opens the sign-in sheet
+    with the address filled in and asks for the password again (it is never
+    kept, and the Jellyfin account must not be signed in instead).
 
 ## The wordmark (added 2026-11-20)
 
@@ -870,3 +880,45 @@ asks. What a test cannot see:
 6. Signed in as an administrator: the Server Dashboard rows are at the foot of
    Settings › Advanced (not on Account), and open in basic mode as well as
    advanced. An ordinary account sees none.
+
+## First-run intro (added 2026-12-12)
+
+The automated tests walk both paths, skipping, "had the app before", and
+Run Setup Again. These need a person or a real server:
+
+1. Fresh install, sign in. Expect: the intro after sign-in, starting on Basic,
+   titled "Welcome to Aquarium". After the launch splash, not over it.
+2. Install over a build from before the intro, already signed in. Expect: the
+   intro once, titled "Set up Aquarium your way", starting on Advanced, with
+   your own language, theme and download quality shown. Skip changes nothing.
+3. With an account the server admin has stopped converting video for
+   (Dashboard, Users, the user, "Allow video playback that requires
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
+   quality menu offers only the original; the Downloads screen says downloads
+   are saved at original quality. With downloading switched off for the
+   account, the Downloads screen says so.
+4. Each screen has a small looping animation at its top, drawn by the app
+   (automated tests hold them still, so their motion is checked here). Walk
+   both paths and watch each come round once: the fish swim in and settle
+   round your app icon (mode); a stream stalls with a spinner, steps down to
+   480p and plays (quality, basic); the connection slows, nothing stalls and
+   a 720p clip slides in behind and takes over (quality, advanced); Download
+   is tapped, the ring fills, airplane mode comes on and the film plays
+   (downloads, basic); the original arrives big and the transcoded one is
+   squeezed at the server first (downloads, advanced); "Hello World" in
+   English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
+   screen with the speech bubble changing in step, Arabic reading right to
+   left (languages); a small Home turns dark from its theme button outwards, then light again and the app
+   icon turns through four others and back to yours (appearance); a small
+   television changes channel over a sliding guide (Live TV); a film is
+   searched for, requested, waits, is on its way and drops into the library
+   (Seerr); a flash and a beep out of step are nudged until they line up
+   (audio sync). Expect: smooth, no stutter while scrolling or tapping, each
+   loop ends where it began, and they read in light and in dark. With Reduce
+   Motion on each is one still picture, not blank. They stop while the app
+   is in the background.
+5. Connect to Seerr from the intro's Seerr screen: the row then reads
+   "Connected to" with the server.
+6. On a second device signed in to the same iCloud account: the intro runs
+   there too, and the language and theme from the first device are shown.

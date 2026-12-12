@@ -553,3 +553,5 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given and a message to a session each say why they're refused, nothing is delivered, and the dashboard stays | `PadAdminRestrictedTests.testRefusedScanAndMessageSayWhyAndKeepTheDashboard` | UI | pass |
 | Branding's sign-in message is changed, read back from the server and on the reopened page, and put back | `PadAdminConfigTests.testBrandingSignInMessageChangesReadsBackAndIsRestored` | UI | pass |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
+| First-run intro: basic path to the end, each slot holding its animation (held still); someone who had the app starts on Advanced and can skip | PadIntroTests | UI | pass 2026-12-12 |
+| Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked on an iPad |

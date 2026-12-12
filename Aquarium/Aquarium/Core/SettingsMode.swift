@@ -91,7 +91,10 @@ enum SettingsMode {
             apply: { prefs, v in if let s = (v as? String).flatMap(MixSource.init(rawValue:)) { prefs.mixSource = s } }))
         all.append(bool("music_romanize", true, \.musicRomanizeNames))
         all.append(text("download_audio_lang", Languages.sameAsPlayback, \.downloadAudioLanguage))
-        all.append(bool("downloads_one_transcode", true, \.transcodesOneAtATime))
+        all.append(AdvancedSetting(
+            key: Preferences.transcodeConcurrencyKey, basic: 1,
+            read: { $0.transcodeConcurrency },
+            apply: { prefs, v in if let n = (v as? NSNumber)?.intValue { prefs.transcodeConcurrency = n } }))
         #endif
 
         #if !os(iOS)

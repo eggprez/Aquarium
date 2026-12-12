@@ -89,14 +89,13 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         launchHome()
         openSettings(page: "advanced")
         assertSwitch(TestID.Settings.advancedMode, true, "advanced until the intro asks")
-        // The person's own: normalise on, romanise off, one transcode off.
+        // The person's own: normalise on, romanise off.
         setSwitch(TestID.Settings.musicNormalizeVolume, true)
         setSwitch(TestID.Settings.musicRomanize, false)
-        setSwitch(TestID.Downloads.transcodeOneAtATime, false)
 
         setSwitch(TestID.Settings.advancedMode, false)
         let held = [(TestID.Settings.videoSpeedCheck, true), (TestID.Settings.musicNormalizeVolume, false),
-                    (TestID.Settings.musicRomanize, true), (TestID.Downloads.transcodeOneAtATime, true),
+                    (TestID.Settings.musicRomanize, true),
                     (TestID.Settings.libraryCopyKeep, true)]
         for (id, on) in held {
             let toggle = settingSwitch(id)
@@ -115,7 +114,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
 
         setSwitch(TestID.Settings.advancedMode, true)
         for (id, on) in [(TestID.Settings.musicNormalizeVolume, true), (TestID.Settings.musicRomanize, false),
-                         (TestID.Downloads.transcodeOneAtATime, false), (TestID.Settings.libraryCopyKeep, false)] {
+                         (TestID.Settings.libraryCopyKeep, false)] {
             let toggle = settingSwitch(id)
             XCTAssertTrue(eventually(timeout: 5) { self.isOn(toggle) == on }, "\(id) did not come back \(on ? "on" : "off")")
             XCTAssertTrue(toggle.isEnabled, "\(id) is still held in advanced mode")
