@@ -517,7 +517,7 @@ Run Setup Again. These need a person or a real server:
    squeezed at the server first (downloads, advanced); "Hello World" in
    English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
    screen with the speech bubble changing in step, Arabic reading right to
-   left (languages); a small Home fades light to dark and back, with no app
+   left (languages); a small Home turns dark from its theme button outwards, then light again, with no app
    icon beside it (appearance); a small
    television changes channel over a sliding guide (Live TV); a film is
    searched for, requested, waits, is on its way and drops into the library

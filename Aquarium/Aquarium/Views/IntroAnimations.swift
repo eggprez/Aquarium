@@ -713,28 +713,63 @@ private struct IntroPen {
     // MARK: - 7. Appearance: light and dark, then the icon
 
     func appearance() {
-        let dark = e("toDark") - e("toLight")
         // With no icons to turn through (a Mac, an Apple TV) the Home has the
         // slot to itself.
         let home = CGRect(x: IntroIconReel.offered ? 34 : 93, y: 12, width: 154, height: 146)
         let shape = rr(home, 16)
-        g.fill(shape, with: .color(mix(0xF7F7FB, 0x0E0E14, dark)))
+        let button = CGPoint(x: home.maxX - 19, y: home.minY + 18)
+
+        // The little Home in one theme: 0 light, 1 dark.
+        func draw(_ dark: CGFloat, in c: GraphicsContext) {
+            c.fill(shape, with: .color(mix(0xF7F7FB, 0x0E0E14, dark)))
+            text("Home", at: CGPoint(x: home.minX + 12, y: home.minY + 18), size: 13, weight: .bold,
+                 color: mix(0x16161F, 0xECECF4, dark), anchor: .leading, in: c)
+            c.fill(circle(button, 11), with: .color(mix(0xECECF3, 0x1E1E2A, dark)))
+            if dark < 0.5 {
+                symbol("sun.max.fill", at: button, size: 11, color: rgb(0xF59E0B), in: c)
+            } else {
+                symbol("moon.stars.fill", at: button, size: 10, color: rgb(0xC4B5FD), in: c)
+            }
+            film(CGRect(x: home.minX + 10, y: home.minY + 34, width: home.width - 20, height: 44), phase: 0.45,
+                 dim: 0.12 * dark, in: c)
+            c.fill(rr(CGRect(x: home.minX + 10, y: home.minY + 85, width: 54, height: 5), 2.5),
+                   with: .color(mix(0x63637A, 0x9A9AB0, dark)))
+            for i in 0..<4 {
+                let rect = CGRect(x: home.minX + 10 + CGFloat(i) * 35, y: home.minY + 96, width: 29, height: 30)
+                c.fill(rr(rect.insetBy(dx: -1, dy: -1), 6), with: .color(mix(0xFFFFFF, 0x16161F, dark)))
+                poster(rect, style: i, in: c)
+            }
+            // The tab bar.
+            c.fill(Path(CGRect(x: home.minX, y: home.maxY - 15, width: home.width, height: 15)),
+                   with: .color(mix(0xFFFFFF, 0x16161F, dark)))
+            c.fill(Path(CGRect(x: home.minX, y: home.maxY - 15, width: home.width, height: 0.8)),
+                   with: .color(mix(0xDCDCE8, 0x262635, dark)))
+            for i in 0..<4 {
+                let dot = CGPoint(x: home.minX + home.width * (CGFloat(i) + 0.5) / 4, y: home.maxY - 7.5)
+                c.fill(circle(dot, 3), with: .color(i == 0 ? rgb(0x8B5CF6) : mix(0x63637A, 0x9A9AB0, dark).opacity(0.6)))
+            }
+        }
+
+        // The theme changes the way it does when the button is tapped: the
+        // new one spreads out from the button until it covers the screen.
+        let reach = hypot(home.width, home.height) + 6
+        let toDark = p("toDark"), toLight = p("toLight")
         var c = g
         c.clip(to: shape)
-        text("Home", at: CGPoint(x: home.minX + 12, y: home.minY + 17), size: 13, weight: .bold,
-             color: mix(0x16161F, 0xECECF4, dark), anchor: .leading, in: c)
-        symbol("sun.max.fill", at: CGPoint(x: home.maxX - 18, y: home.minY + 17), size: 12, color: rgb(0xF59E0B),
-               opacity: 1 - dark, turn: Double(dark) * 1.2, in: c)
-        symbol("moon.fill", at: CGPoint(x: home.maxX - 18, y: home.minY + 17), size: 12, color: rgb(0xA78BFA),
-               opacity: dark, turn: Double(1 - dark) * -1.2, in: c)
-        film(CGRect(x: home.minX + 10, y: home.minY + 30, width: home.width - 20, height: 46), phase: 0.45, in: c)
-        c.fill(rr(CGRect(x: home.minX + 10, y: home.minY + 85, width: 54, height: 6), 3), with: .color(mix(0x63637A, 0x9A9AB0, dark)))
-        for i in 0..<4 {
-            let rect = CGRect(x: home.minX + 10 + CGFloat(i) * 35, y: home.minY + 98, width: 29, height: 42)
-            c.fill(rr(rect.insetBy(dx: -1, dy: -1), 6), with: .color(mix(0xFFFFFF, 0x16161F, dark)))
-            poster(rect, style: i, in: c)
+        let from: CGFloat = toDark >= 1 && toLight < 1 ? 1 : 0
+        let spread: CGFloat = toLight > 0 && toLight < 1 ? toLight : (toDark < 1 ? toDark : 0)
+        draw(from, in: c)
+        if spread > 0 {
+            var over = c
+            over.clip(to: circle(button, reach * ease(spread)))
+            draw(1 - from, in: over)
         }
-        g.stroke(shape, with: .color(mix(0xDCDCE8, 0x262635, dark)), lineWidth: 1.2)
+        let edge = spread > 0 ? 1 - from : from
+        g.stroke(shape, with: .color(mix(0xDCDCE8, 0x262635, spread > 0.5 ? edge : from)), lineWidth: 1.2)
+        // The tap that starts each change.
+        for change in [toDark, toLight] where change > 0 && change < 0.4 {
+            tap(at: button, progress: change / 0.4)
+        }
 
         guard IntroIconReel.offered else { return }
         // The icon, turning over to the next one.

@@ -30,7 +30,8 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
     case downloadConverted
     /// "Hello World" on a screen and in a speech bubble, language by language.
     case languages
-    /// A small Home fades light to dark and back, then (where the icon can
+    /// A small Home changes from light to dark and back, each spreading out
+    /// from its theme button, then (where the icon can
     /// be changed) the icon flips through a few alternates.
     case appearance
     /// A small TV flips through channels over a scrolling guide.
@@ -79,8 +80,8 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         case .appearance:
             // Only an iPhone and an iPad have other icons to turn through.
             return IntroIconReel.offered
-                ? [b("light", 1.2), b("toDark", 1.2), b("dark", 1.4), b("toLight", 1.2), b("icons", 4.0)]
-                : [b("light", 1.8), b("toDark", 1.4), b("dark", 2.4), b("toLight", 1.4)]
+                ? [b("light", 1.0), b("toDark", 1.4), b("dark", 1.2), b("toLight", 1.4), b("icons", 4.0)]
+                : [b("light", 1.6), b("toDark", 1.6), b("dark", 2.2), b("toLight", 1.6)]
         case .channelSurfing:
             return IntroChannel.all.map { b("ch\($0.number)", IntroChannel.each) }
         case .seerrRequest:
@@ -104,7 +105,8 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         case .downloadOffline: 7.4
         case .downloadConverted: 5.6
         case .languages: 0.8
-        case .appearance: IntroIconReel.offered ? 3.1 : 4.2
+        // Part way through the change, so both themes are in the picture.
+        case .appearance: IntroIconReel.offered ? 1.66 : 2.35
         case .channelSurfing: 1.2
         case .seerrRequest: 6.0
         case .audioSync: 1.32

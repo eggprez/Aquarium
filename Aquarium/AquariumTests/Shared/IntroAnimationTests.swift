@@ -104,7 +104,7 @@ final class IntroAnimationTests: XCTestCase {
         let expected: [IntroAnimation: String] = [
             .fishWelcome: "settled", .qualityBuffering: "buffering", .qualityHandOver: "preparing",
             .downloadOffline: "playing", .downloadConverted: "landed", .languages: "en",
-            .appearance: "dark", .channelSurfing: "ch4", .seerrRequest: "onItsWay", .audioSync: "off",
+            .appearance: "toDark", .channelSurfing: "ch4", .seerrRequest: "onItsWay", .audioSync: "off",
         ]
         for a in IntroAnimation.allCases {
             XCTAssertLessThan(a.stillAt, a.length, "\(a)")
