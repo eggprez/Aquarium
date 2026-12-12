@@ -425,18 +425,20 @@ final class TVPlayerTests: TVPlayerTestCase {
         XCTAssertFalse(auto.isSelected, "Auto still ticked after a rung was picked")
     }
 
-    func testChoosingAutoInThePlayerGoesBackToTheOriginal() throws {
+    func testChoosingAutoInThePlayerKeepsTheStreamPlaying() throws {
         try play(film, from: 120)
         openPanel("quality")
         pick(TestID.Player.qualityOption("5000000"))
         waitUntil("the transcode", timeout: 60) { [weak self] in (self?.playState(self?.film)["PlayMethod"] as? String) == "Transcode" }
         if !app.element(TestID.Player.panel).exists { openPanel("quality") }
         pick(TestID.Player.qualityAuto)
-        waitUntil("direct play again", timeout: 60) { [weak self] in (self?.playState(self?.film)["PlayMethod"] as? String) == "DirectPlay" }
         if !app.element(TestID.Player.panel).exists { openPanel("quality") }
         waitUntil("Auto to be ticked", timeout: 30) { [weak self] in
             self?.app.element(TestID.Player.qualityAuto).isSelected ?? false
         }
+        // Auto goes up from what is playing in its own time; it used to cut
+        // straight to the original, whatever the line could carry.
+        XCTAssertEqual(playState(film)["PlayMethod"] as? String, "Transcode", "cut to the original at once")
     }
 
     func testAQualityChangeWhilePausedStaysPaused() throws {

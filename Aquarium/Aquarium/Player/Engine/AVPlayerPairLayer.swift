@@ -37,6 +37,42 @@ final class AVPlayerPairLayer: CALayer {
             layer.zPosition = index == front ? 1 : 0
             addSublayer(layer)
         }
+        MainActor.assumeIsolated { coverBack() }
+    }
+
+    private var coverWatch: NSKeyValueObservation?
+
+    /// The layer in front is opaque, bars and all, so that nothing of the
+    /// player being lined up behind it shows before its turn: a stream of
+    /// another size is drawn there as it opens, and one flash of it,
+    /// off-centre, was seen on an iPhone as a climb came in (2026-12-11).
+    /// Only once it has a picture: until then what is behind it — the
+    /// stream it took over from, or a still — is the better thing to see.
+    @MainActor
+    private func coverBack() {
+        coverWatch?.invalidate()
+        coverWatch = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in layers { layer.backgroundColor = nil }
+        CATransaction.commit()
+        let layer = frontLayer
+        if layer.isReadyForDisplay { return cover(layer) }
+        coverWatch = layer.observe(\.isReadyForDisplay, options: [.new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            Task { @MainActor in self?.cover(layer) }
+        }
+    }
+
+    @MainActor
+    private func cover(_ layer: AVPlayerLayer) {
+        guard layer === frontLayer else { return }
+        coverWatch?.invalidate()
+        coverWatch = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.backgroundColor = CGColor(gray: 0, alpha: 1)
+        CATransaction.commit()
     }
 
     /// Core Animation's copy, for a presentation layer.
@@ -66,18 +102,23 @@ final class AVPlayerPairLayer: CALayer {
     /// Draw `still` under both players' layers until the one in front has a
     /// picture of its own: the frame a stream stopped on, for a change in
     /// which the new stream is put in front before it has anything to show.
+    /// `replacing` is a new stream put in the player already in front: its
+    /// layer may go on reporting the old one's picture for a moment, so
+    /// only a picture reported from here on is the new one's.
     @MainActor
-    func hold(still: CGImage) {
+    func hold(still: CGImage, replacing: Bool = false) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         contents = still
+        // Seen through the player's layer until it has a picture.
+        layers.forEach { $0.backgroundColor = nil }
         switch videoGravity {
         case .resizeAspectFill: contentsGravity = .resizeAspectFill
         case .resize: contentsGravity = .resize
         default: contentsGravity = .resizeAspect
         }
         CATransaction.commit()
-        stillWatch = frontLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+        stillWatch = frontLayer.observe(\.isReadyForDisplay, options: replacing ? [.new] : [.initial, .new]) { [weak self] layer, _ in
             guard layer.isReadyForDisplay else { return }
             Task { @MainActor in self?.dropStill() }
         }
@@ -98,6 +139,7 @@ final class AVPlayerPairLayer: CALayer {
         CATransaction.setDisableActions(true)
         contents = nil
         CATransaction.commit()
+        coverBack()
     }
 
     /// Put `player`'s layer in front, at once.
@@ -110,6 +152,7 @@ final class AVPlayerPairLayer: CALayer {
         CATransaction.setDisableActions(true)
         for (index, layer) in layers.enumerated() { layer.zPosition = index == front ? 1 : 0 }
         CATransaction.commit()
+        coverBack()
         onFrontChanged?(layers[front])
     }
 }

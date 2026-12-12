@@ -298,6 +298,9 @@ final class MPVEngine: @unchecked Sendable {
     /// and has been paused where it stands (`handOver`). That pause is the
     /// engine's own: neither it nor the wait ending is reported. On `queue`.
     private var heldDry = false
+    /// The viewer's own pause, which mpv's flag doesn't tell from that one.
+    /// Main thread.
+    private var viewerPaused = false
     /// Counts every stream asked for, stopped, sought in or taken over, so a hand-over
     /// still lining its stream up knows it has been overtaken. Main thread.
     private var streamCount = 0
@@ -781,8 +784,10 @@ final class MPVEngine: @unchecked Sendable {
     ///
     /// A standby ready only after the picture has passed its frame is moved
     /// to a little ahead of the picture — inside what it has cached, so the
-    /// move is quick — and changed there; one the picture is standing still
-    /// in front of, paused or run dry, is changed where the picture stands.
+    /// move is quick — and changed there; one the picture has run dry in
+    /// front of is changed where the picture stands. Paused, the standby
+    /// waits where it is lined up, however long the pause, and the change is
+    /// made once the picture has played up to it.
     ///
     /// The picture changes hands with no stop. The sound has a gap: only one
     /// handle can hold the real audio output (see `MPVStandby`), so the new
@@ -832,7 +837,7 @@ final class MPVEngine: @unchecked Sendable {
                 standby.discard()
                 if handle == old {
                     if request.eager { setString("demuxer-max-bytes", tuning.demuxerMaxBytes) }
-                    if held { setFlag("pause", false) }
+                    if held, !viewerPaused { setFlag("pause", false) }
                 }
             }
             if held { queue.sync { heldDry = false } }
@@ -840,7 +845,7 @@ final class MPVEngine: @unchecked Sendable {
 
         let isFile = request.url.pathExtension.lowercased() != "m3u8"
         let began = Date()
-        let deadline = began.addingTimeInterval(request.eager ? Self.handoverEagerLimit : Self.handoverLimit)
+        var deadline = began.addingTimeInterval(request.eager ? Self.handoverEagerLimit : Self.handoverLimit)
         var parkedAt = target
         var settledAfter = 1
         var linedUp = false
@@ -848,7 +853,7 @@ final class MPVEngine: @unchecked Sendable {
         var catchUp = 1.0
 
         while true {
-            guard stillMine() else { return .failed }
+            guard stillMine(), request.isAbandoned?() != true else { return .failed }
             if standby.failed {
                 Self.log.notice("hand-over: the new stream failed to open (\(standby.failureMessage ?? "ended", privacy: .public))")
                 return .failed
@@ -862,12 +867,14 @@ final class MPVEngine: @unchecked Sendable {
             if request.eager, !held, !getFlag("pause"),
                getFlag("paused-for-cache") || getDouble("demuxer-cache-duration") < Self.handoverHoldAt {
                 held = true
+                viewerPaused = false
                 queue.sync { heldDry = true }
                 setFlag("pause", true)
                 Self.log.info("hand-over: the old stream has run out at \(now, format: .fixed(precision: 2), privacy: .public); held there")
             }
             let paused = !held && getFlag("pause")
-            let standing = held || paused
+            let standing = held
+            if paused { deadline = max(deadline, Date().addingTimeInterval(Self.handoverLimit)) }
 
             // What the standby holds, and how far past a place it has to
             // hold to be started there: less once the first place has been
@@ -901,7 +908,11 @@ final class MPVEngine: @unchecked Sendable {
             }
             if !linedUp {
                 linedUp = true
-                request.onLinedUp?()
+                request.onLinedUp?(standing ? nil : place)
+            }
+            if paused, place == parkedAt {
+                try? await Task.sleep(for: .milliseconds(100))
+                continue
             }
             if abs(place - parkedAt) > (standing ? 0.25 : 0.001) {
                 if !standing {
@@ -916,9 +927,9 @@ final class MPVEngine: @unchecked Sendable {
             }
 
             if standing {
-                guard await change(to: standby, from: old, paused: paused, standing: true, isFile: isFile, stillMine: stillMine) else { return .failed }
+                guard await change(to: standby, from: old, paused: viewerPaused, standing: true, isFile: isFile, stillMine: stillMine) else { return .failed }
                 made = true
-                Self.log.info("hand-over: changed with the picture \(paused ? "paused" : "run dry", privacy: .public) at \(now, format: .fixed(precision: 2), privacy: .public)")
+                Self.log.info("hand-over: changed with the picture run dry at \(now, format: .fixed(precision: 2), privacy: .public)")
                 return .made
             }
             let rate = max(getDouble("speed"), 0.1)
@@ -953,6 +964,8 @@ final class MPVEngine: @unchecked Sendable {
                 try? await Task.sleep(for: .milliseconds(3))
             }
             guard stillMine() else { return false }
+            // Paused in the moment it took: the new stream stays so too.
+            if !standing && getFlag("pause") || standing && viewerPaused { standby.setFlag("pause", true) }
         }
         let oldClock = getDouble("time-pos")
         let took = CACurrentMediaTime() - began
@@ -1023,8 +1036,17 @@ final class MPVEngine: @unchecked Sendable {
 
     // MARK: - Transport
 
-    func play() { setFlag("pause", false) }
-    func pause() { setFlag("pause", true) }
+    func play() {
+        viewerPaused = false
+        // Held dry for a hand-over, it goes on once the new stream is in.
+        if queue.sync(execute: { heldDry }) { return }
+        setFlag("pause", false)
+    }
+
+    func pause() {
+        viewerPaused = true
+        setFlag("pause", true)
+    }
 
     @discardableResult
     func seek(to seconds: Double) -> Bool {

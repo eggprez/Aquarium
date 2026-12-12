@@ -199,6 +199,12 @@ final class PlayerModel {
     @ObservationIgnored var pausedUptime: TimeInterval = 0
     @ObservationIgnored var lastKeepAliveAt = Date.distantPast
     @ObservationIgnored var pausedKeepAlive: Task<Void, Never>?
+    /// Looks for a better quality while paused — see `watchPausedLine`.
+    @ObservationIgnored var pausedClimb: Task<Void, Never>?
+    /// The server session of a stream lined up behind the one playing.
+    @ObservationIgnored var linedUpSession: String?
+    /// Changes asked for that have not had their turn yet.
+    @ObservationIgnored var changesWaiting = 0
     /// The stream failed while paused and is waiting for play to reopen it.
     @ObservationIgnored var failedWhilePaused = false
     /// The outgoing stream has been stopped for a reopen and nothing is
@@ -486,6 +492,14 @@ final class PlayerModel {
     }
     var bitrateNotice: BitrateNotice?
     @ObservationIgnored var bitrateNoticeDismissal: Task<Void, Never>?
+    struct WaitingNotice: Sendable {
+        var notice: BitrateNotice
+        /// The position it goes up at; nil for one that waits for `arrival`.
+        var showAt: Double?
+        /// What says the stream it announces is on screen.
+        var arrival: BitrateNoticeHold
+        var linedUp = false
+    }
     /// What the notice on screen is waiting for before it goes.
     enum BitrateNoticeHold: Equatable, Sendable {
         /// Nothing: its own few seconds.
@@ -501,7 +515,7 @@ final class PlayerModel {
     /// plays on for some seconds first, and a notice put up as the move was
     /// decided was gone again long before anything changed. It goes up when
     /// the playhead reaches `showAt`.
-    @ObservationIgnored var bitrateNoticeWaiting: (notice: BitrateNotice, showAt: Double, linedUp: Bool)?
+    @ObservationIgnored var bitrateNoticeWaiting: WaitingNotice?
     /// The quality on screen while a hand-over lines the next one up behind
     /// it. `currentBitrate` is the move's from the moment it is decided, and
     /// the pill and the Quality card said so for up to half a minute before

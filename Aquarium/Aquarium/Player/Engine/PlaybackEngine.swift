@@ -203,13 +203,21 @@ struct EngineLoadRequest {
     var readAhead: Double?
     /// For a hand-over: called once the new stream is ready to be swapped
     /// in, and only the playhead reaching the swap point is left to wait for.
-    var onLinedUp: (@MainActor () -> Void)?
+    /// Given that point, which a new stream ready late moves from where it
+    /// was asked for; nil when the swap is being made there and then.
+    var onLinedUp: (@MainActor (Double?) -> Void)?
+    /// Asked while a hand-over waits: true has it given up, with everything
+    /// left as it was.
+    var isAbandoned: (@MainActor () -> Bool)?
     /// A hand-over away from a stream the line no longer carries: the new
     /// one is taken as soon as it has a few seconds in hand — sooner still
     /// once the old one has run dry — rather than waited for until it is
     /// sure to keep up, which on that line it may never be. A climb is not
     /// eager: a bigger stream that can't be seen to keep up is not taken.
     var eager = false
+    /// The server makes this stream as it is played: its encode is started
+    /// at `startAt` before the player has the stream — see `EncodePrimer`.
+    var primesEncode = false
     /// Settings' Downmix surround to stereo: the engine folds every track to
     /// two channels itself, rather than only a stream the server transcodes.
     var stereoOnly = false

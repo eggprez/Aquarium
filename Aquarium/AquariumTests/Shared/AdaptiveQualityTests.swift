@@ -459,7 +459,7 @@ final class AdaptiveQualityTests: XCTestCase {
     private func climbed() -> (AdaptiveQuality, (TimeInterval) -> Void, () -> Double) {
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)
-        XCTAssertTrue(policy.noteCheck(30_000_000, currentBitrate: 5_000_000))
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
         XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.bitrate, 20_000_000)
         policy.begin(inherited: true, ceiling: 20_000_000, powerCap: nil, checks: true)
         policy.noteOpened()
@@ -494,7 +494,19 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertNil(policy.decide(currentBitrate: 5_000_000))
     }
 
-    func testAClimbThatFailsIsHeldOffForFiveMinutesNotForGood() {
+    /// Auto picked over a quality chosen by hand: that quality was as far as
+    /// the policy would climb, so left to itself it could never go up.
+    func testTakingOverFromAFixedQualityMayClimbPastIt() {
+        let (policy, advance, position) = runningPolicy(checks: true, ceiling: 5_000_000)
+        playHealthy(policy, advance, position, for: 400)
+        XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "held at what was picked")
+        policy.takeOver()
+        XCTAssertNil(policy.decide(currentBitrate: 5_000_000), "nothing changes at once")
+        playHealthy(policy, advance, position, for: 400)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+    }
+
+    func testAClimbThatFailsIsHeldOffForTenMinutesNotForGood() {
         let (policy, advance, position) = climbed()
         advance(20)
         policy.noteStall()
@@ -505,20 +517,20 @@ final class AdaptiveQualityTests: XCTestCase {
         policy.noteOpened()
         playHealthy(policy, advance, position, for: 200)
         XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "held at 1080p for now")
-        playHealthy(policy, advance, position, for: 110)
-        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "five minutes on, it may look again")
+        playHealthy(policy, advance, position, for: 410)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "ten minutes on, it may look again")
     }
 
     func testAClimbThatCouldNotBeLinedUpIsHeldOffToo() {
         // The hand-over gave up; the player stayed at 720p.
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)
-        XCTAssertTrue(policy.noteCheck(30_000_000, currentBitrate: 5_000_000))
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
         XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.isDrop, false)
         policy.noteClimbFailed(currentBitrate: 5_000_000)
         playHealthy(policy, advance, position, for: 200)
         XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "held at 720p for now")
-        playHealthy(policy, advance, position, for: 110)
+        playHealthy(policy, advance, position, for: 410)
         XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
     }
 
@@ -580,8 +592,8 @@ final class AdaptiveQualityTests: XCTestCase {
     func testACheckWithRoomClimbsAsFarAsTheLineCarriesInOneGo() {
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)
-        // 30 Mbps, 21 to spend: from 720p straight to 1440p.
-        XCTAssertTrue(policy.noteCheck(30_000_000, currentBitrate: 5_000_000))
+        // 40 Mbps, 21 to spend on a climb: from 720p straight to 1440p.
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
         let decision = policy.decide(currentBitrate: 5_000_000)
         XCTAssertEqual(decision?.bitrate, 20_000_000)
         XCTAssertEqual(decision?.isDrop, false)
@@ -593,7 +605,7 @@ final class AdaptiveQualityTests: XCTestCase {
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)
         XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 2_500_000))
-        XCTAssertTrue(policy.noteCheck(8_000_000, currentBitrate: 2_500_000))
+        XCTAssertTrue(policy.noteCheck(10_000_000, currentBitrate: 2_500_000))
         XCTAssertEqual(policy.decide(currentBitrate: 2_500_000)?.bitrate, 5_000_000)
         // Ten seconds a turn: a minute of lining up and settling in.
         for _ in 0..<6 {
@@ -665,5 +677,113 @@ final class AdaptiveQualityTests: XCTestCase {
         policy.noteNetworkChanged()
         playHealthy(policy, advance, position, for: 80)
         XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "the old network's wait doesn't hold")
+    }
+
+    // MARK: A climb is sized with more to spare
+
+    func testAClimbNeedsMoreRoomThanAnOpeningDoes() {
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        // 15 Mbps would open 1080p·10; climbing there asks for 19.
+        XCTAssertEqual(Quality.fitting(15_000_000, source: nil), 10_000_000)
+        XCTAssertFalse(policy.noteCheck(15_000_000, currentBitrate: 5_000_000))
+        XCTAssertNil(policy.decide(currentBitrate: 5_000_000))
+        XCTAssertTrue(policy.noteCheck(20_000_000, currentBitrate: 5_000_000))
+        XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.bitrate, 10_000_000)
+    }
+
+    // MARK: Paused
+
+    func testPausedItLooksForRoomOnlyAfterACleanStretch() {
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        policy.sample(position: position(), buffered: position() + 30, paused: true, buffering: false, droppedFrames: nil)
+        XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "the playing rule needs play")
+        XCTAssertTrue(policy.wantsPausedCheck(currentBitrate: 5_000_000))
+        XCTAssertFalse(policy.wantsPausedCheck(currentBitrate: nil), "nothing above the original")
+        XCTAssertFalse(policy.noteCheck(5_000_000, currentBitrate: 5_000_000))
+        XCTAssertFalse(policy.wantsPausedCheck(currentBitrate: 5_000_000), "asked again at once")
+    }
+
+    func testPausedJustAfterAStallItDoesNotLook() {
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        policy.noteStall()
+        policy.noteStallEnded()
+        XCTAssertFalse(policy.wantsPausedCheck(currentBitrate: 5_000_000))
+    }
+
+    func testPausedWithTheSpeedCheckOffItDoesNotLook() {
+        let (policy, advance, position) = runningPolicy(checks: false)
+        playHealthy(policy, advance, position, for: 80)
+        XCTAssertFalse(policy.wantsPausedCheck(currentBitrate: 5_000_000))
+    }
+
+    func testAClimbGivenUpForTheViewerIsNotHeldAgainstTheLine() {
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
+        XCTAssertNotNil(policy.decide(currentBitrate: 5_000_000))
+        policy.noteClimbAbandoned()
+        playHealthy(policy, advance, position, for: 80)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+    }
+
+    /// A title Auto opened itself, on a line that falls at once.
+    func testAStreamAutoPickedIsNotGivenTheTimeAPickIs() {
+        for chosen in [true, false] {
+            let policy = AdaptiveQuality()
+            var now = Date(timeIntervalSinceReferenceDate: 0)
+            policy.clock = { now }
+            policy.begin(inherited: false, ceiling: nil, powerCap: nil, checks: true, chosen: chosen)
+            policy.noteOpened()
+            now += 40
+            XCTAssertEqual(policy.noteStillStalled(for: 9), !chosen, "chosen: \(chosen)")
+        }
+    }
+
+    /// AVPlayer let go of 25 s of a plain file at once on a good line, and
+    /// Auto left the original for 480p (2026-12-11).
+    func testAReadAheadThrownAwayIsNotASlowLine() {
+        let (policy, advance, position) = runningPolicy()
+        func sample(_ runway: Double) {
+            policy.sample(position: position(), buffered: position() + runway, paused: false, buffering: false,
+                          droppedFrames: nil, throughput: nil, needed: 4_400_000)
+        }
+        for _ in 0..<40 { sample(26); advance(0.5) }
+        for runway in [1.3, 0.8, 2.9, 4, 6, 9, 12, 15] { sample(runway); advance(0.5) }
+        XCTAssertNil(policy.decide(currentBitrate: nil))
+        // One really running out is still caught.
+        for step in 0..<60 { sample(max(15 - Double(step) * 0.4, 0.5)); advance(0.5) }
+        XCTAssertNotNil(policy.decide(currentBitrate: nil))
+    }
+
+    /// One wait, reported twice in half a second, is one stall.
+    func testAStallReportedTwiceIsOneStall() {
+        let (policy, advance, _) = runningPolicy()
+        policy.noteStall()
+        policy.noteStallEnded()
+        advance(0.1)
+        policy.noteStall()
+        policy.noteStallEnded()
+        XCTAssertNil(policy.decide(currentBitrate: nil))
+        advance(10)
+        policy.noteStall()
+        XCTAssertNotNil(policy.decide(currentBitrate: nil), "a second one is")
+    }
+
+    /// A step down the server couldn't be asked for leaves no cooldown.
+    func testAStepDownNotMadeCanBeAskedForAgain() {
+        let (policy, advance, _) = runningPolicy()
+        func stallTwice() { policy.noteStall(); advance(6); policy.noteStall() }
+        stallTwice()
+        XCTAssertNotNil(policy.decide(currentBitrate: nil))
+        advance(6)
+        stallTwice()
+        XCTAssertNil(policy.decide(currentBitrate: nil), "cooling down")
+        policy.noteMoveNotMade(wasDown: true)
+        advance(6)
+        stallTwice()
+        XCTAssertNotNil(policy.decide(currentBitrate: nil))
     }
 }

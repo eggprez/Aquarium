@@ -194,6 +194,23 @@ extension PlayerModel {
         }
     }
 
+    /// A new stream is in, with nothing yet held against it.
+    func clearStarvation() {
+        starveWatch?.cancel()
+        starveWatch = nil
+        recentWaits = []
+        if streamIsStarved { streamIsStarved = false }
+    }
+
+    /// Whether to say the connection can't keep up, and offer less. Not
+    /// while Auto is already bringing a stream in behind the picture: the
+    /// offer is what is being done, and taken then it went a rung further
+    /// down, with a cut.
+    var offersSmallerStream: Bool {
+        streamIsStarved && errorMessage == nil && handingOverFrom == nil
+            && currentBitrate != Quality.choices.last?.maxBitrate
+    }
+
     func endStall() {
         if stallCounted { Self.log.info("stall over") }
         adaptive.noteStallEnded()

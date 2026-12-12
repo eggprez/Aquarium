@@ -41,6 +41,7 @@ final class AdaptiveQuality {
     /// Stalls this close together mean the stream, not a blip.
     private let stallWindow: TimeInterval = 60
     private let stallsToDrop = 2
+    private let sameStall: TimeInterval = 5
     /// One stall this long is damning on its own — nobody waits it out twice.
     private let longStall: TimeInterval = 8
     /// Every stream buffers as it opens; that isn't evidence of anything.
@@ -83,7 +84,16 @@ final class AdaptiveQuality {
     /// A stall this soon after moving up means the rung is out of reach.
     private let upshiftProbation: TimeInterval = 90
     /// How long a rung that failed that way is held off: longer each time.
-    private let holdTimes: [TimeInterval] = [300, 600, 1200]
+    /// The climb is the one move nobody needs: three in one film were given
+    /// up on the way, each with the line carrying two streams for most of a
+    /// minute first (2026-12-11, from 300 s).
+    private let holdTimes: [TimeInterval] = [600, 1200, 2400]
+    /// The share of what a reading says a climb may be sized by, on top of
+    /// `SpeedCheck.headroom`: while it is made the line carries the new
+    /// stream beside the old, and it is what the line does for the rest of
+    /// the film that counts. An opening and a step down still go by the
+    /// headroom alone.
+    private static let climbShare = 0.75
     private var holds = 0
     /// The best rung the climb may reach until `until`.
     private var hold: (index: Int, until: Date)?
@@ -151,6 +161,11 @@ final class AdaptiveQuality {
     private let longTrailSettle: TimeInterval = 15
     private let fallShowedFor: TimeInterval = 60
     private let lowStuck: TimeInterval = 20
+    /// A read-ahead falls a second a second at most, twice that at double
+    /// speed, give or take a segment's worth of rounding: past this it was
+    /// thrown away rather than played.
+    private let vanishRate: Double = 2.5
+    private let vanishSlack: Double = 3
     private let refillMargin = 1.2
     private var drainSince: Date?
     /// What the line was carrying as the read-ahead ran down, worked out
@@ -252,8 +267,13 @@ final class AdaptiveQuality {
     ///
     /// `checks` is whether the speed check may time the line before a climb
     /// — the player's `checksSpeed`.
+    ///
+    /// `chosen` is whether somebody picked this rung. A title Auto opened at
+    /// what it measured is not owed the time a pick is given: a line that
+    /// fell in the first minute and a half left the picture standing until
+    /// that ran out (35 s, 2026-12-11).
     func begin(inherited: Bool, ceiling requested: Int?, powerCap capBitrate: Int?, untouched: Int = 0,
-               checks: Bool = false) {
+               checks: Bool = false, chosen: Bool = true) {
         let index = rungIndex(requested)
         powerCap = capBitrate.map(rungIndex)
         self.untouched = untouched
@@ -266,14 +286,30 @@ final class AdaptiveQuality {
             lastSwitchWasClimb = false
         }
         streamStartedAt = clock()
+        // A climb is on probation from when its stream is on screen: lined
+        // up over a pause, that can be minutes after it was decided.
+        if lastSwitchWasClimb, lastUpshiftAt != nil { lastUpshiftAt = streamStartedAt }
         lastSwitchAt = inherited ? streamStartedAt : .distantPast
         // A rung nobody chose is watched from the off; one that was chosen gets
         // long enough to prove itself first.
-        manualUntil = inherited ? .distantPast : streamStartedAt.addingTimeInterval(manualGrace)
+        manualUntil = inherited || !chosen ? .distantPast : streamStartedAt.addingTimeInterval(manualGrace)
         // Picking a quality by hand is the user redrawing the line the policy
         // climbs back to. Anything inherited keeps the line where it was, but
         // can't leave it below what's actually playing.
         ceiling = inherited ? min(ceiling, index) : index
+    }
+
+    /// Auto switched on over a stream at a rung picked by hand. The stream
+    /// stays, and is the policy's from now: the rung is neither the top of
+    /// what may be climbed to nor owed the time a pick is given to prove
+    /// itself, and nothing found while it was held counts.
+    func takeOver() {
+        resetStream()
+        resetChecks()
+        ceiling = 0
+        manualUntil = .distantPast
+        lastUpshiftAt = nil
+        lastSwitchWasClimb = false
     }
 
     func reset() {
@@ -396,6 +432,10 @@ final class AdaptiveQuality {
         stallStartedAt = now
         guard !settling else { return }
         stallTimes = stallTimes.filter { now.timeIntervalSince($0) < stallWindow }
+        // One hiccup, reported twice: AVPlayer stops, starts for a frame or
+        // two and stops again, and half a second's wait on a 12 Mbps line
+        // counted as the two stalls that give the original up (2026-12-11).
+        if let last = stallTimes.last, now.timeIntervalSince(last) < sameStall { return }
         stallTimes.append(now)
         if stallTimes.count >= stallsToDrop {
             stallTimes = []
@@ -524,6 +564,19 @@ final class AdaptiveQuality {
             longTrail = []
             return
         }
+        // Gone faster than it can be played: not a line falling behind but
+        // the player letting go of what it held and fetching afresh, which
+        // AVPlayer does with a plain file now and then. 25 s became 1 s
+        // between two samples on a steady 12 Mbps line, and the original
+        // was left for 480p (2026-12-11). Watched afresh from here; a real
+        // shortage goes on to stall, which has its own rule.
+        if let last = trail.last,
+           last.runway - runway > now.timeIntervalSince(last.at) * vanishRate + vanishSlack {
+            drainSince = nil
+            lowSince = nil
+            trail = []
+            longTrail = []
+        }
         trail.append((now, runway))
         longTrail.append((now, runway))
         longTrail.removeAll { now.timeIntervalSince($0.at) > longTrailSpan }
@@ -626,6 +679,18 @@ final class AdaptiveQuality {
         return rungIndex(currentBitrate) > untouched && effectiveIndex(currentBitrate) > bestAllowed
     }
 
+    /// The same, of a stream that is paused. The line is idle, so there is no
+    /// better time to look, and a climb lined up now is made unseen once the
+    /// picture moves again; but a paused picture shows nothing of how the
+    /// line holds, so the stream must have played a while without a stall.
+    func wantsPausedCheck(currentBitrate: Int?) -> Bool {
+        let now = clock()
+        guard checks, !settling, stallStartedAt == nil, now >= nextCheckAt,
+              now.timeIntervalSince(streamStartedAt) >= checkAfter,
+              stallTimes.allSatisfy({ now.timeIntervalSince($0) >= checkAfter }) else { return false }
+        return rungIndex(currentBitrate) > untouched && effectiveIndex(currentBitrate) > bestAllowed
+    }
+
     /// The best rung the line may climb to: the ceiling, or the device's
     /// cap or a held-off rung where either is lower.
     private var bestAllowed: Int {
@@ -636,7 +701,8 @@ final class AdaptiveQuality {
 
     /// The rung `bitsPerSecond` carries, no better than the line allows.
     /// Anything that sends the file untouched is read as the best allowed.
-    private func target(for bitsPerSecond: Double) -> Int {
+    private func target(for bitsPerSecond: Double, climbing: Bool = false) -> Int {
+        let bitsPerSecond = climbing ? bitsPerSecond * Self.climbShare : bitsPerSecond
         let fit = max(rungIndex(Quality.fitting(bitsPerSecond, source: nil)), bestAllowed)
         return fit <= untouched ? bestAllowed : fit
     }
@@ -651,8 +717,9 @@ final class AdaptiveQuality {
                    afterNetworkChange: Bool = false) -> Bool {
         let index = effectiveIndex(currentBitrate)
         let goal = target(for: bitsPerSecond)
-        if goal < index, rungIndex(currentBitrate) > untouched, afterNetworkChange || !settling {
-            climbTarget = goal
+        let climb = target(for: bitsPerSecond, climbing: true)
+        if climb < index, rungIndex(currentBitrate) > untouched, afterNetworkChange || !settling {
+            climbTarget = climb
             failedChecks = 0
             nextCheckAt = .distantPast
             queueStepUp()
@@ -677,6 +744,21 @@ final class AdaptiveQuality {
     /// climb began. Held off like a climb that stalled.
     func noteClimbFailed(currentBitrate: Int?) {
         holdClimb(at: effectiveIndex(currentBitrate))
+        lastUpshiftAt = nil
+        lastSwitchWasClimb = false
+    }
+
+    /// A climb given up for something the viewer asked for: nothing was
+    /// learnt about the line.
+    /// A move that was never made because the server couldn't be asked for
+    /// it. Nothing has changed, so nothing is settling: what asked for a
+    /// step down may ask again as soon as it next sees cause.
+    func noteMoveNotMade(wasDown: Bool) {
+        guard wasDown else { return noteClimbAbandoned() }
+        lastSwitchAt = .distantPast
+    }
+
+    func noteClimbAbandoned() {
         lastUpshiftAt = nil
         lastSwitchWasClimb = false
     }

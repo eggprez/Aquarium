@@ -3,7 +3,8 @@
 //  some seconds while the new one is lined up. The notice used to go up as
 //  the move was decided and come down four seconds later, long before
 //  anything changed. It now goes up three seconds before the swap and stays
-//  until the new stream is on screen.
+//  until the new stream is on screen. A climb's goes up only with the new
+//  picture (2026-12-11).
 
 import XCTest
 @testable import Aquarium
@@ -29,7 +30,7 @@ final class BitrateNoticeTimingTests: XCTestCase {
     /// Handed over, nothing shows until the swap is three seconds away.
     func testAHandedOverMoveIsAnnouncedThreeSecondsBeforeTheSwap() {
         player.announceMove(notice, handOverAt: 112)
-        player.moveLinedUp()
+        player.moveLinedUp(at: 112)
         XCTAssertNil(player.bitrateNotice, "up many seconds early")
         player.raiseWaitingBitrateNotice(at: 105)
         XCTAssertNil(player.bitrateNotice, "up seven seconds early")
@@ -43,7 +44,7 @@ final class BitrateNoticeTimingTests: XCTestCase {
     func testTheNoticeStaysUntilTheNewStreamIsSwappedIn() async {
         player.bitrateNoticeMinimum = 0.2
         player.announceMove(notice, handOverAt: 112)
-        player.moveLinedUp()
+        player.moveLinedUp(at: 112)
         player.raiseWaitingBitrateNotice(at: 109)
         try? await Task.sleep(for: .seconds(4.5))
         XCTAssertEqual(player.bitrateNotice?.id, notice.id, "came down on a timer, before the stream changed")
@@ -117,7 +118,29 @@ final class BitrateNoticeTimingTests: XCTestCase {
         player.position = 111
         player.raiseWaitingBitrateNotice(at: 111)
         XCTAssertNil(player.bitrateNotice)
-        player.moveLinedUp()
+        player.moveLinedUp(at: 112)
+        XCTAssertEqual(player.bitrateNotice?.id, notice.id)
+    }
+
+    /// The new stream was late and the change was put off: the notice goes
+    /// by where it is made, not where it was first asked for. One stood for
+    /// 33 s over tries that missed (2026-12-12).
+    func testAChangePutOffIsAnnouncedBeforeWhereItIsMade() {
+        player.announceMove(notice, handOverAt: 112)
+        player.position = 118
+        player.moveLinedUp(at: 130)
+        XCTAssertNil(player.bitrateNotice, "up twelve seconds early")
+        player.raiseWaitingBitrateNotice(at: 126.5)
+        XCTAssertNil(player.bitrateNotice)
+        player.raiseWaitingBitrateNotice(at: 127)
+        XCTAssertEqual(player.bitrateNotice?.id, notice.id)
+    }
+
+    /// The old file ran out and the change is made there and then.
+    func testAChangeMadeAtOnceIsAnnouncedAtOnce() {
+        player.announceMove(notice, handOverAt: 112)
+        player.position = 104
+        player.moveLinedUp(at: nil)
         XCTAssertEqual(player.bitrateNotice?.id, notice.id)
     }
 
@@ -158,11 +181,59 @@ final class BitrateNoticeTimingTests: XCTestCase {
         XCTAssertFalse(PlayerModel.isNoMove(to: nil, from: nil, options: options))
     }
 
+    private let climb = PlayerModel.BitrateNotice(isUp: true, headline: "1080p", detail: "Network improved")
+
+    /// "Upgrading to 1080p" over a picture that stayed at 720p: the swap
+    /// fell through after the notice was up (2026-12-11).
+    func testAClimbIsAnnouncedOnlyOnceItsPictureIsThere() {
+        player.announceMove(climb, handOverAt: 112)
+        player.moveLinedUp(at: 112)
+        player.raiseWaitingBitrateNotice(at: 111.9)
+        XCTAssertNil(player.bitrateNotice, "lined up is not swapped in")
+        player.moveStreamAppeared(by: .firstFrame)
+        XCTAssertNil(player.bitrateNotice, "the old stream's frame after a seek")
+        player.moveStreamAppeared(by: .handOver)
+        XCTAssertEqual(player.bitrateNotice?.id, climb.id)
+        XCTAssertEqual(player.bitrateNoticeHold, .timed, "for its usual few seconds")
+        XCTAssertNotNil(player.bitrateNoticeDismissal)
+    }
+
+    func testAClimbLinedUpAndThenGivenUpIsNeverAnnounced() {
+        player.announceMove(climb, handOverAt: 112)
+        player.moveLinedUp(at: 112)
+        player.raiseWaitingBitrateNotice(at: 111.9)
+        player.clearBitrateNotice()
+        player.moveStreamAppeared(by: .firstFrame)
+        XCTAssertNil(player.bitrateNotice)
+    }
+
+    func testACutOverClimbWaitsForItsFirstFrame() {
+        player.announceMove(climb, handOverAt: nil)
+        XCTAssertNil(player.bitrateNotice)
+        player.moveStreamAppeared(by: .firstFrame)
+        XCTAssertEqual(player.bitrateNotice?.id, climb.id)
+    }
+
+    /// What a recovery carries over: the notice of a move not on screen yet,
+    /// shown or still waiting, and nothing that has had its say.
+    func testAMoveStaysUnfinishedUntilItsStreamAppears() {
+        XCTAssertNil(player.unfinishedBitrateNotice)
+        player.announceMove(notice, handOverAt: 112)
+        XCTAssertEqual(player.unfinishedBitrateNotice?.id, notice.id, "waiting")
+        player.moveLinedUp(at: 112)
+        player.raiseWaitingBitrateNotice(at: 109)
+        XCTAssertEqual(player.unfinishedBitrateNotice?.id, notice.id, "up, the swap still to come")
+        player.moveStreamAppeared(by: .handOver)
+        XCTAssertNil(player.unfinishedBitrateNotice)
+        player.showBitrateNotice(notice)
+        XCTAssertNil(player.unfinishedBitrateNotice, "one that only announces itself")
+    }
+
     /// Clearing drops a notice still waiting, so it can't surface on the
     /// next stream.
     func testClearingDropsANoticeStillWaiting() {
         player.announceMove(notice, handOverAt: 112)
-        player.moveLinedUp()
+        player.moveLinedUp(at: 112)
         player.clearBitrateNotice()
         player.raiseWaitingBitrateNotice(at: 200)
         XCTAssertNil(player.bitrateNotice)

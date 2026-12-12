@@ -74,10 +74,39 @@ extension PlayerModel {
             lastKeepAliveAt = Date()
             failedWhilePaused = false
             startPausedKeepAlive()
+            watchPausedLine()
         } else {
+            pausedClimb?.cancel()
+            pausedClimb = nil
             pausedKeepAlive?.cancel()
             pausedKeepAlive = nil
         }
+    }
+
+    /// How often a paused stream is asked whether it could be a better one.
+    static let pausedClimbInterval: TimeInterval = 5
+
+    /// The climb's speed check while paused, when no position tick comes to
+    /// ask for it. What it finds room for is lined up behind the picture and
+    /// changed to a few seconds after play — see `AVEngine.handOver`.
+    private func watchPausedLine() {
+        pausedClimb?.cancel()
+        guard isActive, !outgoingQuiesced, group == nil, !isLocal, !isExternal, !isLive else { return }
+        pausedClimb = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.pausedClimbInterval))
+                guard let self, !Task.isCancelled, self.isPaused, self.isActive else { return }
+                guard self.canCheckWhilePaused else { continue }
+                self.runSpeedCheck(afterNetworkChange: false)
+            }
+        }
+    }
+
+    var canCheckWhilePaused: Bool {
+        isPaused && adaptsQuality && isActive && !isLocal && !isExternal && !isLive && !speedCheckRunning
+            && !outgoingQuiesced && !isOpening && !failedWhilePaused && errorMessage == nil
+            && handingOverFrom == nil && group == nil
+            && adaptive.wantsPausedCheck(currentBitrate: currentBitrate)
     }
 
     private func startPausedKeepAlive() {
@@ -85,12 +114,15 @@ extension PlayerModel {
         // Not while a reopen has the outgoing stream stopped: that pause is
         // the player's, and the new stream reports for itself.
         guard isActive, !outgoingQuiesced, !isLocal, !isExternal, !isLive else { return }
-        let mine = generation
         pausedKeepAlive = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(Self.pausedKeepAliveInterval))
-                guard let self, !Task.isCancelled, self.isPaused, self.isActive,
-                      self.generation == mine else { return }
+                guard let self, !Task.isCancelled, self.isPaused, self.isActive else { return }
+                // Not tied to the stream it began with: a quality change
+                // lined up under the pause is another, and the one paused
+                // needs its encode until it is made.
+                guard !self.outgoingQuiesced, self.source != nil, !self.isLocal, !self.isExternal else { continue }
+                if let next = self.linedUpSession { await self.client.pingPlayback(playSessionId: next) }
                 do {
                     try await self.client.reportPlaybackProgressOrThrow(self.report(paused: true))
                     self.lastKeepAliveAt = Date()
@@ -143,6 +175,9 @@ extension PlayerModel {
         var opts = options
         opts.startSeconds = position
         isBuffering = true
+        // Play was pressed: the reopen keeps a paused stream paused, and this
+        // one came back standing still until play was pressed again.
+        isPaused = false
         Task { await play(item: item, options: opts, meta: StartMeta(inherited: true, quiet: true, recovering: true)) }
         return true
     }

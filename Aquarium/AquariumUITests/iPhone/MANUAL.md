@@ -187,8 +187,17 @@ throttle proxy, never under 2.6 Mbps.
    lined up; it goes up about three seconds before the picture changes and
    stays until the new stream is on screen, then goes. It is not up for four
    seconds and gone ten seconds before anything changes, as it used to be.
-   Paused during the wait, the swap comes at once and the notice shows for a
-   few seconds after it.
+   Paused during the wait, nothing changes until a few seconds after play.
+   A climb is the other way round (2026-12-11): nothing is said until the
+   better picture is on screen, and then the notice shows for four seconds.
+   On a real iPhone, watch the whole screen, black bars included, through
+   several climbs between sizes (720p to 1080p, 1080p to 1440p): no frame of
+   the new stream shows before the change, off-centre or otherwise. One was
+   seen on 2026-12-11 and never reproduced in a simulator; the picture in
+   front now covers the one behind.
+   Pause for a minute as well, below the original on a good line: the picture
+   stays paused and unchanged, and the better one comes in some seconds after
+   play, with no stop. The same with headphones pulled out to pause it.
    While the new stream is lined up the quality pill and the Quality card's
    Auto row keep naming the quality on screen, and change with the picture.
    On a line that falls as a climb begins (lift the throttle, then drop it
@@ -199,6 +208,14 @@ throttle proxy, never under 2.6 Mbps.
    first): lift the throttle after the step down. About a minute and a half
    later the stream climbs, several rungs at once if the line allows; the
    log (`player` category) says "speed check mid-stream".
+   A server whose encoder is slow can hold the climb back far longer: Auto
+   also goes by how fast the stream itself arrived. On the demo server it
+   took 12 minutes once and did not come in 16 another time, every check
+   reading 30 Mbps (2026-12-11 and 12).
+   Dips and swings on the original (demo server's Dracula, 2026-12-12): 6 s
+   and 15 s at 1 Mbps, or 24 speeds from 0.7 to 60 Mbps eight seconds apart,
+   change nothing; ten dips to 1.5 Mbps of six seconds each cost at most one
+   step down, and only after the picture has stopped.
 3. Setting off: the same climb waits about five minutes and goes one rung.
 4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
    to mobile data. With the setting on, a line that can't carry the stream

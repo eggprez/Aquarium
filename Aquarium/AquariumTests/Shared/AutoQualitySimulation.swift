@@ -38,6 +38,8 @@ final class AutoQualitySimulation {
         var stalledSeconds = 0
         /// A step down within two minutes of a climb: a climb the line couldn't hold.
         var flaps = 0
+        /// Climbs whose new stream was not ready in `climbLimit`, given up.
+        var failedClimbs = 0
         var checks = 0
         /// Seconds spent at each rung, by short label.
         var timeAt: [String: Int] = [:]
@@ -54,9 +56,9 @@ final class AutoQualitySimulation {
             let rungs = Quality.choices.map(\.short).compactMap { name in
                 timeAt[name].map { "\(name) \(Int((Double($0) / Double(max(seconds, 1)) * 100).rounded()))%" }
             }.joined(separator: ", ")
-            return String(format: "%@: line %.1f Mbps, played %.1f Mbps; %d up / %d down (%d flaps), %d checks; "
+            return String(format: "%@: line %.1f Mbps, played %.1f Mbps; %d up / %d down (%d flaps, %d given up), %d checks; "
                 + "%d stalls, %d s stalled (%.1f%%); %@",
-                name, lineMbps, meanMbps, ups, downs, flaps, checks, stalls, stalledSeconds,
+                name, lineMbps, meanMbps, ups, downs, flaps, failedClimbs, checks, stalls, stalledSeconds,
                 stalledShare * 100, rungs)
         }
     }
@@ -71,6 +73,8 @@ final class AutoQualitySimulation {
     let resumeAt = 3.0
     let serverStart = 3.0
     let segment = 6.0
+    /// How long a climb's stream is waited for (`AVEngine.handoverLimit`).
+    let climbLimit = 30.0
 
     let policy = AdaptiveQuality()
     let estimator = ThroughputEstimator()
@@ -166,6 +170,13 @@ final class AutoQualitySimulation {
         // A stream being opened takes the line first.
         if var next = opening {
             openingFor += 1
+            if next.handOver, !openingAfterDrop, openingFor >= climbLimit {
+                opening = nil
+                report.failedClimbs += 1
+                report.log.append("\(t)s climb to \(label(next.rung)) given up")
+                policy.noteClimbFailed(currentBitrate: bitrate)
+                return
+            }
             if Double(t) >= next.ready {
                 let size = segment * consumption(next.rung)
                 let take = min(budget, size - next.downloaded)

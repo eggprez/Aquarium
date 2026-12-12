@@ -411,6 +411,27 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         XCTAssertTrue(app.button(TestID.Player.qualityOption("2500000")).isSelected, "the chosen rung is not marked")
     }
 
+    /// Auto picked over a fixed quality, and picked again once it is on,
+    /// leaves the stream playing; both cut to the original (2026-12-11).
+    func testPickingAutoKeepsTheStreamPlaying() throws {
+        try standardOnly()
+        let (api, film) = try play("film.long_direct", resumeAt: 0)
+        openPill("quality")
+        app.button(TestID.Player.qualityOption("2500000")).tapNow(10)
+        XCTAssertTrue(eventually(timeout: 60) { (self.playState(api, film.id)["PlayMethod"] as? String) == "Transcode" },
+                      "the rung never came to be a transcode")
+        for pick in ["over a fixed quality", "while already on"] {
+            showControls()
+            openPill("quality")
+            app.button(TestID.Player.qualityAuto).tapNow(10)
+            RunLoop.current.run(until: Date().addingTimeInterval(6))
+            XCTAssertEqual(playState(api, film.id)["PlayMethod"] as? String, "Transcode", "Auto \(pick) changed the stream")
+        }
+        showControls()
+        openPill("quality")
+        XCTAssertTrue(app.button(TestID.Player.qualityAuto).isSelected, "Auto is not marked")
+    }
+
     /// Regression R-013ead9 (open on main): every reopen (a quality change)
     /// posted /Sessions/Playing and counted another play.
     func testQualityChangeDoesNotCountAPlay() throws {
