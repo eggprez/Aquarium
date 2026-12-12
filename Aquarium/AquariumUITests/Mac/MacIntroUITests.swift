@@ -5,6 +5,12 @@
 import XCTest
 
 final class MacIntroUITests: MacUITestCase {
+    private func click(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.button(id)
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "\(id) isn't there", file: file, line: line)
+        button.click()
+    }
+
     private func onStep(_ step: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(app.element(TestID.Intro.step(step)).waitForExistence(timeout: 15),
                       "the intro isn't on its \(step) screen", file: file, line: line)
@@ -14,21 +20,21 @@ final class MacIntroUITests: MacUITestCase {
         launch(arguments: ["-\(TestLaunch.intro)", "YES"])
         app.element(TestID.Intro.root).waitToExist(90)
         onStep("mode")
-        app.button(TestID.Intro.advanced).tapNow(15)
+        click(TestID.Intro.advanced)
         attachScreenshot("mac intro mode")
         for step in ["quality", "downloads", "languages", "appearance", "liveTV", "seerr", "audioSync"] {
-            app.button(TestID.Intro.next).tapNow(15)
+            click(TestID.Intro.next)
             onStep(step)
         }
         attachScreenshot("mac intro audio sync")
-        app.button(TestID.Intro.next).tapNow(15)
+        click(TestID.Intro.next)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(20))
     }
 
     func testSkippingClosesIt() {
         launch(arguments: ["-\(TestLaunch.intro)", "YES"])
         app.element(TestID.Intro.root).waitToExist(90)
-        app.button(TestID.Intro.skip).tapNow(15)
+        click(TestID.Intro.skip)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(20))
     }
 }
