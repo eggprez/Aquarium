@@ -29,7 +29,7 @@ final class TranscodeRightsTests: XCTestCase {
         XCTAssertFalse(r.convertedDownloads)
         XCTAssertFalse(r.adaptiveQuality(wanted: true), "Auto is the server converting video")
         XCTAssertEqual(r.downloadQuality(wanted: DownloadQualities.all[3].label), DownloadQualities.all[0].label)
-        XCTAssertNotNil(r.streamingNote)
+        XCTAssertEqual(r.streamingNote?.contains("can't use transcoding"), true)
         XCTAssertEqual(r.downloadNote?.contains("original quality"), true)
     }
 

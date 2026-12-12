@@ -80,6 +80,9 @@ enum TestLaunch {
     /// `-AquariumTestIntroReturning YES`: the intro treats the person as one
     /// who had the app before this build, not as new.
     static let introReturning = "AquariumTestIntroReturning"
+    /// `-AquariumTestNoTranscoding YES`: the server is read as one that won't
+    /// transcode video for this account. See Core/TranscodeRights.swift.
+    static let noTranscoding = "AquariumTestNoTranscoding"
     /// `-AquariumTestIntroArt run` or `-AquariumTestIntroArt 3.5`: let the
     /// intro's animations run (test mode otherwise holds each at its still
     /// moment, so the app goes idle), or pin every one at that many seconds

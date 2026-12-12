@@ -24,14 +24,14 @@ final class MacIntroUITests: MacUITestCase {
         attachScreenshot("mac intro mode")
         XCTAssertEqual(app.element(TestID.Intro.art("mode")).label, "fishWelcome still")
         let art = ["quality": "qualityHandOver", "downloads": "downloadConverted", "languages": "languages",
-                   "appearance": "appearance", "liveTV": "channelSurfing", "seerr": "seerrRequest", "audioSync": "audioSync"]
-        for step in ["quality", "downloads", "languages", "appearance", "liveTV", "seerr", "audioSync"] {
+                   "appearance": "appearance", "liveTV": "channelSurfing", "seerr": "seerrRequest"]
+        for step in ["quality", "downloads", "languages", "appearance", "liveTV", "seerr"] {
             click(TestID.Intro.next)
             onStep(step)
             XCTAssertEqual(app.element(TestID.Intro.art(step)).label, "\(art[step]!) still")
             attachScreenshot("mac intro art \(art[step]!)")
         }
-        attachScreenshot("mac intro audio sync")
+        // No audio sync on a Mac: Seerr is the last screen.
         click(TestID.Intro.next)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(20))
     }

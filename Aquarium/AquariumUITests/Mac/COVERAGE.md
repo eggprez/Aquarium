@@ -382,6 +382,6 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given and a message to a session each say why they're refused, nothing is delivered, and the dashboard stays | `MacAdminRestrictedTests.testRefusedScanAndMessageSayWhyAndKeepTheDashboard` | UI | pending |
 | Branding's sign-in message is changed, read back from the server and on the reopened page, and put back | `MacAdminConfigTests.testBrandingSignInMessageChangesReadsBackAndIsRestored` | UI | not run (macOS Gatekeeper "unidentified developer… differs from previously opened versions" prompt blocked the test app, 2026-12-05) |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
-| First-run intro: advanced path to the end as a sheet, each slot holding its animation (held still), skip | MacIntroUITests | UI | pass 2026-12-12 |
+| First-run intro: advanced path to the end as a sheet (no audio sync on a Mac), each slot holding its animation (held still), skip | MacIntroUITests | UI | pass 2026-12-12 |
 | Intro animations: logic and drawing at every beat (appearance has no icon reel on a Mac; the fish gather round the application icon) | IntroAnimationTests (shared) | unit | pass 2026-12-12 |
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked by eye on the Mac |

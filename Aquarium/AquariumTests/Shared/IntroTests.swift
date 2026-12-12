@@ -24,26 +24,36 @@ final class IntroTests: XCTestCase {
     // MARK: - The two paths
 
     func testTheAdvancedPathIsTheAgreedOrder() {
-        XCTAssertEqual(Intro.steps(advanced: true, downloads: true),
+        XCTAssertEqual(Intro.steps(advanced: true, downloads: true, audioSync: true),
                        [.mode, .quality, .downloads, .languages, .appearance, .liveTV, .seerr, .audioSync])
     }
 
     func testTheBasicPathIsTheAgreedOrder() {
-        XCTAssertEqual(Intro.steps(advanced: false, downloads: true),
+        XCTAssertEqual(Intro.steps(advanced: false, downloads: true, audioSync: true),
                        [.mode, .quality, .languages, .seerr, .downloads, .audioSync])
     }
 
     func testADeviceWithoutDownloadsHasNoDownloadScreen() {
         XCTAssertFalse(Intro.steps(advanced: true, downloads: false).contains(.downloads))
         XCTAssertFalse(Intro.steps(advanced: false, downloads: false).contains(.downloads))
-        XCTAssertEqual(Intro.steps(advanced: false, downloads: false), [.mode, .quality, .languages, .seerr, .audioSync])
+        XCTAssertEqual(Intro.steps(advanced: false, downloads: false, audioSync: true), [.mode, .quality, .languages, .seerr, .audioSync])
     }
 
-    func testBothPathsStartWithTheModeAndEndWithAudioSync() {
+    /// The Apple TV's audio sync is explained everywhere but on a Mac.
+    func testAMacLeavesOutAudioSync() {
+        XCTAssertEqual(Intro.steps(advanced: true, downloads: true, audioSync: false).last, .seerr)
+        XCTAssertEqual(Intro.steps(advanced: false, downloads: true, audioSync: false).last, .downloads)
+        #if os(macOS)
+        XCTAssertFalse(Intro.offersAudioSync)
+        #else
+        XCTAssertTrue(Intro.offersAudioSync)
+        #endif
+    }
+
+    func testBothPathsStartWithTheModeAndShowNoScreenTwice() {
         for advanced in [true, false] {
             let steps = Intro.steps(advanced: advanced)
             XCTAssertEqual(steps.first, .mode)
-            XCTAssertEqual(steps.last, .audioSync)
             XCTAssertEqual(Set(steps).count, steps.count, "no screen twice")
         }
     }
@@ -101,6 +111,17 @@ final class IntroTests: XCTestCase {
     }
 
     // MARK: - One language
+
+    /// The menus sit beside their names on an iPhone: a long choice broke
+    /// over three lines there.
+    func testEveryLanguageChoiceIsShort() {
+        for choice in Languages.audioChoices + Languages.subtitleChoices {
+            XCTAssertLessThanOrEqual(Intro.shortName(choice).count, 14, Intro.shortName(choice))
+        }
+        XCTAssertEqual(Intro.shortName(("", "x")), "File default")
+        XCTAssertEqual(Intro.shortName(("off", "x")), "Off")
+        XCTAssertEqual(Intro.shortName(("spa", "Spanish")), "Spanish")
+    }
 
     func testOneLanguageSetsSoundAndSubtitles() {
         let prefs = Preferences.shared

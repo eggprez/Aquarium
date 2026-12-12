@@ -38,7 +38,7 @@ final class IntroAnimationTests: XCTestCase {
         XCTAssertEqual(IntroAnimation.allCases.count, 10)
         var shown = Set<IntroAnimation>()
         for advanced in [false, true] {
-            for step in Intro.steps(advanced: advanced, downloads: true) {
+            for step in Intro.steps(advanced: advanced, downloads: true, audioSync: true) {
                 shown.insert(IntroAnimation.animation(for: step, advanced: advanced))
             }
         }

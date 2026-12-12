@@ -470,8 +470,8 @@ Run Setup Again. These need a person or a real server:
    your own language, theme and download quality shown. Skip changes nothing.
 3. With an account the server admin has stopped converting video for
    (Dashboard, Users, the user, "Allow video playback that requires
-   transcoding" off): the Streaming quality screen says the server doesn't
-   convert video and links to Jellyfin's transcoding page; in advanced the
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
    quality menu offers only the original; the Downloads screen says downloads
    are saved at original quality. With downloading switched off for the
    account, the Downloads screen says so.

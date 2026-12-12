@@ -329,7 +329,7 @@ extension TestID {
         static let musicSweep = "downloads.summary.musicSweep"
         static let concurrencyPicker = "downloads.settings.concurrency"
         static func concurrency(_ count: Int) -> String { "downloads.settings.concurrency.\(count)" }
-        static let transcodeOneAtATime = "downloads.settings.transcodeOneAtATime"
+        static let transcodesAtOnce = "downloads.settings.transcodesAtOnce"
         static let keepAwake = "downloads.settings.keepAwake"
 
         // The sections of the page (iPhone, iPad; the Mac's grids take the last two).

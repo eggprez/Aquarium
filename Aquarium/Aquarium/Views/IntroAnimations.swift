@@ -600,7 +600,7 @@ private struct IntroPen {
             c.fill(rr(CGRect(x: status.x - s / 2, y: status.y - s / 2, width: s, height: s), 8), with: .color(rgb(0xFF9500)))
             symbol("airplane", at: status, size: 15, color: .white, in: c)
         }
-        caption("Aeroplane mode", at: CGPoint(x: 282, y: 150), opacity: flying)
+        caption("Airplane mode", at: CGPoint(x: 282, y: 150), opacity: flying)
     }
 
     // MARK: - 5. Downloads, advanced: original or converted
@@ -641,7 +641,7 @@ private struct IntroPen {
         // The converted one is squeezed at the server first, then sent.
         let squeeze = on("reset") ? 0 : e("squeeze")
         let small = CGSize(width: lerp(46, 20, squeeze), height: lerp(30, 14, squeeze))
-        lane(124, name: "Converted", size: "2 GB", fill: 0.28, block: small, x: lerp(start, end, e("travel")))
+        lane(124, name: "Transcoded", size: "2 GB", fill: 0.28, block: small, x: lerp(start, end, e("travel")))
         let working = on("squeeze") ? sin(.pi * Double(p("squeeze"))) : 0
         symbol("gearshape.fill", at: CGPoint(x: start, y: 124 - 26), size: 12, color: Theme.accent,
                opacity: CGFloat(min(1, working * 3)), turn: time * 4)

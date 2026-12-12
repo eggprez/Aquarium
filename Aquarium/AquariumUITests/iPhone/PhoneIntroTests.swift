@@ -55,6 +55,8 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         onStep("quality", art: "qualityBuffering")
         XCTAssertEqual(app.staticTexts[TestID.Intro.qualityValue].firstMatch.label, "Auto")
         XCTAssertFalse(app.element(TestID.Settings.videoQuality).exists, "nothing to set in basic")
+        XCTAssertTrue(app.element(TestID.Intro.transcodingWorks).waitForExistence(timeout: 15), "it doesn't say transcoding works")
+        XCTAssertFalse(app.element(TestID.Intro.transcodeHelp).exists)
         attachScreenshot("intro basic quality")
         next()
 
@@ -101,11 +103,14 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         onStep("quality", art: "qualityHandOver")
         XCTAssertTrue(app.element(TestID.Settings.videoQuality).exists)
         XCTAssertTrue(app.switches[TestID.Settings.videoSpeedCheck].firstMatch.exists)
+        XCTAssertTrue(app.element(TestID.Intro.speedCheckNote).exists, "no warning about data")
         attachScreenshot("intro advanced quality")
         next()
 
         onStep("downloads", art: "downloadConverted")
         XCTAssertTrue(app.element(TestID.Settings.downloadsQuality).exists)
+        XCTAssertTrue(app.element(TestID.Downloads.transcodesAtOnce).exists)
+        XCTAssertTrue(app.element(TestID.Intro.transcodesNote).exists, "no warning about several transcodes")
         attachScreenshot("intro advanced downloads")
         next()
 
@@ -137,6 +142,20 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         next()
         app.element(TestID.Home.root).waitToExist(30)
         XCTAssertTrue(advancedModeIsOn(), "the intro's advanced choice is the mode")
+    }
+
+    /// An account the server won't transcode for is told so, with Jellyfin's
+    /// page on it, and isn't told that Aquarium will adjust the quality.
+    func testAnAccountThatCannotTranscodeIsToldAndSentToJellyfinsPage() {
+        launch(arguments: Self.intro + ["-\(TestLaunch.noTranscoding)", "YES"])
+        app.element(TestID.Intro.root).waitToExist(90)
+        next()
+        onStep("quality", art: "qualityBuffering")
+        XCTAssertTrue(app.element(TestID.Intro.streamingNote).waitForExistence(timeout: 15), "not told")
+        XCTAssertTrue(app.element(TestID.Intro.transcodeHelp).exists, "no link to Jellyfin's page")
+        XCTAssertFalse(app.element(TestID.Intro.transcodingWorks).exists)
+        XCTAssertEqual(app.staticTexts[TestID.Intro.qualityValue].firstMatch.label, "Original")
+        attachScreenshot("intro no transcoding")
     }
 
     /// The debug argument that pins every animation at a moment, for

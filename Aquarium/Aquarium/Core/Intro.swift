@@ -10,7 +10,8 @@
 //              → one language → Seerr → downloads explained
 //              → Apple TV audio sync
 //
-//  An Apple TV has no downloads, so it has neither download step. Someone
+//  An Apple TV has no downloads, so it has neither download step, and a Mac
+//  leaves out the Apple TV's audio sync. Someone
 //  who already had the app sees the same intro once after updating, with
 //  what they have set filled in; for them skipping changes nothing. A new
 //  person who skips before choosing starts in basic. The mode is this
@@ -42,12 +43,22 @@ enum Intro {
         #endif
     }
 
+    /// Whether the Apple TV's audio sync is explained here. Not on a Mac
+    /// (2026-12-12).
+    static var offersAudioSync: Bool {
+        #if os(macOS)
+        false
+        #else
+        true
+        #endif
+    }
+
     /// The screens, in order, for a mode.
-    static func steps(advanced: Bool, downloads: Bool = offersDownloads) -> [IntroStep] {
+    static func steps(advanced: Bool, downloads: Bool = offersDownloads, audioSync: Bool = offersAudioSync) -> [IntroStep] {
         let all: [IntroStep] = advanced
             ? [.mode, .quality, .downloads, .languages, .appearance, .liveTV, .seerr, .audioSync]
             : [.mode, .quality, .languages, .seerr, .downloads, .audioSync]
-        return all.filter { downloads || $0 != .downloads }
+        return all.filter { (downloads || $0 != .downloads) && (audioSync || $0 != .audioSync) }
     }
 
     /// Called at launch, before anything can sign in: someone with an
@@ -99,6 +110,17 @@ enum Intro {
     /// lands in basic; after one, or for someone updating, nothing changes.
     static func modeAfterSkip(newcomer: Bool, chose: Bool, current: Bool) -> Bool {
         newcomer && !chose ? false : current
+    }
+
+    /// A language choice in a word or two, for the intro's narrow menus.
+    /// Settings has the room to spell the first few out.
+    static func shortName(_ choice: (code: String, name: String)) -> String {
+        switch choice.code {
+        case "": "File default"
+        case "off": "Off"
+        case TrackPreference.forcedOnly: "Forced only"
+        default: choice.name
+        }
     }
 
     // MARK: - The one language of the basic path

@@ -128,7 +128,7 @@ final class DownloadPumpTests: DownloadTestCase {
 
     func testOneTranscodeAtATimeLetsSongsPast() async {
         prefs.downloadConcurrency = 3
-        prefs.transcodesOneAtATime = true
+        prefs.transcodeConcurrency = 1
         let first = newId(), second = newId(), track = newId()
         manager.setPaused(true)
         seed(first, .error, type: "Movie") { $0.quality = self.p720.label }
@@ -145,9 +145,9 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertEqual(lookups.last, second, "started once the first transcode was out of the way")
     }
 
-    func testTranscodesRunSideBySideWithTheSwitchOff() async {
+    func testTranscodesRunSideBySideWithNoLimitOfTheirOwn() async {
         prefs.downloadConcurrency = 3
-        prefs.transcodesOneAtATime = false
+        prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
         let first = newId(), second = newId()
         queueHeld([first, second], quality: p720.label)
         manager.setPaused(false)
@@ -156,9 +156,42 @@ final class DownloadPumpTests: DownloadTestCase {
         await allAnswered([first, second])
     }
 
+    func testTwoTranscodesAtATimeHoldTheThird() async {
+        prefs.downloadConcurrency = 3
+        prefs.transcodeConcurrency = 2
+        let ids = (0..<3).map { _ in newId() }
+        queueHeld(ids, quality: p720.label)
+        manager.setPaused(false)
+        XCTAssertTrue(isDownloading(ids[0]))
+        XCTAssertTrue(isDownloading(ids[1]))
+        XCTAssertTrue(isWaiting(ids[2]), "two encodes are the most asked for")
+        await allAnswered(ids)
+    }
+
+    func testTranscodesAtOnceNeverPassDownloadsAtOnce() {
+        prefs.downloadConcurrency = 2
+        prefs.transcodeConcurrency = 5
+        XCTAssertEqual(prefs.transcodesAtOnce, 2)
+        prefs.downloadConcurrency = 6
+        XCTAssertEqual(prefs.transcodesAtOnce, 5)
+    }
+
+    /// The number took the place of a switch, "one at a time", 2026-12-12.
+    func testTheOldSwitchBecomesANumber() throws {
+        let name = "TranscodeConcurrencyTests"
+        UserDefaults().removePersistentDomain(forName: name)
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        let d = try XCTUnwrap(UserDefaults(suiteName: name))
+        XCTAssertEqual(Preferences.storedTranscodeConcurrency(d), Preferences.maxDownloadConcurrency, "never set: no limit of its own")
+        d.set(true, forKey: "downloads_one_transcode")
+        XCTAssertEqual(Preferences.storedTranscodeConcurrency(d), 1)
+        d.set(3, forKey: Preferences.transcodeConcurrencyKey)
+        XCTAssertEqual(Preferences.storedTranscodeConcurrency(d), 3)
+    }
+
     func testOriginalsAreNotHeldByTheTranscodeRule() async {
         prefs.downloadConcurrency = 3
-        prefs.transcodesOneAtATime = true
+        prefs.transcodeConcurrency = 1
         let first = newId(), second = newId()
         queueHeld([first, second], quality: "Original quality")
         manager.setPaused(false)
@@ -348,7 +381,7 @@ final class DownloadPumpTests: DownloadTestCase {
         // Each is an encode on the server, and nothing pings it while the
         // app is suspended: a season handed over at once was a dozen encodes
         // being stopped and restarted all night.
-        prefs.transcodesOneAtATime = false
+        prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
         let films = (0..<4).map { _ in newId() }, songs = (0..<3).map { _ in newId() }
         manager.setPaused(true)
         for id in films { seed(id, .error, type: "Movie") { $0.quality = self.p720.label } }
@@ -365,7 +398,7 @@ final class DownloadPumpTests: DownloadTestCase {
     }
 
     func testHandOffRunsAsManyTranscodesAsParallelDownloads() async {
-        prefs.transcodesOneAtATime = false
+        prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
         prefs.downloadConcurrency = 2
         let films = (0..<4).map { _ in newId() }, songs = (0..<3).map { _ in newId() }
         manager.setPaused(true)

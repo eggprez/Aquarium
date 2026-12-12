@@ -31,6 +31,9 @@ struct IntroView: View {
     /// Continue was pressed on the first screen, so the mode is the person's.
     @State private var chose = false
     @State private var rights = TranscodeRights.all
+    /// The server has said what the account may transcode. Until then, and
+    /// when it can't be asked, the screens don't claim that it can.
+    @State private var knowsRights = false
     @State private var connectingSeerr = false
     #if os(iOS)
     @State private var choosingIcon = false
@@ -79,6 +82,7 @@ struct IntroView: View {
             // answers (or if it can't be asked) everything is offered.
             if let read = await TranscodeRights.read(from: client) {
                 rights = read
+                knowsRights = true
                 Intro.apply(read, prefs: prefs)
             }
         }
@@ -198,6 +202,13 @@ struct IntroView: View {
 
     private func modeCard(advanced: Bool, name: String, text: String, id: String) -> some View {
         let on = advancedSelected == advanced
+        // On a television the checkmark alone says which is chosen: the
+        // selector has its own look there, and an outline for each made two.
+        #if os(tvOS)
+        let outlined = false
+        #else
+        let outlined = on
+        #endif
         return Button {
             wantsAdvanced = advanced
         } label: {
@@ -217,13 +228,19 @@ struct IntroView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            #if !os(tvOS)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            #endif
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(on ? Theme.accent : Theme.border, lineWidth: on ? 2 : 0.5)
+                    .strokeBorder(outlined ? Theme.accent : Theme.border, lineWidth: outlined ? 2 : 0.5)
             )
         }
+        #if os(tvOS)
+        .buttonStyle(IntroCardStyle())
+        #else
         .rowButtonStyle()
+        #endif
         .accessibilityIdentifier(id)
         .accessibilityValue(on ? "selected" : "")
     }
@@ -234,7 +251,10 @@ struct IntroView: View {
     private var qualityScreen: some View {
         @Bindable var prefs = prefs
         if prefs.advancedMode {
-            say("Your server can shrink a film as it plays so it fits your connection. That is called transcoding. Auto picks the best quality the connection allows and adjusts as it goes; any other choice holds every stream there.")
+            say(rights.streamingQualityChoices
+                ? "Your server can shrink a movie as it plays so it fits your connection. That is called transcoding. Auto picks the best quality the connection allows and adjusts as it goes; any other choice holds every stream there."
+                : Self.noTranscoding)
+            streamingRights
             #if !os(macOS)
             panel {
                 row("Streaming quality") {
@@ -256,6 +276,7 @@ struct IntroView: View {
                 Toggle("Test connection speed before playing", isOn: $prefs.speedCheck)
                     .disabled(!prefs.adaptiveQuality)
                     .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
+                speedCheckNote
                 #endif
             }
             #else
@@ -263,10 +284,18 @@ struct IntroView: View {
             panel {
                 Toggle("Test connection speed before playing", isOn: $prefs.speedCheck)
                     .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
+                speedCheckNote
             }
             #endif
         } else {
-            say("Your server can shrink a film as it plays so it fits your connection. That is called transcoding. Aquarium picks the best quality your connection allows and adjusts as it goes, so there is nothing to set.")
+            say(rights.streamingQualityChoices
+                ? "Your server can shrink a movie as it plays so it fits your connection. That is called transcoding. Aquarium picks the best quality your connection allows and adjusts as it goes, so there is nothing to set."
+                : Self.noTranscoding)
+            streamingRights
+            if knowsRights, rights.streamingQualityChoices {
+                note("Your account can use transcoding on this server.", symbol: "checkmark.circle.fill", colour: Theme.ok,
+                     font: .subheadline, id: TestID.Intro.transcodingWorks)
+            }
             panel {
                 row("Streaming quality") {
                     Text(rights.streamingQualityChoices ? "Auto" : "Original")
@@ -275,10 +304,21 @@ struct IntroView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var streamingRights: some View {
         if let note = rights.streamingNote {
             warn(note, id: TestID.Intro.streamingNote)
             transcodeHelp
         }
+    }
+
+    /// What transcoding is, for an account that hasn't got it.
+    private static let noTranscoding = "A server can shrink a movie as it plays so it fits your connection. That is called transcoding. Without it, a movie may stop to load when the connection is slow."
+
+    private var speedCheckNote: some View {
+        caution("The speed test may use more data.", id: TestID.Intro.speedCheckNote)
     }
 
     /// Jellyfin's own page on transcoding. A television has no browser, so
@@ -304,7 +344,7 @@ struct IntroView: View {
         #if !os(tvOS)
         @Bindable var prefs = prefs
         if prefs.advancedMode {
-            say("Films, episodes and music can be kept on this device to play with no connection. Original keeps the server's file as it is; the other qualities are converted by the server to take less room.")
+            say("Movies, episodes and music can be kept on this device to play with no connection. Original keeps the server's file as it is; the other qualities are transcoded by the server to take less room.")
             panel {
                 row("Download quality") {
                     Picker("Download quality", selection: $prefs.downloadQuality) {
@@ -318,12 +358,18 @@ struct IntroView: View {
                 }
                 Stepper("Downloads at once: \(prefs.downloadConcurrency)", value: $prefs.downloadConcurrency,
                         in: 1...Preferences.maxDownloadConcurrency)
-                Toggle("Convert one at a time", isOn: $prefs.transcodesOneAtATime)
+                Stepper("Transcoded downloads at a time: \(prefs.transcodesAtOnce)", value: $prefs.transcodesAtOnce,
+                        in: 1...max(1, prefs.downloadConcurrency))
                     .disabled(!rights.convertedDownloads)
+                    .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
+                caution("Transcoding more than one at a time may greatly slow your downloads.", id: TestID.Intro.transcodesNote)
                 Toggle("Only on Wi-Fi", isOn: $prefs.downloadsWiFiOnly)
             }
         } else {
-            say("Films, episodes and music can be kept on this device to play with no connection: on a plane, on the road, or when the server is off. Look for the download button on any title. What you download is in the Downloads section, and you can pick how much room it takes in Settings, under Storage.")
+            say("Movies, episodes and music can be kept on this device to play with no connection: on a plane, on the road, or when the server is off. Look for the download button on any title. What you download is in the Downloads section.")
+            if rights.convertedDownloads {
+                say("When you download a movie or an episode, you choose its quality, and each choice shows how much storage it takes.")
+            }
         }
         if let note = rights.downloadNote {
             warn(note, id: TestID.Intro.downloadNote)
@@ -338,41 +384,47 @@ struct IntroView: View {
     private var languagesScreen: some View {
         @Bindable var prefs = prefs
         if prefs.advancedMode {
-            say("Which sound and which subtitles a film opens with, when it has a choice. The player remembers what you pick for each show after that.")
+            say("Which sound and which subtitles a movie opens with, when it has a choice. The player remembers what you pick for each show after that.")
             panel {
                 row("Audio") {
                     Picker("Audio", selection: $prefs.audioLanguage) {
-                        ForEach(Languages.audioChoices, id: \.code) { Text($0.name).tag($0.code) }
+                        ForEach(Languages.audioChoices, id: \.code) { Text(Intro.shortName($0)).tag($0.code) }
                     }
                     .introMenu()
                     .accessibilityIdentifier(TestID.Settings.audioLanguage)
                 }
+                Divider()
                 row("Subtitles") {
                     Picker("Subtitles", selection: $prefs.subtitleLanguage) {
-                        ForEach(Languages.subtitleChoices, id: \.code) { Text($0.name).tag($0.code) }
+                        ForEach(Languages.subtitleChoices, id: \.code) { Text(Intro.shortName($0)).tag($0.code) }
                     }
                     .introMenu()
                     .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
                 }
                 #if !os(tvOS)
+                Divider()
                 row("Download audio") {
                     Picker("Download audio", selection: $prefs.downloadAudioLanguage) {
-                        Text("Same as playback").tag(Languages.sameAsPlayback)
-                        ForEach(Languages.audioChoices, id: \.code) { Text($0.name).tag($0.code) }
+                        Text("Same as audio").tag(Languages.sameAsPlayback)
+                        ForEach(Languages.audioChoices, id: \.code) { Text(Intro.shortName($0)).tag($0.code) }
                     }
                     .introMenu()
                 }
                 #endif
             }
+            Text("File default plays the sound the file lists first, and shows subtitles only when the file turns them on. Forced only shows just signs and foreign lines.")
+                .font(.footnote)
+                .foregroundStyle(Theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
-            say("Pick the language you watch in. Films open with sound in it when they have it, and with subtitles in it when the sound is in another language. Downloads follow the same choice.")
+            say("Pick the language you watch in. Movies open with sound in it when they have it, and with subtitles in it when the sound is in another language. Downloads follow the same choice.")
             panel {
                 row("Language") {
                     Picker("Language", selection: Binding(
                         get: { Intro.oneLanguage(prefs) },
                         set: { Intro.setOneLanguage($0, prefs: prefs) }
                     )) {
-                        Text("Whatever the film comes with").tag("")
+                        Text("No preference").tag("")
                         ForEach(Languages.all, id: \.code) { Text($0.name).tag($0.code) }
                     }
                     .introMenu()
@@ -438,7 +490,7 @@ struct IntroView: View {
 
     @ViewBuilder
     private var seerrScreen: some View {
-        say("Seerr is a separate server some Jellyfin owners run. With it connected you can ask for films and shows the library doesn't have yet, right from Search.")
+        say("Seerr is a separate server some Jellyfin owners run. With it connected you can ask for movies and shows the library doesn't have yet, right from Search.")
         if !prefs.advancedMode {
             Text("If you don't know what this is, that's fine. Ask whoever runs your server whether they have Seerr, and skip this for now.")
                 .font(.subheadline)
@@ -446,17 +498,23 @@ struct IntroView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(TestID.Intro.seerrAskOwner)
         }
-        panel {
-            if let connection = SeerrClient.shared.connection {
+        if let connection = SeerrClient.shared.connection {
+            panel {
                 row("Connected to") {
                     Text(connection.host)
                         .foregroundStyle(Theme.textDim)
                         .accessibilityIdentifier(TestID.Intro.seerrConnected)
                 }
-            } else {
-                Button("Connect to Seerr…") { connectingSeerr = true }
-                    .accessibilityIdentifier(TestID.Intro.seerrConnect)
             }
+        } else {
+            let connect = Button("Connect to Seerr…") { connectingSeerr = true }
+                .accessibilityIdentifier(TestID.Intro.seerrConnect)
+            #if os(tvOS)
+            // A button is a box already; a panel round it made two.
+            connect.appButtonStyle()
+            #else
+            panel { connect }
+            #endif
         }
         if prefs.advancedMode {
             say("You can sign in with your Jellyfin account or with a Seerr account of its own. It can be connected later in Settings, under Account.")
@@ -467,7 +525,7 @@ struct IntroView: View {
 
     @ViewBuilder
     private var audioSyncScreen: some View {
-        say("A television or a soundbar often plays sound a moment after the picture. Aquarium on Apple TV can correct that, with a correction of its own for films and for each kind of television, since each can lag by a different amount.")
+        say("A television or a soundbar often plays sound a moment after the picture. Aquarium on Apple TV can correct that, with a correction of its own for movies and for each kind of television, since each can lag by a different amount.")
         #if os(tvOS)
         say("When lips and voices don't line up, open Settings, then Audio, then Audio delay. There is a test clip there that helps you set it by eye and ear.")
         #else
@@ -485,11 +543,26 @@ struct IntroView: View {
     }
 
     private func warn(_ text: String, id: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.subheadline)
-            .foregroundStyle(Theme.warn)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier(id)
+        note(text, symbol: "exclamationmark.triangle.fill", colour: Theme.warn, font: .subheadline, id: id)
+    }
+
+    /// The colour is on the symbol only: yellow or green words on a light
+    /// page are hard to read.
+    private func note(_ text: String, symbol: String, colour: Color, font: Font, id: String) -> some View {
+        Label {
+            Text(text).foregroundStyle(Theme.textBody)
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(colour)
+        }
+        .font(font)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(id)
+    }
+
+    /// A small warning under the control it is about.
+    private func caution(_ text: String, id: String) -> some View {
+        note(text, symbol: "exclamationmark.triangle.fill", colour: Theme.warn, font: .footnote, id: id)
     }
 
     private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -501,10 +574,20 @@ struct IntroView: View {
     }
 
     private func row<Control: View>(_ name: String, @ViewBuilder control: () -> Control) -> some View {
-        HStack {
-            Text(name).foregroundStyle(Theme.text)
-            Spacer(minLength: 12)
-            control()
+        // The control on one line beside its name, or under it when the two
+        // don't fit (large text): squeezed, a menu broke its choice over
+        // three lines and drew past the panel.
+        let label = Text(name).foregroundStyle(Theme.text)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label.fixedSize()
+                Spacer(minLength: 12)
+                control().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                control()
+            }
         }
     }
 
@@ -555,6 +638,23 @@ private extension View {
     }
 }
 
+#if os(tvOS)
+/// One of the two choices on the first screen, on a television: the selector
+/// lightens the card and lifts it. No ring: the checkmark is the only other
+/// mark, for the one chosen.
+private struct IntroCardStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        FocusReader { isFocused in
+            configuration.label
+                .background(isFocused ? Theme.hover : Theme.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .scaleEffect(isFocused ? 1.02 : 1)
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .animation(.easeOut(duration: 0.15), value: isFocused)
+        }
+    }
+}
+#endif
+
 // MARK: - The video slot
 
 /// The slot at the top of each screen: a small looping animation of what the
@@ -581,14 +681,15 @@ struct IntroArt: View {
             }
             .clipShape(shape)
             .frame(maxWidth: .infinity)
-            .frame(height: Self.height)
+            .frame(height: height)
             .accessibilityHidden(true)
             .introArtAnchor(TestID.Intro.art(step.rawValue), value: "\(animation.rawValue) \(playback.label)")
     }
 
-    private static var height: CGFloat {
+    private var height: CGFloat {
         #if os(tvOS)
-        260
+        // Shorter on the first screen, so both choices are in view.
+        step == .mode ? 200 : 260
         #else
         170
         #endif

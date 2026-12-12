@@ -34,7 +34,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
     static let advancedRows = [TestID.Settings.advancedMode, TestID.Settings.videoQuality, TestID.Settings.videoSpeedCheck,
                                TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource, TestID.Settings.musicRomanize,
                                TestID.Settings.liveTVSource, TestID.Settings.downloadsAudioLanguage,
-                               TestID.Downloads.transcodeOneAtATime, TestID.Settings.libraryCopyKeep]
+                               TestID.Downloads.transcodesAtOnce, TestID.Settings.libraryCopyKeep]
 
     static let titles = ["account": "Account", "appearance": "General", "video": "Video", "audio": "Audio",
                          "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Storage",

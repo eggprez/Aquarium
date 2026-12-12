@@ -893,8 +893,8 @@ Run Setup Again. These need a person or a real server:
    your own language, theme and download quality shown. Skip changes nothing.
 3. With an account the server admin has stopped converting video for
    (Dashboard, Users, the user, "Allow video playback that requires
-   transcoding" off): the Streaming quality screen says the server doesn't
-   convert video and links to Jellyfin's transcoding page; in advanced the
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
    quality menu offers only the original; the Downloads screen says downloads
    are saved at original quality. With downloading switched off for the
    account, the Downloads screen says so.
@@ -904,8 +904,8 @@ Run Setup Again. These need a person or a real server:
    round your app icon (mode); a stream stalls with a spinner, steps down to
    480p and plays (quality, basic); the connection slows, nothing stalls and
    a 720p clip slides in behind and takes over (quality, advanced); Download
-   is tapped, the ring fills, aeroplane mode comes on and the film plays
-   (downloads, basic); the original arrives big and the converted one is
+   is tapped, the ring fills, airplane mode comes on and the film plays
+   (downloads, basic); the original arrives big and the transcoded one is
    squeezed at the server first (downloads, advanced); "Hello World" in
    English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
    screen with the speech bubble changing in step, Arabic reading right to

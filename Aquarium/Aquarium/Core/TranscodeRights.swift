@@ -61,6 +61,13 @@ struct TranscodeRights: Equatable, Sendable {
     /// asked (offline, signed out): the caller then offers everything.
     @MainActor
     static func read(from client: JellyfinClient = .shared) async -> TranscodeRights? {
+        #if DEBUG
+        if TestRuntime.isUITest, TestLaunch.bool(TestLaunch.noTranscoding) == true {
+            var none = TranscodeRights()
+            none.video = false
+            return none
+        }
+        #endif
         guard client.isSignedIn, let me = try? await client.get(Me.self, "/Users/Me", countsForOffline: false) else { return nil }
         return TranscodeRights(policy: me.Policy)
     }
@@ -80,12 +87,12 @@ struct TranscodeRights: Equatable, Sendable {
     /// or nil when everything is.
     var streamingNote: String? {
         streamingQualityChoices ? nil
-            : "This server doesn't convert video for your account, so everything plays at its original quality. Whoever runs the server can change that."
+            : "Your account can't use transcoding on this server, so everything plays at its original quality. Whoever runs the server can turn it on."
     }
 
     var downloadNote: String? {
         if !downloads { return "This server doesn't let your account download. Whoever runs the server can change that." }
-        if !video { return "This server doesn't convert video for your account, so downloads are saved at their original quality. Whoever runs the server can change that." }
+        if !video { return "Your account can't use transcoding on this server, so downloads are saved at their original quality. Whoever runs the server can turn it on." }
         return nil
     }
 }

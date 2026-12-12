@@ -15,7 +15,7 @@ final class SettingsCopyTests: XCTestCase {
             ("connection secure", C.connection(secure: true)), ("connection plain", C.connection(secure: false)),
             ("identity pinned", C.identity(pinned: true)), ("identity unpinned", C.identity(pinned: false)),
             ("losslessOnCellular", C.losslessOnCellular), ("musicAutoplay", C.musicAutoplay),
-            ("mixSource", C.mixSource), ("advancedMode", C.advancedMode), ("transcodeOneAtATime", C.transcodeOneAtATime), ("musicRomanize", C.musicRomanize), ("stationMix", C.stationMix),
+            ("mixSource", C.mixSource), ("advancedMode", C.advancedMode), ("transcodesAtOnce", C.transcodesAtOnce), ("musicRomanize", C.musicRomanize), ("stationMix", C.stationMix),
             ("mixPreset", C.mixPreset), ("normalizeVolume", C.normalizeVolume), ("accessToken", C.accessToken),
             ("signedInAs", C.signedInAs), ("server", C.server), ("status", C.status), ("accounts", C.accounts),
             ("addAccount", C.addAccount), ("signOut", C.signOut), ("theme", C.theme),
