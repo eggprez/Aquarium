@@ -200,19 +200,22 @@ struct ServerSettingsPage: View {
                 SettingGroup("Requests", symbol: "plus.rectangle.on.rectangle") {
                     let seerr = SeerrClient.shared
                     if let connection = seerr.connection {
-                        SettingInfo("Seerr server", value: connection.host, notes: [SettingNote(name: "Seerr server", text: SeerrCopy.kept)])
+                        SettingInfo("Seerr server", value: connection.host, notes: [SettingNote(name: "Seerr server", text: SeerrCopy.kept(local: connection.isLocal))])
                             .accessibilityIdentifier(TestID.Requests.settingsServer)
                         SettingInfo("Connection", value: connection.secure ? "HTTPS" : "HTTP",
                                     tone: connection.secure ? Theme.ok : Theme.warn,
-                                    notes: [SettingNote(name: "Connection", text: SeerrCopy.kept)])
+                                    notes: [SettingNote(name: "Connection", text: SeerrCopy.kept(local: connection.isLocal))])
                             .accessibilityIdentifier(TestID.Requests.settingsConnection)
                         SettingInfo("Posters", value: seerr.postersOff ? "Off" : "On",
                                     tone: seerr.postersOff ? Theme.warn : Theme.ok,
                                     notes: [SettingNote(name: "Posters", text: seerr.postersOff ? SeerrCopy.postersOff : "Posters come through the Seerr server.")])
                             .accessibilityIdentifier(TestID.Requests.settingsPosters)
                         if seerr.needsReconnect {
-                            SettingButton("Reconnect", notes: [SettingNote(name: "Reconnect", text: "The Seerr sign-in expired. This signs in again with your Jellyfin account.")]) {
-                                Task { try? await seerr.reconnect() }
+                            SettingButton("Reconnect", notes: [SettingNote(name: "Reconnect", text: connection.isLocal
+                                ? "The Seerr sign-in expired. This asks for your Seerr email and password again."
+                                : "The Seerr sign-in expired. This signs in again with your Jellyfin account.")]) {
+                                // A Seerr account's password was never kept.
+                                if connection.isLocal { isConnectingSeerr = true } else { Task { try? await seerr.reconnect() } }
                             }
                             .accessibilityIdentifier(TestID.Requests.settingsReconnect)
                         }
@@ -250,7 +253,9 @@ struct ServerSettingsPage: View {
             }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.account.rawValue))
-        .fullScreenCover(isPresented: $isConnectingSeerr) { SeerrConnectView() }
+        .fullScreenCover(isPresented: $isConnectingSeerr) {
+            SeerrConnectView(reconnecting: SeerrClient.shared.needsReconnect ? SeerrClient.shared.connection : nil)
+        }
         .onChange(of: isConnectingSeerr) { _, open in
             // Left without connecting: nothing changed, nothing to put back.
             if !open, !SeerrClient.shared.isConnected { Self.refocusSeerrRow = false }

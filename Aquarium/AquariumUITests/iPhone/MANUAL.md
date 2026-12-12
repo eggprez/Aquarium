@@ -375,6 +375,16 @@ for the same Jellyfin server), which the test Mac cannot run.
    it loads without asking anything.
 8. A collection whose Jellyfin entry has a TMDB id (the QA library has none):
    its page lists "Missing From This Collection" with the films not yet here.
+9. (added 2026-12-12) With a local user made in Seerr's Users page (email and
+   password, not imported from Jellyfin): Connect to Seerr…, pick "Seerr
+   account", type them. Expect: connected, "Signed in as" showing that user,
+   and requests made as that user in Seerr. A wrong password says "That email
+   or password isn't right." With Seerr's local sign-in turned off in its
+   settings, expect a plain refusal, not a crash.
+10. As that Seerr account, delete its session in Seerr, then open Requests:
+    expect "Reconnect to Seerr"; Reconnect in Settings opens the sign-in sheet
+    with the address filled in and asks for the password again (it is never
+    kept, and the Jellyfin account must not be signed in instead).
 
 ## The wordmark (added 2026-11-20)
 

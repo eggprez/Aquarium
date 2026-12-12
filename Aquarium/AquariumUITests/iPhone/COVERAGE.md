@@ -156,6 +156,9 @@ the other four on the standard phone).
 | `SeerrClient` sign-in: Quick Connect with no password, the password fallback, another user's or another server's session refused | SeerrClientTests | unit | pass |
 | `SeerrClient` address probe: https first, http flagged, never http after a bad certificate, not-Seerr and Plex refused | SeerrClientTests | unit | pass |
 | Seerr session kept only in the keychain slot; cookie sent to Seerr only; pictures through Seerr; CSRF token echoed | SeerrClientTests | unit | pass |
+| Seerr's own accounts: email and password sign-in, wrong password, never renewed through Jellyfin, password not kept | SeerrClientTests | unit | pass 2026-12-12 |
+| Connecting with a Seerr account in Settings (wrong password, then right) | PhoneRequestsTests | UI | pass 2026-12-12 |
+| What the server lets the account convert (`TranscodeRights`): Auto and converted downloads withheld, notes, help link | TranscodeRightsTests (shared) | unit | pass 2026-12-12 |
 | Seerr session run out: one quiet renewal and a retry; a real refusal not mistaken for it; "reconnect" when renewal fails | SeerrClientTests | unit | pass |
 | Request bodies, my requests, cancel, browse rows, disconnect, Jellyfin sign-out takes the Seerr session | SeerrClientTests | unit | pass |
 | `SeerrStanding`, `requestableSeasons`, permissions, quota and refusal wording, `BaseItem.tmdbId` | SeerrModelsTests | unit | pass |

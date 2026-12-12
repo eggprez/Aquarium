@@ -5,6 +5,11 @@
 //  answers there, says so if the connection isn't encrypted, and signs in with
 //  the Jellyfin account already in use (see `SeerrClient`). The password form
 //  only appears when the server has no Quick Connect to sign in with.
+//
+//  Someone the Seerr server knows by an account of its own (an email and a
+//  password, not a Jellyfin sign-in) picks "Seerr account" under the address
+//  and types those instead. They are sent once and not kept, so when that
+//  session runs out, Reconnect in Settings opens this sheet again.
 
 import SwiftUI
 
@@ -19,10 +24,24 @@ struct SeerrConnectView: View {
         case insecure(SeerrProbe)
         /// No Quick Connect: the Jellyfin user name and password instead.
         case password(SeerrProbe)
+        /// One of Seerr's own accounts: its email and password.
+        case local(SeerrProbe)
+    }
+
+    /// Which account signs in to Seerr.
+    enum Account: Hashable { case jellyfin, seerr }
+
+    /// A connection whose Seerr-account session ran out, to sign in again:
+    /// the address is filled in and the Seerr account already chosen.
+    init(reconnecting: SeerrConnection? = nil) {
+        _address = State(initialValue: reconnecting?.server ?? "")
+        _account = State(initialValue: reconnecting?.isLocal == true ? .seerr : .jellyfin)
     }
 
     @State private var step: Step = .address
-    @State private var address = ""
+    @State private var address: String
+    @State private var account: Account
+    @State private var email = ""
     @State private var username = ""
     @State private var password = ""
     @State private var isBusy = false
@@ -40,6 +59,7 @@ struct SeerrConnectView: View {
                 case .address: addressStep
                 case .insecure(let probe): insecureStep(probe)
                 case .password(let probe): passwordStep(probe)
+                case .local(let probe): localStep(probe)
                 }
                 if let error {
                     Label(error, systemImage: "exclamationmark.triangle")
@@ -83,7 +103,9 @@ struct SeerrConnectView: View {
 
     @ViewBuilder
     private var addressStep: some View {
-        Text("Seerr takes requests for films and shows your Jellyfin server doesn't have yet. Enter its address, and Aquarium signs in with the Jellyfin account you're already using. No password is typed or kept.")
+        Text(account == .jellyfin
+             ? "Seerr takes requests for films and shows your Jellyfin server doesn't have yet. Enter its address, and Aquarium signs in with the Jellyfin account you're already using. No password is typed or kept."
+             : "Seerr takes requests for films and shows your Jellyfin server doesn't have yet. Enter its address, then the email and password of your Seerr account. The password is sent once and not kept.")
             .font(.subheadline)
             .foregroundStyle(Theme.textBody)
             .fixedSize(horizontal: false, vertical: true)
@@ -98,6 +120,15 @@ struct SeerrConnectView: View {
             .autocorrectionDisabled()
             .onSubmit { Task { await look() } }
             .accessibilityIdentifier(TestID.Requests.connectAddress)
+        Picker("Sign in with", selection: $account) {
+            Text("Jellyfin account").tag(Account.jellyfin)
+            Text("Seerr account").tag(Account.seerr)
+        }
+        #if !os(tvOS)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        #endif
+        .accessibilityIdentifier(TestID.Requests.connectAccount)
         buttons(primary: "Connect", id: TestID.Requests.connectContinue,
                 disabled: address.trimmingCharacters(in: .whitespaces).isEmpty) { await look() }
     }
@@ -112,7 +143,7 @@ struct SeerrConnectView: View {
             .font(.subheadline)
             .foregroundStyle(Theme.textBody)
             .fixedSize(horizontal: false, vertical: true)
-        buttons(primary: "Connect Anyway", id: TestID.Requests.connectAnyway, disabled: false) { await signIn(probe) }
+        buttons(primary: "Connect Anyway", id: TestID.Requests.connectAnyway, disabled: false) { await proceed(probe) }
     }
 
     @ViewBuilder
@@ -138,6 +169,41 @@ struct SeerrConnectView: View {
             .accessibilityIdentifier(TestID.Requests.connectPassword)
         buttons(primary: "Sign In", id: TestID.Requests.connectSignIn, disabled: username.isEmpty) {
             await signInWithPassword(probe)
+        }
+        Button("Use a Seerr account instead") {
+            error = nil
+            step = .local(probe)
+        }
+        .appButtonStyle()
+        .disabled(isBusy)
+        .accessibilityIdentifier(TestID.Requests.connectUseSeerrAccount)
+    }
+
+    @ViewBuilder
+    private func localStep(_ probe: SeerrProbe) -> some View {
+        Text("Sign in to \(probe.name) with the email and password of your Seerr account. They are sent to it once\(probe.secure ? ", encrypted," : "") and not kept on this device. If you don't have one, ask whoever runs the server.")
+            .font(.subheadline)
+            .foregroundStyle(Theme.textBody)
+            .fixedSize(horizontal: false, vertical: true)
+        TextField("Email", text: $email)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.emailAddress)
+            .textContentType(.username)
+            .textFieldStyle(.roundedBorder)
+            #elseif os(macOS)
+            .textFieldStyle(.roundedBorder)
+            #endif
+            .autocorrectionDisabled()
+            .accessibilityIdentifier(TestID.Requests.connectEmail)
+        SecureField("Password", text: $password)
+            #if !os(tvOS)
+            .textFieldStyle(.roundedBorder)
+            #endif
+            .onSubmit { Task { await signInWithSeerrAccount(probe) } }
+            .accessibilityIdentifier(TestID.Requests.connectLocalPassword)
+        buttons(primary: "Sign In", id: TestID.Requests.connectLocalSignIn, disabled: email.isEmpty || password.isEmpty) {
+            await signInWithSeerrAccount(probe)
         }
     }
 
@@ -175,10 +241,38 @@ struct SeerrConnectView: View {
         do {
             let probe = try await seerr.probe(address: address)
             if probe.secure {
-                await signIn(probe, alreadyBusy: true)
+                await proceed(probe, alreadyBusy: true)
             } else {
                 step = .insecure(probe)
             }
+        } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The address is good (and plain http accepted, if it was that): on to
+    /// whichever account was picked.
+    private func proceed(_ probe: SeerrProbe, alreadyBusy: Bool = false) async {
+        if account == .seerr {
+            error = nil
+            step = .local(probe)
+        } else {
+            await signIn(probe, alreadyBusy: alreadyBusy)
+        }
+    }
+
+    private func signInWithSeerrAccount(_ probe: SeerrProbe) async {
+        guard !isBusy, !email.isEmpty, !password.isEmpty else { return }
+        isBusy = true
+        error = nil
+        defer { isBusy = false }
+        do {
+            try await seerr.connectWithSeerrAccount(
+                to: probe.server, email: email.trimmingCharacters(in: .whitespaces), password: password
+            )
+            password = ""
+            await finish(probe)
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
@@ -285,9 +379,13 @@ struct SeerrSettingsSection: View {
                         .foregroundStyle(Theme.warn)
                 }
                 if seerr.needsReconnect {
-                    Button("Reconnect") { Task { await reconnect() } }
-                        .disabled(isWorking)
-                        .accessibilityIdentifier(TestID.Requests.settingsReconnect)
+                    // A Seerr account's password was never kept: ask again.
+                    Button("Reconnect") {
+                        if connection.isLocal { isConnecting = true } else { Task { await reconnect() } }
+                    }
+                    .disabled(isWorking)
+                    .accessibilityIdentifier(TestID.Requests.settingsReconnect)
+                    .sheet(isPresented: $isConnecting) { SeerrConnectView(reconnecting: connection) }
                 }
                 // The dialog hangs from its own row. Hung from the section, a
                 // form hands it to every row, and none of them presents it.
@@ -317,7 +415,7 @@ struct SeerrSettingsSection: View {
         } header: {
             Text("Requests")
         } footer: {
-            Text(seerr.connection == nil ? SeerrCopy.offer : SeerrCopy.kept)
+            Text(seerr.connection.map { SeerrCopy.kept(local: $0.isLocal) } ?? SeerrCopy.offer)
         }
     }
 
@@ -343,4 +441,6 @@ enum SeerrCopy {
     /// say so and that it doesn't endorse them.
     static let credit = "Requests and suggestions come from Seerr, the open-source request manager (docs.seerr.dev). Film and show details and posters are from TMDB. Aquarium isn't made, endorsed or certified by Seerr or TMDB."
     static let kept = "Aquarium signed in to Seerr with your Jellyfin account. Only Seerr's session is kept, in the keychain beside your Jellyfin sign-in; no password is stored."
+    static let keptLocal = "Aquarium signed in to Seerr with your Seerr account. Only Seerr's session is kept, in the keychain beside your Jellyfin sign-in; no password is stored, so it is asked for again when the session runs out."
+    static func kept(local: Bool) -> String { local ? keptLocal : kept }
 }

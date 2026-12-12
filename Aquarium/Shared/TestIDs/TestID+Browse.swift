@@ -526,5 +526,11 @@ extension TestID {
         static let connectUsername = "requests.connect.username"
         static let connectPassword = "requests.connect.password"
         static let connectSignIn = "requests.connect.signIn"
+        // Signing in with one of Seerr's own accounts.
+        static let connectAccount = "requests.connect.account"
+        static let connectUseSeerrAccount = "requests.connect.useSeerrAccount"
+        static let connectEmail = "requests.connect.email"
+        static let connectLocalPassword = "requests.connect.localPassword"
+        static let connectLocalSignIn = "requests.connect.localSignIn"
     }
 }

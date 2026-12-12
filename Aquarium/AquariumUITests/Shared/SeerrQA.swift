@@ -48,7 +48,11 @@ enum SeerrQA {
     }
 
     /// Throw every session away, as Seerr does after thirty days.
-    static func expireSessions() { _ = call("POST", "/__test/expire") }
+/// The stand-in's one account of its own (`LOCAL_EMAIL` in seerr-mock.py).
+    static let localEmail = "local@aquarium.test"
+    static let localPassword = "seerr-local"
+
+        static func expireSessions() { _ = call("POST", "/__test/expire") }
     /// Seerr's Cache Images setting; `require()` turns it back on.
     static func cacheImages(_ on: Bool) { _ = call("POST", "/__test/images/\(on ? "on" : "off")") }
     /// Every browse row (Trending, Popular…) answers this many seconds late;

@@ -62,7 +62,13 @@ struct SeerrConnection: Codable, Hashable, Sendable {
     var userName: String
     var permissions: Int
     var settings: SeerrPublicSettings?
+    /// Signed in with one of Seerr's own accounts (an email and a password)
+    /// and not through Jellyfin. Absent in what older builds stored.
+    var local: Bool?
 
+    /// A Seerr account of its own: nothing can sign it in again quietly,
+    /// since its password is never kept.
+    var isLocal: Bool { local == true }
     var secure: Bool { server.hasPrefix("https://") }
     var rights: SeerrPermissions { SeerrPermissions(rawValue: permissions) }
     /// The address without its scheme, for a line in Settings.
@@ -487,6 +493,29 @@ final class SeerrClient {
         }
     }
 
+    /// One of Seerr's own accounts: an email and a password, for someone the
+    /// Seerr server knows by those and not by a Jellyfin sign-in. Sent once
+    /// and kept nowhere, so when the session runs out it is asked for again.
+    @discardableResult
+    func connectWithSeerrAccount(to server: String, email: String, password: String) async throws -> SeerrConnection {
+        guard let session = prefs.session else { throw SeerrError.message("Sign in to Jellyfin first") }
+        struct Body: Encodable { let email: String; let password: String }
+        do {
+            let done = try await send(
+                "/auth/local", method: "POST", body: Body(email: email, password: password), base: server, cookie: nil
+            )
+            // Seerr answers a wrong local password with 403, older ones 401.
+            if done.status == 401 || done.status == 403 { throw SeerrError.message("That email or password isn't right.") }
+            // 404: a Seerr too old to have it. 500: local sign-in switched off.
+            if done.status == 404 || done.status == 500 {
+                throw SeerrError.message("This Seerr server doesn't take Seerr accounts. Ask whoever runs it, or sign in with your Jellyfin account.")
+            }
+            return try keep(connection(from: done, server: server, session: session, local: true))
+        } catch is Transport {
+            throw SeerrError.unreachable("Can't reach Seerr at that address")
+        }
+    }
+
     private func keep(_ connection: SeerrConnection) throws -> SeerrConnection {
         guard store(connection) else {
             throw SeerrError.message("Connected, but the keychain would not store the session. Try again.")
@@ -497,7 +526,7 @@ final class SeerrClient {
     }
 
     /// Turn Seerr's answer to a sign-in into a connection, or say why not.
-    private func connection(from answer: Answer, server: String, session: SavedSession) throws -> SeerrConnection {
+    private func connection(from answer: Answer, server: String, session: SavedSession, local: Bool = false) throws -> SeerrConnection {
         guard answer.status == 200 else {
             if answer.status == 403 {
                 throw SeerrError.message("Your Jellyfin account hasn't been let in to this Seerr server. Ask whoever runs it to add you.")
@@ -511,7 +540,8 @@ final class SeerrClient {
         let user = (try? JSONDecoder().decode(SeerrUser.self, from: answer.data)) ?? SeerrUser()
         // The session has to be this Jellyfin user's. Seerr names the user it
         // signed in; anyone else's is thrown back.
-        if let theirs = user.jellyfinUserId, !theirs.isEmpty, Self.bare(theirs) != Self.bare(session.userId) {
+        // A Seerr account of its own has no Jellyfin user to compare.
+        if !local, let theirs = user.jellyfinUserId, !theirs.isEmpty, Self.bare(theirs) != Self.bare(session.userId) {
             Task { _ = try? await self.send("/auth/logout", method: "POST", base: server, cookie: cookie) }
             throw SeerrError.message("Seerr signed in a different Jellyfin user than the one this app is using.")
         }
@@ -521,7 +551,8 @@ final class SeerrClient {
             userId: user.id ?? 0,
             userName: user.name.isEmpty ? session.userName : user.name,
             permissions: user.permissions ?? 0,
-            settings: connection?.server == server ? connection?.settings : nil
+            settings: connection?.server == server ? connection?.settings : nil,
+            local: local ? true : nil
         )
     }
 
@@ -533,7 +564,7 @@ final class SeerrClient {
     /// gone at once.
     private func renew() async -> Bool {
         if let renewal { return await renewal.value }
-        guard let current = connection else { return false }
+        guard let current = connection, !current.isLocal else { return false }
         let task = Task { [weak self] () -> Bool in
             guard let self else { return false }
             guard var fresh = try? await self.quickConnect(server: current.server) else { return false }
@@ -549,6 +580,7 @@ final class SeerrClient {
     /// Reconnect after `needsReconnect`, from Settings.
     func reconnect() async throws {
         guard let current = connection else { throw SeerrError.notConnected }
+        guard !current.isLocal else { throw SeerrError.message("Sign in to Seerr again with your Seerr email and password.") }
         try await connectWithQuickConnect(to: current.server)
     }
 
