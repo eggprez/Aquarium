@@ -234,7 +234,7 @@ final class MPVEngine: @unchecked Sendable {
     let kind: PlaybackEngineKind = .mpv
 
     let capabilities: EngineCapabilities = [
-        .audioDelayOnAnyStream, .pictureAdjust, .zoom, .externalSubtitles,
+        .audioDelayOnAnyStream, .externalSubtitles,
         .playsOnWhileReloading, .restartsAudioOutput, .displaySync,
     ]
 
@@ -1144,38 +1144,16 @@ final class MPVEngine: @unchecked Sendable {
     var framing: Framing = .fit {
         didSet {
             #if os(iOS)
-            // Fit and Fill on the sample layer are its gravity; a zoom or an
-            // aspect override sends the picture through gpu-next instead.
+            // Fit and Fill on the sample layer are its gravity.
             let gravity: AVLayerVideoGravity = framing == .fill ? .resizeAspectFill : .resizeAspect
             if let sampleLayer, sampleLayer.videoGravity != gravity { sampleLayer.videoGravity = gravity }
             #endif
             switch framing {
             case .fit:
                 setDouble("panscan", 0)
-                setDouble("video-zoom", 0)
-                setString("video-aspect-override", "-1")
             case .fill:
                 setDouble("panscan", 1)
-                setDouble("video-zoom", 0)
-                setString("video-aspect-override", "-1")
-            case .zoom(let factor):
-                setDouble("panscan", 0)
-                setDouble("video-zoom", log2(max(factor, 0.01)))
-                setString("video-aspect-override", "-1")
-            case .aspect(let ratio):
-                setDouble("panscan", 0)
-                setDouble("video-zoom", 0)
-                setString("video-aspect-override", String(format: "%.6f", ratio))
             }
-        }
-    }
-
-    var picture = PictureAdjustment.neutral {
-        didSet {
-            setDouble("brightness", picture.brightness)
-            setDouble("contrast", picture.contrast)
-            setDouble("saturation", picture.saturation)
-            setDouble("gamma", picture.gamma)
         }
     }
 

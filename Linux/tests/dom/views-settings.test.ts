@@ -1230,68 +1230,16 @@ describe("languages, subtitles, audio and music", () => {
 });
 
 describe("picture", () => {
-  it("applies each picture slider live and resets them all, with the aspect ratio", async () => {
-    await mount({ config: { pic_brightness: 10, pic_contrast: "x", video_zoom: 0.2, video_aspect: "4:3" } });
-    const bright = rowNamed("Brightness");
-    expect(bright.querySelector("input")!.value).toBe("10");
-    expect(bright.querySelector(".settings-value")!.textContent).toBe("+10");
-    // A value that is not a number starts at the default.
-    expect(rowNamed("Contrast").querySelector("input")!.value).toBe("0");
-    expect(rowNamed("Contrast").querySelector(".settings-value")!.textContent).toBe("0");
-    // The slider is in percent; what is saved, and mpv's zoom, is a fraction.
-    const zoom = rowNamed("Zoom").querySelector("input")!;
-    expect(zoom.value).toBe("20");
-    expect(rowNamed("Zoom").querySelector(".settings-value")!.textContent).toBe("20%");
-    zoom.value = "40";
-    zoom.dispatchEvent(new Event("input"));
-    expect(pb.setLiveSetting).toHaveBeenLastCalledWith("video_zoom", "video-zoom", 0.4);
-    const sat = rowNamed("Saturation").querySelector("input")!;
-    sat.value = "-20";
-    sat.dispatchEvent(new Event("input"));
-    expect(pb.setLiveSetting).toHaveBeenLastCalledWith("pic_saturation", "saturation", -20);
-    expect(rowNamed("Saturation").querySelector(".settings-value")!.textContent).toBe("-20");
-    expect(selectIn("Aspect ratio").value).toBe("4:3");
-
-    pb.setLiveSetting.mockClear();
-    button("Reset picture").click();
-    await settle();
-    for (const c of playback.PICTURE_CONTROLS) expect(pb.setLiveSetting).toHaveBeenCalledWith(c.key, c.prop, 0);
-    expect(pb.setLiveSetting).toHaveBeenCalledWith("video_zoom", "video-zoom", 0);
-    expect(bright.querySelector("input")!.value).toBe("0");
-    expect(zoom.value).toBe("0");
-    expect(saved().at(-1)).toEqual({ video_aspect: "" });
-    expect(toasts().at(-1)).toBe("Picture reset");
-  });
-
-  it("applies the aspect ratio to the running player as it is picked", async () => {
-    await mount();
-    const setProp = vi.mocked(pb.playerCtl.setProp);
-    setProp.mockClear();
-    pick(selectIn("Aspect ratio"), "2.35:1");
-    await settle();
-    expect(saved().at(-1)).toEqual({ video_aspect: "2.35:1" });
-    expect(setProp).toHaveBeenLastCalledWith("video-aspect-override", "2.35:1");
-    // "As the file says" is mpv's -1; its "no" would mean square pixels.
-    pick(selectIn("Aspect ratio"), "");
-    await settle();
-    expect(setProp).toHaveBeenLastCalledWith("video-aspect-override", "-1");
-  });
-
-  it("resets the running player's aspect and framing too, not only the saved values", async () => {
-    localStorage.setItem("aquarium.fill", "1");
-    await mount({ config: { video_aspect: "4:3" } });
-    expect(segments("Framing").fill!.checked).toBe(true);
-    const setProp = vi.mocked(pb.playerCtl.setProp);
-    setProp.mockClear();
-    button("Reset picture").click();
-    await settle();
-    expect(setProp).toHaveBeenCalledWith("video-aspect-override", "-1");
-    expect(setProp).toHaveBeenCalledWith("panscan", 0);
-    expect(localStorage.getItem("aquarium.fill")).toBe("0");
-    expect(segments("Framing").fit!.checked).toBe(true);
-    expect(segments("Framing").fill!.checked).toBe(false);
-    expect(selectIn("Aspect ratio").value).toBe("");
-    localStorage.removeItem("aquarium.fill");
+  it("offers Framing alone: the picture controls were removed", async () => {
+    // Brightness, contrast, saturation, gamma, zoom, aspect ratio and Reset
+    // picture were removed from every app on 2026-12-12.
+    await mount({ config: { pic_brightness: 10, video_zoom: 0.2, video_aspect: "4:3" } });
+    expect(segments("Framing").fit).toBeTruthy();
+    const names = [...document.querySelectorAll(".settings-row")].map((r) => r.textContent ?? "");
+    for (const gone of ["Brightness", "Contrast", "Saturation", "Gamma", "Zoom", "Aspect ratio", "Reset picture"]) {
+      expect(names.some((n) => n.includes(gone)), gone).toBe(false);
+    }
+    expect(vi.mocked(pb.playerCtl.setProp)).not.toHaveBeenCalledWith("video-aspect-override", expect.anything());
   });
 });
 

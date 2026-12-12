@@ -113,7 +113,7 @@ final class PadEngineTests: PadUnitTestCase {
         let keys = Preferences.keysNotOfferedHere
         for key in ["player_engine", "player_battery_saver", "player_skip_interval", "player_hide_after",
                     "sub_font_size", "sub_bg", "subs_forced_only",
-                    "picture_brightness", "picture_zoom", "picture_aspect", "stereo_downmix"] {
+                    "stereo_downmix"] {
             XCTAssertTrue(keys.contains(key), "\(key) is pinned")
         }
         for key in ["autoplay_next", "resume_playback", "player_show_remaining"] {

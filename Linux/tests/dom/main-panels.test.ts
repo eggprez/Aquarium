@@ -193,8 +193,8 @@ describe("card and strip frames", () => {
     await startPlaying();
     openCard("pb-more");
     expect(litPills()).toEqual(["pb-more"]);
-    pickRow("Picture and zoom");
-    expect(panel()!.dataset.panel).toBe("picture");
+    pickRow("Subtitle and audio delay");
+    expect(panel()).not.toBeNull();
     expect(litPills()).toEqual(["pb-more"]);
     await flush();
     expect(card()).toBeNull();
@@ -288,7 +288,6 @@ describe("the More card", () => {
     expect(rows()).toEqual([
       ["Stop after this episode", "Otherwise next: Archer · Season 1: Episode 3 · The Third One"],
       ["Chapters", "2 in this file"],
-      ["Picture and zoom", "Brightness, contrast, saturation"],
       ["Subtitle and audio delay", ""],
     ]);
   });
@@ -298,20 +297,19 @@ describe("the More card", () => {
     openCard("pb-more");
     expect(rows()).toEqual([
       ["Stop after this episode", "Play this one to the end, then stop"],
-      ["Picture and zoom", "Brightness, contrast, saturation"],
       ["Subtitle and audio delay", ""],
     ]);
   });
 
-  it("offers a channel the sleep timer, the line-up and the picture, and nothing that needs a timeline", async () => {
+  it("offers a channel the sleep timer and the line-up, and nothing that needs a timeline or adjusts the picture", async () => {
     const shell = await bootPlayer();
     await shell.playChannel(CHANNEL);
     const c = openCard("pb-more");
-    expect(texts(c, ".pb-card-section")).toEqual(["Sleep timer", "This player"]);
+    expect(texts(c, ".pb-card-section")).toEqual(["Sleep timer"]);
     expect(chips()).toEqual(["15 min", "30 min", "60 min", "90 min"]);
+    // The picture controls were removed on 2026-12-12.
     expect(rows()).toEqual([
       ["Change channel", "Page Up and Page Down step through them"],
-      ["Picture and zoom", "Brightness, contrast, saturation"],
     ]);
     pickRow("Change channel");
     expect(panel()!.dataset.panel).toBe("channels");
@@ -373,44 +371,6 @@ describe("speed and delays", () => {
     expect($("pb-state").textContent).not.toContain("Audio delay");
     shell.status({ audio_delay: -0.25 });
     expect(values()[1]).toBe("-250 ms");
-  });
-});
-
-describe("picture", () => {
-  it("adjusts each control live from where Settings left it, and resets everything", async () => {
-    await startPlaying({ config: { pic_brightness: 12, pic_gamma: "junk", video_zoom: 0.15 } });
-    const p = openFromMore("Picture and zoom");
-    const slider = (label: string) => p.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-    const valueOf = (label: string) => (slider(label).nextElementSibling as HTMLElement).textContent;
-    expect(slider("Brightness").value).toBe("12");
-    expect(valueOf("Brightness")).toBe("+12");
-    // (12 + 50) / 100 of the track.
-    expect(slider("Brightness").style.getPropertyValue("--fill")).toBe("62%");
-    expect(slider("Gamma").value).toBe("0");
-    expect(slider("Zoom").value).toBe("15");
-    expect(valueOf("Zoom")).toBe("15%");
-
-    slider("Contrast").value = "-7";
-    slider("Contrast").dispatchEvent(new Event("input"));
-    expect(valueOf("Contrast")).toBe("-7");
-    expect(propSets("contrast")).toEqual([-7]);
-    slider("Zoom").value = "40";
-    slider("Zoom").dispatchEvent(new Event("input"));
-    expect(propSets("video-zoom")).toEqual([0.4]);
-    expect(slider("Zoom").style.getPropertyValue("--fill")).toBe("100%");
-
-    pick("Reset");
-    for (const prop of ["brightness", "contrast", "saturation", "gamma"]) expect(propSets(prop).at(-1)).toBe(0);
-    expect(propSets("video-zoom").at(-1)).toBe(0);
-    expect(slider("Brightness").value).toBe("0");
-    expect(valueOf("Brightness")).toBe("0");
-    expect(valueOf("Zoom")).toBe("0%");
-  });
-
-  it("starts from zero when the zoom in the config is not a number", async () => {
-    await startPlaying({ config: { video_zoom: "x" } });
-    const p = openFromMore("Picture and zoom");
-    expect(p.querySelector<HTMLInputElement>('input[aria-label="Zoom"]')!.value).toBe("0");
   });
 });
 

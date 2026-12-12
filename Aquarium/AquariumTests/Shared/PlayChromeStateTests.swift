@@ -194,14 +194,6 @@ final class PlayEngineValuesTests: XCTestCase {
         XCTAssertNil(PlayerModel.StreamFacts(height: 720).resolution)
     }
 
-    func testAnUntouchedPictureIsNeutral() {
-        XCTAssertTrue(PictureAdjustment().isNeutral)
-        XCTAssertTrue(PictureAdjustment.neutral.isNeutral)
-        var adjusted = PictureAdjustment()
-        adjusted.gamma = -5
-        XCTAssertFalse(adjusted.isNeutral)
-    }
-
     func testAStreamFailureWorthOneMoreGo() {
         XCTAssertFalse(AVEngine.isRecoverableStreamFailure(nil))
         XCTAssertTrue(AVEngine.isRecoverableStreamFailure(NSError(domain: "CoreMediaErrorDomain", code: -12889)))

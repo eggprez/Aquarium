@@ -885,70 +885,9 @@ final class Preferences {
 
     /// Crop the picture to fill the screen instead of letterboxing it — the
     /// answer to a 2.35:1 film in a 16:9 frame.
-    ///
-    /// The Linux build offered a zoom slider plus brightness, contrast,
-    /// saturation and gamma, all of which it pushed straight into mpv.
-    /// AVFoundation exposes none of that for a stream: `videoGravity` is the
-    /// whole of the picture control it has. Rather than keep four sliders that
-    /// would do nothing, this is what's left, and it genuinely works.
     var fillScreen: Bool {
         didSet { write(fillScreen, forKey: "fill_screen") }
     }
-
-    /// Brightness, contrast, saturation and gamma, each -100…100 with 0 as
-    /// the file's own. The mpv engine's; setting any of them on an iPhone,
-    /// iPad or Mac is one of the things that switches the engine to it for
-    /// the title (see `EnginePolicy`).
-    var pictureBrightness: Double {
-        didSet { write(pictureBrightness, forKey: "picture_brightness") }
-    }
-    var pictureContrast: Double {
-        didSet { write(pictureContrast, forKey: "picture_contrast") }
-    }
-    var pictureSaturation: Double {
-        didSet { write(pictureSaturation, forKey: "picture_saturation") }
-    }
-    var pictureGamma: Double {
-        didSet { write(pictureGamma, forKey: "picture_gamma") }
-    }
-    /// Zoom into the picture by this factor; 1 is none. mpv's too.
-    var pictureZoom: Double {
-        didSet { write(pictureZoom, forKey: "picture_zoom") }
-    }
-    /// Stretch or crop the picture to this width:height; 0 is the file's own.
-    var aspectOverride: Double {
-        didSet { write(aspectOverride, forKey: "picture_aspect") }
-    }
-
-    var picture: PictureAdjustment {
-        get {
-            PictureAdjustment(brightness: pictureBrightness, contrast: pictureContrast,
-                              saturation: pictureSaturation, gamma: pictureGamma)
-        }
-        set {
-            if pictureBrightness != newValue.brightness { pictureBrightness = newValue.brightness }
-            if pictureContrast != newValue.contrast { pictureContrast = newValue.contrast }
-            if pictureSaturation != newValue.saturation { pictureSaturation = newValue.saturation }
-            if pictureGamma != newValue.gamma { pictureGamma = newValue.gamma }
-        }
-    }
-
-    /// Whether any picture adjustment, zoom or aspect override is in force.
-    var pictureIsAdjusted: Bool {
-        !picture.isNeutral || abs(pictureZoom - 1) > 0.001 || aspectOverride > 0
-    }
-
-    /// Everything back to the file's own picture.
-    func resetPicture() {
-        picture = .neutral
-        pictureZoom = 1
-        aspectOverride = 0
-    }
-
-    /// The aspect overrides on offer, as width:height with 0 for none.
-    static let aspectChoices: [(label: String, ratio: Double)] = [
-        ("File's own", 0), ("16:9", 16.0 / 9), ("4:3", 4.0 / 3), ("1.85:1", 1.85), ("2.35:1", 2.35), ("2.39:1", 2.39),
-    ]
 
     // ---- The engine ----
 
@@ -998,12 +937,6 @@ final class Preferences {
         4
         #endif
     }()
-
-    /// The ranges the picture values are kept to, whatever a defaults file
-    /// or another device sends.
-    static func pictureValue(_ v: Double) -> Double { v.isFinite ? min(max(v.rounded(), -100), 100) : 0 }
-    static func zoomValue(_ v: Double) -> Double { v.isFinite && v > 0 ? min(max(v, 1), 2) : 1 }
-    static func aspectValue(_ v: Double) -> Double { v.isFinite && v > 0 ? min(max(v, 0.5), 4) : 0 }
 
     // ---- Live TV source ----
 
@@ -1175,6 +1108,74 @@ final class Preferences {
     /// hinge. See `DevicePose`.
     private(set) var layoutOverride: LayoutOverride = .automatic
 
+    // ---- Basic and advanced ----
+
+    /// Advanced mode: the advanced settings (`SettingsMode.advanced`) are the
+    /// person's to set. Off is basic mode, where each is held at the value
+    /// picked for it and its row on the Advanced page shows that value,
+    /// greyed. What the person had set is kept aside (`ownAdvanced`) and put
+    /// back when the mode comes on again.
+    ///
+    /// On until the first-run intro asks; this device's own, since how much
+    /// someone wants to tune is not the same on a phone and a living-room box.
+    var advancedMode: Bool {
+        didSet {
+            defaults.set(advancedMode, forKey: SettingsMode.modeKey)
+            guard advancedMode != oldValue else { return }
+            if advancedMode { restoreOwnAdvanced() } else { holdBasic(keeping: true) }
+        }
+    }
+
+    /// The person's own advanced settings while basic mode holds them at its
+    /// values, by defaults key. Empty in advanced mode.
+    private(set) var ownAdvanced: [String: Any] {
+        get { defaults.dictionary(forKey: SettingsMode.ownKey) ?? [:] }
+        set { defaults.set(newValue, forKey: SettingsMode.ownKey) }
+    }
+
+    /// Put every advanced setting at its basic-mode value. `keeping` first
+    /// sets aside whatever differs, as the person's own: at the switch, and
+    /// when another device's choice has just arrived through iCloud. Nothing
+    /// here is sent to iCloud: the basic values are this device's mode, not a
+    /// choice to hand to the others.
+    private func holdBasic(keeping: Bool) {
+        let wasAdopting = isAdoptingRemote
+        isAdoptingRemote = true
+        defer { isAdoptingRemote = wasAdopting }
+        var own = ownAdvanced
+        for setting in SettingsMode.advanced {
+            let now = setting.read(self)
+            guard !SettingsMode.same(now, setting.basic) else {
+                if keeping, own[setting.key] == nil { own[setting.key] = now }
+                continue
+            }
+            if keeping { own[setting.key] = now }
+            setting.apply(self, setting.basic)
+        }
+        if keeping { ownAdvanced = own }
+    }
+
+    /// Advanced mode came on: every advanced setting goes back to what the
+    /// person had, and whatever iCloud has that is newer is taken after.
+    private func restoreOwnAdvanced() {
+        let own = ownAdvanced
+        let wasAdopting = isAdoptingRemote
+        isAdoptingRemote = true
+        for setting in SettingsMode.advanced {
+            guard let value = own[setting.key], !SettingsMode.same(setting.read(self), value) else { continue }
+            setting.apply(self, value)
+        }
+        isAdoptingRemote = wasAdopting
+        ownAdvanced = [:]
+        adoptCloudChanges()
+    }
+
+    /// What an advanced setting is for the person: the value kept aside in
+    /// basic mode, else the one in force. For sending to iCloud.
+    private func own(_ value: Any?, forKey key: String) -> Any? {
+        advancedMode ? value : ownAdvanced[key] ?? value
+    }
+
     // ---- iCloud ----
 
     /// Whether this device joins the shared settings.
@@ -1270,12 +1271,12 @@ final class Preferences {
         subtitleSize = d.object(forKey: "sub_font_size") == nil ? 100 : d.double(forKey: "sub_font_size")
         subtitleBackground = SubtitleBackground(rawValue: d.string(forKey: "sub_bg") ?? "") ?? .outline
         fillScreen = d.bool(forKey: "fill_screen")
-        pictureBrightness = Self.pictureValue(d.double(forKey: "picture_brightness"))
-        pictureContrast = Self.pictureValue(d.double(forKey: "picture_contrast"))
-        pictureSaturation = Self.pictureValue(d.double(forKey: "picture_saturation"))
-        pictureGamma = Self.pictureValue(d.double(forKey: "picture_gamma"))
-        pictureZoom = Self.zoomValue(d.object(forKey: "picture_zoom") == nil ? 1 : d.double(forKey: "picture_zoom"))
-        aspectOverride = Self.aspectValue(d.double(forKey: "picture_aspect"))
+        // Brightness, contrast, saturation, gamma, zoom and the aspect
+        // override were removed; what they were set to goes with them.
+        for key in ["picture_brightness", "picture_contrast", "picture_saturation",
+                    "picture_gamma", "picture_zoom", "picture_aspect"] {
+            d.removeObject(forKey: key)
+        }
         playbackEngine = EnginePolicy.Preference(rawValue: d.string(forKey: "player_engine") ?? "") ?? .automatic
         batterySaver = EnginePolicy.BatterySaver(rawValue: d.string(forKey: "player_battery_saver") ?? "") ?? .automatic
         skipInterval = Self.skipIntervals.contains(d.integer(forKey: "player_skip_interval")) ? d.integer(forKey: "player_skip_interval") : 10
@@ -1321,6 +1322,7 @@ final class Preferences {
         musicRepeat = d.string(forKey: "music_repeat") ?? "off"
         let bookSpeed = d.double(forKey: "audiobook_speed")
         audiobookSpeed = bookSpeed > 0 ? bookSpeed : 1
+        advancedMode = d.object(forKey: SettingsMode.modeKey) == nil ? true : d.bool(forKey: SettingsMode.modeKey)
 
         observeCloud()
         // After the first frame, and off the main thread: `CloudSync.isAvailable`
@@ -1338,6 +1340,7 @@ final class Preferences {
         #if os(iOS)
         pinSettingsNotOfferedHere()
         #endif
+        if !advancedMode { holdBasic(keeping: false) }
         #if os(tvOS)
         shareWithHousehold()
         #endif
@@ -1353,8 +1356,6 @@ final class Preferences {
     static let keysNotOfferedHere: Set<String> = [
         "home_clear_abandoned", "power_aware_quality", "stereo_downmix",
         "subs_forced_only", "sub_font_size", "sub_bg",
-        "picture_brightness", "picture_contrast", "picture_saturation", "picture_gamma",
-        "picture_zoom", "picture_aspect",
         "player_engine", "player_battery_saver", "player_skip_interval",
         "player_hide_after",
     ]
@@ -1369,7 +1370,6 @@ final class Preferences {
         if forcedSubtitlesOnly { forcedSubtitlesOnly = false }
         if subtitleSize != 100 { subtitleSize = 100 }
         if subtitleBackground != .outline { subtitleBackground = .outline }
-        if pictureIsAdjusted { resetPicture() }
         if playbackEngine != .automatic { playbackEngine = .automatic }
         if batterySaver != .automatic { batterySaver = .automatic }
         if skipInterval != 10 { skipInterval = 10 }
@@ -1412,7 +1412,9 @@ final class Preferences {
             #if os(iOS)
             guard !Self.keysNotOfferedHere.contains(key) else { return }
             #endif
-            CloudSync.set(value, forKey: key)
+            // In basic mode an advanced setting's own value is the one kept
+            // aside, not the one held in its place.
+            CloudSync.set(own(value, forKey: key), forKey: key)
         }
         publish(theme.rawValue, forKey: "theme")
         publish(autoplayNext, forKey: "autoplay_next")
@@ -1440,12 +1442,6 @@ final class Preferences {
         publish(audiobookSpeed, forKey: "audiobook_speed")
         publish(defaults.data(forKey: "smart_playlists"), forKey: "smart_playlists")
         publish(fillScreen, forKey: "fill_screen")
-        publish(pictureBrightness, forKey: "picture_brightness")
-        publish(pictureContrast, forKey: "picture_contrast")
-        publish(pictureSaturation, forKey: "picture_saturation")
-        publish(pictureGamma, forKey: "picture_gamma")
-        publish(pictureZoom, forKey: "picture_zoom")
-        publish(aspectOverride, forKey: "picture_aspect")
         publish(playbackEngine.rawValue, forKey: "player_engine")
         publish(batterySaver.rawValue, forKey: "player_battery_saver")
         publish(skipInterval, forKey: "player_skip_interval")
@@ -1529,18 +1525,6 @@ final class Preferences {
         if let v = CloudSync.object(forKey: "sub_bg") as? String,
            let b = SubtitleBackground(rawValue: v), b != subtitleBackground { subtitleBackground = b }
         if let v = CloudSync.object(forKey: "fill_screen") as? Bool, v != fillScreen { fillScreen = v }
-        if let v = (CloudSync.object(forKey: "picture_brightness") as? NSNumber)?.doubleValue,
-           Self.pictureValue(v) != pictureBrightness { pictureBrightness = Self.pictureValue(v) }
-        if let v = (CloudSync.object(forKey: "picture_contrast") as? NSNumber)?.doubleValue,
-           Self.pictureValue(v) != pictureContrast { pictureContrast = Self.pictureValue(v) }
-        if let v = (CloudSync.object(forKey: "picture_saturation") as? NSNumber)?.doubleValue,
-           Self.pictureValue(v) != pictureSaturation { pictureSaturation = Self.pictureValue(v) }
-        if let v = (CloudSync.object(forKey: "picture_gamma") as? NSNumber)?.doubleValue,
-           Self.pictureValue(v) != pictureGamma { pictureGamma = Self.pictureValue(v) }
-        if let v = (CloudSync.object(forKey: "picture_zoom") as? NSNumber)?.doubleValue,
-           abs(Self.zoomValue(v) - pictureZoom) > 0.001 { pictureZoom = Self.zoomValue(v) }
-        if let v = (CloudSync.object(forKey: "picture_aspect") as? NSNumber)?.doubleValue,
-           abs(Self.aspectValue(v) - aspectOverride) > 0.001 { aspectOverride = Self.aspectValue(v) }
         if let v = CloudSync.object(forKey: "player_engine") as? String,
            let e = EnginePolicy.Preference(rawValue: v), e != playbackEngine { playbackEngine = e }
         if let v = CloudSync.object(forKey: "player_battery_saver") as? String,
@@ -1588,6 +1572,8 @@ final class Preferences {
         #if os(iOS)
         pinSettingsNotOfferedHere()
         #endif
+        // Basic mode: what just arrived is the person's own, kept aside.
+        if !advancedMode { holdBasic(keeping: true) }
         adoptCloudSession()
     }
 

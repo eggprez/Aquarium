@@ -87,7 +87,6 @@ enum EnginePolicy {
         var isExternalFile = false
         /// The container of such a file, as its extension or as it was saved.
         var fileContainer: String?
-        var picture: PictureAdjustment = .neutral
         var framing: Framing = .fit
         var audioDelay: Double = 0
         /// Whether this device decodes AV1 in hardware (A17 Pro, M3 and
@@ -162,13 +161,6 @@ enum EnginePolicy {
                     return .mpv
                 }
             }
-        }
-
-        // Anything AVPlayer has no control for.
-        if !request.picture.isNeutral { return .mpv }
-        switch request.framing {
-        case .zoom, .aspect: return .mpv
-        case .fit, .fill: break
         }
         if request.isHLS, abs(request.audioDelay) > 0.0005 { return .mpv }
 

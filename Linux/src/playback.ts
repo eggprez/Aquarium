@@ -359,27 +359,7 @@ function smallerStream(current: number | undefined): number | null {
   return lower ?? null;
 }
 
-// ---------- Picture adjustments ----------
-//
-// The same three controls every television has had since they were furniture.
-// They matter more here than on a TV, because the panel's own picture settings
-// are calibrated for broadcast, not for a film graded three stops darker than
-// anything else you watch.
-
-export interface PictureControl {
-  /** Key in config.json. */
-  key: string;
-  /** mpv property, for applying the change to what's on screen right now. */
-  prop: string;
-  label: string;
-}
-
-export const PICTURE_CONTROLS: PictureControl[] = [
-  { key: "pic_brightness", prop: "brightness", label: "Brightness" },
-  { key: "pic_contrast", prop: "contrast", label: "Contrast" },
-  { key: "pic_saturation", prop: "saturation", label: "Saturation" },
-  { key: "pic_gamma", prop: "gamma", label: "Gamma" },
-];
+// ---------- Saving settings ----------
 
 /** Writing config.json is a file write with an fsync; a slider being dragged
  *  would issue one per pixel. The value on screen is already live — only the
@@ -2508,7 +2488,7 @@ export const playerCtl = {
   /**
    * Set an mpv property on the running player. Used by the settings that have
    * a visible effect you'd want to judge against the picture in front of you —
-   * subtitle size, brightness — so they take hold mid-episode instead of at the
+   * subtitle size, framing — so they take hold mid-episode instead of at the
    * next one. Rejects when nothing is playing; callers there simply don't care,
    * because the value is on its way to config.json either way.
    */

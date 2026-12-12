@@ -73,12 +73,12 @@ final class PadAdminServerTests: PadUITestCase {
         revealSidebar()
         app.button(TestID.Sidebar.settings).padTap(file: file, line: line)
         app.element(TestID.Settings.root).waitToExist(20, file: file, line: line)
-        app.element(TestID.Settings.pageLink("account")).padTap(file: file, line: line)
-        app.element(TestID.Settings.pageRoot("account")).waitToExist(15, file: file, line: line)
+        app.element(TestID.Settings.pageLink("advanced")).padTap(file: file, line: line)
+        app.element(TestID.Settings.pageRoot("advanced")).waitToExist(15, file: file, line: line)
     }
 
     private func openPage(_ page: String, file: StaticString = #filePath, line: UInt = #line) {
-        let account = TestID.Settings.pageRoot("account")
+        let account = TestID.Settings.pageRoot("advanced")
         let link = any(TestID.Admin.pageLink(page))
         // A Form's rows below the fold don't exist until scrolled to.
         app.element(account).waitToExist(15, file: file, line: line)

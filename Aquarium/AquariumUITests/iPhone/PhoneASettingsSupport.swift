@@ -65,7 +65,19 @@ class PhoneSettingsDriverCase: PhoneUITestCase {
         if !element.waitForExistence(timeout: 3) { app.reveal(element) }
         if element.exists, !element.isOnScreen(in: app.windows.firstMatch.frame) { app.reveal(element) }
         clearOfTheTabBar(element)
+        clearOfTheTopBar(element)
         return element
+    }
+
+    /// A row left under the top bar by the scroll that found it takes a tap
+    /// on the status bar, which sends the page to its top (2026-12-12: the
+    /// first dashboard row at the foot of Advanced). Bring it down.
+    func clearOfTheTopBar(_ element: XCUIElement) {
+        let window = app.windows.firstMatch
+        for _ in 0..<3 where element.exists && element.frame.minY < window.frame.height * 0.16 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        }
     }
 
     /// A page of Settings, from the Settings list.

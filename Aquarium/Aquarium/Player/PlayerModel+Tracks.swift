@@ -54,10 +54,8 @@ extension PlayerModel {
             size: prefs.subtitleSize, background: prefs.subtitleBackground, raised: subtitlesRaised)
     }
 
-    /// Fit, Fill, a zoom or an aspect override, from Settings. A zoom or an
-    /// aspect override is mpv's: on AVPlayer, which has Fit and Fill alone,
-    /// `switchingIfNeeded` reopens the title on mpv.
-    func applyFraming(switchingIfNeeded: Bool = false) {
+    /// Fit or Fill, from Settings.
+    func applyFraming() {
         var framing = preferredFraming
         #if os(iOS)
         // mpv's Picture in Picture window is the sample layer itself. Filled,
@@ -70,13 +68,6 @@ extension PlayerModel {
         #if os(iOS) && canImport(Libmpv)
         applyMPVOutput()
         #endif
-        guard switchingIfNeeded, isActive, engine?.capabilities.contains(.zoom) == false else { return }
-        switch framing {
-        case .zoom, .aspect:
-            if canSwitchEngine(to: .mpv) { Task { await switchEngine(to: .mpv, reason: "zoom or aspect override") } }
-        case .fit, .fill:
-            break
-        }
     }
 
     /// Lift subtitles clear of the bar while it is up, and put them back at

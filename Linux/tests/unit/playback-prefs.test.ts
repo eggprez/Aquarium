@@ -164,12 +164,12 @@ describe("saveConfigSoon and setLiveSetting", () => {
   it("coalesces a dragged slider into one config write (regression: one fsync per pixel)", async () => {
     const { pb } = await boot();
     for (let v = 1; v <= 20; v++) {
-      pb.saveConfigSoon({ pic_brightness: v });
+      pb.saveConfigSoon({ sub_pos: v });
       await vi.advanceTimersByTimeAsync(50);
     }
     expect(saves()).toEqual([]);
     await vi.advanceTimersByTimeAsync(300);
-    expect(saves()).toEqual([{ pic_brightness: 20 }]);
+    expect(saves()).toEqual([{ sub_pos: 20 }]);
   });
 
   it("merges different keys that arrive in the same moment", async () => {
@@ -201,10 +201,10 @@ describe("saveConfigSoon and setLiveSetting", () => {
 
   it("setLiveSetting pushes the value to the running player and to config.json", async () => {
     const { pb } = await boot();
-    pb.setLiveSetting("pic_contrast", "contrast", 12);
-    expect(mpv()).toEqual([["set_property", "contrast", 12]]);
+    pb.setLiveSetting("sub_pos", "sub-pos", 12);
+    expect(mpv()).toEqual([["set_property", "sub-pos", 12]]);
     await vi.advanceTimersByTimeAsync(300);
-    expect(saves()).toEqual([{ pic_contrast: 12 }]);
+    expect(saves()).toEqual([{ sub_pos: 12 }]);
   });
 
   it("setLiveSetting can send the player another unit than it saves", async () => {
@@ -220,21 +220,12 @@ describe("saveConfigSoon and setLiveSetting", () => {
     onInvoke("player_mpv_command", () => {
       throw "no player";
     });
-    pb.setLiveSetting("pic_gamma", "gamma", -4);
+    pb.setLiveSetting("sub_pos", "sub-pos", -4);
     await vi.advanceTimersByTimeAsync(300);
-    expect(saves()).toEqual([{ pic_gamma: -4 }]);
+    expect(saves()).toEqual([{ sub_pos: -4 }]);
     expect(errorToasts()).toEqual([]);
   });
 
-  it("lists the four picture controls with their mpv properties", async () => {
-    const { pb } = await boot();
-    expect(pb.PICTURE_CONTROLS.map((c) => [c.key, c.prop])).toEqual([
-      ["pic_brightness", "brightness"],
-      ["pic_contrast", "contrast"],
-      ["pic_saturation", "saturation"],
-      ["pic_gamma", "gamma"],
-    ]);
-  });
 });
 
 describe("sleep timer", () => {
@@ -356,7 +347,7 @@ describe("playerCtl", () => {
     onInvoke("player_mpv_command", () => {
       throw "no player";
     });
-    await expect(pb.playerCtl.setProp("brightness", 1)).rejects.toBe("no player");
+    await expect(pb.playerCtl.setProp("sub-pos", 1)).rejects.toBe("no player");
   });
 
   it("setMute passes the flag through", async () => {

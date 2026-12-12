@@ -49,7 +49,6 @@ extension PlayerModel {
     private func baseRequest() -> EnginePolicy.Request {
         var request = EnginePolicy.Request(platform: platform, mpvAvailable: Self.mpvAvailable)
         request.preference = prefs.playbackEngine
-        request.picture = prefs.picture
         request.framing = preferredFraming
         request.audioDelay = audioDelay
         request.decodesAV1 = EnginePolicy.decodesAV1InHardware
@@ -382,40 +381,19 @@ extension PlayerModel {
 
     // MARK: - The picture
 
-    /// Fit, Fill, a zoom or an aspect override, from Settings.
+    /// Fit or Fill, from Settings.
     var preferredFraming: Framing {
-        if prefs.aspectOverride > 0 { return .aspect(prefs.aspectOverride) }
-        if abs(prefs.pictureZoom - 1) > 0.001 { return .zoom(prefs.pictureZoom) }
-        return prefs.fillScreen ? .fill : .fit
-    }
-
-    /// Brightness, contrast, saturation and gamma, from Settings, applied
-    /// live. On an engine without them, `switchingIfNeeded` reopens on mpv
-    /// when any is off neutral.
-    func applyPicture(switchingIfNeeded: Bool = false) {
-        engine?.picture = prefs.picture
-        #if os(iOS) && canImport(Libmpv)
-        applyMPVOutput()
-        #endif
-        guard switchingIfNeeded, isActive, engine?.capabilities.contains(.pictureAdjust) == false,
-              prefs.pictureIsAdjusted, canSwitchEngine(to: .mpv) else { return }
-        Task { await switchEngine(to: .mpv, reason: "picture adjusted") }
+        prefs.fillScreen ? .fill : .fit
     }
 
     #if os(iOS) && canImport(Libmpv)
     /// Which layer mpv draws into on an iPhone or iPad. The sample layer,
     /// which Picture in Picture can lift out, unless the picture needs one
-    /// of gpu-next's shaders: an adjustment, a zoom or an aspect override, or
-    /// Dolby Vision profile 5. Changed on the running stream. Left alone
+    /// of gpu-next's shaders: Dolby Vision profile 5. Changed on the running stream. Left alone
     /// while the picture is floating, which only the sample layer can do.
     func applyMPVOutput() {
         guard let mpvEngine, !pictureInPictureHoldsPicture else { return }
-        let needsShaders: Bool
-        switch preferredFraming {
-        case .zoom, .aspect: needsShaders = true
-        case .fit, .fill: needsShaders = prefs.pictureIsAdjusted || mpvEngine.requiresMetal
-        }
-        mpvEngine.setOutput(needsShaders ? .metal : .sampleBuffer)
+        mpvEngine.setOutput(mpvEngine.requiresMetal ? .metal : .sampleBuffer)
         if mpvOutput != mpvEngine.output { mpvOutput = mpvEngine.output }
     }
     #endif

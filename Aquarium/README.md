@@ -81,18 +81,19 @@ Everything the Linux build does, with the exceptions listed further down.
   after; it climbs back the usual way once it cools.
 - **Shuffle** over a downloaded series, drawing without repeats until the pool
   is spent.
+- **Basic and advanced settings.** The settings most people never touch
+  (streaming quality, the engine, subtitle styling, a custom Live TV playlist,
+  the library copy and the like) are on one Settings → Advanced page. Its
+  Advanced mode switch, off, has Aquarium set them all and shows the rows
+  greyed with what it uses; on, they are yours again, as you left them. The
+  list and the basic values are in `Aquarium/Core/SettingsMode.swift`.
 - **Two engines behind one player** (iPhone, iPad, Mac). Apple's AVFoundation
   by default — hardware decode straight to the screen, Picture in Picture,
   AirPlay, Watch Together and the least battery — and libmpv when a title
-  needs something AVFoundation cannot do, chosen per stream. Settings → Video
-  → Playback engine pins either. Apple TV always plays through mpv.
-- **Brightness, contrast, saturation and gamma**, a **zoom** and an
-  **aspect-ratio override** — Settings → Video → Picture on iPhone, iPad,
-  Mac and Apple TV. They are mpv's:
-  touching one switches the title to the mpv engine at the same position,
-  and Reset puts the file's own picture back.
+  needs something AVFoundation cannot do, chosen per stream. Settings →
+  Advanced → Playback engine pins either. Apple TV always plays through mpv.
 - **Audio delay on any stream**, HLS and live included — mpv's, set in
-  Settings → Audio; the Apple TV player's Sync tab sets it over the picture
+  Settings → Advanced on a Mac; the Apple TV player's Sync tab sets it over the picture
   and offers the engine switch on a stream Apple's engine cannot shift.
   **Night mode** (dynamic range compression) has its row in Settings → Video,
   but the FFmpeg inside MPVKit's LGPL build
@@ -439,7 +440,9 @@ plays with the phone switched off, as long as it has been signed in once.
 
 The Linux build drives mpv, which can open essentially anything and exposes
 every knob it has. The Apple app has mpv too now (see *The mpv engine*), so
-the picture controls and MKV direct play are in the features list above
+MKV direct play is in the features list above; the picture controls
+(brightness, contrast, saturation, gamma, zoom, aspect ratio) were removed
+from every app on 2026-12-12, leaving Fit and Fill
 (night mode is wired but waits on an FFmpeg with a compressor in it — see
 there); what is still absent is what belongs to the system rather than to a
 player, or has no place on a television:

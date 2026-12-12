@@ -46,14 +46,14 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         choose(TestID.Settings.subtitlesLanguage, key: "off", label: "Never")
 
         backToSettingsList()
-        openSettingsPage("music")
-        expected.append(("music", TestID.Settings.musicNormalizeVolume, flip(TestID.Settings.musicNormalizeVolume)))
-        expected.append(("music", TestID.Settings.musicRomanize, flip(TestID.Settings.musicRomanize)))
-        choose(TestID.Settings.musicMixSource, key: "jellyfin", label: "Jellyfin Instant Mix")
-
-        backToSettingsList()
         openSettingsPage("downloads")
         expected.append(("downloads", TestID.Settings.downloadsWifiOnly, flip(TestID.Settings.downloadsWifiOnly)))
+
+        backToSettingsList()
+        openSettingsPage("advanced")
+        expected.append(("advanced", TestID.Settings.musicNormalizeVolume, flip(TestID.Settings.musicNormalizeVolume)))
+        expected.append(("advanced", TestID.Settings.musicRomanize, flip(TestID.Settings.musicRomanize)))
+        choose(TestID.Settings.musicMixSource, key: "jellyfin", label: "Jellyfin Instant Mix")
         choose(TestID.Settings.downloadsAudioLanguage, key: "eng", label: "English")
         attachScreenshot("settings changed")
 
@@ -66,8 +66,10 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
                 openSettingsPage(row.page)
                 page = row.page
                 if page == "appearance" { assertRow(TestID.Settings.nextUpDays, reads: "1 month", "after a relaunch") }
-                if page == "music" { assertRow(TestID.Settings.musicMixSource, reads: "Jellyfin Instant Mix", "after a relaunch") }
-                if page == "downloads" { assertRow(TestID.Settings.downloadsAudioLanguage, reads: "English", "after a relaunch") }
+                if page == "advanced" {
+                    assertRow(TestID.Settings.musicMixSource, reads: "Jellyfin Instant Mix", "after a relaunch")
+                    assertRow(TestID.Settings.downloadsAudioLanguage, reads: "English", "after a relaunch")
+                }
             }
             assertSwitch(row.id, row.on, "after a relaunch")
         }
@@ -78,6 +80,46 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         openSettingsPage("subtitles")
         assertRow(TestID.Settings.subtitlesLanguage, reads: "Never", "after a relaunch")
         attachScreenshot("after the relaunch")
+    }
+
+    /// Basic mode: the Advanced page keeps its rows, greyed, reading what
+    /// basic mode uses; advanced mode gives back what was set.
+    func testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack() throws {
+        try standardOnly()
+        launchHome()
+        openSettings(page: "advanced")
+        assertSwitch(TestID.Settings.advancedMode, true, "advanced until the intro asks")
+        // The person's own: normalise on, romanise off, one transcode off.
+        setSwitch(TestID.Settings.musicNormalizeVolume, true)
+        setSwitch(TestID.Settings.musicRomanize, false)
+        setSwitch(TestID.Downloads.transcodeOneAtATime, false)
+
+        setSwitch(TestID.Settings.advancedMode, false)
+        let held = [(TestID.Settings.videoSpeedCheck, true), (TestID.Settings.musicNormalizeVolume, false),
+                    (TestID.Settings.musicRomanize, true), (TestID.Downloads.transcodeOneAtATime, true),
+                    (TestID.Settings.libraryCopyKeep, true)]
+        for (id, on) in held {
+            let toggle = settingSwitch(id)
+            XCTAssertTrue(eventually(timeout: 5) { self.isOn(toggle) == on }, "\(id) is not held \(on ? "on" : "off") in basic mode")
+            XCTAssertFalse(toggle.isEnabled, "\(id) can be changed in basic mode")
+        }
+        assertRow(TestID.Settings.videoQuality, reads: "Auto", "in basic mode")
+        assertRow(TestID.Settings.liveTVSource, reads: "Jellyfin", "in basic mode")
+        attachScreenshot("Advanced page in basic mode")
+
+        // Kept over a relaunch.
+        relaunchKeepingState()
+        openSettings(page: "advanced")
+        assertSwitch(TestID.Settings.advancedMode, false, "after a relaunch")
+        assertSwitch(TestID.Settings.musicNormalizeVolume, false, "held after a relaunch")
+
+        setSwitch(TestID.Settings.advancedMode, true)
+        for (id, on) in [(TestID.Settings.musicNormalizeVolume, true), (TestID.Settings.musicRomanize, false),
+                         (TestID.Downloads.transcodeOneAtATime, false), (TestID.Settings.libraryCopyKeep, false)] {
+            let toggle = settingSwitch(id)
+            XCTAssertTrue(eventually(timeout: 5) { self.isOn(toggle) == on }, "\(id) did not come back \(on ? "on" : "off")")
+            XCTAssertTrue(toggle.isEnabled, "\(id) is still held in advanced mode")
+        }
     }
 
     /// The number of downloads at once stays between 1 and 6, and is kept.
@@ -168,7 +210,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         defer { server.stop() }
 
         launchHome()
-        openSettings(page: "liveTV")
+        openSettings(page: "advanced")
         choose(TestID.Settings.liveTVSource, key: "custom", label: "Custom playlist (M3U + XMLTV)")
         let row = any(TestID.Settings.liveTVCustomPlaylist)
         bring(row)
@@ -191,7 +233,7 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
         attachScreenshot("guide from the playlist")
 
         backToSettingsList()
-        openSettingsPage("liveTV")
+        openSettingsPage("advanced")
         let summary = any(TestID.Settings.liveTVPlaylistSummary)
         bring(summary)
         XCTAssertTrue(eventually(timeout: 10) { self.said(summary).contains("2 channels") },

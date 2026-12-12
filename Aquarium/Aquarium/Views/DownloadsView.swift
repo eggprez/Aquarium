@@ -599,30 +599,8 @@ struct DownloadsView: View {
                 .accessibilityIdentifier(TestID.Downloads.concurrencyPicker)
             }
 
-            Toggle(isOn: $prefs.transcodesOneAtATime) {
-                // The badge is a symbol rather than a "1" in a drawn circle:
-                // it is sized by the font beside it, so it stays round and in
-                // line with the text at every Dynamic Type size and on every
-                // width of phone, where a fixed frame clipped or drifted.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: "1.circle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Transcode one at a time")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.text)
-                        Text("A server encoding several downloads at once takes longer than encoding them one after another.")
-                            .font(.caption)
-                            .foregroundStyle(Theme.textDim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .tint(Theme.accent)
-            .accessibilityIdentifier(TestID.Downloads.transcodeOneAtATime)
-
+            // "Transcode one at a time" is an advanced setting: Settings →
+            // Advanced.
             #if os(iOS)
             Toggle(isOn: $prefs.downloadsKeepAwake) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

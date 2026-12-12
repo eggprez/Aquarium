@@ -39,8 +39,8 @@ struct EngineCapabilities: OptionSet, Sendable, Hashable {
     /// without reopening the stream. Without it the delay reaches only a
     /// file the engine was handed whole, and setting it reopens the stream.
     static let audioDelayOnAnyStream = EngineCapabilities(rawValue: 1 << 3)
-    static let pictureAdjust = EngineCapabilities(rawValue: 1 << 4)
-    static let zoom = EngineCapabilities(rawValue: 1 << 5)
+    // 1 << 4 was `pictureAdjust` and 1 << 5 `zoom`, removed with the
+    // picture controls; left unused.
     static let externalSubtitles = EngineCapabilities(rawValue: 1 << 6)
     // 1 << 7 was `nightMode`, removed with the setting; left unused.
     /// The sound carries on when the app leaves the foreground.
@@ -71,22 +71,6 @@ enum Framing: Sendable, Hashable {
     case fit
     /// The picture grown until it covers the screen, cropping what spills.
     case fill
-    /// Zoomed in by a factor, 1 being `fit`.
-    case zoom(Double)
-    /// The picture stretched or cropped to a given aspect ratio.
-    case aspect(Double)
-}
-
-/// Brightness, contrast, saturation and gamma, each -100…100 with 0 as the
-/// file's own. Only an engine with `.pictureAdjust` reads them.
-struct PictureAdjustment: Sendable, Hashable {
-    var brightness: Double = 0
-    var contrast: Double = 0
-    var saturation: Double = 0
-    var gamma: Double = 0
-
-    static let neutral = PictureAdjustment()
-    var isNeutral: Bool { self == .neutral }
 }
 
 /// How much of the engine's rendering budget to spend.
@@ -390,7 +374,6 @@ protocol PlaybackEngine: AnyObject {
     var audioDelay: Double { get set }
     var subtitleStyle: SubtitleStyle { get set }
     var framing: Framing { get set }
-    var picture: PictureAdjustment { get set }
     var powerProfile: PowerProfile { get set }
     /// Off, the picture is neither decoded nor drawn and the sound carries
     /// on — the background-audio case.

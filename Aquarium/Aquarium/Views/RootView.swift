@@ -860,9 +860,13 @@ struct RouteDestination: View {
             #if os(iOS)
             SettingsRouteView(route: route)
             #elseif os(tvOS)
-            // Only Account and the server dashboard are pushed by value on a
-            // TV — see `TVSettingsView` and `AdminTVPages`.
-            if case .page(.account) = route { ServerSettingsPage() } else { AdminTVRouteView(route: route) }
+            // Only Account, Advanced and the server dashboard are pushed by
+            // value on a TV — see `TVSettingsView` and `AdminTVPages`.
+            switch route {
+            case .page(.account): ServerSettingsPage()
+            case .page(.advanced): AdvancedSettingsPage()
+            default: AdminTVRouteView(route: route)
+            }
             #else
             // The server dashboard's pages, in a window of their own; no
             // other settings page is a route on a Mac.

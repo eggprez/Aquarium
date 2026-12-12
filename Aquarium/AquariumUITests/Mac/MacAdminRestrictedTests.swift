@@ -2,7 +2,7 @@
 //  library and may not control other people's sessions
 //  (`AdminRestrictedAdmin`): every page (each in its own window), a scan of
 //  a library it isn't given and a message it may not send each leave the
-//  dashboard's rows in Settings › Account, and the last two say why. Nothing
+//  dashboard's rows in Settings › Advanced, and the last two say why. Nothing
 //  runs on the server: it refuses both. The account is deleted in tearDown.
 
 #if os(macOS)
@@ -46,11 +46,11 @@ final class MacAdminRestrictedTests: MacUITestCase {
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
         app.typeKey(",", modifierFlags: .command)
         app.element(TestID.Settings.window).waitToExist(20, file: file, line: line)
-        let link = any(TestID.Settings.pageLink("account"))
-        if link.waitForExistence(timeout: 5) { link.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
+        let link = any(TestID.Settings.pageLink("advanced"))
+        if link.waitForExistence(timeout: 5) { link.click() } else { app.toolbars.buttons["Advanced"].firstMatch.click() }
     }
 
-    /// Scrolls the Account pane to `page`'s row, up first then down, and
+    /// Scrolls the Advanced pane to `page`'s row, up first then down, and
     /// answers whether it can be clicked.
     @discardableResult
     private func reachRow(_ page: String) -> XCUIElement {
@@ -71,7 +71,7 @@ final class MacAdminRestrictedTests: MacUITestCase {
     }
 
     /// No "not an administrator" in the page's window; that window closed;
-    /// the dashboard's rows still in Settings › Account.
+    /// the dashboard's rows still in Settings › Advanced.
     private func assertDashboardStays(after what: String, page: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(any(TestID.Admin.notAllowed).exists, "\(what): the page says not an administrator", file: file, line: line)
         let window = windowWith(TestID.Admin.pageRoot(page))
@@ -80,7 +80,7 @@ final class MacAdminRestrictedTests: MacUITestCase {
             app.typeKey("w", modifierFlags: .command)
         }
         XCTAssertTrue(eventually(10) { self.any(TestID.Admin.pageLink("overview")).exists },
-                      "\(what): the dashboard's rows left the Account pane", file: file, line: line)
+                      "\(what): the dashboard's rows left the Advanced pane", file: file, line: line)
     }
 
     func testEveryPageKeepsTheDashboardForARestrictedAdministrator() throws {

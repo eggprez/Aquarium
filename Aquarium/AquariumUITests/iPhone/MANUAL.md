@@ -806,11 +806,11 @@ The QA server is 12.2.0, and the UI tests (`*AdminRestrictedTests`) walk the das
 administrator who isn't given every library. Check once on a real server of your own (12.4.0 was where
 the bug showed) with an administrator account that isn't given every library:
 
-1. Settings › Account › Libraries: wait for every library's counts. The dashboard stays, and a library
+1. Settings › Advanced › Libraries: wait for every library's counts. The dashboard stays, and a library
    the account can't see shows no count.
 2. Open that library › Scan Library: it says the account can't see the library. Scan All Libraries
    (Overview) still scans it.
-3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
+3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Advanced.
 4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
    device says the account may not control other people's sessions; the dashboard stays.
 
@@ -846,3 +846,27 @@ eye can judge how it moves.
    says "splash frames steady after N ms" (under 900) and "main thread
    during splash: … dropped, longest gap …", which is how busy the launch
    kept the main thread meanwhile, not how the splash looked.
+
+## Basic and advanced mode (added 2026-12-12)
+
+Settings › Advanced holds every advanced setting, with the **Advanced mode**
+switch at its top. The app starts in advanced mode until the first-run intro
+asks. What a test cannot see:
+
+1. Turn Advanced mode off. The rows on the page stay and go grey, each showing
+   the value basic mode uses; none can be changed. The other Settings pages are
+   as they were.
+2. In basic mode the library copy turns on and its first sync runs (Status
+   counts up). Sync now and Delete still work while the switch itself is held.
+3. Turn Advanced mode on again: every row reads what it did before step 1. If
+   the library copy was off before, the saved copy is deleted.
+4. Two devices on one iCloud account, one basic and one advanced: change an
+   advanced setting on the advanced one. The basic device's row does not move;
+   turn its Advanced mode on and the row reads the new value. Nothing the basic
+   device holds reaches the advanced one.
+5. Play something in basic mode with a custom Live TV playlist set beforehand:
+   Live TV shows the server's channels, and the playlist comes back with
+   advanced mode.
+6. Signed in as an administrator: the Server Dashboard rows are at the foot of
+   Settings › Advanced (not on Account), and open in basic mode as well as
+   advanced. An ordinary account sees none.

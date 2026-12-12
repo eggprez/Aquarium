@@ -220,26 +220,9 @@ impl Prefs {
             push("af", "lavfi=[dynaudnorm=f=250:g=15:p=0.9:m=6]".into());
         }
 
-        // ---- Picture ----
-        for (key, option) in [
-            ("pic_brightness", "brightness"),
-            ("pic_contrast", "contrast"),
-            ("pic_saturation", "saturation"),
-            ("pic_gamma", "gamma"),
-        ] {
-            let v = self.number(key, 0.0).clamp(-100.0, 100.0);
-            if v.abs() > 0.5 {
-                push(option, format!("{:.0}", v));
-            }
-        }
-        let aspect = self.text("video_aspect");
-        if !aspect.is_empty() {
-            push("video-aspect-override", aspect);
-        }
-        let zoom = self.number("video_zoom", 0.0).clamp(-2.0, 2.0);
-        if zoom.abs() > 0.001 {
-            push("video-zoom", format!("{:.3}", zoom));
-        }
+        // Brightness, contrast, saturation, gamma, the aspect override and
+        // zoom were removed; config.json keys left by an older build
+        // (pic_*, video_aspect, video_zoom) are ignored.
 
         out
     }
@@ -570,29 +553,18 @@ mod tests {
         assert_eq!(one(json!({ "audio_delay": 0.1 }), "audio-delay").as_deref(), Some("0.100"));
     }
 
+    /// The picture controls were removed: keys an older build saved must
+    /// not reach mpv.
     #[test]
-    fn picture_adjustments() {
+    fn removed_picture_keys_are_ignored() {
         let args = prefs(json!({
-            "pic_brightness": 10,
-            "pic_contrast": -250,
-            "pic_saturation": 0.2,
-            "pic_gamma": 300,
+            "pic_brightness": 10, "pic_contrast": -20, "pic_saturation": 30, "pic_gamma": 40,
+            "video_aspect": "4:3", "video_zoom": 0.25,
         }))
         .args();
-        assert_eq!(opt(&args, "brightness").as_deref(), Some("10"));
-        assert_eq!(opt(&args, "contrast").as_deref(), Some("-100"));
-        assert_eq!(opt(&args, "saturation"), None, "half a step is no change");
-        assert_eq!(opt(&args, "gamma").as_deref(), Some("100"));
-    }
-
-    #[test]
-    fn aspect_and_zoom() {
-        assert_eq!(one(json!({ "video_aspect": "16:9" }), "video-aspect-override").as_deref(), Some("16:9"));
-        assert_eq!(one(json!({ "video_aspect": "" }), "video-aspect-override"), None);
-        assert_eq!(one(json!({ "video_zoom": 0.25 }), "video-zoom").as_deref(), Some("0.250"));
-        assert_eq!(one(json!({ "video_zoom": 9 }), "video-zoom").as_deref(), Some("2.000"));
-        assert_eq!(one(json!({ "video_zoom": -9 }), "video-zoom").as_deref(), Some("-2.000"));
-        assert_eq!(one(json!({ "video_zoom": 0.0005 }), "video-zoom"), None);
+        for name in ["brightness", "contrast", "saturation", "gamma", "video-aspect-override", "video-zoom"] {
+            assert_eq!(opt(&args, name), None, "{name} still passed to mpv");
+        }
     }
 
     #[test]

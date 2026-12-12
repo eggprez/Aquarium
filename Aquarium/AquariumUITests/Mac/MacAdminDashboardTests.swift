@@ -1,4 +1,4 @@
-//  The server dashboard on the Mac (phase 1): Settings ▸ Account lists the
+//  The server dashboard on the Mac (phase 1): Settings ▸ Advanced lists the
 //  Server Dashboard rows for an administrator (suite-admin) and not for an
 //  ordinary account (this suite's own). Each row opens its page in a window
 //  of its own (the Settings window has no stack to push on), and each page
@@ -31,9 +31,9 @@ final class MacAdminDashboardTests: MacUITestCase {
     private func openAccountPane() {
         app.typeKey(",", modifierFlags: .command)
         app.element(TestID.Settings.window).waitToExist(20)
-        let account = app.descendants(matching: .any).matching(identifier: TestID.Settings.pageLink("account")).firstMatch
-        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
-        app.element(TestID.Settings.signOut).waitToExist(20)
+        let account = app.descendants(matching: .any).matching(identifier: TestID.Settings.pageLink("advanced")).firstMatch
+        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Advanced"].firstMatch.click() }
+        app.element(TestID.Settings.advancedMode).waitToExist(20)
     }
 
     private func openDashboardPage(_ page: String, file: StaticString = #filePath, line: UInt = #line) {
