@@ -372,6 +372,8 @@ the other four on the standard phone).
 | Empty page | testEmptyDownloadsPage | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Download menu with sizes | testDownloadMenuOffersEveryQualityWithSizes | UI, layout | pass (17, SE, Pro Max, Duo) |
 | File download, play it (Downloaded quality), delete | testFileDownloadPlaysAndIsRemoved | UI | pass (17) (R-89c1c6c) |
+| Leaving a download for a stream: the picture moves with the sound (MP4, MKV, DTS, HDR10, HLG; a slow original; two films in one launch). The freeze reported 2026-12-12 was never reproduced, so these passed before the changes too | PhoneLeaveDownloadTests (7) | UI | pass 2026-12-12 (17); hardware: `MANUAL.md` "Leaving a download for a stream" |
+| mpv's picture clock starts again with each file; AVPlayer is told the speed when it takes over from mpv | PhoneEngineChangeTests (2) | unit | pass 2026-12-12 (17) |
 | Stream (transcoded) download | testStreamDownloadCompletes | UI | pass (17) |
 | Queue, cancel, clear queue | testQueueAndCancel | UI | pass (17) |
 | Pause/resume all | testPauseAndResumeAllDownloads | UI | skip |
