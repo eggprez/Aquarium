@@ -953,3 +953,22 @@ until playback was paused and started again. No simulator run has shown it.
    sound is heard. Repeat with Original, and from the middle of the film.
 3. If it stands still: leave it ten seconds, pause and play, then Settings ›
    About › Save Diagnostic Log without quitting the app.
+
+## One glass search field (2026-12-13)
+
+Search, Music, Downloaded music, Audiobooks and a film or TV library now share
+one glass search field (`Views/GlassSearchField.swift`), pinned with no band or
+blur: the page fades out under it. The UI tests check it is there, works and is
+the same size everywhere; they don't judge the look. By eye:
+
+1. Light and dark mode, and Settings › Appearance › Liquid Glass at Clear and
+   Tinted: the field and Search's back button read as one set of glass, like
+   the tab bar.
+2. Scroll a long list under each field: the page fades out softly under it,
+   with no hard line and no text sitting on the field.
+3. Before iOS 26 (an iOS 17 or 18 device or simulator): the fade is the page's
+   own colour, not glass; nothing in the suite runs there.
+4. Audiobooks and a film or TV library now have an inline title (as Music
+   always had): check that nobody misses the large title.
+5. The real iPhone Duo, inner screen in each pose: the field clears the status
+   strip and the pill.

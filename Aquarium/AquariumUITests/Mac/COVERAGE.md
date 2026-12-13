@@ -189,6 +189,7 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Search with Seerr slower than the library: blank cards hold Seerr's row, "No matches" waits for it (shared `SeerrSearchSection`) | — (PhoneRequestsTests.testSeerrsRowHoldsBlankCardsUntilItAnswers on iPhone) | not run here | new 2026-12-12, built not tested on this platform |
 | Sidebar gains Requests (under You); no window of its own | MacRequestsUITests.testTheSidebarGainsRequests, MacSidebarTests.testRequestsSitsWithWhatIsYours | UI, unit | pass |
 | Sidebar search offers a title, its page requests it | MacRequestsUITests.testSearchOffersARequestAndThePageMakesIt | UI | pass |
 | Settings → Account: connect by address (http warning, no password typed) | MacRequestsUITests.testConnectingInSettings | UI | pass |

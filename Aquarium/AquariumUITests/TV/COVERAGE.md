@@ -83,6 +83,7 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16: 4 pass.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Search with Seerr slower than the library: blank cards hold Seerr's row, "No matches" waits for it (shared `SeerrSearchSection`) | — (PhoneRequestsTests.testSeerrsRowHoldsBlankCardsUntilItAnswers on iPhone) | not run here | new 2026-12-12, built not tested on this platform |
 | No Requests tab without Seerr | TVRequestsTests.testNoRequestsTabWithoutSeerr | UI | pass |
 | Requests tab: a request's row reachable with the remote, opens its page with focus | TVRequestsTests.testTheRequestsTabListsRequestsAndThingsToAskFor | UI | pass |
 | A film asked for with the remote from a browse row | TVRequestsTests.testAFilmIsAskedForWithTheRemote | UI | pass |

@@ -345,6 +345,7 @@ final class PhoneMusicTests: PhoneMusicTestCase {
         field.typeText("FX")
         app.element(TestID.Music.searchResults).waitToExist(30)
         assertAboveKeyboard(field, "music search field")
+        attachScreenshot("music search (\(device.rawValue))")
         any(TestID.Music.searchCancel).tapNow(10)
     }
 
@@ -394,6 +395,30 @@ final class PhoneAudiobookTests: PhoneMusicTestCase {
         XCTAssertTrue(names.contains("FX Author"), "FX Author missing: \(names)")
         let musicians = Set(names).intersection(["FX Band", "FX Singer", "Abel Korzeniowski", "Air", "Boards of Canada"])
         XCTAssertTrue(musicians.isEmpty, "musicians listed as authors: \(musicians.sorted())")
+    }
+
+    /// The tab's search is the Music tab's field (2026-12-13): in view
+    /// without pulling the page down, a search from the moment it is
+    /// tapped, Cancel to leave it. It was the system's drawer, folded away.
+    func testSearchFieldIsInViewAndActsLikeMusic() throws {
+        launchHome()
+        tab("Audiobooks")
+        app.element(TestID.Books.root).waitToExist(30)
+        let field = app.textFields[TestID.Books.searchField]
+        field.waitToExist(20)
+        assertOnScreen(field, "audiobooks search field")
+        field.tapNow(10)
+        app.element(TestID.Books.searchRoot).waitToExist(10)
+        let cancel = app.button(TestID.Books.searchCancel)
+        cancel.waitToExist(5)
+        field.typeText("FX Chaptered")
+        let book = try XCTUnwrap(PhoneFixtures.book("FX Chaptered Audiobook"))
+        any(TestID.Books.card(book)).waitToExist(30)
+        attachScreenshot("audiobooks search (\(device.rawValue))")
+        cancel.tapNow(10)
+        XCTAssertTrue(eventually(timeout: 10) { !self.app.element(TestID.Books.searchRoot).exists }, "Cancel leaves the search")
+        XCTAssertEqual(field.value as? String ?? "", "Titles and authors", "Cancel empties the field")
+        any(TestID.Books.shelf("continueListening")).waitToExist(20)
     }
 
     func testBookPageListsChaptersAndResumes() throws {

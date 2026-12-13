@@ -2600,6 +2600,9 @@ struct AppTopBar<Content: View>: View {
     /// Live TV stacks this bar above its guide. The pages that open on
     /// artwork (Home, a title) float `PhoneHeroBar` instead.
     var scroll: BarScroll?
+    /// The blur behind the bar. Off where the page fades out under the bar
+    /// by itself instead (`glassSearchBar`: Search, since 2026-12-13).
+    var blur = true
     @ViewBuilder var content: Content
 
     /// The way back to an iPad's collapsed sidebar — see `SidebarToggle`.
@@ -2627,8 +2630,10 @@ struct AppTopBar<Content: View>: View {
         // in mid-air. The surface is the untinted blur every bar over
         // artwork has (`BarBlur`), not a band of the page's colour.
         .background(alignment: .top) {
-            BarBlur(progress: BarBlur.followsThePage ? scroll?.progress ?? 1 : 1,
-                    barHeight: TopBarFrame.layoutHeight(height: height), overPage: true)
+            if blur {
+                BarBlur(progress: BarBlur.followsThePage ? scroll?.progress ?? 1 : 1,
+                        barHeight: TopBarFrame.layoutHeight(height: height), overPage: true)
+            }
         }
     }
 }

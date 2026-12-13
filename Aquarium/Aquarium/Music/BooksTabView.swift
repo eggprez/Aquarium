@@ -23,13 +23,18 @@ struct BooksTabView: View {
     @State private var isLoading = true
     @State private var error: String?
     @State private var term = ""
-    @State private var isSearchPresented = false
+    /// Whether the field has the keyboard: a search is up from the moment
+    /// it is tapped, as on the Music tab.
+    @FocusState private var isFieldFocused: Bool
     @State private var sort: MusicSort = .name
 
-    private var isSearching: Bool { isSearchPresented || !term.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var isSearching: Bool { isFieldFocused || !term.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
-        Group {
+        // A ZStack, not a Group, as on the Music tab: a Group hands its
+        // modifiers to each branch, so the field went with the branch the
+        // tap swapped out, and its focus with it.
+        ZStack {
             if client.showsOffline {
                 OfflineBooksView(term: term)
             } else if isSearching {
@@ -40,16 +45,29 @@ struct BooksTabView: View {
         }
         .background(Theme.background)
         .navigationTitle("Audiobooks")
+        // Inline, as on the Music tab: with the field fitted under the bar
+        // a large title takes the bar for scrolled and folds itself away.
+        .navigationBarTitleDisplayMode(.inline)
         .paletteBar()
         .toolbar {
             if !isSearching, !client.showsOffline {
                 SortMenu(sort: $sort, choices: [.name, .artist, .recentlyAdded, .recentlyPlayed, .year])
             }
         }
-        .searchable(
-            text: $term, isPresented: $isSearchPresented,
-            placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Titles and authors"
-        )
+        // The same field, in the same place, as the Music tab's — it was the
+        // system's search drawer, folded away until the page was pulled down.
+        .glassSearchBar {
+            GlassSearchField(
+                term: $term, prompt: client.showsOffline ? "Downloaded audiobooks" : "Titles and authors",
+                isFocused: $isFieldFocused,
+                fieldID: TestID.Books.searchField, clearID: TestID.Books.searchClear,
+                cancelID: TestID.Books.searchCancel
+            )
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+        }
+        .scrollDismissesKeyboard(.immediately)
         .task(id: client.showsOffline) { await OfflineMusicIndex.shared.refresh() }
         .testAnchor(TestID.Books.root)
     }

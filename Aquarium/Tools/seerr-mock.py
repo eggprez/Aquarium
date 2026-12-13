@@ -118,6 +118,7 @@ class State:
         # answers 404, as the real server does.
         self.cache_images = True
         self.discover_delay = 0.0
+        self.search_delay = 0.0
         self.lock = threading.Lock()
         self.sessions = {}      # cookie -> seerr user id
         self.users = {}         # jellyfin user id -> user dict
@@ -377,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
         state.read_library()
 
         if path == "/search":
+            if state.search_delay:
+                time.sleep(state.search_delay)
             term = (query.get("query") or [""])[0].lower()
             hits = [result_json(state, key) for key, title in sorted(state.catalogue.items(), key=lambda kv: kv[0][1])
                     if term and term in (title.get("title") or title.get("name") or "").lower()]
@@ -597,11 +600,16 @@ class Handler(BaseHTTPRequestHandler):
             state.calls = []
             state.cache_images = True
             state.discover_delay = 0.0
+            state.search_delay = 0.0
             state.read_library(force=True)
             return self.send_json(200, {"status": "ok"})
         if path == "/__test/discover/slow":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             state.discover_delay = float(query.get("seconds", ["0"])[0])
+            return self.send_json(200, {"status": "ok"})
+        if path == "/__test/search/slow":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            state.search_delay = float(query.get("seconds", ["0"])[0])
             return self.send_json(200, {"status": "ok"})
         if path in ("/__test/images/on", "/__test/images/off"):
             state.cache_images = path.endswith("/on")

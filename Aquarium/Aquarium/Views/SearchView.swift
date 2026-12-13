@@ -22,6 +22,8 @@ struct SearchView: View {
     @State private var musicFromDevice = false
     #endif
     @State private var isSearching = false
+    /// Seerr has the term and hasn't answered (`SeerrSearchSection`).
+    @State private var seerrWaiting = false
     @State private var error: String?
     @State private var searchTask: Task<Void, Never>?
     /// The term the results on screen answer. Until a typed term has been
@@ -70,8 +72,6 @@ struct SearchView: View {
     /// the page (from a result, or after a fold rebuilt it) is not asking
     /// to type.
     @State private var hasFocusedOnce = false
-    /// How far the page has scrolled under the bar, for the bar's blur.
-    @State private var barScroll = BarScroll(distance: BarScroll.pageDistance)
     @Environment(\.dismiss) private var dismiss
     #endif
 
@@ -114,83 +114,28 @@ struct SearchView: View {
 
                 if term.trimmingCharacters(in: .whitespaces).isEmpty {
                     recents
-                } else if isSearching || isPending, results.isEmpty {
-                    #if os(macOS)
-                    // The toolbar's spinner says a search is running; the page
-                    // itself stays empty rather than flashing nine grey
-                    // posters per keystroke. Results already on screen are
-                    // kept until the new ones land — see `run`.
-                    Color.clear.frame(height: 1)
-                    #else
-                    SkeletonGrid(count: 9)
-                        .testAnchor(TestID.Search.loading)
-                    #endif
-                } else if let error, !isPending {
-                    ErrorState(error: error) { schedule(immediate: true) }
-                        .testAnchor(TestID.Search.error)
-                } else if results.isEmpty, music.isEmpty {
-                    // Not here, but it may be somewhere it can be asked for.
-                    // Above the empty state, which is tall: under it the
-                    // row sat behind a phone's keyboard.
-                    SeerrSearchSection(term: term)
-                    EmptyState(
-                        symbol: "magnifyingglass",
-                        title: "No matches",
-                        message: noMatchesMessage
-                    )
-                    .testAnchor(TestID.Search.empty)
                 } else {
-                    #if os(iOS)
-                    musicResults
-                    #endif
-                    // On a Mac the count is the window's subtitle, not a line
-                    // on the page.
-                    #if os(iOS)
-                    // Under the artists, albums and books, the films and shows
-                    // are one more kind of result and get a heading like the
-                    // others: a bare "8 results" under "Audiobooks" read as
-                    // the count of the audiobooks.
-                    if !results.isEmpty, !music.isEmpty {
-                        ShelfHeading(title: "Films & TV", subtitle: "\(total) result\(total == 1 ? "" : "s")")
-                            .testAnchor(TestID.Search.videoHeading)
-                    } else if !results.isEmpty {
-                        resultCount
+                    libraryResults
+                    // Not here, but it may be somewhere it can be asked for.
+                    // One view under every state of the library's own
+                    // results, so a term isn't sent to Seerr again each
+                    // time those change; while it is out, blank cards.
+                    SeerrSearchSection(term: term, waiting: $seerrWaiting)
+                    // Under Seerr's row, not over it: the empty state is
+                    // tall, and under it the row sat behind a phone's
+                    // keyboard. Held back while Seerr is out, so the page
+                    // doesn't say "No matches" over cards still loading.
+                    if libraryFoundNothing, !seerrWaiting {
+                        EmptyState(
+                            symbol: "magnifyingglass",
+                            title: "No matches",
+                            message: noMatchesMessage
+                        )
+                        .testAnchor(TestID.Search.empty)
                     }
-                    #elseif !os(macOS)
-                    if !results.isEmpty {
-                        resultCount
-                    }
-                    #endif
-                    #if os(macOS)
-                    if !results.isEmpty, scope == .all {
-                        groupedResults
-                    } else if !results.isEmpty {
-                        resultGrid(results, pages: true)
-                            .testAnchor(TestID.Search.results)
-                    }
-                    #else
-                    if !results.isEmpty {
-                    MediaGrid(items: results) { item in
-                        // Opening a result is the one unambiguous sign that a
-                        // term was worth keeping — a debounced search fires on
-                        // every prefix typed, and "b", "br", "bre" are not
-                        // searches anyone wants offered back to them.
-                        prefs.rememberSearch(term)
-                        app.push(Self.route(for: item))
-                    } onReachEnd: {
-                        Task { await loadMore() }
-                    }
-                    .padding(.bottom, 24)
-                    .testAnchor(TestID.Search.results)
-                    }
-                    #endif
-                    SeerrSearchSection(term: term)
                 }
             }
             .padding(.top, 8)
-            #if os(iOS)
-            .padding(.top, BarBlur.pageTop)
-            #endif
         }
         .screenTitle("Search")
         .paletteBar()
@@ -201,8 +146,9 @@ struct SearchView: View {
         // back as an empty band above Home's own.
         .toolbar(.hidden, for: .navigationBar)
         .background { BackSwipe().frame(width: 0, height: 0) }
-        .safeAreaInset(edge: .top, spacing: 0) { searchBar }
-        .modifier(BarScrollWatcher(scroll: barScroll))
+        // Back and the field in glass, with the page fading out under them
+        // and no blur — see `GlassSearchField`.
+        .glassSearchBar { searchBar }
         .scrollDismissesKeyboard(.immediately)
         #elseif os(macOS)
         // The field is the sidebar's — see `RootView` — and this page mirrors
@@ -299,6 +245,82 @@ struct SearchView: View {
         }
     }
 
+    /// The library's own answer to the term: blank cards while it is out,
+    /// the error, or what it found. Seerr's row is drawn under it by `body`.
+    @ViewBuilder
+    private var libraryResults: some View {
+        if isSearching || isPending, results.isEmpty {
+            #if os(macOS)
+            // The toolbar's spinner says a search is running; the page
+            // itself stays empty rather than flashing nine grey
+            // posters per keystroke. Results already on screen are
+            // kept until the new ones land — see `run`.
+            Color.clear.frame(height: 1)
+            #else
+            SkeletonGrid(count: 9)
+                .testAnchor(TestID.Search.loading)
+            #endif
+        } else if let error, !isPending {
+            ErrorState(error: error) { schedule(immediate: true) }
+                .testAnchor(TestID.Search.error)
+        } else if results.isEmpty, music.isEmpty {
+            // Nothing of the library's own; Seerr's row and "No
+            // matches" come under this chain (see `body`).
+            EmptyView()
+        } else {
+            #if os(iOS)
+            musicResults
+            #endif
+            // On a Mac the count is the window's subtitle, not a line
+            // on the page.
+            #if os(iOS)
+            // Under the artists, albums and books, the films and shows
+            // are one more kind of result and get a heading like the
+            // others: a bare "8 results" under "Audiobooks" read as
+            // the count of the audiobooks.
+            if !results.isEmpty, !music.isEmpty {
+                ShelfHeading(title: "Films & TV", subtitle: "\(total) result\(total == 1 ? "" : "s")")
+                    .testAnchor(TestID.Search.videoHeading)
+            } else if !results.isEmpty {
+                resultCount
+            }
+            #elseif !os(macOS)
+            if !results.isEmpty {
+                resultCount
+            }
+            #endif
+            #if os(macOS)
+            if !results.isEmpty, scope == .all {
+                groupedResults
+            } else if !results.isEmpty {
+                resultGrid(results, pages: true)
+                    .testAnchor(TestID.Search.results)
+            }
+            #else
+            if !results.isEmpty {
+            MediaGrid(items: results) { item in
+                // Opening a result is the one unambiguous sign that a
+                // term was worth keeping — a debounced search fires on
+                // every prefix typed, and "b", "br", "bre" are not
+                // searches anyone wants offered back to them.
+                prefs.rememberSearch(term)
+                app.push(Self.route(for: item))
+            } onReachEnd: {
+                Task { await loadMore() }
+            }
+            .padding(.bottom, 24)
+            .testAnchor(TestID.Search.results)
+            }
+            #endif
+        }
+    }
+
+    /// The library has answered the term, and with nothing.
+    private var libraryFoundNothing: Bool {
+        guard !(isSearching || isPending), error == nil else { return false }
+        return results.isEmpty && music.isEmpty
+    }
+
     #if os(iOS)
     /// What the field offers to find. With the server gone only the
     /// downloaded music can answer, and the field says so.
@@ -322,40 +344,17 @@ struct SearchView: View {
     /// Back, and the field. Back with or without a term is the way out;
     /// the field's own clear button empties it.
     private var searchBar: some View {
-        AppTopBar(scroll: barScroll) {
+        AppTopBar(blur: false) {
             HStack(spacing: 10) {
                 BarBackButton()
                     .accessibilityIdentifier(TestID.Search.back)
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Theme.textDim)
-                    TextField(fieldPrompt, text: $term)
-                        .focused($isFieldFocused)
-                        .submitLabel(.search)
-                        .autocorrectionDisabled()
-                        .onSubmit {
-                            prefs.rememberSearch(term)
-                            schedule(immediate: true)
-                        }
-                        .accessibilityIdentifier(TestID.Search.field)
-                    if !term.isEmpty {
-                        Button {
-                            term = ""
-                            isFieldFocused = true
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(Theme.textDim)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Clear")
-                        .accessibilityIdentifier(TestID.Search.clear)
-                    }
+                GlassSearchField(
+                    term: $term, prompt: fieldPrompt, isFocused: $isFieldFocused,
+                    fieldID: TestID.Search.field, clearID: TestID.Search.clear
+                ) {
+                    prefs.rememberSearch(term)
+                    schedule(immediate: true)
                 }
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(Theme.raised, in: Capsule())
-                .contentShape(Capsule())
-                .onTapGesture { isFieldFocused = true }
             }
         }
     }
