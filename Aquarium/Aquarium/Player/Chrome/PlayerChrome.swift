@@ -215,10 +215,10 @@ struct PlayerChrome: View {
     private var mac: PlayerMacState { PlayerMacState.shared }
     #endif
     #if os(iOS)
-    /// The controls stay in the tree a moment after they start to fade. Removed
-    /// the moment the clock ran out they took no more touches, though they were
-    /// still on screen: a tap on "…" fell through to the picture, which only
-    /// brought the controls back. See `transportInTree`.
+    /// The controls keep taking touches a moment after they start to fade.
+    /// Cut off the moment the clock ran out, a tap on "…" that was still on
+    /// screen fell through to the picture, which only brought the controls
+    /// back. See `transportLive`.
     @State private var transportLingers = true
     #endif
 
@@ -291,10 +291,23 @@ struct PlayerChrome: View {
             || player.errorMessage != nil || voiceOver
     }
 
-    /// Whether the transport is drawn at all. Under a finger it outlasts
-    /// `showsControls` by the length of the fade (see `chromeFade`), so that
-    /// what can still be seen can still be pressed.
+    /// Whether the transport is drawn at all. Under a finger it never leaves:
+    /// built afresh on each show, its glass pills and timeline cost the first
+    /// frame of the fade, and now and then that frame came late, so the fade
+    /// in stuttered (seen on the Duo, 2026-12-13). It fades out instead, as
+    /// `PlayerFoldPanel` does, and takes touches only while it can be seen.
     private var transportInTree: Bool {
+        #if os(iOS)
+        true
+        #else
+        showsControls
+        #endif
+    }
+
+    /// Whether the transport takes touches and is read out: while it is up,
+    /// and for the length of the fade after (see `chromeFade`), so that what
+    /// can still be seen can still be pressed.
+    private var transportLive: Bool {
         #if os(iOS)
         showsControls || transportLingers
         #else
@@ -349,6 +362,12 @@ struct PlayerChrome: View {
                                 panelWidth: panelWidth,
                                 part: belowFold ? .aboveFold : .whole,
                                 onInteract: interact, onDismiss: onDismiss)
+                    // Once the fade is over, gone for touches and for
+                    // VoiceOver too: an opacity of 0 is both, where
+                    // `accessibilityHidden` left every control still found.
+                    // Switched, not animated; the fade is `chromeFade`'s.
+                    .opacity(transportLive ? 1 : 0)
+                    .animation(nil, value: transportLive)
                     .chromeFade(shown: showsControls)
                     .transition(.opacity)
             }

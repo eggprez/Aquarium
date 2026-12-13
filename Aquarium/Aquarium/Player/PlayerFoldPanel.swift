@@ -41,7 +41,7 @@ struct PlayerFoldPanel: View {
     @State private var skips = 0
     @State private var width: CGFloat = 0
     /// The panel stays touchable a moment after it starts to fade, as the
-    /// transport does (`PlayerChrome.transportInTree`).
+    /// transport does (`PlayerChrome.transportLive`).
     @State private var lingers = true
 
     /// The phone's glyphs and insets unless the display is wide: the inside
