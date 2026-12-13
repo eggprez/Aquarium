@@ -1303,7 +1303,7 @@ struct SettingsRouteView: View {
             SettingsPageView(page: page, part: .menu).settingsPushed(Copy.advancedMenu.name ?? "")
         case .appIcon: AppIconSettingsView()
         case .tabBar: TabBarSettingsView()
-        case .syncMeasure: SyncMeasureView()
+        case .syncMeasure: SyncMeasureEntry()
         case .stationMix: StationMixSettingsPage()
         case .customPlaylist: CustomPlaylistSettingsPage()
         case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart,
@@ -2860,7 +2860,7 @@ enum SettingsCopy {
     )
     static let measureSync = SettingNote(
         name: "Measure Apple TV sync",
-        text: "Times the Apple TV's sync clips with this device's camera and microphone. On the Apple TV, open Settings → Audio sync and press Measure every rate, or one rate."
+        text: "Times the Apple TV's sync clips with this device's camera and microphone. On the Apple TV, open Settings → Audio sync and press a frame rate's row."
     )
     #if os(tvOS)
     /// The Apple TV's first-page row for its audio sync page.
@@ -2868,26 +2868,15 @@ enum SettingsCopy {
         name: "Audio sync",
         text: "Sound late behind the picture? Your iPhone measures how late from where you sit, and each frame rate keeps a delay of its own."
     )
-    static let syncHowItWorks = SettingNote(
-        name: "How it works",
-        text: "The walkthrough shown the first time you opened Audio sync: what the test does, where to hold your iPhone, and what to do with its numbers."
-    )
-    static let syncRun = SettingNote(
-        name: "Measure every rate",
-        text: "Plays each rate's sync clip in turn, about ten seconds each, for Measure Apple TV sync in the iPhone app. The screen may blank as the TV changes rate."
+    static let syncOnPhone = SettingNote(
+        name: "Start on your iPhone",
+        text: "The test is run from Aquarium on your iPhone: Settings, then Audio, then Measure Apple TV sync. It walks you through it, then says what to set on each rate's row here."
     )
     /// The row for one of the preset rates, each with a sync clip of its own.
     static func audioDelay(_ rate: PlayerModel.DelayRate) -> SettingNote {
-        let what: String = switch rate.fps {
-        case 24: "films and most streaming shows"
-        case 25: "British and European television"
-        case 30: "American television and video"
-        case 50: "European sport and Live TV"
-        default: "sport, Live TV, games, and video of unknown rate"
-        }
-        return SettingNote(
+        SettingNote(
             name: "\(rate.name) delay",
-            text: "For \(what). Press to play a test clip and swipe down for the Sync tab: beep before the flash, press −; after, press +. Or use Measure Apple TV sync in the iPhone app."
+            text: "Press to play this rate's test clip and swipe down for the Sync tab: beep before the flash, press −; after, press +. Or use Measure Apple TV sync in the iPhone app."
         )
     }
     #endif

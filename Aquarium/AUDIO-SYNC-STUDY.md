@@ -270,6 +270,8 @@ command, using `SyncPlayBot`'s pattern for one-simulator testing. Real hardware 
 the whole loop.
 
 ### A3. Measure every rate in one go — **M** (best after A2)
+**Taken out (13 Dec 2026, Scott's call):** one rate at a time only; the TV's run, its version 2 codes and the phone's list of rates are gone. The rest of this section is the history.
+
 **Built (13 Dec 2026, this branch, without A2):** Settings → Audio → *Measure every
 rate* plays 60, 24, 50, 25, 30 for 10 s each and closes. The code is version 2
 (`AQSYNC:2:fps:delay:step:steps`) with "Rate n of 5" under it. The phone reads the

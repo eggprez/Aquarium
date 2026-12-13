@@ -1005,7 +1005,7 @@ private struct IntroPen {
     }
 }
 
-// MARK: - 11–15. The Apple TV's audio sync walkthrough
+// MARK: - 11–15. The audio sync walkthrough
 //
 // The TV in these is the real sync clip in small: its blue, a white flash on
 // the beat, and the code in the top-right corner. The flashes are kept soft
@@ -1258,99 +1258,118 @@ private extension IntroPen {
              opacity: read)
     }
 
-    // MARK: 13. The run: every rate in turn, five beats each
+    // MARK: 13. One rate at a time: its row, its clip, five beats, a number
 
     func syncRun() {
-        let state = IntroSyncRun.state(at: time)
-        let rates = IntroSyncRun.rates
-        let t = animation.looped(time)
-        // The beat inside the current rate: a small soft pulse on the TV, not a flash.
-        let gap = (IntroSyncRun.each - IntroSyncRun.blank) / Double(IntroSyncRun.beatsPerRate)
-        var beat: CGFloat = 0
-        if let index = state.rate, !state.dark {
-            let within = t - Double(index) * IntroSyncRun.each - IntroSyncRun.blank
-            beat = CGFloat(exp(-(within - gap * Double(state.counted - 1)) * 10))
-        }
+        let fps = IntroSyncRun.fps
+        let counted = IntroSyncRun.counted(at: time)
+        let beat = IntroSyncRun.sinceBeat(at: time).map { CGFloat(exp(-$0 * 9)) } ?? 0
+        let picking = animation.moment(at: time).beat == "pick"
+        let answer = e("number") * (1 - e("reset"))
         let tv = CGRect(x: 20, y: 18, width: 150, height: 84)
-        let label = state.rate.map { "\(rates[$0]) fps" } ?? "Done"
-        syncTV(tv, flash: beat * 0.3, label: label, codeOpacity: state.rate == nil ? 0 : 1,
-               dark: state.dark ? 1 : (state.rate == nil ? 0.55 : 0))
-        if let index = state.rate, !state.dark {
-            caption("Rate \(index + 1) of \(rates.count)", at: CGPoint(x: tv.maxX - 18, y: tv.maxY + 12))
+        if picking {
+            // The TV's Audio sync page: a row a rate, the 24 fps one pressed.
+            g.fill(rr(CGRect(x: tv.midX - 3, y: tv.maxY + 2, width: 6, height: 7), 1), with: .color(rgb(0x15151D)))
+            g.fill(rr(CGRect(x: tv.midX - 18, y: tv.maxY + 8, width: 36, height: 3), 1.5), with: .color(rgb(0x15151D)))
+            bezel(tv, corner: 5)
+            var screen = g
+            screen.clip(to: rr(tv, 5))
+            screen.fill(Path(tv), with: .color(rgb(0x15151D)))
+            let focus = e("pick")
+            let press = clamp((p("pick") - 0.7) * 6) * (1 - clamp((p("pick") - 0.88) * 8))
+            for (i, rate) in [24, 25, 30, 50].enumerated() {
+                let row = CGRect(x: tv.minX + 14, y: tv.minY + 10 + CGFloat(i) * 17, width: tv.width - 28, height: 14)
+                let lit = i == 0 ? focus : 0
+                let r = i == 0 ? row.insetBy(dx: -3 * lit + 2 * press, dy: -1 * lit + press) : row
+                screen.fill(rr(r, 4), with: .color(lit > 0.5 ? .white.opacity(0.9) : .white.opacity(0.1)))
+                let ink: Color = lit > 0.5 ? .black : .white.opacity(0.85)
+                text("\(rate) fps delay", at: CGPoint(x: r.minX + 6, y: r.midY), size: 7, weight: .semibold,
+                     color: ink, anchor: .leading, in: screen)
+                text("0 ms", at: CGPoint(x: r.maxX - 6, y: r.midY), size: 7, color: ink, anchor: .trailing, in: screen)
+            }
+        } else {
+            syncTV(tv, flash: beat * 0.3, label: "\(fps) fps")
         }
-        // How far through the whole run.
-        let done = CGFloat(min(1, t / (IntroSyncRun.each * Double(rates.count))))
-        scrubber(from: tv.minX, to: tv.maxX, y: 140, done: done)
-        caption("About 10 seconds a rate", at: CGPoint(x: tv.midX, y: 156))
+        let words = picking ? "Press a rate's row on the TV"
+            : answer > 0.5 ? "One rate at a time" : "About eight seconds"
+        caption(words, at: CGPoint(x: tv.midX, y: 150))
 
-        // The phone, ticking off each rate's beats.
+        // The phone: Measure, then the beats it counts, then its number.
         let rect = CGRect(x: 232, y: 10, width: 82, height: 150)
+        let measuring = !picking
         phone(rect) { c, glass in
             c.fill(Path(glass), with: .color(rgb(0x14141A)))
-            for (i, fps) in rates.enumerated() {
-                let y = glass.minY + 24 + CGFloat(i) * 22
-                let current = state.rate == i
-                if current {
-                    c.fill(rr(CGRect(x: glass.minX + 3, y: y - 9, width: glass.width - 6, height: 18), 4),
-                           with: .color(.white.opacity(0.1)))
-                }
-                c.draw(Text("\(fps)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white),
-                       at: CGPoint(x: glass.minX + 14, y: y))
-                let finished = state.rate.map { i < $0 } ?? true
-                let counted = finished ? IntroSyncRun.beatsPerRate : (current ? state.counted : 0)
-                if finished {
-                    c.draw(Text(Image(systemName: "checkmark.circle.fill")).font(.system(size: 8)).foregroundStyle(Theme.ok),
-                           at: CGPoint(x: glass.maxX - 10, y: y))
-                }
-                for k in 0..<IntroSyncRun.beatsPerRate {
-                    let dot = CGPoint(x: glass.minX + 27 + CGFloat(k) * 6.5, y: y)
-                    let lit = k < counted
-                    c.fill(circle(dot, 2.1), with: .color(lit ? Theme.accent : .white.opacity(0.18)))
+            // The camera's picture: the TV in small.
+            let view = CGRect(x: glass.minX + 6, y: glass.minY + 16, width: glass.width - 12, height: 40)
+            c.fill(rr(view, 4), with: .color(.black))
+            if measuring {
+                let small = view.insetBy(dx: 8, dy: 7)
+                c.fill(rr(small, 2), with: .color(clipBlue))
+                if beat > 0.01 { c.fill(rr(small, 2), with: .color(.white.opacity(0.5 * Double(beat)))) }
+                c.fill(Path(CGRect(x: small.maxX - 8, y: small.minY + 2, width: 6, height: 6)), with: .color(.white))
+            }
+            if answer < 0.99 {
+                var shown = c
+                shown.opacity *= Double(1 - answer)
+                shown.draw(Text(measuring ? "\(fps) fps · \(counted) of 5 beats" : "Ready")
+                    .font(.system(size: 6.5, weight: .semibold)).foregroundStyle(.white.opacity(0.75)),
+                           at: CGPoint(x: glass.midX, y: view.maxY + 12))
+                for k in 0..<IntroSyncRun.beatsToTime {
+                    let dot = CGPoint(x: glass.midX + CGFloat(k - 2) * 9, y: view.maxY + 26)
+                    shown.fill(circle(dot, 2.6), with: .color(k < counted ? Theme.accent : .white.opacity(0.18)))
                 }
             }
+            if answer > 0.01 {
+                var shown = c
+                shown.opacity *= Double(answer)
+                shown.draw(Text("Set \(fps) fps to").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(.white.opacity(0.7)),
+                           at: CGPoint(x: glass.midX, y: view.maxY + 12))
+                shown.draw(Text("+\(IntroSyncRun.resultMs) ms").font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(.white),
+                           at: CGPoint(x: glass.midX, y: view.maxY + 30))
+            }
+            // The Measure button, pressed at the end of the pick.
+            let button = CGRect(x: glass.minX + 8, y: glass.maxY - 26, width: glass.width - 16, height: 16)
+            let pressed = picking ? clamp((p("pick") - 0.8) * 5) : 1
+            c.fill(rr(button, 8), with: .color(Theme.accent.opacity(0.35 + 0.6 * Double(pressed))))
+            c.draw(Text(measuring && answer < 0.5 ? "Stop" : "Measure").font(.system(size: 6.5, weight: .bold)).foregroundStyle(.white),
+                   at: CGPoint(x: button.midX, y: button.midY))
         }
     }
 
-    // MARK: 14. The result: a number a rate, typed into the Sync tab
+    // MARK: 14. The result: the phone's number, set on the Sync tab
 
     func syncResult() {
-        let results = IntroSyncRun.results
-        let chosen = 1  // 24 fps
-        let listed = p("list")
+        let fps = IntroSyncRun.fps
+        let shown = clamp(p("answer") * 3) * (1 - e("reset"))
         let pick = e("choose") * (1 - e("reset"))
         let phoneRect = CGRect(x: 18, y: 8, width: 84, height: 154)
+        let numberY = phoneRect.minY + 7 + 64
         phone(phoneRect) { c, glass in
             c.fill(Path(glass), with: .color(rgb(0x14141A)))
-            c.draw(Text("Sync tab numbers").font(.system(size: 6, weight: .semibold)).foregroundStyle(.white.opacity(0.6)),
-                   at: CGPoint(x: glass.midX, y: glass.minY + 13))
-            for (i, r) in results.enumerated() {
-                let shown = clamp((listed - CGFloat(i) * 0.16) * 4) * (1 - e("reset"))
-                let y = glass.minY + 30 + CGFloat(i) * 22
-                var row = c
-                row.opacity *= Double(shown)
-                if i == chosen, pick > 0.01 {
-                    var lit = row
-                    lit.opacity *= Double(pick)
-                    lit.fill(rr(CGRect(x: glass.minX + 3, y: y - 9, width: glass.width - 6, height: 18), 4), with: .color(Theme.accent.opacity(0.45)))
-                }
-                row.draw(Text("\(r.fps) fps").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)),
-                         at: CGPoint(x: glass.minX + 8, y: y), anchor: .leading)
-                row.draw(Text("+\(r.ms)").font(.system(size: 8, weight: .bold).monospacedDigit()).foregroundStyle(.white),
-                         at: CGPoint(x: glass.maxX - 8, y: y), anchor: .trailing)
+            var row = c
+            row.opacity *= Double(shown)
+            row.draw(Text("Set \(fps) fps to").font(.system(size: 7, weight: .semibold)).foregroundStyle(.white.opacity(0.7)),
+                     at: CGPoint(x: glass.midX, y: glass.minY + 44))
+            if pick > 0.01 {
+                var lit = row
+                lit.opacity *= Double(pick)
+                lit.fill(rr(CGRect(x: glass.minX + 4, y: glass.minY + 54, width: glass.width - 8, height: 22), 6),
+                         with: .color(Theme.accent.opacity(0.45)))
             }
+            row.draw(Text("+\(IntroSyncRun.resultMs) ms").font(.system(size: 14, weight: .bold).monospacedDigit()).foregroundStyle(.white),
+                     at: CGPoint(x: glass.midX, y: glass.minY + 65))
         }
 
-        // Over to the TV: that rate's row, then its Sync tab.
+        // Over to the TV: that rate's clip, then its Sync tab.
         let tv = CGRect(x: 150, y: 14, width: 172, height: 96)
-        syncTV(tv, flash: 0, label: "24 fps", stand: true)
+        syncTV(tv, flash: 0, label: "\(fps) fps", stand: true)
         if pick > 0.01 {
             var arrow = Path()
-            let y: CGFloat = phoneRect.minY + 7 + 30 + CGFloat(chosen) * 22 + 6
             let x1 = lerp(phoneRect.maxX + 4, tv.minX - 6, pick)
-            arrow.move(to: CGPoint(x: phoneRect.maxX + 4, y: y))
-            arrow.addLine(to: CGPoint(x: x1, y: y))
+            arrow.move(to: CGPoint(x: phoneRect.maxX + 4, y: numberY))
+            arrow.addLine(to: CGPoint(x: x1, y: numberY))
             g.stroke(arrow, with: .color(Theme.accent), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [3, 3]))
-            symbol("arrowtriangle.right.fill", at: CGPoint(x: x1, y: y), size: 7, color: Theme.accent)
+            symbol("arrowtriangle.right.fill", at: CGPoint(x: x1, y: numberY), size: 7, color: Theme.accent)
         }
         // The Sync tab, come down over the clip.
         let tab = e("choose") * (1 - e("reset"))
@@ -1384,7 +1403,7 @@ private extension IntroPen {
         }
         let set = clamp(p("set") * 3) * (1 - clamp(p("reset") * 4))
         symbol("checkmark.circle.fill", at: CGPoint(x: tv.midX - 34, y: 140), size: 12, color: Theme.ok, opacity: set)
-        text("24 fps set", at: CGPoint(x: tv.midX + 4, y: 140), size: 10.5, weight: .semibold, color: Theme.text, opacity: set)
+        text("\(fps) fps set", at: CGPoint(x: tv.midX + 4, y: 140), size: 10.5, weight: .semibold, color: Theme.text, opacity: set)
         caption("Each rate keeps its own", at: CGPoint(x: tv.midX, y: 156), opacity: set)
     }
 

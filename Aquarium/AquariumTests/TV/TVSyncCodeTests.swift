@@ -29,16 +29,11 @@ final class TVSyncCodeTests: TVUnitTestCase {
         XCTAssertEqual(SyncCode(payload: "  AQSYNC:1:24:15\n"), SyncCode(fps: 24, delayMilliseconds: 15), "whitespace around a read")
     }
 
-    func testARunsCodeSaysWhichStepItIs() {
-        let code = SyncCode(fps: 24, delayMilliseconds: -35, step: 2, steps: 5)
-        XCTAssertEqual(code.payload, "AQSYNC:2:24:-35:2:5")
-        XCTAssertEqual(SyncCode(payload: code.payload), code)
-        XCTAssertTrue(code.isRun)
-        XCTAssertFalse(code.isLastStep)
-        XCTAssertTrue(SyncCode(fps: 30, delayMilliseconds: 0, step: 5, steps: 5).isLastStep)
-        XCTAssertFalse(SyncCode(fps: 24, delayMilliseconds: 0).isRun, "one clip is version 1, as before")
-        for text in ["AQSYNC:2:24:0:0:5", "AQSYNC:2:24:0:6:5", "AQSYNC:2:24:0:1:0", "AQSYNC:2:24:0:1",
-                     "AQSYNC:2:24:0:1:5:extra", "AQSYNC:3:24:0:1:5", "AQSYNC:1:24:0:1:5"] {
+    /// Measure every rate's version 2 codes were taken out (2026-12-13):
+    /// only a single clip's code is read.
+    func testOnlyASingleClipsCodeIsRead() {
+        XCTAssertEqual(SyncCode(fps: 24, delayMilliseconds: -35).payload, "AQSYNC:1:24:-35")
+        for text in ["AQSYNC:2:24:-35:2:5", "AQSYNC:1:24:0:1:5", "AQSYNC:3:24:0"] {
             XCTAssertNil(SyncCode(payload: text), text)
         }
     }
@@ -55,7 +50,7 @@ final class TVSyncCodeTests: TVUnitTestCase {
     /// camera would: what the iPhone's Measure screen depends on.
     func testDrawnCodeReadsBack() throws {
         try readsBack(SyncCode(fps: 24, delayMilliseconds: -35).payload)
-        try readsBack(SyncCode(fps: 24, delayMilliseconds: -135, step: 2, steps: 5).payload)
+        try readsBack(SyncCode(fps: 60, delayMilliseconds: 135).payload)
     }
 
     private func readsBack(_ payload: String) throws {
@@ -91,14 +86,6 @@ final class TVSyncCodeTests: TVUnitTestCase {
         XCTAssertEqual(PlayerModel.DelayRate(fps: 30).clipRate, 30000.0 / 1001, accuracy: 1e-9)
         XCTAssertEqual(PlayerModel.DelayRate(fps: 25).clipRate, 25)
         XCTAssertLessThan(PlayerModel.DelayRate(fps: 24), PlayerModel.DelayRate(fps: 25))
-    }
-
-    func testARunPlaysEveryPresetOnceWithFilmsAndSixtyFirst() {
-        let order = PlayerModel.DelayRate.runOrder
-        XCTAssertEqual(Set(order), Set(PlayerModel.DelayRate.presets))
-        XCTAssertEqual(order.count, PlayerModel.DelayRate.presets.count)
-        XCTAssertEqual(order.prefix(2).map(\.fps), [60, 24], "the two nearly everyone needs, first")
-        XCTAssertEqual(PlayerModel.syncRunSegment, .seconds(10))
     }
 
     /// The clips beat once a second (a frame-exact, sample-exact second at

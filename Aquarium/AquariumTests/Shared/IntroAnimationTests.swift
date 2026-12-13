@@ -108,7 +108,7 @@ final class IntroAnimationTests: XCTestCase {
             .fishWelcome: "settled", .qualityBuffering: "buffering", .qualityHandOver: "preparing",
             .downloadOffline: "playing", .downloadConverted: "landed", .languages: "en",
             .appearance: "toDark", .channelSurfing: "ch4", .seerrRequest: "onItsWay", .audioSync: "off",
-            .syncWhy: "late", .syncSetUp: "code", .syncRun: "r24", .syncResult: "sync", .syncWarning: "beat1",
+            .syncWhy: "late", .syncSetUp: "code", .syncRun: "clip", .syncResult: "sync", .syncWarning: "beat1",
         ]
         for a in IntroAnimation.allCases {
             XCTAssertLessThan(a.stillAt, a.length, "\(a)")
@@ -293,33 +293,24 @@ final class IntroAnimationTests: XCTestCase {
 
     // MARK: - The audio sync walkthrough's clocks
 
-    func testTheRunGoesThroughTheTVsOwnOrderDarkAtEachChange() {
-        XCTAssertEqual(IntroSyncRun.rates, PlayerModel.DelayRate.runOrder.map(\.fps))
-        let each = IntroSyncRun.each
-        for (i, _) in IntroSyncRun.rates.enumerated() {
-            let begin = Double(i) * each
-            let dark = IntroSyncRun.state(at: begin + IntroSyncRun.blank / 2)
-            XCTAssertEqual(dark.rate, i)
-            XCTAssertTrue(dark.dark, "rate \(i) doesn't start dark")
-            XCTAssertEqual(dark.counted, 0)
-            let early = IntroSyncRun.state(at: begin + IntroSyncRun.blank + 0.01)
-            XCTAssertFalse(early.dark)
-            XCTAssertEqual(early.counted, 1)
-            let late = IntroSyncRun.state(at: begin + each - 0.01)
-            XCTAssertEqual(late.counted, IntroSyncRun.beatsPerRate, "rate \(i) ends short of its beats")
+    /// One rate at a time (Measure every rate was taken out, 2026-12-13):
+    /// no beats before the clip plays, then one more a beat up to five, and
+    /// the five kept while the phone shows its number.
+    func testTheThirdCardCountsFiveBeatsOfOneClip() {
+        let a = IntroAnimation.syncRun
+        XCTAssertEqual(a.beats.map(\.name), ["pick", "clip", "number", "reset"])
+        XCTAssertEqual(IntroSyncRun.counted(at: 0.5), 0)
+        XCTAssertNil(IntroSyncRun.sinceBeat(at: 0.5), "no clip yet")
+        let clip = a.start(of: "clip")!
+        var last = 0
+        for k in 0..<IntroSyncRun.beatsToTime {
+            let n = IntroSyncRun.counted(at: clip + IntroSyncRun.beat * (Double(k) + 0.5))
+            XCTAssertEqual(n, k + 1)
+            XCTAssertGreaterThanOrEqual(n, last)
+            last = n
         }
-        let done = IntroSyncRun.state(at: IntroAnimation.syncRun.start(of: "done")! + 0.1)
-        XCTAssertNil(done.rate)
-    }
-
-    func testTheCountedBeatsOnlyGoUpWithinARate() {
-        var last = (rate: -1, counted: 0)
-        for t in stride(from: 0.0, to: IntroAnimation.syncRun.start(of: "done")!, by: 0.03) {
-            let s = IntroSyncRun.state(at: t)
-            guard let rate = s.rate else { continue }
-            if rate == last.rate { XCTAssertGreaterThanOrEqual(s.counted, last.counted, "at \(t)") }
-            last = (rate, s.counted)
-        }
+        XCTAssertEqual(IntroSyncRun.counted(at: a.start(of: "number")! + 0.5), IntroSyncRun.beatsToTime)
+        XCTAssertEqual(IntroSyncRun.sinceBeat(at: clip + 0.1)!, 0.1, accuracy: 1e-9)
     }
 
     func testTheFirstCardsBeepIsLateWhileMeasuredThenInStep() {
@@ -332,8 +323,8 @@ final class IntroAnimationTests: XCTestCase {
 
     func testTheSyncTabIsPressedUpToThePhonesNumber() {
         let a = IntroAnimation.syncResult
-        let target = IntroSyncRun.results.first { $0.fps == 24 }!.ms
-        XCTAssertEqual(IntroClock.syncResultSteps.reduce(0, +), target, "the presses don't reach the 24 fps number")
+        let target = IntroSyncRun.resultMs
+        XCTAssertEqual(IntroClock.syncResultSteps.reduce(0, +), target, "the presses don't reach the phone's number")
         XCTAssertEqual(IntroClock.syncResultValue(at: 0.5), 0)
         var before = 0
         for t in stride(from: a.start(of: "sync")!, to: a.start(of: "reset")!, by: 0.05) {
@@ -343,7 +334,6 @@ final class IntroAnimationTests: XCTestCase {
         }
         XCTAssertEqual(IntroClock.syncResultValue(at: a.start(of: "set")! + 0.5), target)
         XCTAssertEqual(IntroClock.syncResultValue(at: a.length - 0.05), 0)
-        XCTAssertEqual(Set(IntroSyncRun.results.map(\.fps)), Set(IntroSyncRun.rates))
     }
 
     func testTheWarningBeatsOnceASecond() {

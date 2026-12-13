@@ -19,8 +19,8 @@
 //
 //  Frames and audio are handed to a worker on a serial queue; the QR code
 //  is looked for on another, since Vision takes longer than a frame. The
-//  code is read throughout, not once: in the Apple TV's Measure every rate
-//  it changes with each clip, and the beats are filed under the code on
+//  code is read throughout, not once: it changes when the delay is moved or
+//  another rate's clip is played, and the beats are filed under the code on
 //  screen when they happened (`SyncTally`).
 
 #if os(iOS)
@@ -72,13 +72,8 @@ final class SyncCapture {
     /// How many flash–beep pairs a rate is done at: a beat a second, so
     /// about five seconds of holding still.
     let targetPairs = 5
-    /// How long to try for before stopping with what there is: one clip, or
-    /// a run through every rate (five clips of ten seconds, each with a
-    /// display switch that can take several).
+    /// How long to try for before stopping with what there is.
     var timeLimit: TimeInterval = 30
-    var runTimeLimit: TimeInterval = 110
-    /// When the code was last read, for noticing that a run has ended.
-    private var codeSeen: Date?
 
     nonisolated let session = AVCaptureSession()
 
@@ -126,7 +121,6 @@ final class SyncCapture {
         rates = []
         unlabelled = nil
         code = nil
-        codeSeen = nil
         flashes = 0
         beeps = 0
         pairs = 0
@@ -224,16 +218,10 @@ final class SyncCapture {
         }
     }
 
-    /// Out of time, or a run whose last clip has been timed and gone.
+    /// Out of time.
     private func shouldStop(at now: Date) -> Bool {
         guard let since = measuringSince else { return false }
-        let limit = code?.isRun == true ? runTimeLimit : timeLimit
-        if now.timeIntervalSince(since) > limit { return true }
-        if let code, code.isRun, code.isLastStep, let codeSeen, now.timeIntervalSince(codeSeen) > 4,
-           rates.contains(where: { $0.code.step == code.step }) {
-            return true
-        }
-        return false
+        return now.timeIntervalSince(since) > timeLimit
     }
 
     private func take(_ event: Worker.Event) {
@@ -241,10 +229,8 @@ final class SyncCapture {
         case .flash: flashes += 1
         case .beep: beeps += 1
         case .pairs(let count): pairs = count
-        case .code(let found):
-            code = found
-            codeSeen = .now
-        case .codeSeen: codeSeen = .now
+        case .code(let found): code = found
+        case .codeSeen: break
         case .filed(let filed): rates = filed
         case .complete: finish()
         case .dropped(let count): droppedFrames = count
@@ -285,8 +271,7 @@ final class SyncCapture {
 
     /// Made-up timings, played as the camera would find them, for the UI
     /// tests (a simulator has no camera): `single` is one 24 fps clip with
-    /// the sound 65 ms late; `run` is Measure every rate, each rate later by
-    /// its own amount; `nocode` is beats timed with no code ever read.
+    /// the sound 65 ms late; `nocode` is beats timed with no code ever read.
     private func play(script name: String) async {
         let tally = SyncTally()
         tally.target = targetPairs
@@ -297,15 +282,11 @@ final class SyncCapture {
         try? await Task.sleep(for: .milliseconds(300))
         phase = .measuring
         measuringSince = .now
-        let lateness: [(fps: Int, late: Double)] = switch name {
-        case "run": [(60, 0.040), (24, 0.085), (50, 0.040), (25, 0.080), (30, 0.045)]
-        default: [(24, 0.065)]
-        }
+        let lateness: [(fps: Int, late: Double)] = [(24, 0.065)]
         var clock = 100.0
-        for (index, rate) in lateness.enumerated() {
+        for rate in lateness {
             if name != "nocode" {
-                let found = SyncCode(fps: rate.fps, delayMilliseconds: 0, step: index + 1,
-                                     steps: name == "run" ? lateness.count : 1)
+                let found = SyncCode(fps: rate.fps, delayMilliseconds: 0)
                 tally.saw(found, at: clock)
                 code = found
             }
@@ -536,7 +517,7 @@ final class SyncCapture {
             case codeSeen
             /// What has been filed, rate by rate.
             case filed([SyncTally.Rate])
-            /// Every rate there is to time has its beats.
+            /// The code in force has its beats.
             case complete
             case dropped(Int)
         }

@@ -239,9 +239,6 @@ extension TestID {
         /// The audio delay row for one frame rate (24, 25, 30, 50, 60); it
         /// opens the sync test.
         static func audioDelay(_ fps: Int) -> String { "tvSettings.audio.delay.\(fps)" }
-        /// Settings → Audio: Measure every rate, the run through every
-        /// rate's clip for the iPhone to time.
-        static let syncRun = "tvSettings.audio.syncRun"
         /// The flashing-images warning before the sync test: Play the test.
         static let syncTestPlay = "tvSettings.syncTest.play"
         /// The flashing-images warning before the sync test: Cancel.

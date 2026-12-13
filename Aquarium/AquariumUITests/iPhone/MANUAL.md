@@ -954,22 +954,23 @@ until playback was paused and started again. No simulator run has shown it.
 3. If it stands still: leave it ten seconds, pause and play, then Settings ›
    About › Save Diagnostic Log without quitting the app.
 
-## Measure Apple TV sync, every rate in one go (2026-12-13)
+## Measure Apple TV sync, one rate at a time (2026-12-13)
 
 Needs a real iPhone (camera and microphone) and an Apple TV in a room. The
-page's sums and its lists are tested on made-up timings; only the camera,
-the microphone and a real television are left.
+page's sums are tested on made-up timings; only the camera, the microphone
+and a real television are left. (Measure every rate, the TV's run through all
+five rates, was taken out on 2026-12-13.)
 
-1. On the Apple TV: Settings › Audio › Measure every rate › Play. On the
-   iPhone: Settings › Audio › Measure Apple TV sync › Measure, held at the
-   seat with the whole television in the picture.
-2. The status reads "Rate 1 of 5 · 60 fps · n of 5 beats" and moves on with
-   each rate; there is no distance setting.
-3. After about a minute the page lists all five rates, 60 fps first, each with
-   a number and "now" the tab's present reading. A rate the TV took too long
-   to switch to is named in a warning instead of left out quietly.
-4. One rate's row (Settings › Audio › 24 fps on the TV) still gives the single
-   large number, in about eight seconds.
+1. The first time, Settings › Audio › Measure Apple TV sync shows five cards
+   before the page: check the animations move smoothly, Back and Skip, and
+   that the last card warns about the beeps and flashes. How it works at the
+   foot of the page shows them again.
+2. On the Apple TV: Settings › Audio sync › 24 fps delay › Play the test. On
+   the iPhone: Measure, held at the seat with the whole television in the
+   picture. The status reads "24 fps · n of 5 beats"; in about eight seconds
+   the page gives one large number. Setting the clip's Sync tab to it puts
+   the beep on the flash.
+3. Menu out, another rate's row, Measure again: its own number.
 
 ## One glass search field (2026-12-13)
 

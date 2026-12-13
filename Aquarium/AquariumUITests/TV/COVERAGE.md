@@ -201,17 +201,16 @@ the tab strip rather than to Cancel Request.
 | `SyncCode` payload, round trip, rejects junk; QR drawn as the overlay draws it reads back | `TVSyncCodeTests` | unit | pass |
 | Delay rates, NTSC rounding, clips ship in the bundle, per-rate delays kept locally | `TVSyncCodeTests` | unit | pass |
 | Flashing-images warning before the clip (17206fe) | `TVSettingsTests.testTheSyncClipWarnsBeforeFlashing` | UI | pass |
-| Audio sync is its own Settings row; Audio keeps only its output rows (2026-12-13) | `TVSyncIntroTests.testAudioKeepsOnlyItsOutputRows`, `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | pass 2026-12-13 |
-| Walkthrough on the first open: five cards, each its own animation, Continue focused, warning last with no Skip, then the sync page; not on the second open or after a relaunch | `TVSyncIntroTests.testTheFirstOpenWalksTheCardsThenTheSyncPageAndNeverAgain` | UI | pass 2026-12-13 |
-| Walkthrough: Menu back a card, off the first leaves unseen; Skip to the warning, not past it; How it works shows it again | `TVSyncIntroTests.testMenuGoesBackACardAndOffTheFirstLeavesUnseen`, `testSkipGoesToTheWarningNotPastIt`, `testHowItWorksShowsTheCardsAgain` | UI | pass 2026-12-13 |
+| Audio sync is its own Settings row; Audio keeps only its output rows (2026-12-13); its rate rows are named by rate alone, no "films" or "European sport" | `TVSyncIntroTests.testAudioKeepsOnlyItsOutputRows`, `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | not yet run |
+| "Start on your iPhone" card on the first open (the five-card walkthrough moved to the iPhone, 2026-12-13): the phone animation, Continue focused, then the sync page; not on the second open or after a relaunch | `TVSyncIntroTests.testTheFirstOpenSendsYouToTheIPhoneThenThePageAndNeverAgain` | UI | not yet run |
+| The card: Menu leaves it unseen; "Start on your iPhone" on the page shows it again | `TVSyncIntroTests.testMenuLeavesTheCardUnseen`, `testStartOnYourIPhoneShowsTheCardAgain` | UI | not yet run |
 | Walkthrough plan: cards and order, warning last, Skip target, seen once per device and never synced | `AudioSyncIntroTests` (shared) | unit | pass 2026-12-13 |
-| Walkthrough animations: run order, dark at each change, beats counted, the Sync tab pressed up to the phone's number | `IntroAnimationTests` (shared) | unit | pass 2026-12-13 |
-| Walkthrough animations in motion on a real TV | MANUAL (Audio sync walkthrough) | manual | not checked on an Apple TV |
+| Walkthrough animations: one rate's five beats counted, the Sync tab pressed up to the phone's number | `IntroAnimationTests` (shared) | unit | not yet run |
+| The card's animation in motion on a real TV | MANUAL (Start on your iPhone) | manual | not checked on an Apple TV |
 | Clip shows a readable code for its rate (24, 60) | `TVSyncCodeUITests.testTheClipCarriesAReadableCodeForItsRate`, `testEachPresetRateHasItsOwnClip` | UI | pass |
 | Swipe down opens Sync; a step redraws the code (bffc9e7) | `TVSyncCodeUITests.testSwipeDownOpensSyncAndAStepRedrawsTheCode` | UI | pass |
 | Menu leaves the clip back to Settings | `TVSyncCodeUITests.testMenuLeavesTheClipBackToSettings` | UI | pass |
-| Measure every rate: each rate's clip in turn with a version 2 code and "Rate n of 5", then the player closes; Menu ends the run (2026-12-13) | `TVSyncCodeUITests.testMeasureEveryRatePlaysEachRateInTurnThenCloses`, `testMenuEndsAMeasureEveryRateRun` | UI | pass (2026-12-13) |
-| Version 2 code (run step), the run's order, every clip beats once a second | `TVSyncCodeTests.testARunsCodeSaysWhichStepItIs`, `testARunPlaysEveryPresetOnceWithFilmsAndSixtyFirst`, `testEveryClipBeatsOnceASecond` | unit | pass (2026-12-13) |
+| Only a single clip's version 1 code is read (Measure every rate taken out 2026-12-13); every clip beats once a second | `TVSyncCodeTests.testOnlyASingleClipsCodeIsRead`, `testEveryClipBeatsOnceASecond` | unit | not yet run |
 | Read by an iPhone across a room | `MANUAL.md` §3 | manual | manual |
 
 ## Live TV and the guide

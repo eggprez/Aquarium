@@ -40,18 +40,17 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
     case seerrRequest
     /// A flash and a beep out of step, nudged until they line up.
     case audioSync
-    // The Apple TV's audio sync walkthrough (Core/AudioSyncIntro.swift), a
-    // card each.
+    // The audio sync walkthrough (Core/AudioSyncIntro.swift), a card each.
     /// The TV flashes, the soundbar's beep arrives late; the Apple TV can't
     /// hear it, so an iPhone times the gap; then the two are in step.
     case syncWhy
     /// The phone is carried to the seat and raised, the TV comes into its
     /// frame, and the code in the screen's corner is read.
     case syncSetUp
-    /// The TV steps through 60, 24, 50, 25 and 30 fps, dark for a moment at
-    /// each change, while the phone ticks off five beats a rate.
+    /// One rate at a time: the 24 fps row pressed on the TV, its clip
+    /// beating while the phone ticks off five beats, then the phone's number.
     case syncRun
-    /// The phone lists a number a rate; one is set on the TV's Sync tab.
+    /// The phone's number set on the TV's Sync tab over that rate's clip.
     case syncResult
     /// A beep and a flash once a second, under a warning sign.
     case syncWarning
@@ -120,9 +119,10 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         case .syncSetUp:
             return [b("carry", 2.2), b("frame", 2.4), b("code", 2.6), b("steady", 1.6), b("reset", 0.8)]
         case .syncRun:
-            return IntroSyncRun.rates.map { b("r\($0)", IntroSyncRun.each) } + [b("done", 1.0)]
+            return [b("pick", 1.8), b("clip", IntroSyncRun.beat * Double(IntroSyncRun.beatsToTime)),
+                    b("number", 2.4), b("reset", 0.8)]
         case .syncResult:
-            return [b("list", 2.4), b("choose", 1.2), b("sync", 3.2), b("set", 1.6), b("reset", 0.8)]
+            return [b("answer", 1.8), b("choose", 1.2), b("sync", 3.2), b("set", 1.6), b("reset", 0.8)]
         case .syncWarning:
             return (1...8).map { b("beat\($0)", 1.0) }
         }
@@ -149,8 +149,8 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         // Mid-beep, the gap between flash and sound in view.
         case .syncWhy: 1.32
         case .syncSetUp: 5.6
-        // Part way through the second rate, the first ticked off.
-        case .syncRun: IntroSyncRun.each * 1.75
+        // The clip playing, three of its five beats ticked off.
+        case .syncRun: 1.8 + IntroSyncRun.beat * 2.5
         case .syncResult: 5.0
         case .syncWarning: 0.26
         }
@@ -406,35 +406,38 @@ enum IntroClock {
 
 // MARK: - The audio sync walkthrough
 
-/// The run through every rate as the walkthrough's third card draws it: the
-/// TV's own order (`PlayerModel.DelayRate.runOrder`), each rate a short
-/// turn here where the real one is about ten seconds.
+/// One rate measured, as the walkthrough's third card draws it: the TV
+/// plays that rate's clip, a beat at a time, and the phone counts five.
+/// (Measure every rate, the run through all of them, was taken out on
+/// 2026-12-13.)
 enum IntroSyncRun {
-    static let rates = [60, 24, 50, 25, 30]
-    /// Seconds each rate is up.
-    static let each: Double = 1.9
-    /// The dark moment at the start of each, as the TV changes rate.
-    static let blank: Double = 0.22
-    /// The beats the phone counts for each rate, as it does for real.
-    static let beatsPerRate = 5
+    static let fps = 24
+    /// The beats the phone counts, as it does for real.
+    static let beatsToTime = 5
+    /// Seconds between beats here, where the real clip's are a second.
+    static let beat: Double = 0.9
+    /// The number the phone gives, in milliseconds: the kind a soundbar
+    /// gives at 24 fps. The result card presses the Sync tab up to it.
+    static let resultMs = 120
 
-    /// Where the run is at `time` into the loop: which rate (nil once it
-    /// has finished), whether the screen is dark for the change, and how
-    /// many of that rate's beats the phone has counted.
-    static func state(at time: Double) -> (rate: Int?, dark: Bool, counted: Int) {
-        let t = IntroAnimation.syncRun.looped(time)
-        let index = Int(t / each)
-        guard index < rates.count else { return (nil, false, beatsPerRate) }
-        let within = t - Double(index) * each
-        if within < blank { return (index, true, 0) }
-        let gap = (each - blank) / Double(beatsPerRate)
-        return (index, false, min(beatsPerRate, Int((within - blank) / gap) + 1))
+    /// How many beats the phone has counted at `time` into the loop.
+    static func counted(at time: Double) -> Int {
+        let (name, p) = IntroAnimation.syncRun.moment(at: time)
+        switch name {
+        case "pick": return 0
+        case "clip": return min(beatsToTime, Int(p * Double(beatsToTime)) + 1)
+        default: return beatsToTime
+        }
     }
 
-    /// The number the result card's phone lists for each rate, in
-    /// milliseconds. Made up, but the kind a soundbar gives: a different
-    /// lag at each rate.
-    static let results: [(fps: Int, ms: Int)] = [(60, 40), (24, 120), (50, 60), (25, 80), (30, 45)]
+    /// Seconds since the clip's last beat at `time`, nil before it plays.
+    static func sinceBeat(at time: Double) -> Double? {
+        let a = IntroAnimation.syncRun
+        let t = a.looped(time)
+        guard let start = a.start(of: "clip"), t >= start, t < a.start(of: "reset") ?? a.length else { return nil }
+        let x = (t - start) / beat
+        return (x - x.rounded(.down)) * beat
+    }
 }
 
 extension IntroClock {
@@ -457,13 +460,13 @@ extension IntroClock {
     static let syncWhyLagStart = 0.28
 
     /// The Sync tab's reading on the result card, in milliseconds: the
-    /// presses that bring it to the 24 fps number, +50 twice then +5 four
+    /// presses that bring it to the phone's number, +50 twice then +5 four
     /// times, and back to nothing on the reset.
     static func syncResultValue(at time: Double) -> Int {
         let a = IntroAnimation.syncResult
         let (beat, p) = a.moment(at: time)
         switch beat {
-        case "list", "choose": return 0
+        case "answer", "choose": return 0
         case "sync":
             let steps = syncResultSteps
             let done = min(steps.count, Int(p * Double(steps.count + 1)))

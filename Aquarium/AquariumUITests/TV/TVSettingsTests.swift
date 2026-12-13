@@ -127,9 +127,15 @@ final class TVSettingsTests: TVTestCase {
     func testAudioSyncHasADelayRowPerClipRate() {
         openSettings()
         openPage("audioSync")
-        XCTAssertTrue(app.element(TestID.TVSettings.syncRun).exists, "no Measure every rate")
+        // Measure every rate was taken out (2026-12-13): the phone points
+        // the way, then one row a rate, named by its rate and nothing more.
+        XCTAssertTrue(app.element(TestID.SyncIntro.onPhone).exists, "no Start on your iPhone")
         for fps in [24, 25, 30, 50, 60] {
-            XCTAssertTrue(app.element(TestID.TVSettings.audioDelay(fps)).exists, "no \(fps) fps row")
+            let row = app.element(TestID.TVSettings.audioDelay(fps))
+            XCTAssertTrue(row.exists, "no \(fps) fps row")
+            for word in ["film", "European", "British", "American", "sport"] {
+                XCTAssertFalse(row.label.localizedCaseInsensitiveContains(word), "\(fps) fps row still says \(word): \(row.label)")
+            }
         }
         back(to: TestID.Settings.root)
         openPage("audio")
