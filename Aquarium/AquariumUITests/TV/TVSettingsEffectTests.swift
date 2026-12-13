@@ -65,9 +65,9 @@ final class TVSettingsEffectTests: TVSettingsPagesCase {
 
     func testADelaySetOverTheClipIsShownOnItsRowAndNoOther() {
         // The Sync tab over the 24 fps clip moves the 24 fps offset
-        // (`PlayerModel.audioDelayScope`); Settings → Audio lists one a rate.
+        // (`PlayerModel.audioDelayScope`); Settings → Audio sync lists one a rate.
         openSettings()
-        openPage("audio")
+        openPage("audioSync")
         choose(TestID.TVSettings.audioDelay(24))
         let play = app.element(TestID.TVSettings.syncTestPlay)
         play.waitToExist(10)
@@ -89,14 +89,14 @@ final class TVSettingsEffectTests: TVSettingsPagesCase {
         waitUntil("the reading to say 50 ms", timeout: 10) { value.label.contains("50 ms") }
         closePlayer()
         XCTAssertTrue(app.element(TestID.Player.root).waitToVanish(15), "the clip didn't close")
-        app.element(TestID.Settings.pageRoot("audio")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("audioSync")).waitToExist(10)
         let row24 = app.element(TestID.TVSettings.audioDelay(24))
         waitUntil("the 24 fps row to show 50 ms", timeout: 10) { row24.label.contains("50 ms") }
         for fps in [25, 30, 50, 60] {
             let other = app.element(TestID.TVSettings.audioDelay(fps))
             XCTAssertTrue(other.label.contains("In step"), "the \(fps) fps delay moved with the 24 fps one: \(other.label)")
         }
-        assertFocusPresent("Settings → Audio after the clip")
+        assertFocusPresent("Settings → Audio sync after the clip")
     }
 }
 

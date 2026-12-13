@@ -2860,9 +2860,22 @@ enum SettingsCopy {
     )
     static let measureSync = SettingNote(
         name: "Measure Apple TV sync",
-        text: "Times the Apple TV's sync clip with this device's camera and microphone. On the Apple TV, open Settings → Audio and press a frame rate first."
+        text: "Times the Apple TV's sync clips with this device's camera and microphone. On the Apple TV, open Settings → Audio sync and press Measure every rate, or one rate."
     )
     #if os(tvOS)
+    /// The Apple TV's first-page row for its audio sync page.
+    static let audioSync = SettingNote(
+        name: "Audio sync",
+        text: "Sound late behind the picture? Your iPhone measures how late from where you sit, and each frame rate keeps a delay of its own."
+    )
+    static let syncHowItWorks = SettingNote(
+        name: "How it works",
+        text: "The walkthrough shown the first time you opened Audio sync: what the test does, where to hold your iPhone, and what to do with its numbers."
+    )
+    static let syncRun = SettingNote(
+        name: "Measure every rate",
+        text: "Plays each rate's sync clip in turn, about ten seconds each, for Measure Apple TV sync in the iPhone app. The screen may blank as the TV changes rate."
+    )
     /// The row for one of the preset rates, each with a sync clip of its own.
     static func audioDelay(_ rate: PlayerModel.DelayRate) -> SettingNote {
         let what: String = switch rate.fps {
@@ -3157,7 +3170,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .audio: "The audio language, and measuring an Apple TV's audio delay."
         case .subtitles: "Subtitle language, or the forced track only."
         #else
-        case .audio: "Audio delay, and converting surround to stereo."
+        case .audio: "Converting surround to stereo."
         case .subtitles: "Subtitle language, forced subtitles, and how they're drawn."
         #endif
         case .music: "Autoplay, volume, lossless on cellular, and stations."

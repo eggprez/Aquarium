@@ -61,6 +61,15 @@ enum TestLaunch {
     /// The engine policy still has the last word where it pins one (iPad).
     static let engine = "AquariumTestEngine"
 
+    /// `-AquariumSyncRunSegment <seconds>`: how long each rate plays in the
+    /// Apple TV's Measure every rate (10 s otherwise). Debug builds only.
+    static let syncRunSegment = "AquariumSyncRunSegment"
+
+    /// `-AquariumSyncMeasureScript run|single|nocode`: Measure Apple TV sync
+    /// on the phone plays back made-up timings instead of opening the camera
+    /// (a simulator has none), so its pages can be driven. Debug builds only.
+    static let syncMeasureScript = "AquariumSyncMeasureScript"
+
     /// Environment: an `aquarium://item/<id>` or `aquarium://play/<id>` link
     /// to open once the launch sign-in is done, through the app's own
     /// `AppModel.handle` (what a Top Shelf cell or a Siri request does). For
@@ -77,6 +86,10 @@ enum TestLaunch {
     /// `-AquariumTestIntro YES`: show the first-run intro after sign-in, which
     /// test mode otherwise never does. See Core/Intro.swift.
     static let intro = "AquariumTestIntro"
+    /// `-AquariumTestSyncIntro YES`: show the Apple TV's audio sync
+    /// walkthrough the first time Settings → Audio sync opens, which test
+    /// mode otherwise never does. See Core/AudioSyncIntro.swift.
+    static let syncIntro = "AquariumTestSyncIntro"
     /// `-AquariumTestIntroReturning YES`: the intro treats the person as one
     /// who had the app before this build, not as new.
     static let introReturning = "AquariumTestIntroReturning"

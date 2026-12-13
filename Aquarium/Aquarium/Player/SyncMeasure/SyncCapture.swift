@@ -18,7 +18,10 @@
 //  as well so nothing drifts under the baseline.
 //
 //  Frames and audio are handed to a worker on a serial queue; the QR code
-//  is looked for on another, since Vision takes longer than a frame.
+//  is looked for on another, since Vision takes longer than a frame. The
+//  code is read throughout, not once: in the Apple TV's Measure every rate
+//  it changes with each clip, and the beats are filed under the code on
+//  screen when they happened (`SyncTally`).
 
 #if os(iOS)
 
@@ -47,11 +50,15 @@ final class SyncCapture {
     }
 
     private(set) var phase: Phase = .idle
-    /// What the television said, once read — or what was typed in.
+    /// What the television says now, once read — or what was typed in.
     private(set) var code: SyncCode?
-    private(set) var result: SyncResult?
+    /// Each rate timed so far, in the run's order: one for a single clip.
+    private(set) var rates: [SyncTally.Rate] = []
+    /// Beats timed with no code ever read, waiting for one typed in.
+    private(set) var unlabelled: SyncResult?
     private(set) var flashes = 0
     private(set) var beeps = 0
+    /// Beats lined up for the code on screen now.
     private(set) var pairs = 0
     private(set) var droppedFrames = 0
     /// How the camera was set, for the details.
@@ -62,10 +69,16 @@ final class SyncCapture {
     /// looking for the code.
     private(set) var measuringSince: Date?
 
-    /// How many flash–beep pairs to stop at.
-    var targetPairs = 8
-    /// How long to try for before stopping with what there is.
-    var timeLimit: TimeInterval = 45
+    /// How many flash–beep pairs a rate is done at: a beat a second, so
+    /// about five seconds of holding still.
+    let targetPairs = 5
+    /// How long to try for before stopping with what there is: one clip, or
+    /// a run through every rate (five clips of ten seconds, each with a
+    /// display switch that can take several).
+    var timeLimit: TimeInterval = 30
+    var runTimeLimit: TimeInterval = 110
+    /// When the code was last read, for noticing that a run has ended.
+    private var codeSeen: Date?
 
     nonisolated let session = AVCaptureSession()
 
@@ -86,27 +99,55 @@ final class SyncCapture {
     /// read; applied at once so the flash length is known from here on.
     func useManualCode(_ manual: SyncCode) {
         code = manual
+        #if DEBUG
+        if let script {
+            script.saw(manual, at: nil)
+            script.wrapUp()
+            rates = script.rates
+            unlabelled = nil
+            return
+        }
+        #endif
         let worker = worker
-        queue.async { worker?.set(code: manual) }
-        if pairs >= targetPairs { finish() }
+        let finished = phase == .done
+        queue.async {
+            worker?.set(code: manual)
+            if finished { worker?.tally.wrapUp() }
+            let filed = worker?.tally.rates ?? []
+            Task { @MainActor in
+                self.rates = filed
+                if finished, !filed.isEmpty { self.unlabelled = nil }
+            }
+        }
     }
 
     func start() {
         guard !isRunning else { return }
-        result = nil
+        rates = []
+        unlabelled = nil
         code = nil
+        codeSeen = nil
         flashes = 0
         beeps = 0
         pairs = 0
         droppedFrames = 0
         measuringSince = nil
         phase = .starting
+        #if DEBUG
+        if let name = UserDefaults.standard.string(forKey: TestLaunch.syncMeasureScript) {
+            run = Task { await self.play(script: name) }
+            return
+        }
+        #endif
         run = Task { await self.perform() }
     }
 
     func stop() {
         run?.cancel()
         run = nil
+        #if DEBUG
+        script = nil
+        #endif
         let session = session
         let worker = worker
         queue.async {
@@ -177,20 +218,35 @@ final class SyncCapture {
         phase = .measuring
         measuringSince = .now
 
-        try? await Task.sleep(for: .seconds(timeLimit))
-        guard !Task.isCancelled else { return }
-        finish()
+        while !Task.isCancelled, phase == .measuring {
+            try? await Task.sleep(for: .milliseconds(250))
+            if shouldStop(at: .now) { finish() }
+        }
+    }
+
+    /// Out of time, or a run whose last clip has been timed and gone.
+    private func shouldStop(at now: Date) -> Bool {
+        guard let since = measuringSince else { return false }
+        let limit = code?.isRun == true ? runTimeLimit : timeLimit
+        if now.timeIntervalSince(since) > limit { return true }
+        if let code, code.isRun, code.isLastStep, let codeSeen, now.timeIntervalSince(codeSeen) > 4,
+           rates.contains(where: { $0.code.step == code.step }) {
+            return true
+        }
+        return false
     }
 
     private func take(_ event: Worker.Event) {
         switch event {
         case .flash: flashes += 1
         case .beep: beeps += 1
-        case .pairs(let count):
-            pairs = count
-            if count >= targetPairs, code != nil { finish() }
+        case .pairs(let count): pairs = count
         case .code(let found):
-            if code == nil { code = found }
+            code = found
+            codeSeen = .now
+        case .codeSeen: codeSeen = .now
+        case .filed(let filed): rates = filed
+        case .complete: finish()
         case .dropped(let count): droppedFrames = count
         }
     }
@@ -202,12 +258,15 @@ final class SyncCapture {
         let session = session
         queue.async {
             worker.detecting = false
-            let result = worker.measurement.result()
+            worker.tally.wrapUp()
+            let filed = worker.tally.rates
+            let unlabelled = worker.tally.code == nil ? worker.tally.measurement.result() : nil
             session.stopRunning()
             Self.restoreCamera(session)
             Task { @MainActor in
-                self.result = result
-                if result != nil {
+                self.rates = filed
+                self.unlabelled = unlabelled
+                if !filed.isEmpty || unlabelled != nil {
                     self.phase = .done
                 } else {
                     self.phase = .failed(self.flashes == 0
@@ -219,6 +278,58 @@ final class SyncCapture {
             }
         }
     }
+
+    #if DEBUG
+    /// The tally a script fills, in place of the camera's.
+    private var script: SyncTally?
+
+    /// Made-up timings, played as the camera would find them, for the UI
+    /// tests (a simulator has no camera): `single` is one 24 fps clip with
+    /// the sound 65 ms late; `run` is Measure every rate, each rate later by
+    /// its own amount; `nocode` is beats timed with no code ever read.
+    private func play(script name: String) async {
+        let tally = SyncTally()
+        tally.target = targetPairs
+        script = tally
+        microphoneLatency = 0
+        camera = "Script: \(name)"
+        phase = .settling
+        try? await Task.sleep(for: .milliseconds(300))
+        phase = .measuring
+        measuringSince = .now
+        let lateness: [(fps: Int, late: Double)] = switch name {
+        case "run": [(60, 0.040), (24, 0.085), (50, 0.040), (25, 0.080), (30, 0.045)]
+        default: [(24, 0.065)]
+        }
+        var clock = 100.0
+        for (index, rate) in lateness.enumerated() {
+            if name != "nocode" {
+                let found = SyncCode(fps: rate.fps, delayMilliseconds: 0, step: index + 1,
+                                     steps: name == "run" ? lateness.count : 1)
+                tally.saw(found, at: clock)
+                code = found
+            }
+            for _ in 0..<targetPairs {
+                guard !Task.isCancelled else { return }
+                clock += 1
+                tally.add(SyncFlash(onset: clock, bands: [], frames: 2, strength: 100))
+                tally.add(SyncBeep(onset: clock + rate.late, amplitude: 0.3, held: 0.042))
+                tally.settle()
+                flashes += 1
+                beeps += 1
+                pairs = tally.pairs
+                rates = tally.rates
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            if name != "nocode" { tally.saw(code!, at: clock + 0.6) }
+            clock += 3
+        }
+        tally.wrapUp()
+        rates = tally.rates
+        unlabelled = tally.code == nil ? tally.measurement.result() : nil
+        phase = .done
+    }
+    #endif
 
     private func brightestLevel(_ worker: Worker) async -> Int {
         await withCheckedContinuation { continuation in
@@ -417,12 +528,20 @@ final class SyncCapture {
         enum Event {
             case flash
             case beep
+            /// Beats lined up for the code on screen now.
             case pairs(Int)
+            /// A new code on screen.
             case code(SyncCode)
+            /// The same code, read again.
+            case codeSeen
+            /// What has been filed, rate by rate.
+            case filed([SyncTally.Rate])
+            /// Every rate there is to time has its beats.
+            case complete
             case dropped(Int)
         }
 
-        let measurement = SyncMeasurement()
+        let tally = SyncTally()
         /// Whether flashes and beeps are being timed yet: not until the
         /// exposure is locked.
         var detecting = false
@@ -436,7 +555,6 @@ final class SyncCapture {
         private var beepDetector: SyncBeepDetector?
         private var frameDuration = 1.0 / 30
         private var exposure = 1.0 / 30
-        private var code: SyncCode?
         private var frames = 0
         private var dropped = 0
         private var scanning = false
@@ -457,9 +575,18 @@ final class SyncCapture {
             detecting = true
         }
 
+        /// A code typed in by hand.
         func set(code: SyncCode) {
-            self.code = code
+            tally.saw(code, at: nil)
             flashDetector?.flashDuration = Self.flashDuration(for: code)
+            report()
+        }
+
+        /// Tells the owner where the tally stands after a change.
+        private func report() {
+            onEvent(.pairs(tally.pairs))
+            onEvent(.filed(tally.rates))
+            if detecting, tally.isComplete { onEvent(.complete) }
         }
 
         /// One television frame: the NTSC rate for 24 and 30, as the clips
@@ -491,7 +618,7 @@ final class SyncCapture {
             let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             frames += 1
 
-            if code == nil, !scanning, time - lastScan > 0.4 {
+            if !scanning, time - lastScan > 0.4 {
                 scan(pixels, at: time)
             }
 
@@ -511,13 +638,14 @@ final class SyncCapture {
                 let fullRange = CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
                 let detector = SyncFlashDetector(width: width, height: height, frameDuration: frameDuration,
                                                  exposure: exposure, fullRange: fullRange)
-                detector.flashDuration = code.map(Self.flashDuration(for:))
+                detector.flashDuration = tally.code.map(Self.flashDuration(for:))
                 flashDetector = detector
             }
             if let flash = flashDetector!.process(luma: base.assumingMemoryBound(to: UInt8.self), bytesPerRow: bytesPerRow, time: time) {
-                measurement.add(flash)
+                tally.add(flash)
+                tally.settle()
                 onEvent(.flash)
-                onEvent(.pairs(measurement.pairs().count))
+                report()
             }
         }
 
@@ -555,9 +683,13 @@ final class SyncCapture {
                 guard let self else { return }
                 self.queue.async {
                     self.scanning = false
-                    if let found, self.code == nil {
-                        self.set(code: found)
+                    guard let found else { return }
+                    if self.tally.saw(found, at: time) {
+                        self.flashDetector?.flashDuration = Self.flashDuration(for: found)
                         self.onEvent(.code(found))
+                        self.report()
+                    } else {
+                        self.onEvent(.codeSeen)
                     }
                 }
             }
@@ -613,11 +745,12 @@ final class SyncCapture {
                 beepDetector!.process(UnsafeBufferPointer(rebasing: all[0..<frames]), time: time)
             }
             for beep in found {
-                measurement.add(beep)
+                tally.add(beep)
                 onEvent(.beep)
             }
             if !found.isEmpty {
-                onEvent(.pairs(measurement.pairs().count))
+                tally.settle()
+                report()
             }
         }
     }

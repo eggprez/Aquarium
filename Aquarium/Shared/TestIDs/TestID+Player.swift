@@ -363,6 +363,8 @@ extension TestID {
         /// The corner of a sync clip that carries the code.
         static let syncCode = "player.syncCode.root"
         static let syncCodeImage = "player.syncCode.image"
+        /// "Rate 2 of 5" under the code, in Measure every rate.
+        static let syncCodeStep = "player.syncCode.step"
 
         static let syncMeasure = "player.syncMeasure.root"
         static let syncMeasurePreview = "player.syncMeasure.preview"
@@ -372,7 +374,6 @@ extension TestID {
         static let syncMeasureMessage = "player.syncMeasure.message"
         /// The explanation shown when the beats were timed but no code read.
         static let syncMeasureNoCode = "player.syncMeasure.noCode"
-        static let syncMeasureDistance = "player.syncMeasure.distance"
         /// Measure / Stop.
         static let syncMeasureStart = "player.syncMeasure.start"
         static let syncMeasureManualRate = "player.syncMeasure.manual.rate"
@@ -383,11 +384,14 @@ extension TestID {
         /// The number to set the Sync tab to.
         static let syncMeasureResultValue = "player.syncMeasure.result.value"
         static let syncMeasureResultAdvice = "player.syncMeasure.result.advice"
-        /// The warning that the beats disagreed.
+        /// The warning that the beats disagreed, or that a run missed rates.
         static let syncMeasureResultWarning = "player.syncMeasure.result.warning"
         /// A row under Readings: code, flashes, beeps, camera, microphoneLag,
-        /// soundTravel, framesDropped, median, spread, sensorReadout, or
+        /// framesDropped, median, spread, sensorReadout, or
         /// `beat<n>` counting from 1.
         static func syncMeasureReading(_ key: String) -> String { "player.syncMeasure.reading.\(key)" }
+        /// Measure every rate's results: one row per rate, and its number.
+        static func syncMeasureRunRow(_ fps: Int) -> String { "player.syncMeasure.run.\(fps)" }
+        static func syncMeasureRunValue(_ fps: Int) -> String { "player.syncMeasure.run.\(fps).value" }
     }
 }
