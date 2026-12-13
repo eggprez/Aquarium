@@ -68,5 +68,62 @@ final class TVIntroTests: TVTestCase {
         click(TestID.Intro.skip)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(20))
     }
+
+    /// Every control on every screen can be reached by the remote
+    /// (2026-12-13): the selector only went between Skip Setup and
+    /// Continue, and the menus, Connect to Seerr and the rest sat out of
+    /// reach to the right of the screen.
+    private func reach(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(Remote.focus(on: app.element(id), in: app, maxPresses: 12),
+                      "the remote couldn't reach \(id)", file: file, line: line)
+    }
+
+    func testEveryControlIsReachableByRemote() {
+        launchIntro()
+        onStep("mode", art: "fishWelcome")
+        click(TestID.Intro.advanced)
+        reach(TestID.Intro.basic)
+        click(TestID.Intro.advanced)
+        click(TestID.Intro.next)
+
+        onStep("quality", art: "qualityHandOver")
+        reach(TestID.Settings.videoQuality)
+        attachScreenshot("tv intro quality, control focused")
+        click(TestID.Intro.next)
+
+        onStep("languages", art: "languages")
+        reach(TestID.Settings.audioLanguage)
+        reach(TestID.Settings.subtitlesLanguage)
+        attachScreenshot("tv intro languages, control focused")
+        click(TestID.Intro.next)
+
+        onStep("appearance", art: "appearance")
+        reach(TestID.Settings.theme)
+        click(TestID.Intro.next)
+
+        onStep("liveTV", art: "channelSurfing")
+        reach(TestID.Settings.liveTVSource)
+        click(TestID.Intro.next)
+
+        onStep("seerr", art: "seerrRequest")
+        if app.element(TestID.Intro.seerrConnect).exists { reach(TestID.Intro.seerrConnect) }
+        attachScreenshot("tv intro seerr, control focused")
+        // And back to the bars from the controls.
+        reach(TestID.Intro.next)
+        reach(TestID.Intro.skip)
+    }
+
+    /// The basic path's one language menu, reached from Continue.
+    func testTheBasicLanguageIsReachableByRemote() {
+        launchIntro()
+        onStep("mode", art: "fishWelcome")
+        click(TestID.Intro.next)
+        onStep("quality", art: "qualityBuffering")
+        click(TestID.Intro.next)
+        onStep("languages", art: "languages")
+        reach(TestID.Intro.language)
+        Remote.select()
+        attachScreenshot("tv intro basic language menu open")
+    }
 }
 #endif

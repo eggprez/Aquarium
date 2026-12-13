@@ -410,5 +410,6 @@ validation and warnings are unit-tested here too. tvOS still builds with them.
 | Phase 5 is on iPhone, iPad and Mac, not the Apple TV | `AdminConfigTests.testPhaseFivePagesAreNotOnAppleTV` | unit | pass |
 | No General, Playback, Networking, Branding or Live TV rows on the TV | `AdminConfigTests.testPhaseFivePagesAreNotOnAppleTV` | unit | pass |
 | First-run intro by remote: basic path to the end (no download screen), advanced chosen and its controls, skip; each slot holds its animation (held still) | TVIntroTests | UI | pass 2026-12-12 |
+| Every intro control reachable by remote (mode cards, quality, both language menus, theme, Live TV source, Connect to Seerr, back to the bars); the screen's choices are a focus section of their own (was: only Skip Setup and Continue) | TVIntroTests.testEveryControlIsReachableByRemote, testTheBasicLanguageIsReachableByRemote | UI | failed before the fix, pass 2026-12-13 |
 | Intro animations: logic and drawing at every beat (appearance has no icon reel on Apple TV) | IntroAnimationTests (shared) | unit | pass 2026-12-12 |
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked on an Apple TV |
