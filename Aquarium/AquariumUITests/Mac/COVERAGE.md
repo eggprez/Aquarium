@@ -173,6 +173,8 @@ in a comment.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Basic and advanced mode: which settings are advanced on this platform and what basic holds them at; basic holds every one and advanced brings back what was set; basic settings untouched; the mode stays on the device | SettingsModeTests (shared) | unit | pass 2026-12-12 (Mac unit run) |
+| Advanced tab (2026-12-12): engine, battery saver, hide-controls, remaining time, downmix, audio delay, forced only, subtitle appearance, sound check, stations, Live TV source, download language, one transcode, library copy, Server Dashboard rows; basic mode greys them and advanced gives them back | `MacSectionsUITests.testBasicModeGreysTheAdvancedTabAndAdvancedBringsItBack`, `testEverySettingsPaneOpens`, `testVideoSettingsChangeTheEngine`, `testStorageHasTheDownloadLanguageAndGeneralTheDiagnosticLog`; `MacAdmin*Tests` now open Advanced | UI | built 2026-12-12, not run (Mac UI tests take over this Mac) |
 | ⌘, opens; every pane | `MacSectionsUITests.testSettingsWindowOpensWithCommandComma`, `testEverySettingsPaneOpens` | UI | built (not run: Aquarium was open on this Mac) |
 | Video ▸ engine → About shows it | `MacSectionsUITests.testVideoSettingsChangeTheEngine`, `MacPlaybackCoreTests.testEngineDescriptionFollowsTheSetting` | UI, unit | built (not run: Aquarium was open on this Mac) |
 | Account ▸ Sign Out asks; ▸ + opens the sheet in front | `MacSectionsUITests.testSettingsSignOutAsks`, `testBugAddAccountSheetOpensBehindSettings` | UI | built (not run: Aquarium was open on this Mac) |
@@ -273,7 +275,7 @@ Against the stand-in Seerr server (TESTING.md). Run 2026-11-16 (the class alone;
 
 ## Server dashboard, phase 1 (added 2026-12-05)
 
-Settings › Account's Server Dashboard rows (administrators only) and the
+Settings › Advanced's Server Dashboard rows (administrators only) and the
 read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
 UI tests sign in as `suite-admin`, the QA server's one administrator.
 
@@ -385,3 +387,6 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given and a message to a session each say why they're refused, nothing is delivered, and the dashboard stays | `MacAdminRestrictedTests.testRefusedScanAndMessageSayWhyAndKeepTheDashboard` | UI | pending |
 | Branding's sign-in message is changed, read back from the server and on the reopened page, and put back | `MacAdminConfigTests.testBrandingSignInMessageChangesReadsBackAndIsRestored` | UI | not run (macOS Gatekeeper "unidentified developer… differs from previously opened versions" prompt blocked the test app, 2026-12-05) |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
+| First-run intro: advanced path to the end as a sheet (no audio sync on a Mac), each slot holding its animation (held still), skip | MacIntroUITests | UI | pass 2026-12-12 |
+| Intro animations: logic and drawing at every beat (appearance has no icon reel on a Mac; the fish gather round the application icon) | IntroAnimationTests (shared) | unit | pass 2026-12-12 |
+| Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked by eye on the Mac |

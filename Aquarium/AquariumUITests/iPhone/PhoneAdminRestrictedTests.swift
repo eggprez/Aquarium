@@ -41,7 +41,7 @@ final class PhoneAdminRestrictedTests: PhoneSettingsDriverCase {
 
     private func backToAccount(file: StaticString = #filePath, line: UInt = #line) {
         backToSettingsList(file: file, line: line)
-        openSettingsPage("account", file: file, line: line)
+        openSettingsPage("advanced", file: file, line: line)
     }
 
     /// The page shows no "not an administrator", and the Account page still
@@ -57,7 +57,7 @@ final class PhoneAdminRestrictedTests: PhoneSettingsDriverCase {
     func testEveryPageKeepsTheDashboardForARestrictedAdministrator() throws {
         let account = try XCTUnwrap(account)
         launchHome(account: account)
-        openSettings(page: "account")
+        openSettings(page: "advanced")
         XCTAssertTrue(eventually(timeout: 20) { self.bring(self.any(TestID.Admin.pageLink("overview"))).exists },
                       "no dashboard rows for an administrator not given every library")
 
@@ -74,7 +74,7 @@ final class PhoneAdminRestrictedTests: PhoneSettingsDriverCase {
     func testScanningALibraryNotGivenSaysWhyAndKeepsTheDashboard() throws {
         let account = try XCTUnwrap(account)
         launchHome(account: account)
-        openSettings(page: "account")
+        openSettings(page: "advanced")
         open("libraries")
         let books = any(TestID.Admin.library("Books"))
         XCTAssertTrue(eventually(timeout: 30) { self.bring(books).exists }, "Books isn't listed")
@@ -93,7 +93,7 @@ final class PhoneAdminRestrictedTests: PhoneSettingsDriverCase {
         let target = try AdminTarget.start(playing: true)
         self.target = target
         launchHome(account: account)
-        openSettings(page: "account")
+        openSettings(page: "advanced")
         open("sessions")
         let message = any(TestID.Admin.sessionMessage(target.sessionId))
         XCTAssertTrue(eventually(timeout: 20) { self.bring(message).exists }, "no Message for the stand-in session")

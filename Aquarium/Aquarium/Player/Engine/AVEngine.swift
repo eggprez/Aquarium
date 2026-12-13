@@ -1590,10 +1590,8 @@ final class AVEngine: PlaybackEngine {
         }
     }
 
-    /// The surface that draws the player applies this as its video gravity;
-    /// zoom and aspect override are not things an `AVPlayerLayer` does.
+    /// The surface that draws the player applies this as its video gravity.
     var framing: Framing = .fit
-    var picture = PictureAdjustment.neutral
     var powerProfile: PowerProfile = .quality
     /// `continuesIfPossible` already drops the picture and keeps the sound
     /// when the app goes behind another; there is nothing to switch here.

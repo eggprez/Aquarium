@@ -196,8 +196,14 @@ def seed(state):
 
 # -- what Seerr says about a title ------------------------------------------
 
+# The stand-in's one account of its own, for signing in without Jellyfin.
+LOCAL_EMAIL = "local@aquarium.test"
+LOCAL_PASSWORD = "seerr-local"
+
+
 def public_user(user):
-    return {k: user[k] for k in ("id", "displayName", "username", "jellyfinUsername", "permissions", "jellyfinUserId", "userType")}
+    keys = ("id", "displayName", "username", "jellyfinUsername", "permissions", "jellyfinUserId", "userType", "email")
+    return {k: user[k] for k in keys if k in user}
 
 
 def media_info(state, kind, tmdb, with_requests=True):
@@ -516,6 +522,22 @@ class Handler(BaseHTTPRequestHandler):
                     body={"Username": body["username"], "Pw": body.get("password") or ""},
                 )
                 return self.signed_in(answer)
+            if path == "/auth/local" and method == "POST":
+                # One of Seerr's own accounts, known by email and not by a
+                # Jellyfin sign-in. Seerr answers a wrong one with 403.
+                if body.get("email") != LOCAL_EMAIL or body.get("password") != LOCAL_PASSWORD:
+                    return self.refuse(403, "Access denied.")
+                with state.lock:
+                    user = state.users.get("local")
+                    if not user:
+                        user = {
+                            "id": len(state.users) + 1, "displayName": "", "username": "", "email": LOCAL_EMAIL,
+                            "jellyfinUsername": None, "jellyfinUserId": None, "permissions": 32, "userType": 2,
+                        }
+                        state.users["local"] = user
+                    cookie = "s%3A" + secrets.token_urlsafe(24)
+                    state.sessions[cookie] = user["id"]
+                return self.send_json(200, public_user(user), headers=[("Set-Cookie", "connect.sid=%s; Path=/; HttpOnly; SameSite=Lax" % cookie)])
         except urllib.error.HTTPError as failure:
             if failure.code in (400, 401):
                 return self.refuse(401, "INVALID_CREDENTIALS")

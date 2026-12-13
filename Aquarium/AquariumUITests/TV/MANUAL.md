@@ -59,9 +59,8 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       once on a real Apple TV").
 - [ ] A long film keeps the screensaver off throughout and lets it come back
       when paused for the screensaver's time (bffc9e7).
-- [ ] Settings → Video → Picture (the player has no Picture tab): brightness,
-      contrast and gamma change the picture of the next thing played; Zoom and
-      Aspect behave on a 2.39:1 film; Fill crops on a 4:3 source.
+- [ ] Settings → Video → Picture → Framing: Fill crops on a 4:3 source and
+      on a 2.39:1 film; Fit shows the whole frame.
 - [ ] Auto quality on a slow line: Settings → Video → Streaming quality → Auto,
       then play FX Long Direct Play through the 8098 throttle proxy at about
       4 Mbps. It opens at Original, stalls, and steps down by itself with a
@@ -75,7 +74,9 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       Within about 20 seconds, and before any spinner, the notice reads
       "Connection slowed" and the picture carries on through the switch.
 - [ ] The change between two players (2026-12-11; simulator only so far, so
-      all of this is unproven on a real Apple TV). With Auto, play a 1080p or
+      all of this is unproven on a real Apple TV; in the simulator the step
+      down, the climb, a pause, a skip and a run-out during the wait have
+      all been run). With Auto, play a 1080p or
       4K original through the throttle proxy unthrottled for two minutes,
       drop it to about 4 Mbps, and watch the step down: the picture should
       carry straight on into the lower quality with no stop, spinner or
@@ -89,7 +90,10 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       slow the old stream runs out first, the picture holds its last frame
       and the new one starts from that frame. Pause during the wait and the
       change is made paused. Scrub during the wait and it becomes an
-      ordinary reload.
+      ordinary reload. Bring the line back and leave it: the climb to the
+      original should come ten to twelve minutes later, again with no stop.
+      Watch the colours at each change: in the simulator they shift, which
+      there follows the decoder; on a real Apple TV they should not.
 - [ ] An Apple TV updated from a build without Auto: Streaming quality still
       reads the rung it had (Original if none was picked), not Auto, and a
       phone on the same iCloud account switching Auto on or off changes
@@ -385,13 +389,13 @@ against the shared QA server**. Not tested automatically:
 ## Server dashboard, phase 3: Users (2026-12-05)
 
 Users are managed on an iPhone, an iPad or a Mac only. Check that the Apple
-TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+TV's Advanced page still shows only the phase 1 and 2 dashboard rows (no
 Users) for an administrator.
 
 ## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
 
 These are managed on an iPhone, an iPad or a Mac only. Check that the Apple
-TV's Account page still shows only the phase 1 and 2 dashboard rows (no
+TV's Advanced page still shows only the phase 1 and 2 dashboard rows (no
 Libraries, Plugins, API Keys or Backups) for an administrator.
 
 ## Server dashboard, phase 5: server configuration (2026-12-05)
@@ -429,3 +433,69 @@ eye can judge how it moves.
    says "splash frames steady after N ms" (under 900) and "main thread
    during splash: … dropped, longest gap …", which is how busy the launch
    kept the main thread meanwhile, not how the splash looked.
+
+## Basic and advanced mode (added 2026-12-12)
+
+Settings › Advanced holds every advanced setting, with the **Advanced mode**
+switch at its top. The app starts in advanced mode until the first-run intro
+asks. What a test cannot see:
+
+1. Turn Advanced mode off. The rows on the page stay and go grey, each showing
+   the value basic mode uses; none can be changed. The other Settings pages are
+   as they were.
+2. In basic mode the library copy turns on and its first sync runs (Status
+   counts up). Sync now and Delete still work while the switch itself is held.
+3. Turn Advanced mode on again: every row reads what it did before step 1. If
+   the library copy was off before, the saved copy is deleted.
+4. Two devices on one iCloud account, one basic and one advanced: change an
+   advanced setting on the advanced one. The basic device's row does not move;
+   turn its Advanced mode on and the row reads the new value. Nothing the basic
+   device holds reaches the advanced one.
+5. Play something in basic mode with a custom Live TV playlist set beforehand:
+   Live TV shows the server's channels, and the playlist comes back with
+   advanced mode.
+6. Signed in as an administrator: the Server Dashboard rows are at the foot of
+   Settings › Advanced (not on Account), and open in basic mode as well as
+   advanced. An ordinary account sees none.
+
+## First-run intro (added 2026-12-12)
+
+The automated tests walk both paths, skipping, "had the app before", and
+Run Setup Again. These need a person or a real server:
+
+1. Fresh install, sign in. Expect: the intro after sign-in, starting on Basic,
+   titled "Welcome to Aquarium". After the launch splash, not over it.
+2. Install over a build from before the intro, already signed in. Expect: the
+   intro once, titled "Set up Aquarium your way", starting on Advanced, with
+   your own language, theme and download quality shown. Skip changes nothing.
+3. With an account the server admin has stopped converting video for
+   (Dashboard, Users, the user, "Allow video playback that requires
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
+   quality menu offers only the original; the Downloads screen says downloads
+   are saved at original quality. With downloading switched off for the
+   account, the Downloads screen says so.
+4. Each screen has a small looping animation at its top, drawn by the app
+   (automated tests hold them still, so their motion is checked here). Walk
+   both paths and watch each come round once: the fish swim in and settle
+   round your app icon (mode); a stream stalls with a spinner, steps down to
+   480p and plays (quality, basic); the connection slows, nothing stalls and
+   a 720p clip slides in behind and takes over (quality, advanced); "Hello World" in
+   English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
+   screen with the speech bubble changing in step, Arabic reading right to
+   left (languages); a small Home turns dark from its theme button outwards, then light again, with no app
+   icon beside it (appearance); a small
+   television changes channel over a sliding guide (Live TV); a film is
+   searched for, requested, waits, is on its way and drops into the library
+   (Seerr); a flash and a beep out of step are nudged until they line up
+   (audio sync). Expect: smooth, no stutter while moving the focus, each
+   loop ends where it began, and they read in light and in dark. With Reduce
+   Motion on each is one still picture, not blank. They stop while the app
+   is in the background.
+5. Connect to Seerr from the intro's Seerr screen: the row then reads
+   "Connected to" with the server.
+6. On a second device signed in to the same iCloud account: the intro runs
+   there too, and the language and theme from the first device are shown.
+7. By remote only: every screen's Continue is reached with Down from the
+   choices, Skip Setup with Up, and the menus open and close with Select and
+   Menu. There is no Downloads screen.

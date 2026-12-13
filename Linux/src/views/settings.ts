@@ -13,7 +13,6 @@ import {
   holdQuality,
   QUALITY_CHOICES,
   playerCtl,
-  PICTURE_CONTROLS,
   AUDIO_DELAY_STEP,
   setLiveSetting,
   downloadPrefsChanged,
@@ -318,15 +317,6 @@ function setFillDefault(on: boolean): void {
   // Whatever is playing now follows, and so does the player bar's Fill pill.
   void playerCtl.setProp("panscan", on ? 1 : 0).catch(() => {});
   document.getElementById("pb-fill")?.classList.toggle("on", on);
-}
-
-/**
- * The Aspect ratio choice on whatever is playing now. "" (as the file says)
- * is saved as nothing at all, which mpv knows as -1: use the file's own
- * aspect. Its "no" would mean square pixels, which is not the same thing.
- */
-function applyAspect(value: string): void {
-  void playerCtl.setProp("video-aspect-override", value || "-1").catch(() => {});
 }
 
 /** The picker's steps, in milliseconds: half a second either way. */
@@ -899,34 +889,6 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ])
     : el("span", { class: "sync-pill" }, ["Not measured yet"]);
 
-  const pictureSliders = PICTURE_CONTROLS.map((control) => ({
-    control,
-    ui: slider(
-      cfg,
-      control.key,
-      control.prop,
-      { min: -50, max: 50, fallback: 0 },
-      (v) => `${v > 0 ? "+" : ""}${Math.round(v)}`
-    ),
-  }));
-  const zoom = slider(
-    cfg,
-    "video_zoom",
-    "video-zoom",
-    { min: 0, max: 40, fallback: 0 },
-    (v) => `${Math.round(v)}%`,
-    // The slider is in percent; mpv's scale, and what is saved, is a fraction.
-    (v) => v / 100,
-    (stored) => Math.round(stored * 100)
-  );
-  const aspectChoice = choice(cfg, "video_aspect", [
-    ["", "As the file says"],
-    ["16:9", "16:9 — widescreen"],
-    ["4:3", "4:3 — classic"],
-    ["1.85:1", "1.85:1 — flat"],
-    ["2.35:1", "2.35:1 — cinemascope"],
-    ["2.39:1", "2.39:1 — scope"],
-  ], applyAspect);
   const framing = segmented<"fit" | "fill">(
     [
       ["fit", "Fit"],
@@ -979,34 +941,6 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Framing",
         "Fill removes black bars by cropping the edges of the picture.",
         framing
-      ),
-      ...pictureSliders.map((p) => row(p.control.label, "", p.ui.control)),
-      row(
-        "Aspect ratio",
-        "Forces a shape other than the file's own, for a picture that's stretched or squashed.",
-        aspectChoice
-      ),
-      row(
-        "Zoom",
-        "Enlarges the picture, cropping the edges.",
-        zoom.control
-      ),
-      note(
-        "Also in the player bar while something is playing.",
-        el("button", {
-          class: "btn",
-          onClick: () => {
-            for (const p of pictureSliders) p.ui.reset();
-            zoom.reset();
-            aspectChoice.value = "";
-            void api.saveConfig({ video_aspect: "" }).catch(saveFailed);
-            applyAspect("");
-            const fit = framing.querySelector<HTMLInputElement>('input[value="fit"]');
-            if (fit) fit.checked = true;
-            setFillDefault(false);
-            toast("Picture reset", "ok");
-          },
-        }, ["Reset picture"])
       ),
     ]),
     block("Player", [

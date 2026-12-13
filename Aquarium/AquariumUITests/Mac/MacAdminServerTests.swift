@@ -59,7 +59,7 @@ final class MacAdminServerTests: MacUITestCase {
         element.click()
     }
 
-    /// The Account tab of Settings, scrolled to `page`'s row, which opens
+    /// The Advanced tab of Settings, scrolled to `page`'s row, which opens
     /// the page in a window of its own.
     private func openPage(_ page: String, launching: Bool = true, file: StaticString = #filePath, line: UInt = #line) {
         if launching {
@@ -69,12 +69,12 @@ final class MacAdminServerTests: MacUITestCase {
         if !app.element(TestID.Settings.window).exists {
             app.typeKey(",", modifierFlags: .command)
             app.element(TestID.Settings.window).waitToExist(20, file: file, line: line)
-            let account = any(TestID.Settings.pageLink("account"))
-            if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
+            let account = any(TestID.Settings.pageLink("advanced"))
+            if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Advanced"].firstMatch.click() }
         }
         let link = any(TestID.Admin.pageLink(page))
         link.waitToExist(20, file: file, line: line)
-        // The Account pane scrolls inside a fixed height; phase 4 is the last group.
+        // The Advanced pane scrolls inside a fixed height; phase 4 is the last group.
         let window = settingsWindow
         var n = 0
         while !link.isHittable, n < 20 {

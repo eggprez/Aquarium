@@ -627,6 +627,22 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.bitrate, 10_000_000)
     }
 
+    func testACheckHeldBackOnlyByAnEarlierSlowSpellAsksAgainSoon() {
+        // The check read 30 Mbps; the estimator held it to 5 for a slow
+        // spell minutes ago. Each such check waits two minutes, never
+        // longer, so the climb comes when the spell is forgotten.
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        for _ in 0..<4 {
+            XCTAssertFalse(policy.noteCheck(5_000_000, currentBitrate: 5_000_000, measured: 30_000_000))
+            playHealthy(policy, advance, position, for: 110)
+            XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+            playHealthy(policy, advance, position, for: 20)
+            XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "two minutes on, every time")
+        }
+        XCTAssertTrue(policy.noteCheck(30_000_000, currentBitrate: 5_000_000, measured: 30_000_000))
+    }
+
     func testACheckWithNoRoomWaitsLongerEachTime() {
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)

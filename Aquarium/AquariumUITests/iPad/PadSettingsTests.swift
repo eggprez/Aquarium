@@ -53,9 +53,10 @@ final class PadSettingsTests: PadUITestCase {
         let title = app.element(TestID.Settings.splitPageTitle)
         let pages: [(String, String)] = [("account", "Account"), ("appearance", "General"), ("video", "Video"),
                                          ("audio", "Audio"), ("subtitles", "Subtitles"), ("music", "Music"),
-                                         ("liveTV", "Live TV"), ("downloads", "Storage")]
-        // The groups are the Linux app's panes: About is the foot of General
-        // and the library copy the second half of Storage.
+                                         ("liveTV", "Live TV"), ("downloads", "Storage"),
+                                         ("advanced", "Advanced")]
+        // About is the foot of General and the library copy the end of
+        // Advanced.
         XCTAssertFalse(app.element(TestID.Settings.pageLink("libraryCopy")).exists, "no Library copy row of its own")
         XCTAssertFalse(app.element(TestID.Settings.pageLink("about")).exists, "no About row of its own")
         for (key, name) in pages {
@@ -189,7 +190,9 @@ final class PadSettingsTests: PadUITestCase {
         app.button(TestID.Settings.pageLink("video")).padTap()
         app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
         XCTAssertFalse(app.element(TestID.Settings.videoEngine).exists)
-        XCTAssertTrue(reveal(app.element(TestID.Settings.videoQuality)), "default quality row")
+        // Streaming quality is an advanced setting: on Advanced, not here.
+        XCTAssertFalse(app.element(TestID.Settings.videoQuality).exists, "the quality row is still on Video")
+        XCTAssertTrue(reveal(app.element(TestID.Settings.videoResume)), "resume row")
     }
 
     func testSignOutGoesToTheSignInScreen() {

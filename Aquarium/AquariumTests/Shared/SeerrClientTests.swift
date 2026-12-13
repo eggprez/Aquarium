@@ -302,6 +302,96 @@ final class SeerrClientTests: XCTestCase {
         }
     }
 
+    // MARK: - A Seerr account of its own
+
+    func testASeerrAccountSignsInWithItsEmailAndPassword() async throws {
+        SeerrStub.route { request in
+            switch request.url?.path ?? "" {
+            case "/api/v1/auth/local":
+                // A local account has no Jellyfin user at all.
+                return SeerrStub.Answer(json: #"{"id":9,"email":"me@example.com","permissions":32}"#,
+                                        headers: ["Set-Cookie": "connect.sid=s%3Alocal; Path=/"])
+            default: return SeerrStub.Answer()
+            }
+        }
+        try await seerr.connectWithSeerrAccount(to: SeerrStub.server, email: "me@example.com", password: "hunter2")
+        let sent = SeerrStub.body(SeerrStub.requests.last!)
+        XCTAssertEqual(sent?["email"] as? String, "me@example.com")
+        XCTAssertEqual(sent?["password"] as? String, "hunter2")
+        XCTAssertEqual(seerr.connection?.cookie, "s%3Alocal")
+        XCTAssertEqual(seerr.connection?.userName, "me@example.com")
+        XCTAssertEqual(seerr.connection?.isLocal, true)
+        XCTAssertTrue(seerr.isConnected)
+        let stored = Keychain.token(server: "seerr|" + ClientStub.server, userId: ClientStub.userId) ?? ""
+        XCTAssertFalse(stored.contains("hunter2"), "the password was sent and not kept")
+    }
+
+    func testASeerrAccountLinkedToAnotherJellyfinUserIsStillTaken() async throws {
+        // Signing in by email is the person saying which Seerr account is
+        // theirs; the Jellyfin user it may be linked to is not compared.
+        SeerrStub.route { _ in
+            SeerrStub.Answer(json: SeerrFixture.user(jellyfinId: "ffffffffffffffffffffffffffffffff"),
+                             headers: ["Set-Cookie": "connect.sid=s%3Alocal; Path=/"])
+        }
+        try await seerr.connectWithSeerrAccount(to: SeerrStub.server, email: "me@example.com", password: "pw")
+        XCTAssertEqual(seerr.connection?.isLocal, true)
+    }
+
+    func testAWrongSeerrPasswordSaysSo() async {
+        for status in [401, 403] {
+            SeerrStub.route { _ in SeerrStub.Answer(status: status, json: #"{"message":"Access denied."}"#) }
+            do {
+                try await seerr.connectWithSeerrAccount(to: SeerrStub.server, email: "me@example.com", password: "nope")
+                XCTFail("expected a refusal")
+            } catch {
+                XCTAssertEqual(error.localizedDescription, "That email or password isn't right.")
+            }
+        }
+        XCTAssertNil(seerr.connection)
+    }
+
+    func testAServerWithoutSeerrAccountsSaysSoAndNotQuickConnect() async {
+        for status in [404, 500] {
+            SeerrStub.route { _ in SeerrStub.Answer(status: status) }
+            do {
+                try await seerr.connectWithSeerrAccount(to: SeerrStub.server, email: "me@example.com", password: "pw")
+                XCTFail("expected a refusal")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.hasPrefix("This Seerr server doesn't take Seerr accounts."), error.localizedDescription)
+            }
+        }
+    }
+
+    func testAJellyfinConnectionIsNotMarkedLocal() async throws {
+        try await SeerrFixture.connect { _ in SeerrStub.Answer() }
+        XCTAssertEqual(seerr.connection?.isLocal, false)
+    }
+
+    func testARunOutSeerrAccountSessionIsNotRenewedThroughJellyfin() async throws {
+        SeerrStub.route { _ in
+            SeerrStub.Answer(json: #"{"id":9,"email":"me@example.com","permissions":32}"#,
+                             headers: ["Set-Cookie": "connect.sid=s%3Alocal; Path=/"])
+        }
+        try await seerr.connectWithSeerrAccount(to: SeerrStub.server, email: "me@example.com", password: "pw")
+        SeerrStub.route { _ in SeerrStub.Answer(status: 403) }
+        do {
+            _ = try await seerr.search("matrix")
+            XCTFail("expected needsReconnect")
+        } catch {
+            XCTAssertEqual(error as? SeerrError, .needsReconnect)
+        }
+        // Quick Connect would sign in the Jellyfin user: a different account.
+        XCTAssertFalse(SeerrStub.calls.contains { $0.contains("quickconnect") })
+        XCTAssertTrue(seerr.needsReconnect)
+        XCTAssertEqual(seerr.connection?.isLocal, true, "kept, so Reconnect knows to ask for the password")
+        do {
+            try await seerr.reconnect()
+            XCTFail("reconnecting needs the password again")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Sign in to Seerr again with your Seerr email and password.")
+        }
+    }
+
     // MARK: - Where the cookie goes
 
     func testTheCookieGoesOnRequestsToSeerrOnly() async throws {

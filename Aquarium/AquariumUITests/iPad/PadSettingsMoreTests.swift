@@ -117,11 +117,11 @@ final class PadSettingsMoreTests: PadUITestCase {
 
     func testCustomPlaylistFieldsArtworkCheckAndLastRead() throws {
         let server = try serveLiveTV()
-        openSettingsPage("liveTV")
+        // The source and the playlist are advanced settings.
+        openSettingsPage("advanced")
 
         // Jellyfin to begin with: no Custom playlist row.
         XCTAssertFalse(app.element(Settings.liveTVCustomPlaylist).exists, "no Custom playlist row while the source is Jellyfin")
-        XCTAssertTrue(app.element(Settings.liveTVRefreshNow).exists)
         pick(Settings.liveTVSource, option: "custom", label: "Custom playlist (M3U + XMLTV)")
         let customRow = app.element(Settings.liveTVCustomPlaylist)
         XCTAssertTrue(customRow.waitForExistence(timeout: 10), "the Custom playlist row once the source is custom")
@@ -161,10 +161,14 @@ final class PadSettingsMoreTests: PadUITestCase {
                       "reads \(text(app.element(Settings.liveTVRefreshInterval)))")
         attachScreenshot("custom playlist")
 
-        // Back on Live TV the row names the playlist's host.
+        // Back on Advanced the row names the playlist's host.
         goBack()
-        app.element(Settings.pageRoot("liveTV")).waitToExist(10)
+        app.element(Settings.pageRoot("advanced")).waitToExist(10)
         XCTAssertTrue(waitUntil(10, "the row to name the host") { [self] in text(customRow).contains("127.0.0.1") }, "reads \(text(customRow))")
+        // Refresh is still on Live TV, with no source row beside it.
+        if !app.element(Settings.pageLink("liveTV")).exists { goBack() }
+        openPage("liveTV")
+        XCTAssertFalse(app.element(Settings.liveTVSource).exists, "the source row is still on Live TV")
         let refresh = app.element(Settings.liveTVRefreshNow)
         XCTAssertTrue(reveal(refresh))
         refresh.padTap()
@@ -181,7 +185,12 @@ final class PadSettingsMoreTests: PadUITestCase {
 
         // Settings again: what was read, in a line.
         openSettings()
-        if !app.element(Settings.pageRoot("liveTV")).exists { openPage("liveTV") }
+        // Settings comes back on Live TV, where it was left; in one column
+        // the list is a step back from there.
+        if !app.element(Settings.pageRoot("advanced")).exists {
+            if !app.element(Settings.pageLink("advanced")).exists { goBack() }
+            openPage("advanced")
+        }
         let summary = app.element(Settings.liveTVPlaylistSummary)
         XCTAssertTrue(summary.waitForExistence(timeout: 15), "the Last read line")
         XCTAssertEqual(summary.label, "Last read: 2 channels · 1 with artwork · 6 programmes in the guide.")
@@ -216,18 +225,16 @@ final class PadSettingsMoreTests: PadUITestCase {
         XCTAssertTrue(text(row).contains("File's choice"), "reads \(text(row))")
         pick(Settings.subtitlesLanguage, option: "forced", label: "Forced only")
         XCTAssertTrue(waitUntil(5, "Forced only chosen") { [self] in text(row).contains("Forced only") }, "reads \(text(row))")
-        // The first page's row says where the page stands.
-        goBack()
-        let link = app.element(Settings.pageLink("subtitles"))
-        XCTAssertTrue(waitUntil(10, "the Subtitles row to say so") { [self] in text(link).contains("Forced only") }, "reads \(text(link))")
+        // The first page's rows carry no summaries (2026-12-06), so the
+        // choice is read on the page's own row.
 
         // Kept across a relaunch.
         launch(reset: false)
         app.element(TestID.Home.root).waitToExist(60)
         openSettings()
-        XCTAssertTrue(waitUntil(10, "the Subtitles row after a relaunch") { [self] in text(app.element(Settings.pageLink("subtitles"))).contains("Forced only") },
-                      "reads \(text(app.element(Settings.pageLink("subtitles"))))")
         openPage("subtitles")
+        XCTAssertTrue(waitUntil(10, "Forced only after a relaunch") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Forced only") },
+                      "reads \(text(app.element(Settings.subtitlesLanguage)))")
         pick(Settings.subtitlesLanguage, option: "off", label: "Never")
         XCTAssertTrue(waitUntil(5, "Never chosen") { [self] in text(app.element(Settings.subtitlesLanguage)).contains("Never") })
     }
@@ -337,8 +344,8 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Library copy
 
     func testLibraryCopyStatusRowsSyncAndDelete() {
-        // The library copy is the second half of Storage, under Downloads.
-        openSettingsPage("downloads")
+        // The library copy is the end of the Advanced page.
+        openSettingsPage("advanced")
         let keep = app.switches[Settings.libraryCopyKeep]
         _ = reveal(keep)
         keep.waitToExist(10)
@@ -349,6 +356,7 @@ final class PadSettingsMoreTests: PadUITestCase {
         }
         let status = app.element(Settings.libraryCopyStatus)
         let contents = app.element(Settings.libraryCopyContents)
+        _ = reveal(status)
         XCTAssertTrue(status.waitForExistence(timeout: 10), "the Status row")
         XCTAssertTrue(contents.waitForExistence(timeout: 10), "the Saved row")
         XCTAssertTrue(contents.label.contains("items · "), "reads \(contents.label)")

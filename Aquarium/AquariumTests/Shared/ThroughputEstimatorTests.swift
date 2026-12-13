@@ -114,10 +114,25 @@ final class ThroughputEstimatorTests: XCTestCase {
         // readings may be the refill after its last switch, minutes ago.
         let (estimator, advance) = estimator()
         feed(estimator, advance, 5_000_000, for: 3)
-        advance(600)
+        advance(540)
         XCTAssertEqual(estimator.climbable(30_000_000), 5_000_000, accuracy: 1)
-        advance(400)
-        XCTAssertEqual(estimator.climbable(30_000_000), 30_000_000, accuracy: 1, "a quarter of an hour on, they're history")
+        advance(120)
+        XCTAssertEqual(estimator.climbable(30_000_000), 30_000_000, accuracy: 1, "ten minutes on, they're history")
+    }
+
+    func testWhatSpeedChecksFoundIsRememberedLongerThanASlowSpell() {
+        // Checks come minutes apart. On a line that swings, the last few
+        // are what says a high one caught the top, so they outlast the ten
+        // minutes a slow spell is held against a climb.
+        let (estimator, advance) = estimator()
+        estimator.addCheck(17_000_000)
+        advance(260)
+        estimator.addCheck(17_000_000)
+        advance(500)
+        estimator.addCheck(23_000_000)
+        XCTAssertEqual(estimator.climbable(23_000_000), 17_000_000, accuracy: 1)
+        advance(200)
+        XCTAssertEqual(estimator.climbable(23_000_000), 23_000_000, accuracy: 1, "a quarter of an hour on, the first is history")
     }
 
     func testTooFewReadingsSayNothing() {

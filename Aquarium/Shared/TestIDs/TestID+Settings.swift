@@ -105,6 +105,8 @@ extension TestID {
         static let videoSpeedCheck = "settings.video.speedCheck"
         /// Options: "fit", "fill".
         static let videoFraming = "settings.video.framing"
+        // The picture controls were removed on 2026-12-12. Their ids stay so
+        // tests can check the rows are gone.
         static let videoBrightness = "settings.video.brightness"
         static let videoContrast = "settings.video.contrast"
         static let videoSaturation = "settings.video.saturation"
@@ -188,6 +190,8 @@ extension TestID {
         static let downloadsAudioLanguage = "settings.downloads.audioLanguage"
 
         // Library copy (Storage on a Mac)
+        /// The Basic/Advanced switch at the top of the Advanced page.
+        static let advancedMode = "settings.advanced.mode"
         static let libraryCopyKeep = "settings.libraryCopy.keep"
         static let libraryCopyStatus = "settings.libraryCopy.status"
         static let libraryCopyContents = "settings.libraryCopy.contents"

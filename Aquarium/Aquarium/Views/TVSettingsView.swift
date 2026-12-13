@@ -71,16 +71,10 @@ struct SettingsView: View {
             }
 
             SettingGroup("General", symbol: "gearshape") {
-                SettingLink(Self.row(.libraryCopy), page: .libraryCopy) {
-                    LibraryCopySettingsPage()
-                }
-                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.libraryCopy.rawValue))
                 SettingToggle(Copy.hideContinueMovies, isOn: $prefs.hidesContinueWatchingMovies)
                     .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
                 SettingToggle(Copy.hideContinueShows, isOn: $prefs.hidesContinueWatchingShows)
                     .accessibilityIdentifier(TestID.Settings.hideContinueShows)
-                SettingToggle(Copy.clearAbandoned, isOn: $prefs.clearsAbandonedEpisodes)
-                    .accessibilityIdentifier(TestID.Settings.clearAbandoned)
                 SettingChoice(Copy.nextUpDays, selection: $prefs.nextUpDays,
                               options: Preferences.nextUpDayChoices.map { ($0, Preferences.nextUpDaysLabel($0)) })
                 .accessibilityIdentifier(TestID.Settings.nextUpDays)
@@ -96,6 +90,14 @@ struct SettingsView: View {
                                 notes: [Copy.cloudUnavailable, Copy.cloudSync])
                     .accessibilityIdentifier(TestID.Settings.cloudUnavailable)
                 }
+                // What most people can leave alone, and the switch between
+                // basic and advanced.
+                // Pushed by value, as Account is: the dashboard's pages
+                // are pushed from it by value, onto the same path.
+                SettingLink(Self.row(.advanced), page: .advanced, route: .settings(.page(.advanced))) {
+                    AdvancedSettingsPage()
+                }
+                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.advanced.rawValue))
                 SettingLink(Self.row(.about), page: .about) {
                     AboutSettingsPage()
                 }
@@ -198,19 +200,22 @@ struct ServerSettingsPage: View {
                 SettingGroup("Requests", symbol: "plus.rectangle.on.rectangle") {
                     let seerr = SeerrClient.shared
                     if let connection = seerr.connection {
-                        SettingInfo("Seerr server", value: connection.host, notes: [SettingNote(name: "Seerr server", text: SeerrCopy.kept)])
+                        SettingInfo("Seerr server", value: connection.host, notes: [SettingNote(name: "Seerr server", text: SeerrCopy.kept(local: connection.isLocal))])
                             .accessibilityIdentifier(TestID.Requests.settingsServer)
                         SettingInfo("Connection", value: connection.secure ? "HTTPS" : "HTTP",
                                     tone: connection.secure ? Theme.ok : Theme.warn,
-                                    notes: [SettingNote(name: "Connection", text: SeerrCopy.kept)])
+                                    notes: [SettingNote(name: "Connection", text: SeerrCopy.kept(local: connection.isLocal))])
                             .accessibilityIdentifier(TestID.Requests.settingsConnection)
                         SettingInfo("Posters", value: seerr.postersOff ? "Off" : "On",
                                     tone: seerr.postersOff ? Theme.warn : Theme.ok,
                                     notes: [SettingNote(name: "Posters", text: seerr.postersOff ? SeerrCopy.postersOff : "Posters come through the Seerr server.")])
                             .accessibilityIdentifier(TestID.Requests.settingsPosters)
                         if seerr.needsReconnect {
-                            SettingButton("Reconnect", notes: [SettingNote(name: "Reconnect", text: "The Seerr sign-in expired. This signs in again with your Jellyfin account.")]) {
-                                Task { try? await seerr.reconnect() }
+                            SettingButton("Reconnect", notes: [SettingNote(name: "Reconnect", text: connection.isLocal
+                                ? "The Seerr sign-in expired. This asks for your Seerr email and password again."
+                                : "The Seerr sign-in expired. This signs in again with your Jellyfin account.")]) {
+                                // A Seerr account's password was never kept.
+                                if connection.isLocal { isConnectingSeerr = true } else { Task { try? await seerr.reconnect() } }
                             }
                             .accessibilityIdentifier(TestID.Requests.settingsReconnect)
                         }
@@ -237,9 +242,6 @@ struct ServerSettingsPage: View {
                     }
                     .accessibilityIdentifier(TestID.Settings.syncPlay)
                 }
-                // The server dashboard, for an administrator; nothing for
-                // anyone else. See `AdminTVPages`.
-                AdminTVSection()
                 SettingGroup("", page: .account) {
                     SettingButton(isSigningOut ? "Signing out…" : "Sign out", role: .destructive,
                                   notes: [Copy.signOut]) {
@@ -251,7 +253,9 @@ struct ServerSettingsPage: View {
             }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.account.rawValue))
-        .fullScreenCover(isPresented: $isConnectingSeerr) { SeerrConnectView() }
+        .fullScreenCover(isPresented: $isConnectingSeerr) {
+            SeerrConnectView(reconnecting: SeerrClient.shared.needsReconnect ? SeerrClient.shared.connection : nil)
+        }
         .onChange(of: isConnectingSeerr) { _, open in
             // Left without connecting: nothing changed, nothing to put back.
             if !open, !SeerrClient.shared.isConnected { Self.refocusSeerrRow = false }
@@ -304,53 +308,17 @@ private struct VideoSettingsPage: View {
     var body: some View {
         @Bindable var prefs = prefs
         SettingsColumns(title: "Video", intro: SettingsView.intro(.video)) {
-            SettingGroup(nil, page: .video) {
-                // Auto first, then every rung: the same choice the player's
-                // Quality tab makes, kept on this Apple TV alone.
-                SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
-                              options: [(PlayerModel.QualitySelection.auto, "Auto")]
-                                + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
-                              also: [Copy.defaultQualityAuto], isFirst: true)
-                .accessibilityIdentifier(TestID.Settings.videoQuality)
-            }
-            // The picture controls are mpv's, and the Apple TV is always on
-            // mpv, so every row here is live, and this is the one place
-            // they are set. No engine row and no Battery
-            // saver: the box plays through mpv alone, on mains.
+            // Streaming quality is on Advanced. No engine row and no Battery saver: the box plays through mpv
+            // alone, on mains.
             SettingGroup("Picture", page: .video) {
                 SettingChoice(Copy.framing, selection: $prefs.fillScreen,
-                              options: [(false, "Fit — show the whole frame"), (true, "Fill — crop to the screen")])
+                              options: [(false, "Fit — show the whole frame"), (true, "Fill — crop to the screen")],
+                              isFirst: true)
                 .accessibilityIdentifier(TestID.Settings.videoFraming)
-                SettingChoice(Copy.pictureBrightness, selection: $prefs.pictureBrightness,
-                              options: Self.adjustmentOptions(prefs.pictureBrightness))
-                .accessibilityIdentifier(TestID.Settings.videoBrightness)
-                SettingChoice(Copy.pictureContrast, selection: $prefs.pictureContrast,
-                              options: Self.adjustmentOptions(prefs.pictureContrast))
-                .accessibilityIdentifier(TestID.Settings.videoContrast)
-                SettingChoice(Copy.pictureSaturation, selection: $prefs.pictureSaturation,
-                              options: Self.adjustmentOptions(prefs.pictureSaturation))
-                .accessibilityIdentifier(TestID.Settings.videoSaturation)
-                SettingChoice(Copy.pictureGamma, selection: $prefs.pictureGamma,
-                              options: Self.adjustmentOptions(prefs.pictureGamma))
-                .accessibilityIdentifier(TestID.Settings.videoGamma)
-                SettingChoice(Copy.pictureZoom, selection: $prefs.pictureZoom,
-                              options: Self.zoomOptions(prefs.pictureZoom))
-                .accessibilityIdentifier(TestID.Settings.videoZoom)
-                SettingChoice(Copy.aspectOverride, selection: $prefs.aspectOverride,
-                              options: Preferences.aspectChoices.map { ($0.ratio, $0.label) })
-                .accessibilityIdentifier(TestID.Settings.videoAspect)
-                SettingButton(Copy.resetPicture.name ?? "", notes: [Copy.resetPicture]) {
-                    prefs.resetPicture()
-                }
-                .disabled(!prefs.pictureIsAdjusted)
-                .accessibilityIdentifier(TestID.Settings.videoResetPicture)
                 // No Night mode: neither AVPlayer nor MPVKit's FFmpeg has
                 // an audio compressor, so the setting was removed.
             }
             .onChange(of: prefs.fillScreen) { _, _ in player.applyFraming() }
-            .onChange(of: prefs.picture) { _, _ in player.applyPicture() }
-            .onChange(of: prefs.pictureZoom) { _, _ in player.applyFraming() }
-            .onChange(of: prefs.aspectOverride) { _, _ in player.applyFraming() }
             SettingGroup("Playing", page: .video) {
                 SettingToggle(Copy.resume, isOn: $prefs.resumePlayback)
                     .accessibilityIdentifier(TestID.Settings.videoResume)
@@ -364,24 +332,6 @@ private struct VideoSettingsPage: View {
             }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.video.rawValue))
-    }
-}
-
-extension VideoSettingsPage {
-    /// −100…100 in tens, plus whatever is set if it isn't one of them — the
-    /// player's tab moves in fives and a phone's slider in ones, and the
-    /// value syncs over, so without it the row would read blank.
-    static func adjustmentOptions(_ current: Double) -> [(Double, String)] {
-        var values = stride(from: -100.0, through: 100, by: 10).map { $0 }
-        if !values.contains(current) { values.append(current); values.sort() }
-        return values.map { ($0, $0 == 0 ? "0 — the file's own" : $0 > 0 ? "+\(Int($0))" : "\(Int($0))") }
-    }
-
-    /// 1× to 2× in tenths, plus the value set elsewhere if it is between.
-    static func zoomOptions(_ current: Double) -> [(Double, String)] {
-        var values = stride(from: 0, through: 10, by: 1).map { 1 + Double($0) / 10 }
-        if !values.contains(where: { abs($0 - current) < 0.001 }) { values.append(current); values.sort() }
-        return values.map { ($0, abs($0 - 1) < 0.001 ? "None" : "\($0.formatted(.number.precision(.fractionLength(1...2))))×") }
     }
 }
 
@@ -413,10 +363,7 @@ private struct AudioSettingsPage: View {
             // A rate with no clip — 48, 120 — still gets a delay of its own
             // from the Sync tab over a video at it, and the player uses it;
             // it just isn't listed here.
-            SettingGroup("Output", page: .audio) {
-                SettingToggle(Copy.downmix, isOn: $prefs.stereoDownmix)
-                    .accessibilityIdentifier(TestID.Settings.audioDownmix)
-            }
+            // Convert surround to stereo is on Advanced.
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.audio.rawValue))
         // The clip flashes the whole screen once a second, which is the
@@ -448,6 +395,49 @@ private struct SubtitleSettingsPage: View {
     @Environment(Preferences.self) private var prefs
     @Environment(PlayerModel.self) private var player
 
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingsColumns(title: "Subtitles", intro: SettingsView.intro(.subtitles)) {
+            SettingGroup(nil, page: .subtitles) {
+                SettingChoice(SettingsView.subtitleLanguageRow, selection: $prefs.subtitleLanguage,
+                              options: SettingsView.subtitleLanguageOptions, isFirst: true)
+                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
+            }
+            // Forced subtitles only, the text size and the background are on
+            // Advanced.
+        }
+        .testAnchor(TestID.Settings.pageRoot(SettingsPage.subtitles.rawValue))
+    }
+}
+
+private struct LiveTVSettingsPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingsColumns(title: "Live TV", intro: SettingsView.intro(.liveTV)) {
+            // The source, and a custom playlist's addresses, are on Advanced.
+            SettingGroup(nil, page: .liveTV) {
+                SettingButton(Copy.refreshNow.name ?? "", notes: [Copy.refreshNow], isFirst: true) {
+                    prefs.liveTVRefreshToken += 1
+                    app.toast("Refreshing Live TV…", tone: .info)
+                }
+                .accessibilityIdentifier(TestID.Settings.liveTVRefreshNow)
+            }
+        }
+        .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
+    }
+}
+
+/// Every advanced setting on one page, grouped by what it is about. The
+/// first row is the mode: off is basic, where the rows stay, dimmed, and
+/// show what Aquarium is using; what was set comes back when it goes on
+/// again. See `SettingsMode`.
+struct AdvancedSettingsPage: View {
+    @Environment(Preferences.self) private var prefs
+    @Environment(PlayerModel.self) private var player
+
     /// The steps, plus whatever size is set if it isn't one of them — a
     /// phone's slider moves in fives, and the value syncs over, so without it
     /// the row would read blank.
@@ -460,70 +450,82 @@ private struct SubtitleSettingsPage: View {
 
     var body: some View {
         @Bindable var prefs = prefs
-        SettingsColumns(title: "Subtitles", intro: SettingsView.intro(.subtitles)) {
-            SettingGroup(nil, page: .subtitles) {
-                SettingChoice(SettingsView.subtitleLanguageRow, selection: $prefs.subtitleLanguage,
-                              options: SettingsView.subtitleLanguageOptions, isFirst: true)
-                .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
-                SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
-                    .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
+        SettingsColumns(title: "Advanced", intro: SettingsView.intro(.advanced)) {
+            SettingGroup(nil, page: .advanced) {
+                SettingToggle(Copy.advancedMode, isOn: $prefs.advancedMode, isFirst: true)
+                    .accessibilityIdentifier(TestID.Settings.advancedMode)
+                SettingButton(Copy.runSetupAgain.name ?? "", notes: [Copy.runSetupAgain]) {
+                    AppModel.shared.showsIntro = true
+                }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
             }
-            SettingGroup("Appearance", page: .subtitles) {
-                // tvOS has no slider a remote can drive; the same range as a
-                // set of steps is what the platform actually offers.
-                SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize,
-                              options: subtitleSizeOptions)
-                .accessibilityIdentifier(TestID.Settings.subtitlesSize)
-                SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
-                              options: SubtitleBackground.allCases.map { ($0, $0.label) })
-                .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
+            Group {
+                SettingGroup("Home", page: .advanced) {
+                    SettingToggle(Copy.clearAbandoned, isOn: $prefs.clearsAbandonedEpisodes)
+                        .accessibilityIdentifier(TestID.Settings.clearAbandoned)
+                }
+                SettingGroup("Video", page: .video) {
+                    // Auto first, then every rung: the same choice the
+                    // player's Quality tab makes, kept on this Apple TV alone.
+                    SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
+                                  options: [(PlayerModel.QualitySelection.auto, "Auto")]
+                                    + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
+                                  also: [Copy.defaultQualityAuto])
+                    .accessibilityIdentifier(TestID.Settings.videoQuality)
+                }
+                SettingGroup("Audio", page: .audio) {
+                    SettingToggle(Copy.downmix, isOn: $prefs.stereoDownmix)
+                        .accessibilityIdentifier(TestID.Settings.audioDownmix)
+                }
+                SettingGroup("Subtitles", page: .subtitles) {
+                    SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
+                        .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
+                    // tvOS has no slider a remote can drive; the same range
+                    // as a set of steps is what the platform actually offers.
+                    SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize,
+                                  options: subtitleSizeOptions)
+                    .accessibilityIdentifier(TestID.Settings.subtitlesSize)
+                    SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
+                                  options: SubtitleBackground.allCases.map { ($0, $0.label) })
+                    .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
+                }
+                SettingGroup("Live TV", page: .liveTV) {
+                    SettingChoice(Copy.liveTVSource, selection: $prefs.liveTVSource,
+                                  options: LiveTVSource.allCases.map { ($0, $0.label) })
+                    .accessibilityIdentifier(TestID.Settings.liveTVSource)
+                    if prefs.liveTVSource == .custom {
+                        SettingTextEntry(Copy.iptvPlaylist, text: $prefs.iptvPlaylistURL)
+                            .accessibilityIdentifier(TestID.Settings.liveTVPlaylistURL)
+                        SettingTextEntry(Copy.iptvGuide, text: $prefs.iptvGuideURL)
+                            .accessibilityIdentifier(TestID.Settings.liveTVGuideURL)
+                        SettingTextEntry(Copy.iptvUserAgent, text: $prefs.iptvUserAgent, emptyValue: "Default")
+                            .accessibilityIdentifier(TestID.Settings.liveTVUserAgent)
+                        SettingChoice(Copy.iptvRefresh, selection: $prefs.iptvRefreshMinutes,
+                                      options: SettingsView.iptvRefreshChoices.map { ($0.minutes, $0.label) })
+                        .accessibilityIdentifier(TestID.Settings.liveTVRefreshInterval)
+                        TVArtworkProbe()
+                    }
+                }
             }
+            .disabled(!prefs.advancedMode)
+            // A held row can't take the selector; dimmed, it also looks it.
+            .opacity(prefs.advancedMode ? 1 : 0.45)
+            // Open in either mode: the page's switch is held in basic, and
+            // its Sync now and Delete are not.
+            SettingGroup("Storage", page: .libraryCopy) {
+                SettingLink(SettingsView.row(.libraryCopy),
+                            value: prefs.keepsLibraryCopy ? "On" : "Off", page: .libraryCopy) {
+                    LibraryCopySettingsPage()
+                }
+                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.libraryCopy.rawValue))
+            }
+            // The server dashboard, for an administrator; nothing for anyone
+            // else. Open in either mode. See `AdminTVPages`.
+            AdminTVSection()
         }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.subtitles.rawValue))
+        .testAnchor(TestID.Settings.pageRoot(SettingsPage.advanced.rawValue))
         .onChange(of: prefs.subtitleSize) { _, _ in player.refreshSubtitleStyling() }
         .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
-    }
-}
-
-private struct LiveTVSettingsPage: View {
-    @Environment(AppModel.self) private var app
-    @Environment(Preferences.self) private var prefs
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        SettingsColumns(title: "Live TV", intro: SettingsView.intro(.liveTV)) {
-            SettingGroup(nil, page: .liveTV) {
-                SettingChoice(Copy.liveTVSource, selection: $prefs.liveTVSource,
-                              options: LiveTVSource.allCases.map { ($0, $0.label) }, isFirst: true)
-                .accessibilityIdentifier(TestID.Settings.liveTVSource)
-            }
-
-            if prefs.liveTVSource == .custom {
-                SettingGroup("Playlist", symbol: "list.bullet.rectangle") {
-                    SettingTextEntry(Copy.iptvPlaylist, text: $prefs.iptvPlaylistURL)
-                        .accessibilityIdentifier(TestID.Settings.liveTVPlaylistURL)
-                    SettingTextEntry(Copy.iptvGuide, text: $prefs.iptvGuideURL)
-                        .accessibilityIdentifier(TestID.Settings.liveTVGuideURL)
-                    SettingTextEntry(Copy.iptvUserAgent, text: $prefs.iptvUserAgent, emptyValue: "Default")
-                        .accessibilityIdentifier(TestID.Settings.liveTVUserAgent)
-                    SettingChoice(Copy.iptvRefresh, selection: $prefs.iptvRefreshMinutes,
-                                  options: SettingsView.iptvRefreshChoices.map { ($0.minutes, $0.label) })
-                    .accessibilityIdentifier(TestID.Settings.liveTVRefreshInterval)
-                }
-            }
-
-            SettingGroup("", page: .liveTV) {
-                SettingButton(Copy.refreshNow.name ?? "", notes: [Copy.refreshNow]) {
-                    prefs.liveTVRefreshToken += 1
-                    app.toast("Refreshing Live TV…", tone: .info)
-                }
-                .accessibilityIdentifier(TestID.Settings.liveTVRefreshNow)
-                if prefs.liveTVSource == .custom {
-                    TVArtworkProbe()
-                }
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
     }
 }
 
@@ -538,8 +540,9 @@ private struct LibraryCopySettingsPage: View {
             notes: [Copy.libraryCopy]
         )) {
             SettingGroup(nil, page: .libraryCopy) {
-                SettingToggle(Copy.libraryCopy, isOn: $prefs.keepsLibraryCopy, isFirst: true)
+                SettingToggle(Copy.libraryCopy, isOn: $prefs.keepsLibraryCopy, isFirst: prefs.advancedMode)
                     .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
+                    .disabled(!prefs.advancedMode)
             }
             if prefs.keepsLibraryCopy {
                 SettingGroup("", page: .libraryCopy) {

@@ -37,7 +37,6 @@ final class EnginePolicyTests: XCTestCase {
         r.preference = .mpv
         XCTAssertEqual(EnginePolicy.choose(r), .mpv)
         r.preference = .apple
-        r.picture.brightness = 20
         XCTAssertEqual(EnginePolicy.choose(r), .apple)
     }
 
@@ -80,13 +79,12 @@ final class EnginePolicyTests: XCTestCase {
         XCTAssertEqual(EnginePolicy.choose(r), .mpv)
     }
 
-    func testPictureControlsNeedMPV() {
+    /// The picture controls that sent a title to mpv were removed
+    /// (2026-12-12); the framing left is AVPlayer's own.
+    func testFramingNeverNeedsMPV() {
         var r = request(source: source())
-        r.picture.saturation = -10
-        XCTAssertEqual(EnginePolicy.choose(r), .mpv)
-        r = request(source: source())
-        r.framing = .zoom(1.3)
-        XCTAssertEqual(EnginePolicy.choose(r), .mpv)
+        r.framing = .fit
+        XCTAssertEqual(EnginePolicy.choose(r), .apple)
         r.framing = .fill
         XCTAssertEqual(EnginePolicy.choose(r), .apple, "fill is AVPlayer's video gravity")
     }
@@ -119,7 +117,7 @@ final class EnginePolicyTests: XCTestCase {
         r.audioDelay = 0.1
         XCTAssertEqual(EnginePolicy.choose(r), .apple)
         r.audioDelay = 0
-        r.framing = .zoom(1.2)
+        r.framing = .fill
         XCTAssertEqual(EnginePolicy.choose(r), .apple)
     }
 

@@ -57,7 +57,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `checkOnline` | ClientStubTests (shared) | unit | pass |
 | `AppModel.push/pop`, `AppSection.id` | PhoneNavigationTests | unit | pass |
 | `PlayerModel.secondsRemaining/upNextIsDue` | PhonePlayerArithmeticTests | unit | pass |
-| `CloudSync.syncedKeys`, `Preferences.keysNotOfferedHere`, picture clamps, `SavedSession` | PhoneSettingsRulesTests | unit | pass |
+| `CloudSync.syncedKeys`, `Preferences.keysNotOfferedHere`, the removed picture keys stored and synced nowhere, `SavedSession` | PhoneSettingsRulesTests | unit | pass |
 | Mix source and Romanize names travel through iCloud; power-aware quality stays on the device | PhoneSettingsRulesTests.testStationSettingsTravelThroughICloud, testDeviceSettingsStayOnTheDevice | unit | new, not yet run |
 | `M3UParser.parse` | PhoneM3UTests | unit | pass |
 | `IPTVModels.parseEpisodeNumber` | XMLTVEpisodeNumberTests (shared) | unit | pass |
@@ -69,7 +69,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `EnginePolicy.choose` | EnginePolicyTests (shared) | unit | pass |
 | `AdaptiveQuality` (incl. a skip's refill not read as a slow line, 2026-11-30; early step down incl. a cliff and a read-ahead stuck low, checked climb and its waits, a failed climb held off for minutes not for good, network change, 1.7) | AdaptiveQualityTests (shared) | unit | pass 2026-12-01 |
 | `SpeedCheck` (incl. the slice median of the test download, 1.7) | SpeedCheckTests (shared) | unit | pass 2026-12-01 |
-| `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings | ThroughputEstimatorTests (shared) | unit | pass 2026-12-01 |
+| `ThroughputEstimator`; a network change forgets the old line; a climb goes by the low end of recent readings; a slow spell is held against a climb for ten minutes and speed checks' answers for fifteen; a check held back only by such a spell asks again in two minutes (2026-12-11) | ThroughputEstimatorTests, `AdaptiveQualityTests.testACheckHeldBackOnlyByAnEarlierSlowSpellAsksAgainSoon` (shared) | unit | pass 2026-12-11 |
 | Auto on unsteady lines, simulated half an hour each on both engines' read-aheads: wobbling around 10 and 14 Mbps (no flapping), lurching 2–40 Mbps and drifting (no stalls), short holes ridden out, a 1080p·10 stream held or stepped down once | AutoQualityScenarioTests (shared, `AutoQualitySimulation`) | unit | pass 2026-12-01 |
 | Mid-stream checks follow "Test connection speed before playing" | PhoneQualityCheckTests | unit | pass 2026-12-01 |
 | A quality change is made between two players on the clock: the new stream opened behind the picture and aimed at the point before a player holds it, swapped as the picture arrives with the clock unbroken; paused, it waits and is made a few seconds after play (2026-12-11); moved ahead when ready late; made in the one player for SharePlay/AirPlay/PiP; an unopenable stream leaves everything as it was (2026-12-10) | `AVEngineHandOverTests` (shared; real AVPlayers on two made-up films) | unit | pass 2026-12-10 |
@@ -149,7 +149,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `PlayerChromeState`: when the controls hide (paused, loading, VoiceOver, an error, a card, the panel, a scrub, hold, toggle), one card or the panel at a time, a new stream starts clean, a run of skips, the double-tap ripple; `PlayerTab` names and symbols | PlayChromeStateTests (shared) | unit | new, not yet run |
 | A foldable's player chrome keeps the frame it had with the status bar up, while the bar is hidden and for half a second after it is asked back (`PlayerScreen.HeldFrame.insets`); dropped on a turn or another screen; the hold outlasts the controls' fade, which is also the status bar's (`PlayerMetrics.chromeFade`) | PhonePlayerHeldFrameTests | unit | pass (17, 2026-11-27); seen on the Duo's inner screen by hand: MANUAL, The real iPhone Duo |
 | The status bar fades in and out with the player's controls instead of cutting (a Duo's clock column on either screen) | — | manual | MANUAL.md (The real iPhone Duo: Status bar fades with the controls) |
-| Engine values and wording: `EngineTrack.label`, resolutions, `PictureAdjustment.isNeutral`, `AVEngine.isRecoverableStreamFailure` (wrapped errors too), `EnginePolicy.videoDecodesInHardware/fileContainer`, `AdaptiveQuality.powerRung`, Mbps, frame-rate, speed and audio-offset names, the player's and Up Next's titles, "forced only" subtitles, SyncPlay id and ticks | PlayEngineValuesTests (shared) | unit | new, not yet run |
+| Engine values and wording: `EngineTrack.label`, resolutions, `AVEngine.isRecoverableStreamFailure` (wrapped errors too), `EnginePolicy.videoDecodesInHardware/fileContainer`, `AdaptiveQuality.powerRung`, Mbps, frame-rate, speed and audio-offset names, the player's and Up Next's titles, "forced only" subtitles, SyncPlay id and ticks | PlayEngineValuesTests (shared) | unit | new, not yet run |
 | Measure Apple TV sync, the sums: median and weighted median, pairing flashes with beeps (reach, nearest, once each), band averaging and the rolling-shutter slope, the advice and the Sync tab's number; `SyncBeepDetector` and `SyncFlashDetector` on made-up microphone and camera signals (onset, sample rates, two beats, silence, a click, warm-up, a partly-lit frame, a light left on, a faint flicker) | PlaySyncMeasurementTests, PlaySyncDetectorTests (shared) | unit | new, not yet run; the camera page itself is manual |
 | `TrickplayStore`: a thumbnail is its cell cut from its sheet, the next sheet asked for ahead, clamped to the last thumbnail, each sheet fetched once, no description or no spacing is no thumbnail, a new title forgets the old sheets | PlayTrickplayStoreTests (shared) | unit | new, not yet run |
 | `ChannelSchedule`: on now and what comes after, in airtime order, asked for this channel's window; no channel or a blank guide is nothing on | PlayChannelScheduleTests (shared) | unit | new, not yet run |
@@ -169,6 +169,9 @@ the other four on the standard phone).
 | `SeerrClient` sign-in: Quick Connect with no password, the password fallback, another user's or another server's session refused | SeerrClientTests | unit | pass |
 | `SeerrClient` address probe: https first, http flagged, never http after a bad certificate, not-Seerr and Plex refused | SeerrClientTests | unit | pass |
 | Seerr session kept only in the keychain slot; cookie sent to Seerr only; pictures through Seerr; CSRF token echoed | SeerrClientTests | unit | pass |
+| Seerr's own accounts: email and password sign-in, wrong password, never renewed through Jellyfin, password not kept | SeerrClientTests | unit | pass 2026-12-12 |
+| Connecting with a Seerr account in Settings (wrong password, then right) | PhoneRequestsTests | UI | pass 2026-12-12 |
+| What the server lets the account convert (`TranscodeRights`): Auto and converted downloads withheld, notes, help link | TranscodeRightsTests (shared) | unit | pass 2026-12-12 |
 | Seerr session run out: one quiet renewal and a retry; a real refusal not mistaken for it; "reconnect" when renewal fails | SeerrClientTests | unit | pass |
 | Request bodies, my requests, cancel, browse rows, disconnect, Jellyfin sign-out takes the Seerr session | SeerrClientTests | unit | pass |
 | `SeerrStanding`, `requestableSeasons`, permissions, quota and refusal wording, `BaseItem.tmdbId` | SeerrModelsTests | unit | pass |
@@ -428,6 +431,10 @@ cuts the server; without it these three classes skip. Standard phone only.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Basic and advanced mode: which settings are advanced on this platform and what basic holds them at; basic holds every one and advanced brings back what was set; basic settings untouched; the mode stays on the device | SettingsModeTests (shared) | unit | pass 2026-12-12 |
+| Advanced page (2026-12-12): Advanced mode switch, streaming quality, speed check, sound check, mix source, Latin names, Live TV source, download language, transcoded downloads at a time, library copy; none of them on another page | testEveryPageOpensWithItsRows, testTheFirstPageListsTheSharedGroups, testDefaultQualityChoices, testLiveTVSourceOffersCustomPlaylist | UI | pass 2026-12-12 (standard phone) |
+| Basic mode: the Advanced rows stay, greyed and unchangeable, reading the held values; kept across a relaunch; advanced mode brings back what was set | PhoneSettingsControlsTests.testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack | UI | pass 2026-12-12 |
+| Server Dashboard rows are at the foot of Advanced (moved from Account 2026-12-12) | PhoneAdminDashboardTests, PhoneAdminActionsTests | UI | pass 2026-12-12; PhoneAdminConfig/Server/Users/RestrictedTests changed the same way, not run |
 | Every page and its rows (General with iCloud and About, Storage with the library copy); pinned rows absent | testEveryPageOpensWithItsRows | UI, layout | changed 2026-12-06 (pages regrouped), not yet run; was pass (17, Pro Max, Duo); skipped on SE: flaky there |
 | The first page lists the Linux app's groups (General … Storage); no Library copy, About or iCloud row of its own | testTheFirstPageListsTheSharedGroups | UI | new 2026-12-06, not yet run |
 | Apple Watch page | testAppleWatchPageOpens | UI | pass (17) |
@@ -561,7 +568,7 @@ Downloads: with a show and a film on the phone, the grids are headed "Shows" and
 
 ## Server dashboard, phase 1 (added 2026-12-05)
 
-Settings › Account's Server Dashboard rows (administrators only) and the
+Settings › Advanced's Server Dashboard rows (administrators only) and the
 read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
 UI tests sign in as `suite-admin`, the QA server's one administrator.
 
@@ -675,3 +682,8 @@ MANUAL.md.
 | Same account: Scan on a library it isn't given says it can't see the library, and the dashboard stays | `PhoneAdminRestrictedTests.testScanningALibraryNotGivenSaysWhyAndKeepsTheDashboard` | UI | pass |
 | Same account: a message to a session says it may not control other people's sessions, nothing is delivered, and the dashboard stays | `PhoneAdminRestrictedTests.testAMessageWithoutRemoteControlSaysWhyAndKeepsTheDashboard` | UI | pass |
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
+| First-run intro plan: both paths' order, no download screen without downloads, due once, new vs had-the-app, skip rules, one language, server limits (`Intro`) | IntroTests (shared) | unit | pass 2026-12-12 |
+| First-run intro on screen: basic path to the end, advanced path with every control, skip (new and had-the-app), not shown twice, Run Setup Again; an account that cannot transcode is told and linked to Jellyfin's page; each screen's slot holds the animation for its screen and path, held still | PhoneIntroTests | UI | pass 2026-12-12 (standard iPhone) |
+| Intro animations: which screen and path gets which of the ten, the beats of each loop, the still moment, the Hello World languages (order, own script), channel and icon reels, the buffering / hand-over / audio-lag clocks, the debug argument (`-AquariumTestIntroArt run` or seconds), every animation draws at every beat in light and dark (`IntroAnimation`, `IntroAnimationFrame`) | IntroAnimationTests (shared) | unit | pass 2026-12-12 (iPhone, Apple TV, Mac) |
+| Intro animations pinned at a moment, and running while the screen still answers taps | PhoneIntroTests.testTheAnimationsCanBePinnedAtAMoment, testTheAnimationsRunWhenAskedAndTheScreenStillAnswers | UI | pass 2026-12-12 (standard iPhone) |
+| Intro animations in motion: smoothness, loops closing, Reduce Motion still frame | MANUAL (First-run intro, step 4); `PhoneIntroFilmTests` walks them running for a screen recording, skipped unless asked | manual | recorded in the simulator 2026-12-12; not checked on a device |

@@ -78,7 +78,7 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testGeneralSwitchesFlipAndAreKeptOverARelaunch() {
         openSettings()
-        let ids = [TestID.Settings.clearAbandoned, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching]
+        let ids = [TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching]
         var now: [String: Bool] = [:]
         for id in ids { now[id] = flip(id) }
         // The same app again, keeping what it wrote.
@@ -248,38 +248,72 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         waitUntil("the row to read Japanese", timeout: 5) { row.label.contains("Japanese") }
     }
 
-    func testZoomAndAspectAreListedAndResetPutsThemBack() {
+    // MARK: Basic and advanced
+
+    func testTheAdvancedPageHoldsEveryAdvancedRow() {
         openSettings()
-        openPage("video")
-        let video = TestID.Settings.pageRoot("video")
-        let reset = app.element(TestID.Settings.videoResetPicture)
-        let zoom = app.element(TestID.Settings.videoZoom)
-        let aspect = app.element(TestID.Settings.videoAspect)
-        XCTAssertFalse(reset.isEnabled, "nothing to reset on a clean launch")
-        XCTAssertTrue(zoom.label.contains("None"), zoom.label)
-        XCTAssertTrue(aspect.label.contains("File's own"), aspect.label)
-        // The options are named by their values, as the list writes them.
-        pick(TestID.Settings.videoZoom, option: String(describing: 1 + Double(5) / 10), backOn: video)
-        waitUntil("zoom to read 1.5×", timeout: 5) { zoom.label.contains("1.5") }
-        waitUntil("Reset picture to enable", timeout: 5) { reset.isEnabled }
-        pick(TestID.Settings.videoAspect, option: String(describing: 16.0 / 9), backOn: video)
-        waitUntil("aspect to read 16:9", timeout: 5) { aspect.label.contains("16:9") }
-        choose(TestID.Settings.videoResetPicture)
-        waitUntil("zoom back to None", timeout: 5) { zoom.label.contains("None") }
-        XCTAssertTrue(aspect.label.contains("File's own"), aspect.label)
-        waitUntil("Reset picture to disable again", timeout: 5) { !reset.isEnabled }
+        // None of them is on the first page any more.
+        XCTAssertFalse(app.element(TestID.Settings.clearAbandoned).exists, "Clear abandoned is still on the first page")
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("libraryCopy")).exists, "Library copy is still on the first page")
+        openPage("advanced")
+        for id in [TestID.Settings.advancedMode, TestID.Settings.clearAbandoned, TestID.Settings.videoQuality,
+                   TestID.Settings.audioDownmix, TestID.Settings.subtitlesForcedOnly, TestID.Settings.subtitlesSize,
+                   TestID.Settings.subtitlesBackground, TestID.Settings.liveTVSource,
+                   TestID.Settings.pageLink("libraryCopy")] {
+            XCTAssertTrue(app.element(id).waitForExistence(timeout: 10), "\(id) missing from Advanced")
+        }
+        // Advanced until the intro asks.
+        XCTAssertTrue(app.element(TestID.Settings.advancedMode).label.hasSuffix("On"),
+                      app.element(TestID.Settings.advancedMode).label)
+        attachScreenshot("Advanced page")
+    }
+
+    func testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack() {
+        openSettings()
+        openPage("advanced")
+        let downmix = app.element(TestID.Settings.audioDownmix)
+        let forced = app.element(TestID.Settings.subtitlesForcedOnly)
+        let copy = app.element(TestID.Settings.pageLink("libraryCopy"))
+        XCTAssertTrue(flip(TestID.Settings.audioDownmix), "downmix is off on a clean launch")
+        XCTAssertTrue(forced.label.hasSuffix("Off"), forced.label)
+
+        // Basic: the rows stay, and read what basic mode uses.
+        XCTAssertFalse(flip(TestID.Settings.advancedMode), "the mode didn't go to basic")
+        waitUntil("downmix to read Off in basic mode", timeout: 5) { downmix.label.hasSuffix("Off") }
+        waitUntil("forced only to read On in basic mode", timeout: 5) { forced.label.hasSuffix("On") }
+        waitUntil("the library copy to read On in basic mode", timeout: 5) { copy.label.contains("On") }
+        XCTAssertTrue(app.element(TestID.Settings.clearAbandoned).label.hasSuffix("Off"))
+        XCTAssertTrue(app.element(TestID.Settings.videoQuality).label.contains("Auto"))
+        attachScreenshot("Advanced page in basic mode")
+        // A held row can't be reached, so it can't be changed.
+        XCTAssertFalse(Remote.focus(on: downmix, in: app, maxPresses: 6), "the selector reached a held row")
+
+        // Kept over a relaunch.
+        launch(reset: false)
+        app.element(TestID.Home.root).waitToExist(60)
+        enterSettings()
+        openPage("advanced")
+        XCTAssertTrue(app.element(TestID.Settings.advancedMode).label.hasSuffix("Off"), "basic mode wasn't kept")
+        XCTAssertTrue(downmix.label.hasSuffix("Off"), downmix.label)
+
+        // Advanced again: what was set comes back.
+        XCTAssertTrue(flip(TestID.Settings.advancedMode), "the mode didn't go back to advanced")
+        waitUntil("downmix to come back On", timeout: 5) { downmix.label.hasSuffix("On") }
+        waitUntil("forced only to come back Off", timeout: 5) { forced.label.hasSuffix("Off") }
+        waitUntil("the library copy to come back Off", timeout: 5) { copy.label.contains("Off") }
+        XCTAssertFalse(flip(TestID.Settings.audioDownmix))
     }
 
     // MARK: Audio
 
     func testStereoDownmixShowsOnTheFirstPage() {
         openSettings()
-        openPage("audio")
+        openPage("advanced")
         XCTAssertTrue(flip(TestID.Settings.audioDownmix), "downmix is off on a clean launch")
         back(to: TestID.Settings.root)
         // Kept, and not summarised on the first page.
-        XCTAssertFalse(app.element(TestID.Settings.pageLink("audio")).label.contains("Stereo"))
-        openPage("audio")
+        XCTAssertFalse(app.element(TestID.Settings.pageLink("advanced")).label.contains("Stereo"))
+        openPage("advanced")
         XCTAssertFalse(flip(TestID.Settings.audioDownmix), "downmix was not kept on")
     }
 
@@ -298,8 +332,8 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testSubtitleSizeBackgroundLanguageAndForcedOnly() {
         openSettings()
-        openPage("subtitles")
-        let page = TestID.Settings.pageRoot("subtitles")
+        openPage("advanced")
+        let page = TestID.Settings.pageRoot("advanced")
         flip(TestID.Settings.subtitlesForcedOnly)
         let size = app.element(TestID.Settings.subtitlesSize)
         choose(TestID.Settings.subtitlesSize)
@@ -313,6 +347,12 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         let background = app.element(TestID.Settings.subtitlesBackground)
         pick(TestID.Settings.subtitlesBackground, option: "box", backOn: page)
         waitUntil("background to read Solid strip", timeout: 5) { background.label.contains("Solid strip") }
+    }
+
+    func testSubtitleLanguageListAndItsChoice() {
+        openSettings()
+        openPage("subtitles")
+        let page = TestID.Settings.pageRoot("subtitles")
         // Language: the file's own, never, forced only, then the languages.
         choose(TestID.Settings.subtitlesLanguage)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
@@ -331,29 +371,28 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         // `SettingChoiceList.defaultFocus`: the selector starts on the tick,
         // not at the top of the list.
         openSettings()
-        openPage("subtitles")
+        openPage("advanced")
         let chosen = String(describing: 150.0)
-        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("subtitles"))
+        pick(TestID.Settings.subtitlesSize, option: chosen, backOn: TestID.Settings.pageRoot("advanced"))
         choose(TestID.Settings.subtitlesSize)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         let current = app.element(TestID.TVSettings.choiceOption(chosen))
         current.waitToExist(10)
         waitUntil("the list to open on 150%", timeout: 10) { [weak self] in self?.isFocused(on: current) ?? false }
         Remote.menu()
-        app.element(TestID.Settings.pageRoot("subtitles")).waitToExist(10)
-        assertFocusPresent("Subtitles after leaving the list")
+        app.element(TestID.Settings.pageRoot("advanced")).waitToExist(10)
+        assertFocusPresent("Advanced after leaving the list")
     }
 
     // MARK: Live TV
 
     func testACustomSourceBringsThePlaylistRowsAndTheServerTakesThemAway() {
         openSettings()
-        openPage("liveTV")
-        let page = TestID.Settings.pageRoot("liveTV")
+        openPage("advanced")
+        let page = TestID.Settings.pageRoot("advanced")
         let playlistRows = [TestID.Settings.liveTVPlaylistURL, TestID.Settings.liveTVGuideURL, TestID.Settings.liveTVUserAgent,
                             TestID.Settings.liveTVRefreshInterval, TestID.Settings.liveTVArtworkCheck]
         for id in playlistRows { XCTAssertFalse(app.element(id).exists, "\(id) shown for the server's tuner") }
-        XCTAssertTrue(app.element(TestID.Settings.liveTVRefreshNow).exists)
 
         pick(TestID.Settings.liveTVSource, option: "custom", backOn: page)
         for id in playlistRows { XCTAssertTrue(app.element(id).waitForExistence(timeout: 10), "\(id) missing for a playlist") }
@@ -372,7 +411,7 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
         if save.exists { Remote.menu() }  // the keyboard first, then the alert
         XCTAssertTrue(save.waitToVanish(10))
         XCTAssertTrue(app.element(TestID.Settings.liveTVPlaylistURL).label.contains("Not set"), "Menu saved something")
-        assertFocusPresent("Live TV after cancelling the address")
+        assertFocusPresent("Advanced after cancelling the address")
 
         pick(TestID.Settings.liveTVSource, option: "jellyfin", backOn: page)
         for id in playlistRows { XCTAssertTrue(app.element(id).waitToVanish(10), "\(id) still shown for the server's tuner") }
@@ -380,8 +419,8 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testCheckingArtworkWithNoPlaylistSaysThereAreNoChannels() {
         openSettings()
-        openPage("liveTV")
-        pick(TestID.Settings.liveTVSource, option: "custom", backOn: TestID.Settings.pageRoot("liveTV"))
+        openPage("advanced")
+        pick(TestID.Settings.liveTVSource, option: "custom", backOn: TestID.Settings.pageRoot("advanced"))
         choose(TestID.Settings.liveTVArtworkCheck)
         let empty = app.element(TestID.Settings.liveTVArtworkEmpty)
         XCTAssertTrue(empty.waitForExistence(timeout: 20), "the check said nothing")
@@ -404,6 +443,7 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testKeepingALibraryCopySyncsItAndDeleteEmptiesIt() {
         openSettings()
+        openPage("advanced")
         openPage("libraryCopy")
         let status = app.element(TestID.Settings.libraryCopyStatus)
         let contents = app.element(TestID.Settings.libraryCopyContents)

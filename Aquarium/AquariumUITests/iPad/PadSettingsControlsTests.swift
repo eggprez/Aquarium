@@ -117,14 +117,16 @@ final class PadSettingsControlsTests: PadUITestCase {
 
         openSettingsPage("music")
         expected.append(("music", Settings.musicAutoplay, flip(Settings.musicAutoplay)))
-        expected.append(("music", Settings.musicNormalizeVolume, flip(Settings.musicNormalizeVolume)))
         expected.append(("music", Settings.musicLosslessOnCellular, flip(Settings.musicLosslessOnCellular)))
-        expected.append(("music", Settings.musicRomanize, flip(Settings.musicRomanize)))
-        choose(Settings.musicMixSource, key: "jellyfin", label: "Jellyfin Instant Mix")
 
         openSettingsPage("downloads")
         expected.append(("downloads", Settings.downloadsWifiOnly, flip(Settings.downloadsWifiOnly)))
         choose(Settings.downloadsQuality, key: "720p-4-5-mbps-transcoded", label: "720p · 4.5 Mbps (transcoded)")
+
+        openSettingsPage("advanced")
+        expected.append(("advanced", Settings.musicNormalizeVolume, flip(Settings.musicNormalizeVolume)))
+        expected.append(("advanced", Settings.musicRomanize, flip(Settings.musicRomanize)))
+        choose(Settings.musicMixSource, key: "jellyfin", label: "Jellyfin Instant Mix")
         choose(Settings.downloadsAudioLanguage, key: "eng", label: "English")
         attachScreenshot("settings changed")
 
@@ -135,9 +137,9 @@ final class PadSettingsControlsTests: PadUITestCase {
                 openSettingsPage(row.page)
                 page = row.page
                 if page == "appearance" { assertRow(Settings.nextUpDays, reads: "1 month") }
-                if page == "music" { assertRow(Settings.musicMixSource, reads: "Jellyfin Instant Mix") }
-                if page == "downloads" {
-                    assertRow(Settings.downloadsQuality, reads: "720p")
+                if page == "downloads" { assertRow(Settings.downloadsQuality, reads: "720p") }
+                if page == "advanced" {
+                    assertRow(Settings.musicMixSource, reads: "Jellyfin Instant Mix")
                     assertRow(Settings.downloadsAudioLanguage, reads: "English")
                 }
             }
@@ -209,11 +211,48 @@ final class PadSettingsControlsTests: PadUITestCase {
         closePlayer()
     }
 
+    /// Basic mode: the Advanced page keeps its rows, greyed, reading what
+    /// basic mode uses; advanced mode gives back what was set.
+    func testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack() throws {
+        launchHome()
+        openSettingsPage("advanced")
+        XCTAssertTrue(isOn(Settings.advancedMode), "advanced until the intro asks")
+        // The person's own: normalise on, romanise off.
+        _ = reveal(toggle(Settings.musicNormalizeVolume))
+        setToggle(Settings.musicNormalizeVolume, true)
+        _ = reveal(toggle(Settings.musicRomanize))
+        setToggle(Settings.musicRomanize, false)
+
+        _ = reveal(toggle(Settings.advancedMode))
+        setToggle(Settings.advancedMode, false)
+        let held = [(Settings.videoSpeedCheck, true), (Settings.musicNormalizeVolume, false), (Settings.musicRomanize, true),
+                    (Settings.libraryCopyKeep, true)]
+        for (id, on) in held {
+            XCTAssertTrue(reveal(toggle(id)), "\(id) on the page in basic mode")
+            XCTAssertTrue(waitUntil(5, "\(id) held") { [self] in isOn(id) == on }, "\(id) is not held \(on ? "on" : "off")")
+            XCTAssertFalse(toggle(id).isEnabled, "\(id) can be changed in basic mode")
+        }
+        assertRow(Settings.videoQuality, reads: "Auto")
+        assertRow(Settings.liveTVSource, reads: "Jellyfin")
+        attachScreenshot("Advanced page in basic mode")
+
+        relaunchKeepingState()
+        openSettingsPage("advanced")
+        XCTAssertFalse(isOn(Settings.advancedMode), "basic mode was not kept")
+
+        setToggle(Settings.advancedMode, true)
+        for (id, on) in [(Settings.musicNormalizeVolume, true), (Settings.musicRomanize, false), (Settings.libraryCopyKeep, false)] {
+            XCTAssertTrue(reveal(toggle(id)), "\(id) on the page")
+            XCTAssertTrue(waitUntil(5, "\(id) back") { [self] in isOn(id) == on }, "\(id) did not come back \(on ? "on" : "off")")
+            XCTAssertTrue(toggle(id).isEnabled, "\(id) is still held in advanced mode")
+        }
+    }
+
     /// A rung chosen as the default quality is held for every stream, so the
     /// speed check (which picks a rung for you) is off until Auto is back.
     func testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack() throws {
         launchHome()
-        openSettingsPage("video")
+        openSettingsPage("advanced")
         let check = toggle(Settings.videoSpeedCheck)
         XCTAssertTrue(reveal(check))
         XCTAssertTrue(check.isEnabled, "the speed check can be set while the quality is Auto")

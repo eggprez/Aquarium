@@ -64,8 +64,8 @@ final class TVLiveTVMoreTests: TVSettingsPagesCase {
 
     func testACustomSourceWithNoPlaylistSaysThereAreNoChannels() {
         openSettings()
-        openPage("liveTV")
-        pick(TestID.Settings.liveTVSource, option: "custom", backOn: TestID.Settings.pageRoot("liveTV"))
+        openPage("advanced")
+        pick(TestID.Settings.liveTVSource, option: "custom", backOn: TestID.Settings.pageRoot("advanced"))
         back(to: TestID.Settings.root)
         XCTAssertTrue(focusTabStrip(max: 25))
         openTab("livetv", title: "Live TV", anchor: TestID.LiveTV.root)

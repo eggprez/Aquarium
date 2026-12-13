@@ -392,6 +392,16 @@ for the same Jellyfin server), which the test Mac cannot run.
    it loads without asking anything.
 8. A collection whose Jellyfin entry has a TMDB id (the QA library has none):
    its page lists "Missing From This Collection" with the films not yet here.
+9. (added 2026-12-12) With a local user made in Seerr's Users page (email and
+   password, not imported from Jellyfin): Connect to Seerr…, pick "Seerr
+   account", type them. Expect: connected, "Signed in as" showing that user,
+   and requests made as that user in Seerr. A wrong password says "That email
+   or password isn't right." With Seerr's local sign-in turned off in its
+   settings, expect a plain refusal, not a crash.
+10. As that Seerr account, delete its session in Seerr, then open Requests:
+    expect "Reconnect to Seerr"; Reconnect in Settings opens the sign-in sheet
+    with the address filled in and asks for the password again (it is never
+    kept, and the Jellyfin account must not be signed in instead).
 
 ## The wordmark (added 2026-11-20)
 
@@ -823,11 +833,11 @@ The QA server is 12.2.0, and the UI tests (`*AdminRestrictedTests`) walk the das
 administrator who isn't given every library. Check once on a real server of your own (12.4.0 was where
 the bug showed) with an administrator account that isn't given every library:
 
-1. Settings › Account › Libraries: wait for every library's counts. The dashboard stays, and a library
+1. Settings › Advanced › Libraries: wait for every library's counts. The dashboard stays, and a library
    the account can't see shows no count.
 2. Open that library › Scan Library: it says the account can't see the library. Scan All Libraries
    (Overview) still scans it.
-3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Account.
+3. Every other dashboard page: none says "Not an Administrator", and the rows stay on Advanced.
 4. With "Control other people's sessions" off for the account: Active Sessions › Message on another
    device says the account may not control other people's sessions; the dashboard stays.
 
@@ -863,3 +873,69 @@ eye can judge how it moves.
    says "splash frames steady after N ms" (under 900) and "main thread
    during splash: … dropped, longest gap …", which is how busy the launch
    kept the main thread meanwhile, not how the splash looked.
+
+## Basic and advanced mode (added 2026-12-12)
+
+Settings › Advanced holds every advanced setting, with the **Advanced mode**
+switch at its top. The app starts in advanced mode until the first-run intro
+asks. What a test cannot see:
+
+1. Turn Advanced mode off. The rows on the page stay and go grey, each showing
+   the value basic mode uses; none can be changed. The other Settings pages are
+   as they were.
+2. In basic mode the library copy turns on and its first sync runs (Status
+   counts up). Sync now and Delete still work while the switch itself is held.
+3. Turn Advanced mode on again: every row reads what it did before step 1. If
+   the library copy was off before, the saved copy is deleted.
+4. Two devices on one iCloud account, one basic and one advanced: change an
+   advanced setting on the advanced one. The basic device's row does not move;
+   turn its Advanced mode on and the row reads the new value. Nothing the basic
+   device holds reaches the advanced one.
+5. Play something in basic mode with a custom Live TV playlist set beforehand:
+   Live TV shows the server's channels, and the playlist comes back with
+   advanced mode.
+6. Signed in as an administrator: the Server Dashboard rows are at the foot of
+   Settings › Advanced (not on Account), and open in basic mode as well as
+   advanced. An ordinary account sees none.
+
+## First-run intro (added 2026-12-12)
+
+The automated tests walk both paths, skipping, "had the app before", and
+Run Setup Again. These need a person or a real server:
+
+1. Fresh install, sign in. Expect: the intro after sign-in, starting on Basic,
+   titled "Welcome to Aquarium". After the launch splash, not over it.
+2. Install over a build from before the intro, already signed in. Expect: the
+   intro once, titled "Set up Aquarium your way", starting on Advanced, with
+   your own language, theme and download quality shown. Skip changes nothing.
+3. With an account the server admin has stopped converting video for
+   (Dashboard, Users, the user, "Allow video playback that requires
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
+   quality menu offers only the original; the Downloads screen says downloads
+   are saved at original quality. With downloading switched off for the
+   account, the Downloads screen says so.
+4. Each screen has a small looping animation at its top, drawn by the app
+   (automated tests hold them still, so their motion is checked here). Walk
+   both paths and watch each come round once: the fish swim in and settle
+   round your app icon (mode); a stream stalls with a spinner, steps down to
+   480p and plays (quality, basic); the connection slows, nothing stalls and
+   a 720p clip slides in behind and takes over (quality, advanced); Download
+   is tapped, the ring fills, airplane mode comes on and the film plays
+   (downloads, basic); the original arrives big and the transcoded one is
+   squeezed at the server first (downloads, advanced); "Hello World" in
+   English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
+   screen with the speech bubble changing in step, Arabic reading right to
+   left (languages); a small Home turns dark from its theme button outwards, then light again and the app
+   icon turns through four others and back to yours (appearance); a small
+   television changes channel over a sliding guide (Live TV); a film is
+   searched for, requested, waits, is on its way and drops into the library
+   (Seerr); a flash and a beep out of step are nudged until they line up
+   (audio sync). Expect: smooth, no stutter while scrolling or tapping, each
+   loop ends where it began, and they read in light and in dark. With Reduce
+   Motion on each is one still picture, not blank. They stop while the app
+   is in the background.
+5. Connect to Seerr from the intro's Seerr screen: the row then reads
+   "Connected to" with the server.
+6. On a second device signed in to the same iCloud account: the intro runs
+   there too, and the language and theme from the first device are shown.

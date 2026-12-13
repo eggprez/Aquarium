@@ -1924,7 +1924,7 @@ final class DownloadManager: NSObject {
     /// means it sits; started here, it isn't.
     ///
     /// What still holds: a pause, Wi-Fi only, retries waiting out a delay, and
-    /// one transcode at a time — the server's encoder is the reason for that
+    /// the transcodes allowed at a time — the server's encoder is the reason for that
     /// rule, and the app being behind doesn't change it. What gives way is
     /// the Parallel downloads limit, for this batch: the extras run alongside
     /// until they land, and the pump starts nothing new until the count is
@@ -1946,7 +1946,7 @@ final class DownloadManager: NSObject {
         // dozen encodes on one server, each being stopped and restarted,
         // which is the system's Live Activity saying "Retrying" all night.
         var transcodes = active.intersection(startedAsTranscode).count
-        let transcodeLimit = max(1, prefs.downloadConcurrency)
+        let transcodeLimit = prefs.transcodesAtOnce
         // Files — songs, originals — are all handed over, not a few at a
         // time: a transfer the app starts from the background, when one of
         // them lands, sits until the app is next in front (seen on the
@@ -1991,7 +1991,7 @@ final class DownloadManager: NSObject {
         wasHeldForWiFi = heldForWiFi
         withObservationTracking {
             _ = prefs.downloadConcurrency
-            _ = prefs.transcodesOneAtATime
+            _ = prefs.transcodeConcurrency
             _ = prefs.downloadsWiFiOnly
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -2014,8 +2014,8 @@ final class DownloadManager: NSObject {
     /// where they got to — and go back to the front of the queue. The ones
     /// furthest along keep going.
     ///
-    /// Turning on one transcode at a time does the same to every running
-    /// transcode but the one furthest along.
+    /// Lowering the number of transcodes at a time does the same to the
+    /// running transcodes over it.
     private func applyConcurrencyLimit() {
         // A share for every transfer, from the live counts: some estimated,
         // some not, and the record's own counts up to ten seconds old, the
@@ -2034,12 +2034,10 @@ final class DownloadManager: NSObject {
             cancelTasks(for: itemId, keepingProgress: true)
         }
         var running = active.filter { tasks.values.contains($0) && retryingAfterCancel[$0] == nil }
-        if prefs.transcodesOneAtATime {
-            let transcodes = running.intersection(startedAsTranscode)
-            for itemId in transcodes.sorted(by: { done($0) < done($1) }).dropLast() {
-                setAside(itemId, because: "one transcode at a time")
-                running.remove(itemId)
-            }
+        let transcodes = running.intersection(startedAsTranscode)
+        for itemId in transcodes.sorted(by: { done($0) < done($1) }).dropLast(prefs.transcodesAtOnce) {
+            setAside(itemId, because: "over the number of transcodes at a time")
+            running.remove(itemId)
         }
         let excess = running.count - max(1, prefs.downloadConcurrency)
         guard excess > 0 else { return }
@@ -2059,11 +2057,10 @@ final class DownloadManager: NSObject {
     /// against `active`, so an entry outliving its transfer means nothing.
     private var startedAsTranscode: Set<String> = []
 
-    /// Whether `entry` must wait for the running transcode to finish.
+    /// Whether `entry` must wait for a running transcode to finish.
     private func waitsForTranscode(_ entry: QueuedDownload) -> Bool {
-        prefs.transcodesOneAtATime
-            && Self.isTranscode(quality: entry.quality, type: entry.type)
-            && !active.isDisjoint(with: startedAsTranscode)
+        Self.isTranscode(quality: entry.quality, type: entry.type)
+            && active.intersection(startedAsTranscode).count >= prefs.transcodesAtOnce
     }
 
     @discardableResult
@@ -2220,7 +2217,7 @@ final class DownloadManager: NSObject {
         // The first entry that is *due*, not the first entry: a retry waiting
         // out its delay at the front of the queue must not hold up everything
         // behind it, and must not be started early either.
-        // A transcode held back by the one-at-a-time switch is passed over in
+        // A transcode over the number allowed at a time is passed over in
         // the same way, so a song or an original behind it still starts.
         while active.count < max(1, prefs.downloadConcurrency),
               let i = queue.firstIndex(where: { $0.isDue(at: now) && !waitsForTranscode($0) }) {

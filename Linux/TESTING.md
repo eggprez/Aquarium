@@ -197,8 +197,9 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   whose name is in kana or Cyrillic among the most played, Listen Now names their station in
   Latin letters, and as written with Station names in Latin letters off (after the page next redraws).
 - [ ] (2026-12-01) Settings fixes that need a real libmpv. While a film plays, Settings → Video →
-  Aspect ratio 4:3 squeezes the picture at once and "As the file says" restores it; with Aspect
-  4:3 and Framing Fill set, Reset picture puts the running film back to its own shape and Fit.
+  Framing Fill crops the picture at once and Fit restores it (the other picture controls were
+  removed on 2026-12-12; a config.json with old pic_*, video_zoom or video_aspect values plays
+  with the file's own picture).
   Subtitle Size at 150% enlarges a styled ASS track (an anime release) as well as an SRT one, and
   100% leaves both at their usual size. With Night mode (now under Audio) on and an Audio delay
   set, an album plays with neither: `AQUARIUM_MPV_LOG=1`, the music core's log has no `af` and no
@@ -493,7 +494,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | takePrefetched | src/playback.ts:304 | tests/unit/playback-start.test.ts | unit | tested via playItem |
 | showPlaybackError | src/playback.ts:317 | tests/unit/playback-start.test.ts | unit | tested via registerPlayerBridge (player-status) and playItem |
 | smallerStream | src/playback.ts:351 | tests/unit/playback-start.test.ts | unit | tested via showPlaybackError |
-| PICTURE_CONTROLS | src/playback.ts:373 | tests/unit/playback-prefs.test.ts | unit | tested |
 | saveConfigSoon | src/playback.ts:388 | tests/unit/playback-prefs.test.ts | unit | tested |
 | setLiveSetting | src/playback.ts:411 | tests/unit/playback-prefs.test.ts | unit | tested (incl. a live value in other units than the saved one) |
 | sleepDeadline | src/playback.ts:422 | tests/unit/playback-prefs.test.ts | unit | tested |
@@ -937,7 +937,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | toggleAudioPanel | src/main.ts:1010 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleSubtitlePanel | src/main.ts:1031 | tests/dom/main-panels.test.ts | dom | tested |
 | togglePlaybackPanel | src/main.ts:1064 | tests/dom/main-panels.test.ts | dom | tested |
-| togglePicturePanel | src/main.ts:1132 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleEpisodePanel | src/main.ts:1232 | tests/dom/main-panels.test.ts | dom | tested (its .catch at 1330 is unreachable: getEpisodeQueue never rejects) |
 | toggleChannelsPanel | src/main.ts:1353 | tests/dom/main-panels.test.ts | dom | tested |
 | toggleChapterPanel | src/main.ts:1417 | tests/dom/main-panels.test.ts | dom | tested |
@@ -946,7 +945,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | toggleInfoPanel | src/main.ts:1483 | tests/dom/main-panels.test.ts | dom | tested |
 | queueTiles | src/main.ts:1539 | tests/dom/main-panels.test.ts | dom | tested (play, right-click remove) |
 | VOLUME_THROTTLE_MS | src/main.ts:1575 | tests/dom/main-controls.test.ts | dom | tested via buildVolume throttle |
-| setRangeFill | src/main.ts:1582 | tests/dom/main-player.test.ts | dom | tested via scrubber, volume and picture sliders |
+| setRangeFill | src/main.ts:1582 | tests/dom/main-player.test.ts | dom | tested via scrubber and volume sliders |
 | volumeIcon | src/main.ts:1586 | tests/dom/main-controls.test.ts | dom | tested |
 | buildVolume | src/main.ts:1591 | tests/dom/main-controls.test.ts | dom | tested (throttle, change, pointerup, unmute) |
 | bumpVolume | src/main.ts:1640 | tests/dom/main-controls.test.ts | dom | tested via ArrowUp/ArrowDown |
@@ -999,7 +998,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | batteryRenderChoice | src/views/settings.ts:56 | tests/dom/views-settings.test.ts | dom | tested (old true/false configs) |
 | toggle | src/views/settings.ts:68 | tests/dom/views-settings.test.ts | dom | tested |
 | slider | src/views/settings.ts:189 | tests/dom/views-settings.test.ts | dom | tested (live apply, reset, scale, live unit: subtitle Size sends `sub-scale`) |
-| applyAspect | src/views/settings.ts:322 | tests/dom/views-settings.test.ts | dom | tested (Aspect ratio applies live; "As the file says" is `-1`; Reset picture) |
 | forcedSubtitlesRow | src/views/settings.ts:372 | tests/dom/views-settings.test.ts | dom | tested (off for Never / Forced only, on otherwise, follows the Subtitles choice) |
 | LANGUAGES | src/views/settings.ts:143 | tests/dom/views-settings.test.ts | dom | tested |
 | lastDecoder | src/views/settings.ts:173 | tests/dom/views-settings.test.ts | dom | tested (storage failure) |

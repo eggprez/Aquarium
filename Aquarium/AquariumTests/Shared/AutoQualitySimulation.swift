@@ -337,7 +337,7 @@ final class AutoQualitySimulation {
         estimator.addCheck(measured)
         guard opening == nil else { return }
         let figure = due.afterNetworkChange ? measured : estimator.climbable(measured)
-        let moved = policy.noteCheck(figure, currentBitrate: bitrate, afterNetworkChange: due.afterNetworkChange)
+        let moved = policy.noteCheck(figure, currentBitrate: bitrate, afterNetworkChange: due.afterNetworkChange, measured: measured)
         report.log.append("\(t)s check \(Int(measured / 1e6)) Mbps at \(label(bitrate)): \(moved ? "moving" : "staying")")
         if moved { adapt(t) }
     }

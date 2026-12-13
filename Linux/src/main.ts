@@ -20,7 +20,6 @@ import {
   playerCtl,
   streamAudioTracks,
   switchStreamAudio,
-  PICTURE_CONTROLS,
   QUALITY_CHOICES,
   registerPlayerBridge,
   restoreDownloadQueue,
@@ -1541,9 +1540,9 @@ function toggleMoreCard(): void {
     } else {
       card.row({ title: "Change channel", detail: "Page Up and Page Down step through them", onClick: () => toggleChannelsPanel() });
     }
-    card.section("This player");
+    // A channel with no chapters has nothing left for this section.
+    if (pbChapters.length || !live) card.section("This player");
     if (pbChapters.length) card.row({ title: "Chapters", detail: `${pbChapters.length + 1} in this file`, onClick: () => toggleChapterPanel() });
-    card.row({ title: "Picture and zoom", detail: "Brightness, contrast, saturation", onClick: () => togglePicturePanel() });
     if (!live) card.row({ title: "Subtitle and audio delay", onClick: () => togglePlaybackPanel() });
   });
 }
@@ -1609,97 +1608,6 @@ function togglePlaybackPanel(): void {
       const ms = Math.round(st.audioDelay * 1000);
       audioDelay.textContent = `${ms > 0 ? "+" : ""}${ms} ms`;
     };
-  });
-}
-
-/**
- * Brightness, contrast, saturation and zoom, adjustable against the picture
- * they apply to. These also live in Settings, but Settings is unreachable while
- * something is playing — the video covers the page — and judging a brightness
- * change without seeing the scene is guesswork.
- */
-function togglePicturePanel(): void {
-  toggleBarPanel("picture", "Picture", (panel) => {
-    const cfg = api.getConfig();
-    const readouts: (() => void)[] = [];
-
-    for (const control of PICTURE_CONTROLS) {
-      const start = Number(cfg[control.key] ?? 0);
-      const value = el("span", { class: "pb-panel-value" }, [`${start > 0 ? "+" : ""}${start}`]);
-      const slider = el("input", {
-        type: "range",
-        class: "pb-range pb-mini",
-        min: "-50",
-        max: "50",
-        step: "1",
-        value: String(isFinite(start) ? start : 0),
-        "aria-label": control.label,
-        title: control.label,
-      }) as HTMLInputElement;
-      const paint = (v: number): void => {
-        // The scale runs either side of zero, so the fill is measured from the
-        // left edge of the track rather than from the value.
-        setRangeFill(slider, ((v + 50) / 100) * 100);
-        value.textContent = `${v > 0 ? "+" : ""}${v}`;
-      };
-      paint(isFinite(start) ? start : 0);
-      slider.addEventListener("input", () => {
-        const v = parseInt(slider.value, 10);
-        paint(v);
-        setLiveSetting(control.key, control.prop, v);
-      });
-      readouts.push(() => {
-        slider.value = "0";
-        paint(0);
-      });
-      panel.append(el("span", { class: "pb-panel-label" }, [control.label]), slider, value);
-    }
-
-    // Zoom is the answer to a 2.35:1 film in a 16:9 window: crop the bars off
-    // rather than watch a letterboxed strip.
-    const zoomStart = Number(cfg.video_zoom ?? 0);
-    const zoomValue = el("span", { class: "pb-panel-value" }, [`${Math.round(zoomStart * 100)}%`]);
-    const zoom = el("input", {
-      type: "range",
-      class: "pb-range pb-mini",
-      min: "0",
-      max: "40",
-      step: "1",
-      value: String(Math.round((isFinite(zoomStart) ? zoomStart : 0) * 100)),
-      "aria-label": "Zoom",
-      title: "Zoom",
-    }) as HTMLInputElement;
-    const paintZoom = (pct: number): void => {
-      setRangeFill(zoom, (pct / 40) * 100);
-      zoomValue.textContent = `${pct}%`;
-    };
-    paintZoom(Math.round((isFinite(zoomStart) ? zoomStart : 0) * 100));
-    zoom.addEventListener("input", () => {
-      const pct = parseInt(zoom.value, 10);
-      paintZoom(pct);
-      setLiveSetting("video_zoom", "video-zoom", pct / 100);
-    });
-    readouts.push(() => {
-      zoom.value = "0";
-      paintZoom(0);
-    });
-
-    panel.append(
-      el("span", { class: "pb-panel-label" }, ["Zoom"]),
-      zoom,
-      zoomValue,
-      el("button", {
-        class: "btn small",
-        title: "Back to the picture as delivered",
-        onClick: () => {
-          for (const control of PICTURE_CONTROLS) {
-            setLiveSetting(control.key, control.prop, 0);
-          }
-          setLiveSetting("video_zoom", "video-zoom", 0);
-          for (const reset of readouts) reset();
-        },
-      }, ["Reset"])
-    );
   });
 }
 

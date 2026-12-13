@@ -48,7 +48,7 @@ struct SettingNote: Identifiable {
 /// Downloads and Library copy sharing Storage — which is what the two are both
 /// about: what this Mac keeps on disk.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
-    case general, account, video, audio, subtitles, music, liveTV, storage
+    case general, account, video, audio, subtitles, music, liveTV, storage, advanced
 
     var id: String { rawValue }
 
@@ -62,6 +62,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .music: SettingsPage.music.title
         case .liveTV: SettingsPage.liveTV.title
         case .storage: "Storage"
+        case .advanced: SettingsPage.advanced.title
         }
     }
 
@@ -75,6 +76,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         case .music: SettingsPage.music.symbol
         case .liveTV: SettingsPage.liveTV.symbol
         case .storage: "internaldrive"
+        case .advanced: SettingsPage.advanced.symbol
         }
     }
 }
@@ -153,7 +155,7 @@ struct SettingsView: View {
     /// A Mac tab too tall to fit a small screen: it gets a fixed height and
     /// scrolls inside it rather than growing the window past the screen.
     private var scrollsInPane: Bool {
-        pane == .video || (pane == .account && client.isAdministrator)
+        pane == .advanced
     }
     @Environment(Preferences.self) private var prefs
     @Environment(PlayerModel.self) private var player
@@ -180,40 +182,62 @@ struct SettingsView: View {
                     AccountsSection()
                     SeerrSettingsSection()
                     QuickConnectApproveSection()
-                    AdminMacSection()
                 }
             }
 
             if shows(.video) {
-                qualitySection
                 pictureSection
                 playerSection
                 playingSection
-                audioLanguageSection
             }
 
             if shows(.audio) {
-                audioOutputSection
+                audioLanguageSection
             }
 
             if shows(.subtitles) {
                 subtitleLanguageSection
-                subtitleAppearanceSection
             }
 
             if shows(.music), app.hasAudio {
                 musicSection
-                stationsSection
                 StationMixSection()
             }
 
             if shows(.liveTV) {
-                liveTVSections
+                liveTVRefreshSection
             }
 
             if shows(.storage) {
                 downloadsSection
+            }
+
+            // Every advanced setting, grouped as its usual tab is. In basic
+            // mode the rows stay, greyed, showing what is in force.
+            if pane == .advanced {
+                advancedModeSection
+                Group {
+                    homeSection
+                    qualitySection
+                    playerSection
+                    audioOutputSection
+                    subtitleLanguageSection
+                    subtitleAppearanceSection
+                    if app.hasAudio {
+                        musicSection
+                        stationsSection
+                    }
+                    liveTVSourceSections
+                    downloadsSection
+                }
+                .disabled(!prefs.advancedMode)
+                // Its switch is held in basic mode; Sync Now and Delete are
+                // not.
                 libraryCopySection
+                // The server dashboard, for an administrator; nothing for
+                // anyone else. Open in either mode: its pages are the
+                // server's settings, not this app's.
+                if client.session != nil { AdminMacSection() }
             }
         }
         .formStyle(.grouped)
@@ -258,6 +282,25 @@ struct SettingsView: View {
         pane == nil || pane == group
     }
 
+    /// Whether this is the Advanced tab: a section on it draws its advanced
+    /// rows, and on its own tab its basic ones.
+    private var adv: Bool { pane == .advanced }
+
+    private var advancedModeSection: some View {
+        @Bindable var prefs = prefs
+        return Section {
+            Toggle(isOn: $prefs.advancedMode) { MacSettingLabel(Copy.advancedMode) }
+                .accessibilityIdentifier(TestID.Settings.advancedMode)
+                .note(Copy.advancedMode)
+            // The first-run intro again, in the main window.
+            Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
+                .note(Copy.runSetupAgain)
+        } footer: {
+            Text(Copy.advancedMode.text)
+        }
+    }
+
     // MARK: - General
 
     private var appearanceSection: some View {
@@ -283,19 +326,26 @@ struct SettingsView: View {
     private var homeSection: some View {
         @Bindable var prefs = prefs
         return Section {
-            Toggle(isOn: $prefs.hidesContinueWatchingMovies) { MacSettingLabel(Copy.hideContinueMovies) }
-                .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
-                .note(Copy.hideContinueMovies)
-            Toggle(isOn: $prefs.hidesContinueWatchingShows) { MacSettingLabel(Copy.hideContinueShows) }
-                .accessibilityIdentifier(TestID.Settings.hideContinueShows)
-                .note(Copy.hideContinueShows)
-            Toggle(isOn: $prefs.clearsAbandonedEpisodes) { MacSettingLabel(Copy.clearAbandoned) }
-                .accessibilityIdentifier(TestID.Settings.clearAbandoned)
-                .note(Copy.clearAbandoned)
+            if adv {
+                Toggle(isOn: $prefs.clearsAbandonedEpisodes) { MacSettingLabel(Copy.clearAbandoned) }
+                    .accessibilityIdentifier(TestID.Settings.clearAbandoned)
+                    .note(Copy.clearAbandoned)
+            } else {
+                Toggle(isOn: $prefs.hidesContinueWatchingMovies) { MacSettingLabel(Copy.hideContinueMovies) }
+                    .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
+                    .note(Copy.hideContinueMovies)
+                Toggle(isOn: $prefs.hidesContinueWatchingShows) { MacSettingLabel(Copy.hideContinueShows) }
+                    .accessibilityIdentifier(TestID.Settings.hideContinueShows)
+                    .note(Copy.hideContinueShows)
+            }
         } header: {
             Text("Home")
         } footer: {
-            MacSettingFooter(Copy.hideContinueMovies, Copy.hideContinueShows, Copy.clearAbandoned)
+            if adv {
+                MacSettingFooter(Copy.clearAbandoned)
+            } else {
+                MacSettingFooter(Copy.hideContinueMovies, Copy.hideContinueShows)
+            }
         }
     }
 
@@ -453,10 +503,7 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.videoFraming)
             .pickerStyle(.radioGroup)
             .note(Copy.framing)
-            .onChange(of: prefs.fillScreen) { _, _ in player.applyFraming(switchingIfNeeded: true) }
-
-            PictureAdjustRows()
-                .note(Copy.pictureControls)
+            .onChange(of: prefs.fillScreen) { _, _ in player.applyFraming() }
 
             // No Night mode: neither AVPlayer nor MPVKit's FFmpeg (no
             // dynaudnorm, acompressor, compand or loudnorm) can compress the
@@ -464,7 +511,7 @@ struct SettingsView: View {
         } header: {
             Text("Picture")
         } footer: {
-            MacSettingFooter(Copy.framing, Copy.pictureControls, Copy.pictureZoom, Copy.aspectOverride)
+            MacSettingFooter(Copy.framing)
         }
     }
 
@@ -472,6 +519,7 @@ struct SettingsView: View {
     private var playerSection: some View {
         @Bindable var prefs = prefs
         return Section {
+            if adv {
             Picker(selection: $prefs.playbackEngine) {
                 ForEach(EnginePolicy.Preference.allCases, id: \.self) { Text($0.title).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoEngine, $0.rawValue)).tag($0) }
             } label: {
@@ -488,7 +536,7 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.videoBatterySaver)
             .note(Copy.batterySaver)
             .onChange(of: prefs.batterySaver) { _, _ in player.refreshPowerProfile() }
-
+            } else {
             Picker(selection: $prefs.skipInterval) {
                 ForEach(Preferences.skipIntervals, id: \.self) { Text("\($0) seconds").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoSkipInterval, "\($0)")).tag($0) }
             } label: {
@@ -496,7 +544,9 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier(TestID.Settings.videoSkipInterval)
             .note(Copy.skipInterval)
+            }
 
+            if adv {
             Picker(selection: $prefs.hideControlsAfter) {
                 ForEach(Preferences.hideControlsChoices, id: \.self) { Text("\(Int($0)) seconds").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoHideControlsAfter, "\(Int($0))")).tag($0) }
             } label: {
@@ -508,11 +558,16 @@ struct SettingsView: View {
             Toggle(isOn: $prefs.showsRemainingTime) { MacSettingLabel(Copy.showsRemainingTime) }
                 .accessibilityIdentifier(TestID.Settings.videoShowsRemainingTime)
                 .note(Copy.showsRemainingTime)
+            }
         } header: {
             Text("Player")
         } footer: {
-            MacSettingFooter(Copy.playbackEngineChoice, Copy.batterySaver,
-                             Copy.skipInterval, Copy.hideControlsAfter, Copy.showsRemainingTime)
+            if adv {
+                MacSettingFooter(Copy.playbackEngineChoice, Copy.batterySaver,
+                                 Copy.hideControlsAfter, Copy.showsRemainingTime)
+            } else {
+                MacSettingFooter(Copy.skipInterval)
+            }
         }
     }
 
@@ -533,8 +588,7 @@ struct SettingsView: View {
         }
     }
 
-    /// On the Video tab with the rest of what a video opens with; the Audio
-    /// tab is the delay and the downmix.
+    /// The Audio tab; the delay and the downmix are on Advanced.
     private var audioLanguageSection: some View {
         @Bindable var prefs = prefs
         return Section {
@@ -572,7 +626,7 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.audioDelay)
             .note(Copy.audioDelay)
         } header: {
-            Text("Output")
+            Text("Audio Output")
         } footer: {
             MacSettingFooter(Copy.downmix, Copy.audioDelay)
         }
@@ -583,6 +637,11 @@ struct SettingsView: View {
     private var subtitleLanguageSection: some View {
         @Bindable var prefs = prefs
         return Section {
+            if adv {
+                Toggle(isOn: $prefs.forcedSubtitlesOnly) { MacSettingLabel(Copy.forcedOnly, Copy.trackMemory) }
+                    .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
+                    .note(Copy.forcedOnly, Copy.trackMemory)
+            } else {
             Picker(selection: $prefs.subtitleLanguage) {
                 Text("Only when the file turns them on").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "")).tag("")
                 Text("Never — no subtitles").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.subtitlesLanguage, "off")).tag("off")
@@ -593,14 +652,15 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
             .note(Copy.subtitleLanguage)
-
-            Toggle(isOn: $prefs.forcedSubtitlesOnly) { MacSettingLabel(Copy.forcedOnly, Copy.trackMemory) }
-                .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
-                .note(Copy.forcedOnly, Copy.trackMemory)
+            }
         } header: {
-            Text("Language")
+            Text(adv ? "Subtitles" : "Language")
         } footer: {
-            MacSettingFooter(Copy.subtitleLanguage, Copy.forcedOnly, Copy.trackMemory)
+            if adv {
+                MacSettingFooter(Copy.forcedOnly)
+            } else {
+                MacSettingFooter(Copy.subtitleLanguage, Copy.trackMemory)
+            }
         }
     }
 
@@ -640,7 +700,7 @@ struct SettingsView: View {
             .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
             .note(Copy.subtitleBackground)
         } header: {
-            Text("Appearance")
+            Text("Subtitle Appearance")
         } footer: {
             MacSettingFooter(Copy.subtitleSize, Copy.subtitleBackground)
         }
@@ -653,16 +713,19 @@ struct SettingsView: View {
     private var musicSection: some View {
         @Bindable var prefs = prefs
         return Section {
-            Toggle(isOn: $prefs.musicAutoplay) { MacSettingLabel(Copy.musicAutoplay) }
-                .accessibilityIdentifier(TestID.Settings.musicAutoplay)
-                .note(Copy.musicAutoplay)
-            Toggle(isOn: $prefs.normalizeVolume) { MacSettingLabel(Copy.normalizeVolume) }
-                .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
-                .note(Copy.normalizeVolume)
+            if adv {
+                Toggle(isOn: $prefs.normalizeVolume) { MacSettingLabel(Copy.normalizeVolume) }
+                    .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
+                    .note(Copy.normalizeVolume)
+            } else {
+                Toggle(isOn: $prefs.musicAutoplay) { MacSettingLabel(Copy.musicAutoplay) }
+                    .accessibilityIdentifier(TestID.Settings.musicAutoplay)
+                    .note(Copy.musicAutoplay)
+            }
         } header: {
-            Text("Playing")
+            Text(adv ? "Music" : "Playing")
         } footer: {
-            MacSettingFooter(Copy.musicAutoplay, Copy.normalizeVolume)
+            MacSettingFooter(adv ? Copy.normalizeVolume : Copy.musicAutoplay)
         }
     }
 
@@ -692,7 +755,7 @@ struct SettingsView: View {
     // MARK: - Live TV
 
     @ViewBuilder
-    private var liveTVSections: some View {
+    private var liveTVSourceSections: some View {
         @Bindable var prefs = prefs
         Section {
             Picker(selection: $prefs.liveTVSource) {
@@ -703,7 +766,7 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.liveTVSource)
             .note(Copy.liveTVSource)
         } header: {
-            Text("Source")
+            Text("Live TV Source")
         } footer: {
             MacSettingFooter(Copy.liveTVSource)
         }
@@ -766,7 +829,9 @@ struct SettingsView: View {
                 }
             }
         }
+    }
 
+    private var liveTVRefreshSection: some View {
         Section {
             LabeledContent {
                 Button("Refresh Now") {
@@ -788,10 +853,7 @@ struct SettingsView: View {
     private var downloadsSection: some View {
         @Bindable var prefs = prefs
         return Section {
-            Picker("Download Quality", selection: $prefs.downloadQuality) {
-                ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
-            }
-            .accessibilityIdentifier(TestID.Settings.downloadsQuality)
+            if adv {
             Picker(selection: $prefs.downloadAudioLanguage) {
                 ForEach(Languages.downloadAudioChoices, id: \.code) {
                     Text($0.name).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsAudioLanguage, $0.code)).tag($0.code)
@@ -801,6 +863,23 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
             .note(Copy.downloadAudioLanguage)
+            LabeledContent {
+                Stepper(value: $prefs.transcodesAtOnce, in: 1...max(1, prefs.downloadConcurrency)) {
+                    Text("\(prefs.transcodesAtOnce)")
+                        .monospacedDigit()
+                        .frame(minWidth: 16, alignment: .trailing)
+                        .accessibilityIdentifier(TestID.Settings.value(TestID.Downloads.transcodesAtOnce))
+                }
+                .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
+            } label: {
+                MacSettingLabel(Copy.transcodesAtOnce)
+            }
+            .note(Copy.transcodesAtOnce)
+            } else {
+            Picker("Download Quality", selection: $prefs.downloadQuality) {
+                ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
+            }
+            .accessibilityIdentifier(TestID.Settings.downloadsQuality)
             LabeledContent {
                 Stepper(value: $prefs.downloadConcurrency, in: 1...Preferences.maxDownloadConcurrency) {
                     Text("\(prefs.downloadConcurrency)")
@@ -823,10 +902,15 @@ struct SettingsView: View {
             } label: {
                 Text("Kept In")
             }
+            }
         } header: {
             Text("Downloads")
         } footer: {
-            MacSettingFooter(Copy.downloadAudioLanguage, Copy.concurrency, Copy.wifiOnly)
+            if adv {
+                MacSettingFooter(Copy.downloadAudioLanguage, Copy.transcodesAtOnce)
+            } else {
+                MacSettingFooter(Copy.concurrency, Copy.wifiOnly)
+            }
         }
     }
 
@@ -837,6 +921,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
                 .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
                 .note(Copy.libraryCopy)
+                .disabled(!prefs.advancedMode)
             if prefs.keepsLibraryCopy {
                 let index = LibraryIndex.shared
                 LabeledContent {
@@ -1075,6 +1160,12 @@ private struct SettingsMapRows: View {
                 row(.watch)
             }
         }
+
+        // What most people can leave alone, and the switch between the two
+        // modes.
+        Section {
+            row(.advanced)
+        }
     }
 
     /// A page's row: a link to it, or a selectable row standing for it. A
@@ -1116,6 +1207,7 @@ struct SettingsPageView: View {
         case .downloads: DownloadsSettingsPage()
         case .libraryCopy: LibraryCopySettingsPage()
         case .watch: WatchSettingsView()
+        case .advanced: AdvancedSettingsPage()
         case .about: AboutSettingsPage()
         }
     }
@@ -1320,9 +1412,6 @@ private struct AccountSettingsPage: View {
             if client.session != nil {
                 SeerrSettingsSection()
                 QuickConnectApproveSection()
-                // The server dashboard, for an administrator; nothing for
-                // anyone else. Above Sign out, which stays last.
-                AdminSection()
                 Section {
                     Button(role: .destructive) {
                         confirmSignOut = true
@@ -1446,23 +1535,6 @@ private struct VideoSettingsPage: View {
     var body: some View {
         @Bindable var prefs = prefs
         Form {
-            // The same choice as the player's Quality card, and the same
-            // place it is kept: Auto, or one rung held for every stream.
-            Section {
-                Picker(Copy.defaultQuality.name ?? "", selection: Self.qualityBinding) {
-                    Text("Auto").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "auto")).tag(PlayerModel.QualitySelection.auto)
-                    ForEach(Quality.choices, id: \.label) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "\($0.maxBitrate ?? 0)")).tag(PlayerModel.QualitySelection.stream($0.maxBitrate)) }
-                }
-                .accessibilityIdentifier(TestID.Settings.videoQuality)
-                Toggle(Copy.speedCheck.name ?? "", isOn: $prefs.speedCheck)
-                    .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
-                    .disabled(!prefs.adaptiveQuality)
-            } header: {
-                Text("Quality")
-            } footer: {
-                SettingsFooter(Copy.defaultQualityAuto, Copy.speedCheck)
-            }
-
             Section {
                 Toggle(Copy.resume.name ?? "", isOn: $prefs.resumePlayback)
                     .accessibilityIdentifier(TestID.Settings.videoResume)
@@ -1476,27 +1548,6 @@ private struct VideoSettingsPage: View {
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("video"))
-    }
-
-    /// Auto, or the rung kept in `defaultBitrate`.
-    private static var qualityBinding: Binding<PlayerModel.QualitySelection> {
-        Binding(
-            get: {
-                let prefs = Preferences.shared
-                return prefs.adaptiveQuality ? .auto : .stream(prefs.defaultBitrate)
-            },
-            set: { selection in
-                let prefs = Preferences.shared
-                switch selection {
-                case .stream(let bitrate):
-                    prefs.adaptiveQuality = false
-                    prefs.defaultBitrate = bitrate
-                default:
-                    prefs.adaptiveQuality = true
-                    prefs.defaultBitrate = nil
-                }
-            }
-        )
     }
 }
 
@@ -1572,12 +1623,10 @@ private struct MusicSettingsPage: View {
             Section {
                 Toggle(Copy.musicAutoplay.name ?? "", isOn: $prefs.musicAutoplay)
                     .accessibilityIdentifier(TestID.Settings.musicAutoplay)
-                Toggle(Copy.normalizeVolume.name ?? "", isOn: $prefs.normalizeVolume)
-                    .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
             } header: {
                 Text("Playing")
             } footer: {
-                SettingsFooter(Copy.musicAutoplay, Copy.normalizeVolume)
+                SettingsFooter(Copy.musicAutoplay)
             }
 
             Section {
@@ -1590,19 +1639,6 @@ private struct MusicSettingsPage: View {
             }
 
             Section {
-                Picker(Copy.mixSource.name ?? "", selection: $prefs.mixSource) {
-                    ForEach(MixSource.allCases, id: \.self) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.musicMixSource, $0.rawValue)).tag($0) }
-                }
-                .accessibilityIdentifier(TestID.Settings.musicMixSource)
-            } header: {
-                Text("Mixes")
-            } footer: {
-                SettingsFooter(Copy.mixSource)
-            }
-
-            Section {
-                Toggle(Copy.musicRomanize.name ?? "", isOn: $prefs.musicRomanizeNames)
-                    .accessibilityIdentifier(TestID.Settings.musicRomanize)
                 NavigationLink(value: Route.settings(.stationMix)) {
                     LabeledContent(Copy.stationMix.name ?? "", value: prefs.mixPoints.presetName)
                 }
@@ -1610,7 +1646,7 @@ private struct MusicSettingsPage: View {
             } header: {
                 Text("Stations")
             } footer: {
-                SettingsFooter(Copy.musicRomanize, Copy.stationMix)
+                SettingsFooter(Copy.stationMix)
             }
         }
         .formStyle(.grouped)
@@ -1626,35 +1662,6 @@ private struct LiveTVSettingsPage: View {
         @Bindable var prefs = prefs
         Form {
             Section {
-                Picker(Copy.liveTVSource.name ?? "", selection: $prefs.liveTVSource) {
-                    ForEach(LiveTVSource.allCases, id: \.self) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.liveTVSource, $0.rawValue)).tag($0) }
-                }
-                .accessibilityIdentifier(TestID.Settings.liveTVSource)
-            } header: {
-                Text("Source")
-            } footer: {
-                SettingsFooter(Copy.liveTVSource)
-            }
-
-            if prefs.liveTVSource == .custom {
-                Section {
-                    NavigationLink(value: Route.settings(.customPlaylist)) {
-                        LabeledContent("Custom playlist", value: Self.host(of: prefs.iptvPlaylistURL) ?? "Not set")
-                    }
-                    .accessibilityIdentifier(TestID.Settings.liveTVCustomPlaylist)
-                } footer: {
-                    // What the playlist and guide actually produced, last time
-                    // they were read — see the Mac's page for why.
-                    if let summary = LiveTVStore.shared.summary {
-                        Text("Last read: " + SettingsView.playlistSummary(summary) + ".")
-                            .accessibilityIdentifier(TestID.Settings.liveTVPlaylistSummary)
-                    } else {
-                        Text("The playlist and guide addresses, and how often they refresh.")
-                    }
-                }
-            }
-
-            Section {
                 Button(Copy.refreshNow.name ?? "") {
                     prefs.liveTVRefreshToken += 1
                     app.toast("Refreshing Live TV…", tone: .info)
@@ -1666,13 +1673,6 @@ private struct LiveTVSettingsPage: View {
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("liveTV"))
-    }
-
-    /// The server a URL names, for a row with no room for the whole address.
-    private static func host(of url: String) -> String? {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return URL(string: trimmed)?.host ?? trimmed
     }
 }
 
@@ -1758,20 +1758,6 @@ private struct DownloadsSettingsPage: View {
             }
 
             Section {
-                Picker(Copy.downloadAudioLanguage.name ?? "", selection: $prefs.downloadAudioLanguage) {
-                    ForEach(Languages.downloadAudioChoices, id: \.code) {
-                        Text($0.code.isEmpty ? "File's choice" : $0.name)
-                            .accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsAudioLanguage, $0.code)).tag($0.code)
-                    }
-                }
-                .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
-            } header: {
-                Text("Language")
-            } footer: {
-                SettingsFooter(Copy.downloadAudioLanguage)
-            }
-
-            Section {
                 Stepper(value: $prefs.downloadConcurrency, in: 1...Preferences.maxDownloadConcurrency) {
                     HStack {
                         Text(Copy.concurrency.name ?? "")
@@ -1790,11 +1776,163 @@ private struct DownloadsSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.concurrency, Copy.wifiOnly)
             }
-
-            LibraryCopySections(titled: true)
         }
         .formStyle(.grouped)
         .testAnchor(TestID.Settings.pageRoot("downloads"))
+    }
+}
+
+/// Every advanced setting on one page, grouped by what it is about. The
+/// switch at the top is the mode: off is basic, where the rows stay, greyed,
+/// and show what Aquarium is using; what the person had set comes back when
+/// it goes on again. See `SettingsMode`.
+private struct AdvancedSettingsPage: View {
+    @Environment(AppModel.self) private var app
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        Form {
+            Section {
+                Toggle(Copy.advancedMode.name ?? "", isOn: $prefs.advancedMode)
+                    .accessibilityIdentifier(TestID.Settings.advancedMode)
+                Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                    .accessibilityIdentifier(TestID.Intro.runAgain)
+            } footer: {
+                SettingsFooter(Copy.advancedMode, Copy.runSetupAgain)
+            }
+
+            Group {
+            // The same choice as the player's Quality card, and the same
+            // place it is kept: Auto, or one rung held for every stream.
+            Section {
+                Picker(Copy.defaultQuality.name ?? "", selection: Self.qualityBinding) {
+                    Text("Auto").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "auto")).tag(PlayerModel.QualitySelection.auto)
+                    ForEach(Quality.choices, id: \.label) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "\($0.maxBitrate ?? 0)")).tag(PlayerModel.QualitySelection.stream($0.maxBitrate)) }
+                }
+                .accessibilityIdentifier(TestID.Settings.videoQuality)
+                Toggle(Copy.speedCheck.name ?? "", isOn: $prefs.speedCheck)
+                    .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
+                    .disabled(!prefs.adaptiveQuality)
+            } header: {
+                Text("Streaming quality")
+            } footer: {
+                SettingsFooter(Copy.defaultQualityAuto, Copy.speedCheck)
+            }
+
+            if app.hasAudio {
+            Section {
+                Toggle(Copy.normalizeVolume.name ?? "", isOn: $prefs.normalizeVolume)
+                    .accessibilityIdentifier(TestID.Settings.musicNormalizeVolume)
+                Picker(Copy.mixSource.name ?? "", selection: $prefs.mixSource) {
+                    ForEach(MixSource.allCases, id: \.self) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.musicMixSource, $0.rawValue)).tag($0) }
+                }
+                .accessibilityIdentifier(TestID.Settings.musicMixSource)
+                Toggle(Copy.musicRomanize.name ?? "", isOn: $prefs.musicRomanizeNames)
+                    .accessibilityIdentifier(TestID.Settings.musicRomanize)
+            } header: {
+                Text("Music")
+            } footer: {
+                SettingsFooter(Copy.normalizeVolume, Copy.mixSource, Copy.musicRomanize)
+            }
+
+            }
+
+            Section {
+                Picker(Copy.liveTVSource.name ?? "", selection: $prefs.liveTVSource) {
+                    ForEach(LiveTVSource.allCases, id: \.self) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.liveTVSource, $0.rawValue)).tag($0) }
+                }
+                .accessibilityIdentifier(TestID.Settings.liveTVSource)
+            } header: {
+                Text("Live TV")
+            } footer: {
+                SettingsFooter(Copy.liveTVSource)
+            }
+
+            if prefs.liveTVSource == .custom {
+                Section {
+                    NavigationLink(value: Route.settings(.customPlaylist)) {
+                        LabeledContent("Custom playlist", value: Self.host(of: prefs.iptvPlaylistURL) ?? "Not set")
+                    }
+                    .accessibilityIdentifier(TestID.Settings.liveTVCustomPlaylist)
+                } footer: {
+                    // What the playlist and guide actually produced, last time
+                    // they were read — see the Mac's page for why.
+                    if let summary = LiveTVStore.shared.summary {
+                        Text("Last read: " + SettingsView.playlistSummary(summary) + ".")
+                            .accessibilityIdentifier(TestID.Settings.liveTVPlaylistSummary)
+                    } else {
+                        Text("The playlist and guide addresses, and how often they refresh.")
+                    }
+                }
+            }
+
+            Section {
+                Picker(Copy.downloadAudioLanguage.name ?? "", selection: $prefs.downloadAudioLanguage) {
+                    ForEach(Languages.downloadAudioChoices, id: \.code) {
+                        Text($0.code.isEmpty ? "File's choice" : $0.name)
+                            .accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsAudioLanguage, $0.code)).tag($0.code)
+                    }
+                }
+                .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
+                Stepper(value: $prefs.transcodesAtOnce, in: 1...max(1, prefs.downloadConcurrency)) {
+                    HStack {
+                        Text(Copy.transcodesAtOnce.name ?? "")
+                        Spacer()
+                        Text("\(prefs.transcodesAtOnce)")
+                            .foregroundStyle(Theme.textDim)
+                            .monospacedDigit()
+                            .accessibilityIdentifier(TestID.Settings.value(TestID.Downloads.transcodesAtOnce))
+                    }
+                }
+                .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
+            } header: {
+                Text("Downloads")
+            } footer: {
+                SettingsFooter(Copy.downloadAudioLanguage, Copy.transcodesAtOnce)
+            }
+
+            }
+            .disabled(!prefs.advancedMode)
+            // Its switch is held in basic mode; Sync now and Delete are not.
+            LibraryCopySections(titled: true)
+            // The server dashboard, for an administrator; nothing for anyone
+            // else. Open in either mode: its pages are the server's
+            // settings, not this app's.
+            #if os(iOS)
+            AdminSection()
+            #endif
+        }
+        .formStyle(.grouped)
+        .testAnchor(TestID.Settings.pageRoot("advanced"))
+    }
+
+    /// Auto, or the rung kept in `defaultBitrate`.
+    private static var qualityBinding: Binding<PlayerModel.QualitySelection> {
+        Binding(
+            get: {
+                let prefs = Preferences.shared
+                return prefs.adaptiveQuality ? .auto : .stream(prefs.defaultBitrate)
+            },
+            set: { selection in
+                let prefs = Preferences.shared
+                switch selection {
+                case .stream(let bitrate):
+                    prefs.adaptiveQuality = false
+                    prefs.defaultBitrate = bitrate
+                default:
+                    prefs.adaptiveQuality = true
+                    prefs.defaultBitrate = nil
+                }
+            }
+        )
+    }
+
+    /// The server a URL names, for a row with no room for the whole address.
+    private static func host(of url: String) -> String? {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return URL(string: trimmed)?.host ?? trimmed
     }
 }
 
@@ -1825,6 +1963,7 @@ private struct LibraryCopySections: View {
             Toggle(Copy.libraryCopy.name ?? "", isOn: $prefs.keepsLibraryCopy)
                 .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
                 .onChange(of: prefs.keepsLibraryCopy) { _, on in LibraryIndex.shared.setEnabled(on) }
+                .disabled(!prefs.advancedMode)
         } header: {
             if titled { Text("Library copy") }
         } footer: {
@@ -2182,67 +2321,6 @@ struct StationMixSection: View {
 
     private func binding(_ dial: MixPoints.Dial) -> Binding<Int> {
         Binding(get: { prefs.mixPoints[dial] }, set: { prefs.mixPoints[dial] = $0 })
-    }
-}
-
-/// Brightness, contrast, saturation and gamma, the zoom and the aspect
-/// override, with a Reset: the mpv engine's picture, as rows of the Video
-/// page on an iPhone and the Video tab on a Mac. Applied to the live picture
-/// where one is playing, and a title on Apple's engine is handed to mpv when
-/// any of them leaves neutral.
-struct PictureAdjustRows: View {
-    @Environment(Preferences.self) private var prefs
-    @Environment(PlayerModel.self) private var player
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        Group {
-            slider("Brightness", value: $prefs.pictureBrightness, id: TestID.Settings.videoBrightness)
-            slider("Contrast", value: $prefs.pictureContrast, id: TestID.Settings.videoContrast)
-            slider("Saturation", value: $prefs.pictureSaturation, id: TestID.Settings.videoSaturation)
-            slider("Gamma", value: $prefs.pictureGamma, id: TestID.Settings.videoGamma)
-            HStack {
-                Text("Zoom")
-                Spacer(minLength: 16)
-                Text("\(prefs.pictureZoom.formatted(.number.precision(.fractionLength(2))))×")
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .accessibilityIdentifier(TestID.Settings.value(TestID.Settings.videoZoom))
-                Slider(value: $prefs.pictureZoom, in: 1...2, step: 0.05)
-                    .frame(maxWidth: 220)
-                    .accessibilityLabel("Zoom")
-                    .accessibilityIdentifier(TestID.Settings.videoZoom)
-            }
-            .onChange(of: prefs.pictureZoom) { _, _ in player.applyFraming(switchingIfNeeded: true) }
-            Picker("Aspect ratio", selection: $prefs.aspectOverride) {
-                ForEach(Preferences.aspectChoices, id: \.ratio) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoAspect, "\($0.ratio)")).tag($0.ratio) }
-            }
-            .accessibilityIdentifier(TestID.Settings.videoAspect)
-            .onChange(of: prefs.aspectOverride) { _, _ in player.applyFraming(switchingIfNeeded: true) }
-            Button("Reset Picture") {
-                prefs.resetPicture()
-                player.applyPicture()
-                player.applyFraming()
-            }
-            .accessibilityIdentifier(TestID.Settings.videoResetPicture)
-            .disabled(!prefs.pictureIsAdjusted)
-        }
-    }
-
-    private func slider(_ name: String, value: Binding<Double>, id: String) -> some View {
-        HStack {
-            Text(name)
-            Spacer(minLength: 16)
-            Text("\(Int(value.wrappedValue))")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .accessibilityIdentifier(TestID.Settings.value(id))
-            Slider(value: value, in: -100...100, step: 1)
-                .frame(maxWidth: 220)
-                .accessibilityLabel(name)
-                .accessibilityIdentifier(id)
-        }
-        .onChange(of: value.wrappedValue) { _, _ in player.applyPicture(switchingIfNeeded: true) }
     }
 }
 
@@ -2706,36 +2784,6 @@ enum SettingsCopy {
         name: "Framing",
         text: "Fill removes black bars by cropping the edges of the picture."
     )
-    #if os(tvOS)
-    // The Apple TV plays through mpv alone, so every picture control is
-    // live there; the engine row and Battery saver (it is on mains) are not
-    // offered.
-    static let pictureControls = SettingNote(
-        name: "Picture",
-        text: "0 is the file's own picture. Applies at once, to everything you watch."
-    )
-    #else
-    static let pictureControls = SettingNote(
-        name: "Picture",
-        text: "0 is the file's own picture. Changing any of these plays the title through mpv."
-    )
-    #endif
-    static let pictureBrightness = SettingNote(name: "Brightness", text: pictureControls.text)
-    static let pictureContrast = SettingNote(name: "Contrast", text: pictureControls.text)
-    static let pictureSaturation = SettingNote(name: "Saturation", text: pictureControls.text)
-    static let pictureGamma = SettingNote(name: "Gamma", text: pictureControls.text)
-    static let resetPicture = SettingNote(
-        name: "Reset picture",
-        text: "Clears every picture adjustment, the zoom and the aspect ratio."
-    )
-    static let pictureZoom = SettingNote(
-        name: "Zoom",
-        text: "Enlarges the picture up to 2×, cropping the edges."
-    )
-    static let aspectOverride = SettingNote(
-        name: "Aspect ratio",
-        text: "Forces a shape other than the file's own."
-    )
     #if !os(tvOS)
     static let playbackEngineChoice = SettingNote(
         name: "Playback engine",
@@ -2797,6 +2845,18 @@ enum SettingsCopy {
         name: "Delete saved library",
         text: "Removes the saved details and artwork from this device. While the setting is on, the next sync downloads them again."
     )
+    static let advancedMode = SettingNote(
+        name: "Advanced mode",
+        text: "Off, Aquarium sets everything on this page for you, and the rows show what it uses. Your own choices are kept and come back when you turn this on."
+    )
+    static let runSetupAgain = SettingNote(
+        name: "Run Setup Again",
+        text: "Opens the short setup you saw when you first signed in, with what you have set now filled in."
+    )
+    static let transcodesAtOnce = SettingNote(
+        name: "Transcoded downloads at a time",
+        text: "Transcoding more than one at a time may greatly slow your downloads. Never more than Downloads at once."
+    )
     static let cloudUnavailable = SettingNote(
         text: "iCloud isn't available on this device."
     )
@@ -2846,7 +2906,7 @@ extension SettingsView {
 /// are titled so); an Apple TV lists them as rows with the
 /// panel describing each. The tile colour and symbol travel with the page.
 enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
-    case account, appearance, video, audio, subtitles, music, liveTV, downloads, libraryCopy, watch, about
+    case account, appearance, video, audio, subtitles, music, liveTV, downloads, libraryCopy, watch, advanced, about
 
     var id: String { rawValue }
 
@@ -2870,6 +2930,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         #endif
         case .libraryCopy: "Library copy"
         case .watch: "Apple Watch"
+        case .advanced: "Advanced"
         case .about: "About"
         }
     }
@@ -2894,6 +2955,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         #endif
         case .libraryCopy: "externaldrive.fill"
         case .watch: "applewatch"
+        case .advanced: "slider.horizontal.3"
         case .about: "info.circle.fill"
         }
     }
@@ -2912,6 +2974,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .downloads: Color(hex: 0x5B5BD6)
         case .libraryCopy: Color(hex: 0x8E8E93)
         case .watch: Color(hex: 0x3A3A3C)
+        case .advanced: Color(hex: 0x64748B)
         case .about: Color(hex: 0x8E8E93)
         }
     }
@@ -2927,11 +2990,11 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         case .appearance: "Theme, app icon, and tab order."
         #endif
         #if os(tvOS)
-        case .video: "Streaming quality, the picture, autoplay, and the audio language."
+        case .video: "Streaming quality, framing, autoplay, and the audio language."
         #elseif os(iOS)
         case .video: "Streaming quality, resuming, and autoplay."
         #else
-        case .video: "Streaming quality, the picture, the player, and the audio language."
+        case .video: "Streaming quality, framing, the player, and the audio language."
         #endif
         #if os(iOS)
         case .audio: "The audio language, and measuring an Apple TV's audio delay."
@@ -2949,6 +3012,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Sendable, Codable {
         #endif
         case .libraryCopy: "Save the library on this device so it opens straight away and can be browsed offline."
         case .watch: "Audiobooks and music on your Apple Watch."
+        case .advanced: "Settings most people can leave alone. In basic mode Aquarium sets them for you."
         case .about: "The version of Aquarium and its playback engine."
         }
     }

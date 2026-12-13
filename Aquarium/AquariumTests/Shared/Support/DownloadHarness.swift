@@ -87,7 +87,7 @@ class DownloadTestCase: XCTestCase {
     }()
 
     private var savedConcurrency = 1
-    private var savedOneTranscode = true
+    private var savedTranscodes = 1
     private var savedWiFiOnly = false
     private var handTasks: [URLSessionTask] = []
 
@@ -99,12 +99,12 @@ class DownloadTestCase: XCTestCase {
         try await super.setUp()
         try XCTSkipUnless(TestRuntime.isUITest, "needs the host app in test mode (TestPlans/Unit.xctestplan)")
         savedConcurrency = prefs.downloadConcurrency
-        savedOneTranscode = prefs.transcodesOneAtATime
+        savedTranscodes = prefs.transcodeConcurrency
         savedWiFiOnly = prefs.downloadsWiFiOnly
         ClientStub.remove()
         clean()
         prefs.downloadConcurrency = 1
-        prefs.transcodesOneAtATime = true
+        prefs.transcodeConcurrency = 1
         prefs.downloadsWiFiOnly = false
         if signedIn {
             ClientStub.install()
@@ -166,7 +166,7 @@ class DownloadTestCase: XCTestCase {
         ClientStub.remove()
         clean()
         prefs.downloadConcurrency = savedConcurrency
-        prefs.transcodesOneAtATime = savedOneTranscode
+        prefs.transcodeConcurrency = savedTranscodes
         prefs.downloadsWiFiOnly = savedWiFiOnly
         try await super.tearDown()
     }

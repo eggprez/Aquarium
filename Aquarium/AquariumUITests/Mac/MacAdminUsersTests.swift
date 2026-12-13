@@ -73,11 +73,11 @@ final class MacAdminUsersTests: MacUITestCase {
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
         app.typeKey(",", modifierFlags: .command)
         app.element(TestID.Settings.window).waitToExist(20, file: file, line: line)
-        let account = any(TestID.Settings.pageLink("account"))
-        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
+        let account = any(TestID.Settings.pageLink("advanced"))
+        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Advanced"].firstMatch.click() }
         let link = any(TestID.Admin.pageLink("users"))
         link.waitToExist(20, file: file, line: line)
-        // The Account pane scrolls inside a fixed height; Users is the last group.
+        // The Advanced pane scrolls inside a fixed height; Users is the last group.
         let window = settingsWindow
         var n = 0
         while !link.isHittable, n < 20 {

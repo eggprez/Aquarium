@@ -37,7 +37,7 @@ final class TVSettingsTests: TVTestCase {
 
     func testEveryPageOpensAndMenuComesBack() {
         openSettings()
-        for page in ["account", "video", "audio", "subtitles", "liveTV", "libraryCopy", "about"] {
+        for page in ["account", "video", "audio", "subtitles", "liveTV", "advanced", "about"] {
             openPage(page)
             attachScreenshot("settings \(page)")
             back(to: TestID.Settings.root)
@@ -60,7 +60,7 @@ final class TVSettingsTests: TVTestCase {
 
     func testDefaultQualityListsEveryRungAndKeepsTheChoice() {
         openSettings()
-        openPage("video")
+        openPage("advanced")
         choose(TestID.Settings.videoQuality)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         // Auto first, then every rung; a new Apple TV starts on Auto.
@@ -73,13 +73,13 @@ final class TVSettingsTests: TVTestCase {
         let original = app.element(TestID.TVSettings.choiceOption("stream(nil)"))
         XCTAssertLessThan(auto.frame.minY, original.frame.minY, "Auto is not at the top of the list")
         choose(TestID.TVSettings.choiceOption("stream(Optional(5000000))"))
-        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("advanced")).waitToExist(10)
         let row = app.element(TestID.Settings.videoQuality)
         waitUntil("the row to read 5 Mbps", timeout: 5) { row.label.contains("5 Mbps") }
         // Back to Auto, which is where the suite starts.
         choose(TestID.Settings.videoQuality)
         choose(TestID.TVSettings.choiceOption("auto"))
-        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("advanced")).waitToExist(10)
         waitUntil("the row to read Auto", timeout: 5) { row.label.contains("Auto") }
     }
 
@@ -89,12 +89,10 @@ final class TVSettingsTests: TVTestCase {
         openSettings()
         openPage("video")
         for id in [TestID.Settings.videoEngine, TestID.Settings.videoBatterySaver, TestID.Settings.videoPowerAwareQuality,
-                   TestID.Settings.videoSpeedCheck] {
+                   TestID.Settings.videoSpeedCheck, TestID.Settings.videoQuality] {
             XCTAssertFalse(app.element(id).exists, "\(id) is offered on the TV")
         }
-        for id in [TestID.Settings.videoFraming, TestID.Settings.videoBrightness, TestID.Settings.videoContrast,
-                   TestID.Settings.videoSaturation, TestID.Settings.videoGamma, TestID.Settings.videoZoom,
-                   TestID.Settings.videoAspect, TestID.Settings.videoResetPicture, TestID.Settings.videoResume,
+        for id in [TestID.Settings.videoFraming, TestID.Settings.videoResume,
                    TestID.Settings.videoAutoplayNext, TestID.Settings.audioLanguage] {
             XCTAssertTrue(app.element(id).exists, "\(id) missing from Video")
         }
@@ -111,19 +109,17 @@ final class TVSettingsTests: TVTestCase {
         XCTAssertFalse(app.element(TestID.Settings.videoNightMode).exists, "Night mode row offered")
     }
 
-    func testPictureAdjustmentEnablesReset() {
+    func testPictureControlsAreNotOffered() {
+        // Brightness, contrast, saturation, gamma, zoom and the aspect ratio
+        // were removed from every app on 2026-12-12. Framing stays.
         openSettings()
         openPage("video")
-        let reset = app.element(TestID.Settings.videoResetPicture)
-        XCTAssertFalse(reset.isEnabled, "nothing to reset on a clean launch")
-        choose(TestID.Settings.videoGamma)
-        app.element(TestID.TVSettings.choiceList).waitToExist(10)
-        choose(TestID.TVSettings.choiceOption("20.0"))  // a Double, as String(describing:) writes it
-        app.element(TestID.Settings.pageRoot("video")).waitToExist(10)
-        waitUntil("Reset picture to enable", timeout: 5) { reset.isEnabled }
-        choose(TestID.Settings.videoResetPicture)
-        waitUntil("Reset picture to disable again", timeout: 5) { !reset.isEnabled }
-        XCTAssertTrue(app.element(TestID.Settings.videoGamma).label.contains("0"), app.element(TestID.Settings.videoGamma).label)
+        XCTAssertTrue(app.element(TestID.Settings.videoFraming).exists, "Framing missing from Video")
+        for id in [TestID.Settings.videoBrightness, TestID.Settings.videoContrast, TestID.Settings.videoSaturation,
+                   TestID.Settings.videoGamma, TestID.Settings.videoZoom, TestID.Settings.videoAspect,
+                   TestID.Settings.videoResetPicture] {
+            XCTAssertFalse(app.element(id).exists, "\(id) is still offered")
+        }
     }
 
     // MARK: Audio
@@ -134,7 +130,8 @@ final class TVSettingsTests: TVTestCase {
         for fps in [24, 25, 30, 50, 60] {
             XCTAssertTrue(app.element(TestID.TVSettings.audioDelay(fps)).exists, "no \(fps) fps row")
         }
-        XCTAssertTrue(app.element(TestID.Settings.audioDownmix).exists)
+        // Convert surround to stereo is an advanced setting: on Advanced.
+        XCTAssertFalse(app.element(TestID.Settings.audioDownmix).exists, "downmix is still on Audio")
     }
 
     func testTheSyncClipWarnsBeforeFlashing() {
@@ -158,8 +155,10 @@ final class TVSettingsTests: TVTestCase {
     func testSubtitlePageRows() {
         openSettings()
         openPage("subtitles")
-        for id in [TestID.Settings.subtitlesLanguage, TestID.Settings.subtitlesSize, TestID.Settings.subtitlesBackground] {
-            XCTAssertTrue(app.element(id).exists, "\(id) missing")
+        XCTAssertTrue(app.element(TestID.Settings.subtitlesLanguage).exists, "no language row")
+        // Forced only, the size and the background are advanced settings.
+        for id in [TestID.Settings.subtitlesForcedOnly, TestID.Settings.subtitlesSize, TestID.Settings.subtitlesBackground] {
+            XCTAssertFalse(app.element(id).exists, "\(id) is still on Subtitles")
         }
         choose(TestID.Settings.subtitlesLanguage)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
@@ -170,13 +169,13 @@ final class TVSettingsTests: TVTestCase {
 
     func testLiveTVSourceChoices() {
         openSettings()
-        openPage("liveTV")
+        openPage("advanced")
         choose(TestID.Settings.liveTVSource)
         app.element(TestID.TVSettings.choiceList).waitToExist(10)
         XCTAssertTrue(app.element(TestID.TVSettings.choiceOption("jellyfin")).exists)
         XCTAssertTrue(app.element(TestID.TVSettings.choiceOption("custom")).exists)
         Remote.menu()
-        app.element(TestID.Settings.pageRoot("liveTV")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("advanced")).waitToExist(10)
     }
 
     func testAccountPageSaysWhoAndWhere() {

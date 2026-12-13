@@ -329,7 +329,7 @@ extension TestID {
         static let musicSweep = "downloads.summary.musicSweep"
         static let concurrencyPicker = "downloads.settings.concurrency"
         static func concurrency(_ count: Int) -> String { "downloads.settings.concurrency.\(count)" }
-        static let transcodeOneAtATime = "downloads.settings.transcodeOneAtATime"
+        static let transcodesAtOnce = "downloads.settings.transcodesAtOnce"
         static let keepAwake = "downloads.settings.keepAwake"
 
         // The sections of the page (iPhone, iPad; the Mac's grids take the last two).
@@ -526,5 +526,11 @@ extension TestID {
         static let connectUsername = "requests.connect.username"
         static let connectPassword = "requests.connect.password"
         static let connectSignIn = "requests.connect.signIn"
+        // Signing in with one of Seerr's own accounts.
+        static let connectAccount = "requests.connect.account"
+        static let connectUseSeerrAccount = "requests.connect.useSeerrAccount"
+        static let connectEmail = "requests.connect.email"
+        static let connectLocalPassword = "requests.connect.localPassword"
+        static let connectLocalSignIn = "requests.connect.localSignIn"
     }
 }

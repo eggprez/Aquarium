@@ -127,21 +127,21 @@ final class PhoneSettingsRulesTests: PhoneUnitTestCase {
     /// skip interval, picture…) arrived from a Mac or Apple TV through iCloud
     /// and changed the phone's player with no way to change them back.
     func testPhonePinsWhatItOffersNoRowFor() {
-        for key in ["player_engine", "player_skip_interval", "player_hide_after", "picture_zoom", "sub_bg"] {
+        for key in ["player_engine", "player_skip_interval", "player_hide_after", "sub_bg"] {
             XCTAssertTrue(Preferences.keysNotOfferedHere.contains(key), key)
         }
         XCTAssertFalse(Preferences.keysNotOfferedHere.contains("audio_lang"))
         XCTAssertFalse(Preferences.keysNotOfferedHere.contains("autoplay_next"))
     }
 
-    func testPictureValuesAreClamped() {
-        XCTAssertEqual(Preferences.pictureValue(250), 100)
-        XCTAssertEqual(Preferences.pictureValue(-250), -100)
-        XCTAssertEqual(Preferences.pictureValue(.nan), 0)
-        XCTAssertEqual(Preferences.zoomValue(5), 2)
-        XCTAssertEqual(Preferences.zoomValue(0), 1)
-        XCTAssertEqual(Preferences.aspectValue(-1), 0)
-        XCTAssertEqual(Preferences.aspectValue(10), 4)
+    /// The picture controls were removed (2026-12-12): nothing is stored
+    /// for them, synced, or left for the phone to pin.
+    func testPictureControlsAreGone() {
+        for key in ["picture_brightness", "picture_contrast", "picture_saturation",
+                    "picture_gamma", "picture_zoom", "picture_aspect"] {
+            XCTAssertFalse(Preferences.keysNotOfferedHere.contains(key), key)
+            XCTAssertFalse(CloudSync.syncedKeys.contains(key), key)
+        }
     }
 
     func testNextUpDayChoicesHaveLabels() {
