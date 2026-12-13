@@ -206,6 +206,12 @@ struct MusicSearchView: View {
             answer = MusicSearch.onDevice(query)
             return
         }
+        // One character is not yet worth asking the server about.
+        guard JellyfinClient.isSearchable(query) else {
+            answer = .init()
+            error = nil
+            return
+        }
         task = Task {
             if !immediate {
                 try? await Task.sleep(for: .milliseconds(320))

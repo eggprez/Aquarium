@@ -54,7 +54,9 @@ final class WatchClientTests: WatchUnitTestCase {
         XCTAssertTrue(auth.contains(#"Device="Apple Watch""#), auth)
         XCTAssertTrue(auth.contains(#"DeviceId="\#(client.deviceId)""#), auth)
         XCTAssertFalse(client.deviceId.isEmpty)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "watch_device_id"), client.deviceId)
+        // Kept in the watch's keychain, never synced; the defaults only
+        // where no keychain can be had.
+        XCTAssertEqual(DeviceIdentity.read() ?? UserDefaults.standard.string(forKey: "watch_device_id"), client.deviceId)
     }
 
     func testNothingIsAskedSignedOut() async {

@@ -52,6 +52,9 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | `removeFromNextUp`, `addToNextUp(.lastWatched)` | PhoneClientStubTests | unit | pass |
 | `search` request | PhoneClientStubTests | unit | pass |
 | `search` types (collections, people) | PhoneClientStubTests.testSearchIncludesCollectionsAndPeople | unit | pass (R-PM34) |
+| Search sends nothing for one letter; music search is one `/Items` request for every kind, then `/Artists` (was five at once) | SearchRequestTests (shared) | unit | new 2026-12-13 |
+| Device id: made once, kept in a this-device-only keychain item, never taken from the defaults or regenerated | DeviceIdentityTests (shared); surviving a reinstall and a backup restore is manual | unit + manual | new 2026-12-13 |
+| Playback reports: one start and one stopped a viewing; a reopen (quality, track, recovery, a failed reopen) is progress; every way out closes once | ViewingLedgerTests (shared); against a real server, MANUAL "One start, one stop" | unit + manual | new 2026-12-13 |
 | Remux of a picture with no stated bitrate | PhoneClientURLTests.testRemuxOfVideoWithNoBitrateDropsTheVideoBitrate | unit | pass |
 | `channels` paging | PhoneClientStubTests | unit | pass |
 | `checkOnline` | ClientStubTests (shared) | unit | pass |

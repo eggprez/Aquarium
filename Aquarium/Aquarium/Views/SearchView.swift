@@ -112,7 +112,9 @@ struct SearchView: View {
                 .focusSection()
                 #endif
 
-                if term.trimmingCharacters(in: .whitespaces).isEmpty {
+                // Recents stay up until there is a term worth sending: one
+                // letter is not a search.
+                if !JellyfinClient.isSearchable(term) {
                     recents
                 } else {
                     libraryResults
@@ -584,7 +586,8 @@ struct SearchView: View {
     private func schedule(immediate: Bool = false) {
         searchTask?.cancel()
         let query = term.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else {
+        // One character is not yet a search: nothing is sent for it.
+        guard JellyfinClient.isSearchable(query) else {
             results = []
             total = 0
             music = .init()

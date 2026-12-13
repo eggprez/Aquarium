@@ -464,18 +464,35 @@ extension JellyfinClient {
         var isEmpty: Bool { artists.isEmpty && albums.isEmpty && songs.isEmpty && audiobooks.isEmpty && playlists.isEmpty }
     }
 
+    /// The kinds one music search asks `/Items` for, in one request.
+    static let musicSearchTypes = "MusicAlbum,Audio,AudioBook,Playlist"
+
+    /// Two requests, one after the other: every kind `/Items` has, then the
+    /// artists, which only `/Artists` serves. It was five at once — one a
+    /// kind — and a server answered every keystroke's five with five
+    /// "Search provider Database failed" warnings (2026-12-13).
     func searchMusic(_ term: String, limit: Int = 24) async throws -> MusicSearchResults {
-        async let artists = allArtists(limit: limit, searchTerm: term)
-        async let albums = music(MusicQuery(types: "MusicAlbum", sort: .name, limit: limit, searchTerm: term))
-        async let songs = music(MusicQuery(types: "Audio", sort: .name, limit: limit, searchTerm: term))
-        async let books = music(MusicQuery(types: "AudioBook", sort: .name, limit: limit, searchTerm: term))
-        async let lists = music(MusicQuery(types: "Playlist", sort: .name, limit: limit, searchTerm: term))
+        // Room for each kind: songs would otherwise take every place.
+        let found = try await music(MusicQuery(
+            types: Self.musicSearchTypes, sort: .name, limit: limit * 4, searchTerm: term)).items
+        try Task.checkCancellation()
+        let artists = (try? await allArtists(limit: limit, searchTerm: term).items) ?? []
+        return Self.musicSearchResults(found, artists: artists, limit: limit)
+    }
+
+    /// One request's items, sorted into their kinds, at most `limit` each.
+    nonisolated static func musicSearchResults(_ items: [BaseItem], artists: [BaseItem], limit: Int) -> MusicSearchResults {
+        func of(_ kind: String) -> [BaseItem] { items.filter { $0.kind == kind } }
         var out = MusicSearchResults()
-        out.artists = (try? await artists.items) ?? []
-        out.albums = try await albums.items
-        out.songs = try await songs.items
-        out.audiobooks = (try? await books.items) ?? []
-        out.playlists = ((try? await lists.items) ?? []).filter { ($0.MediaType ?? "Audio") == "Audio" }
+        out.artists = Array(artists.prefix(limit))
+        out.albums = Array(of("MusicAlbum").prefix(limit))
+        // A song's sort name starts with its disc and track numbers; by
+        // title is what a search list reads in.
+        out.songs = Array(of("Audio")
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            .prefix(limit))
+        out.audiobooks = Array(of("AudioBook").prefix(limit))
+        out.playlists = Array(of("Playlist").filter { ($0.MediaType ?? "Audio") == "Audio" }.prefix(limit))
         return out
     }
 }

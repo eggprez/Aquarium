@@ -992,3 +992,32 @@ the same size everywhere; they don't judge the look. By eye:
    always had): check that nobody misses the large title.
 5. The real iPhone Duo, inner screen in each pose: the field clears the status
    strip and the pill.
+
+## Device id, playback reports and search (2026-12-13)
+
+The device id moved from the defaults into a this-device-only keychain item
+(`Core/DeviceIdentity.swift`), shared by every user of an Apple TV. Each
+device takes a fresh id once on updating to this build: one new entry in
+Dashboard › Devices, then never another. Unit tests cover the rules; these
+need hardware and the real server.
+
+1. **Updates and reinstalls.** Note the id in Dashboard › Devices, install
+   an update over the app, then delete and reinstall it: the id is the same
+   each time (a reinstall keeps it on iOS and tvOS as they behave today).
+2. **Backups.** Restore a phone from an encrypted backup of another: the
+   restored phone gets an id of its own.
+3. **Apple TV users.** Switch between two Apple TV users and open the app
+   under each: one id for the box.
+4. **One start, one stop.** Play a film, seek, pause, change audio and
+   subtitle tracks, change quality, send it to AirPlay and back, background
+   the app, then close the player: Dashboard › Activity shows one "is
+   playing" and one "has finished playing". Repeat on a weak line where a
+   reopen fails and is tried again: still one of each.
+5. **Search.** Type a term a letter at a time with the server's log open:
+   nothing for the first letter, then one search per pause in typing, and no
+   "Search provider … failed" warnings.
+
+Not done in this change: devices that took up a sign-in from iCloud
+Keychain still share that token, and Jellyfin lists a device per token, so
+the device list only settles once each device signs in on its own.
+

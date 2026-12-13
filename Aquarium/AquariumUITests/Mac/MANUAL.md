@@ -533,3 +533,12 @@ Run Setup Again. These need a person or a real server:
 7. Check by eye that the intro is a sheet over the main window, and that Run
    Setup Again at the foot of Settings › General brings the main window's sheet up when
    the Settings window is in front.
+
+## Device id and playback reports (2026-12-13)
+
+The id is now kept in a this-device-only keychain item
+(`Core/DeviceIdentity.swift`); updating takes one fresh id, once. Check
+Dashboard › Devices after an update and after Migration Assistant to another
+Mac (the new Mac gets its own id), and that one play with seeks, pauses and a
+quality change logs one start and one stop. See the iPhone MANUAL's section
+of the same date.

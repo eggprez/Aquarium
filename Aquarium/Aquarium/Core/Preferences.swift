@@ -572,8 +572,9 @@ final class Preferences {
     }
     #endif
 
-    /// Stable per-install id Jellyfin uses to recognise this device across
-    /// sign-ins. Generated once and kept; a new one each launch would fill the
+    /// The id Jellyfin recognises this device by. Made once and kept in this
+    /// device's keychain — see `DeviceIdentity` — so it is never copied to
+    /// other hardware and survives updates; a new one would fill the
     /// server's device list with ghosts.
     private(set) var deviceId: String
 
@@ -1222,16 +1223,20 @@ final class Preferences {
     private init() {
         Launch.mark("preferences init")
         let d = UserDefaults.standard
-        if let existing = d.string(forKey: "device_id"), !existing.isEmpty {
-            deviceId = existing
-        } else {
-            let fresh = UUID().uuidString
-            d.set(fresh, forKey: "device_id")
-            deviceId = fresh
-        }
-        let savedSession = d.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
+        #if DEBUG
+        let useKeychain = !TestRuntime.isUITest
+        #else
+        let useKeychain = true
+        #endif
+        let deviceId = DeviceIdentity.resolve(legacyKey: "device_id", defaults: d, useKeychain: useKeychain)
+        self.deviceId = deviceId
+        // The saved sessions carry a copy of the id; it is this device's,
+        // whichever id they were saved with.
+        var savedSession = d.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
+        savedSession?.deviceId = deviceId
         session = savedSession
-        var savedAccounts = d.data(forKey: "accounts").flatMap { try? JSONDecoder().decode([SavedSession].self, from: $0) } ?? []
+        var savedAccounts = (d.data(forKey: "accounts").flatMap { try? JSONDecoder().decode([SavedSession].self, from: $0) } ?? [])
+            .map { var a = $0; a.deviceId = deviceId; return a }
         // A build from before there was a list: the one account is the list.
         if let savedSession, !savedAccounts.contains(where: { $0.accountKey == savedSession.accountKey }) {
             savedAccounts.append(savedSession)

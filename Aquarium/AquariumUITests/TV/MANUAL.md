@@ -516,3 +516,12 @@ Run Setup Again. These need a person or a real server:
       Appearance on Automatic: the app follows it at sunset without a
       relaunch. The player stays dark.
 
+## Device id and playback reports (2026-12-13)
+
+The id is now kept in the keychain every Apple TV user shares
+(`Core/DeviceIdentity.swift`). Updating takes one fresh id, once. On the real
+box: open the app under two Apple TV users and check Dashboard › Devices
+shows one id for both; install an update and check it stays. Then play a
+title, seek, pause, change tracks and quality, press Menu out: one "is
+playing" and one "has finished playing" in Dashboard › Activity. See the
+iPhone MANUAL's section of the same date for the rest.

@@ -109,6 +109,15 @@ final class JellyfinClient {
     /// sharing the phone's would be the phone as far as the server could tell.
     let deviceId: String
 
+    /// UI test mode keeps off the keychain, as the token does.
+    private static var keepsOffKeychain: Bool {
+        #if DEBUG
+        TestRuntime.isUITest
+        #else
+        false
+        #endif
+    }
+
     private let defaults = UserDefaults.standard
     private var tokenCache: String?
     private var session: URLSession = JellyfinClient.makeSession()
@@ -250,13 +259,9 @@ final class JellyfinClient {
     }
 
     private init() {
-        if let id = defaults.string(forKey: "watch_device_id") {
-            deviceId = id
-        } else {
-            let id = UUID().uuidString
-            defaults.set(id, forKey: "watch_device_id")
-            deviceId = id
-        }
+        // This watch's own, kept in its keychain — see `DeviceIdentity`.
+        deviceId = DeviceIdentity.resolve(legacyKey: "watch_device_id", defaults: defaults,
+                                          useKeychain: !Self.keepsOffKeychain)
         if let data = defaults.data(forKey: "watch_account") {
             account = try? JSONDecoder().decode(WatchAccount.self, from: data)
         }

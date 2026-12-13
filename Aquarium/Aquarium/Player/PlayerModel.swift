@@ -216,11 +216,11 @@ final class PlayerModel {
     /// When the title already playing was last reopened — for a quality, a
     /// track, a recovery — or nil for a fresh start. See `handleStreamFailure`.
     var sameTitleReopenedAt: Date?
-    /// The title the server has been sent a start report for in this
-    /// viewing. A start is what adds to Jellyfin's PlayCount, so a reopen of
-    /// that same title — quality, track, recovery — reports progress
-    /// instead. See `reportStreamOpened`.
-    var startReportedItemId: String?
+    /// The viewing the server has been sent a start report for, which every
+    /// stopped report has to close: one start and one stop a viewing, and a
+    /// reopen of the same title — quality, track, recovery — reports
+    /// progress instead. See `ViewingLedger` and `reportStreamOpened`.
+    var viewing = ViewingLedger()
     /// A quality chosen on the way in — the title page's Play at a Set
     /// Quality — held for this sitting: the player shows that rung rather
     /// than Auto, and Auto doesn't climb away from it. The saved preference
@@ -1061,7 +1061,11 @@ final class PlayerModel {
         generation &+= 1
 
         let finalPosition = position
-        let closingReport = isExternal || isLocal || !tellServer ? nil : report(paused: true, position: finalPosition)
+        // The viewing ends here whether or not the server is told; a stream
+        // that never got as far as its start report owes no stopped one.
+        let viewingWasOpen = viewing.close()
+        let closingReport = isExternal || isLocal || !tellServer || !viewingWasOpen
+            ? nil : report(paused: true, position: finalPosition)
         let closingLocalId = localRecordId
         #if !os(tvOS)
         let closingLocalSession = localSession

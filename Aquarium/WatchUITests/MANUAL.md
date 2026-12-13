@@ -282,3 +282,10 @@ The unit tests cover what the app writes for the widget
       after 15 s and says the iPhone didn't answer.
 - [ ] Take the server away, open the library, bring it back: within about
       30 s the library is online again without leaving the screen.
+
+## Device id (2026-12-13)
+
+The watch's id moved from its defaults to a this-device-only keychain item
+(`DeviceIdentity`, compiled into the watch app); updating takes one fresh id,
+once. On a real watch: note the Apple Watch entry in Dashboard › Devices,
+install an update, and check no further entry appears.

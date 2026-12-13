@@ -222,8 +222,7 @@ extension PlayerModel {
         // The same viewing, already counted by the server: the reopen must
         // not be reported as another start, or every quality, track or
         // recovery adds a play.
-        let continuesViewing = sameSitting && !opts.live && startReportedItemId == item.Id
-        if !continuesViewing { startReportedItemId = nil }
+        let continuesViewing = sameSitting && !opts.live && viewing.continues(item.Id)
 
         MusicPlayer.shared.yield()
         shuffleSeries = nil
@@ -441,7 +440,7 @@ extension PlayerModel {
                     clearStarvation()
                     await loadExtras(for: item)
                     guard generation == mine else { return }
-                    await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing)
+                    await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
                         untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
@@ -528,7 +527,7 @@ extension PlayerModel {
             }
             await loadExtras(for: item)
             guard generation == mine else { return }
-            await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing)
+            await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
                 untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
@@ -556,8 +555,13 @@ extension PlayerModel {
             if !canHandOver, let stale = source {
                 source = nil
                 isTranscoding = false
+                // A reopen of the title being watched that failed is not the
+                // end of watching it: the error card is still the viewing,
+                // and closing it sends the one stopped report. Only a title
+                // that this open was replacing ends here.
+                let ends = outgoingReport != nil && !continuesViewing && viewing.close()
                 Task {
-                    if let outgoingReport { await client.reportPlaybackStopped(outgoingReport) }
+                    if ends, let outgoingReport { await client.reportPlaybackStopped(outgoingReport) }
                     await release(stale)
                 }
             }
@@ -583,13 +587,17 @@ extension PlayerModel {
     }
 
     /// A start report is what adds to the server's PlayCount, so a stream
-    /// reopened in the middle of a viewing only says where it is.
-    private func reportStreamOpened(_ item: BaseItem, paused: Bool, continuesViewing: Bool) async {
-        if continuesViewing {
-            await client.reportPlaybackProgress(report(paused: paused))
-        } else {
-            await client.reportPlaybackStart(report(paused: paused))
-            if !isLive { startReportedItemId = item.Id }
+    /// reopened in the middle of a viewing only says where it is. A
+    /// different title opened over one still being watched ends that one
+    /// here, once, before this one starts. See `ViewingLedger`.
+    private func reportStreamOpened(_ item: BaseItem, paused: Bool, continuesViewing: Bool,
+                                    outgoing: PlaybackReport?) async {
+        if !continuesViewing, let outgoing, outgoing.ItemId != item.Id, viewing.close() {
+            await client.reportPlaybackStopped(outgoing)
+        }
+        switch viewing.streamOpened(itemId: item.Id, continuesViewing: continuesViewing) {
+        case .progress: await client.reportPlaybackProgress(report(paused: paused))
+        case .start: await client.reportPlaybackStart(report(paused: paused))
         }
     }
 
@@ -983,10 +991,10 @@ extension PlayerModel {
     func releaseOutgoingServerStream() {
         dropPrefetched()
         guard let outgoing = source else { return }
-        let closing = report(paused: true)
+        let closing = viewing.close() ? report(paused: true) : nil
         source = nil
         Task {
-            await client.reportPlaybackStopped(closing)
+            if let closing { await client.reportPlaybackStopped(closing) }
             await release(outgoing)
         }
     }

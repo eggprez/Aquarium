@@ -168,6 +168,7 @@
 		FE11A5D00000000000000250 /* Exceptions for "Aquarium" folder in "AquariumWatch" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Core/DeviceIdentity.swift,
 				Core/Formatting.swift,
 				Core/Models.swift,
 			);

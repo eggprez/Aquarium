@@ -217,7 +217,7 @@ extension PlayerModel {
     /// so the server marks it played rather than left at its last tick.
     /// Lifted from the Apple TV model.
     private func reportFinishedBeforeNext() async {
-        guard item != nil, !isExternal, !isLocal, source != nil, duration > 0 else { return }
+        guard item != nil, !isExternal, !isLocal, source != nil, duration > 0, viewing.close() else { return }
         await client.reportPlaybackStopped(report(paused: true, position: duration))
     }
 

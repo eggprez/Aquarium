@@ -1855,6 +1855,14 @@ final class JellyfinClient {
     /// collections and people that lead to them.
     static let searchTypes = "Movie,Series,Episode,BoxSet,Person"
 
+    /// The fewest characters a search-as-you-type term is sent with. One
+    /// letter matches half the library and is never what is being looked for.
+    nonisolated static let searchMinimumLength = 2
+
+    nonisolated static func isSearchable(_ term: String) -> Bool {
+        term.trimmingCharacters(in: .whitespaces).count >= searchMinimumLength
+    }
+
     func search(
         _ term: String,
         startIndex: Int = 0,
