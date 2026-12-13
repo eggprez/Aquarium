@@ -83,17 +83,18 @@ Everything the Linux build does, with the exceptions listed further down.
   is spent.
 - **Basic and advanced settings.** The settings most people never touch
   (streaming quality, the engine, subtitle styling, a custom Live TV playlist,
-  the library copy and the like) are on one Settings → Advanced page. Its
-  Advanced mode switch, off, has Aquarium set them all and shows the rows
-  greyed with what it uses; on, they are yours again, as you left them. The
-  list and the basic values are in `Aquarium/Core/SettingsMode.swift`.
+  the library copy and the like) are marked advanced. With Advanced mode on,
+  the switch at the bottom of Settings (of its General tab on a Mac), they sit
+  on their pages among the others. Off, Aquarium sets them, and each page
+  keeps them in an Advanced menu at its foot, greyed, showing what it uses;
+  on again, they are yours as you left them. The list and the basic values are in `Aquarium/Core/SettingsMode.swift`.
 - **Two engines behind one player** (iPhone, iPad, Mac). Apple's AVFoundation
   by default — hardware decode straight to the screen, Picture in Picture,
   AirPlay, Watch Together and the least battery — and libmpv when a title
   needs something AVFoundation cannot do, chosen per stream. Settings →
-  Advanced → Playback engine pins either. Apple TV always plays through mpv.
+  Video → Playback engine pins either. Apple TV always plays through mpv.
 - **Audio delay on any stream**, HLS and live included — mpv's, set in
-  Settings → Advanced on a Mac; the Apple TV player's Sync tab sets it over the picture
+  Settings → Audio on a Mac; the Apple TV player's Sync tab sets it over the picture
   and offers the engine switch on a stream Apple's engine cannot shift.
   **Night mode** (dynamic range compression) has its row in Settings → Video,
   but the FFmpeg inside MPVKit's LGPL build

@@ -22,23 +22,18 @@ final class PhoneSettingsTests: PhoneUITestCase {
                        TestID.Settings.hideContinueMovies, TestID.Settings.hideContinueShows,
                        TestID.Settings.nextUpDays, TestID.Settings.nextUpInProgress, TestID.Settings.nextUpRewatching,
                        TestID.Settings.cloudSync, TestID.Settings.aboutVersion, TestID.Settings.aboutSaveLog],
-        "video": [TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext],
+        "video": [TestID.Settings.videoQuality, TestID.Settings.videoSpeedCheck, TestID.Settings.videoResume, TestID.Settings.videoAutoplayNext],
         "audio": [TestID.Settings.audioLanguage],
-        "music": [TestID.Settings.musicAutoplay, TestID.Settings.musicStationMix],
-        "liveTV": [TestID.Settings.liveTVRefreshNow],
-        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsWifiOnly],
-        // Every advanced setting is on the one Advanced page (2026-12-12).
-        "advanced": advancedRows,
+        "music": [TestID.Settings.musicAutoplay, TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource,
+                  TestID.Settings.musicRomanize, TestID.Settings.musicStationMix],
+        "liveTV": [TestID.Settings.liveTVSource, TestID.Settings.liveTVRefreshNow],
+        "downloads": [TestID.Settings.downloadsQuality, TestID.Settings.downloadsAudioLanguage, TestID.Downloads.transcodesAtOnce,
+                      TestID.Settings.downloadsWifiOnly, TestID.Settings.libraryCopyKeep],
     ]
-
-    static let advancedRows = [TestID.Settings.advancedMode, TestID.Settings.videoQuality, TestID.Settings.videoSpeedCheck,
-                               TestID.Settings.musicNormalizeVolume, TestID.Settings.musicMixSource, TestID.Settings.musicRomanize,
-                               TestID.Settings.liveTVSource, TestID.Settings.downloadsAudioLanguage,
-                               TestID.Downloads.transcodesAtOnce, TestID.Settings.libraryCopyKeep]
 
     static let titles = ["account": "Account", "appearance": "General", "video": "Video", "audio": "Audio",
                          "subtitles": "Subtitles", "music": "Music", "liveTV": "Live TV", "downloads": "Storage",
-                         "watch": "Apple Watch", "advanced": "Advanced"]
+                         "watch": "Apple Watch"]
 
     /// The first page lists the Linux app's panes by the same names (Account
     /// is the card at the top), and nothing that is now part of one of them.
@@ -46,15 +41,23 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        for page in ["appearance", "video", "audio", "subtitles", "liveTV", "downloads", "advanced"] {
+        for page in ["appearance", "video", "audio", "subtitles", "liveTV", "downloads"] {
             let link = any(TestID.Settings.pageLink(page))
             app.reveal(link)
             XCTAssertTrue(link.exists, "no \(page) row")
             XCTAssertTrue(link.label.contains(Self.titles[page] ?? page), "\(page) reads \(link.label)")
         }
-        XCTAssertFalse(any(TestID.Settings.pageLink("libraryCopy")).exists, "Library copy is on Advanced, not a row of its own")
+        XCTAssertFalse(any(TestID.Settings.pageLink("libraryCopy")).exists, "Library copy is on Storage, not a row of its own")
         XCTAssertFalse(any(TestID.Settings.pageLink("about")).exists, "About is on General, not a row of its own")
         XCTAssertFalse(any(TestID.Settings.cloudSync).exists, "iCloud's switch is on General, not the first page")
+        // The mode's switch and the setup again are the foot of the list.
+        let mode = app.switches[TestID.Settings.advancedMode].firstMatch
+        app.reveal(mode)
+        XCTAssertEqual(mode.value as? String, "1", "advanced until the intro asks")
+        let last = any(TestID.Settings.pageLink("downloads"))
+        if last.exists { XCTAssertGreaterThan(mode.frame.minY, last.frame.minY, "Advanced mode is above the pages") }
+        XCTAssertTrue(app.button(TestID.Intro.runAgain).exists, "no Run Setup Again beside the mode")
+        attachScreenshot("foot of Settings")
     }
 
     /// Rows for settings the phone pins (cd76c6f): they must not be shown.
@@ -113,17 +116,15 @@ final class PhoneSettingsTests: PhoneUITestCase {
         launchHome()
         openSettings()
         var missing: [String] = []
-        for page in ["account", "appearance", "video", "audio", "subtitles", "music", "liveTV", "downloads", "advanced"] {
+        for page in ["account", "appearance", "video", "audio", "subtitles", "music", "liveTV", "downloads"] {
             openPage(page)
             for row in Self.rows[page] ?? [] {
                 let e = any(row)
                 if !e.waitForExistence(timeout: 3) { app.reveal(e) }
                 if !e.exists { missing.append("\(page): \(row)") }
             }
-            // An advanced row is on Advanced and nowhere else.
-            if page != "advanced" {
-                for row in Self.advancedRows where any(row).exists { XCTFail("\(page) shows advanced row \(row)") }
-            }
+            // In advanced mode the rows are on the page, with no menu.
+            XCTAssertFalse(any(TestID.Settings.advancedMenu(page)).exists, "\(page) has an Advanced menu in advanced mode")
             for row in Self.pinned where any(row).exists { XCTFail("\(page) shows pinned row \(row)") }
             attachScreenshot("settings \(page) (\(device.rawValue))")
             // Back to the list by the More tab (a second tap pops to its
@@ -290,7 +291,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        openPage("advanced")
+        openPage("video")
         let quality = any(TestID.Settings.videoQuality)
         quality.tapNow(10)
         for (key, label) in [("auto", "Auto"), ("5000000", "5 Mbps · 720p")] {
@@ -332,8 +333,8 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        // The library copy is the end of Advanced.
-        openPage("advanced")
+        // The library copy is the end of Storage.
+        openPage("downloads")
         let delete = any(TestID.Settings.libraryCopyDelete)
         app.reveal(delete)
         guard delete.exists else { throw XCTSkip("no library copy to delete yet") }
@@ -345,8 +346,7 @@ final class PhoneSettingsTests: PhoneUITestCase {
         try standardOnly()
         launchHome()
         openSettings()
-        openPage("advanced")
-        // Below the fold on the Advanced page.
+        openPage("liveTV")
         let source = any(TestID.Settings.liveTVSource)
         if !source.waitForExistence(timeout: 3) { app.reveal(source) }
         clearOfTheTabBar(source)

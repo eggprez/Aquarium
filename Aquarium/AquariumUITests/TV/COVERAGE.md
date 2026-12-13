@@ -231,13 +231,13 @@ the tab strip rather than to Cancel Request.
 | Every page opens and Menu comes back; Up reaches the strip | `TVSettingsTests.testEveryPageOpensAndMenuComesBack` | UI | pass |
 | Side panel describes the focused row | `TVSettingsTests.testThePanelDescribesTheFocusedRow` | UI | pass |
 | Default quality list: Auto, then every rung | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice` | UI | pass 2026-11-26 |
-| No engine, battery, adaptive or speed-check rows; framing, resume, autoplay and audio language present (c964e31) | `TVSettingsTests.testNoEngineBatteryOrAdaptiveRows` | UI | pass 2026-12-12 (quality row now on Advanced) |
+| No engine, battery, adaptive or speed-check rows; framing, resume, autoplay and audio language present (c964e31) | `TVSettingsTests.testNoEngineBatteryOrAdaptiveRows` | UI | pass 2026-12-12 |
 | No Night mode row (the setting was removed 2026-12-01: no compressor in either engine) | `TVSettingsTests.testNightModeIsNotOfferedWhereItCannotWork` | UI | new, not yet run |
 | Picture controls removed (2026-12-12): no brightness, contrast, saturation, gamma, zoom, aspect or Reset rows; Framing stays | `TVSettingsTests.testPictureControlsAreNotOffered` | UI | pass 2026-12-12 |
 | Basic and advanced mode: which settings are advanced on this platform and what basic holds them at; basic holds every one and advanced brings back what was set; basic settings untouched; the mode stays on the device | SettingsModeTests (shared) | unit | pass 2026-12-12 |
-| Advanced page (2026-12-12): holds Clear abandoned, Streaming quality, downmix, forced only, subtitle size and background, Live TV source and playlist rows, Library copy; none of them on the other pages; starts in advanced mode | `TVSettingsRowsTests.testTheAdvancedPageHoldsEveryAdvancedRow`, `TVSettingsTests.testSubtitlePageRows`, `testAudioHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | pass 2026-12-12 |
-| Basic mode: rows stay and read the held values (downmix Off, forced only On, library copy On, quality Auto), can't take the selector, kept over a relaunch; advanced mode brings back what was set | `TVSettingsRowsTests.testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack` | UI | pass 2026-12-12 |
-| Server Dashboard rows are on Advanced (moved from Account 2026-12-12) and open their pages from it | `TVAdminDashboardTests`, `TVAdminActionsTests` | UI | pass 2026-12-12 |
+| Advanced mode (the starting mode): every setting is on its own page, no page has an Advanced row; the mode's switch is at the foot of the first page | `TVSettingsRowsTests.testTheModeIsTheFootOfTheFirstPageAndAdvancedHasNoMenus`, `TVSettingsTests.testSubtitlePageRows`, `testAudioHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | pass 2026-12-12 |
+| Basic mode: each page has its advanced rows in an Advanced menu, reading the held values; a held row takes the selector and a press does nothing; the library copy's page still opens; kept over a relaunch; advanced mode brings back what was set | `TVSettingsRowsTests.testBasicModePutsAdvancedRowsInEachPagesMenuAndAdvancedBringsThemBack` | UI | pass 2026-12-12 (after the fix for the menu on pushed pages) |
+| Server Dashboard rows are on Account and open their pages from it | `TVAdminDashboardTests`, `TVAdminActionsTests` | UI | pass 2026-12-12 |
 | Audio: a delay row per clip rate, downmix | `TVSettingsTests.testAudioHasADelayRowPerClipRate` | UI | pass |
 | Subtitles rows and language list | `TVSettingsTests.testSubtitlePageRows` | UI | pass |
 | Account page | `TVSettingsTests.testAccountPageSaysWhoAndWhere` | UI | pass |
@@ -319,7 +319,7 @@ when the bug shows), so a fix turns them into plain passes.
 
 ## Server dashboard, phase 1 (added 2026-12-05)
 
-Settings › Advanced's Server Dashboard rows (administrators only) and the
+Settings › Account's Server Dashboard rows (administrators only) and the
 read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
 UI tests sign in as `suite-admin`, the QA server's one administrator.
 

@@ -1,5 +1,5 @@
 //  The server dashboard on the Apple TV (phase 1; Views/Admin/AdminTVPages.swift):
-//  Settings → Advanced lists the Server Dashboard rows for an administrator
+//  Settings → Account lists the Server Dashboard rows for an administrator
 //  (suite-admin) and not for an ordinary account (suite-tv), and each
 //  read-only page opens with the selector in it and shows what the QA server
 //  answers: Overview, Active Sessions, Activity, Logs and one log file.
@@ -23,7 +23,7 @@ final class TVAdminDashboardTests: TVSettingsPagesCase {
 
     func testDashboardIsAbsentForAnOrdinaryAccount() {
         openSettings()
-        openPage("advanced")
+        openPage("account")
         // The flag comes with the connection check, which has had its time
         // by the page's opening; a beat more before looking.
         sleep(4)
@@ -39,8 +39,8 @@ final class TVAdminDashboardTests: TVSettingsPagesCase {
         app.element(TestID.Home.root).waitToExist(60)
         assertFocusPresent("Home after launch")
         enterSettings()
-        openPage("advanced")
-        let accountRoot = TestID.Settings.pageRoot("advanced")
+        openPage("account")
+        let accountRoot = TestID.Settings.pageRoot("account")
         waitUntil("Server Dashboard rows for an administrator", timeout: 20) { [weak self] in
             self?.app.element(TestID.Admin.pageLink("overview")).exists == true
         }

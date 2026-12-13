@@ -32,6 +32,16 @@ extension TestID {
         static func pageRoot(_ page: String) -> String { "settings.\(page).root" }
         /// The first page's row that opens a page, by page key.
         static func pageLink(_ page: String) -> String { "settings.page.\(page)" }
+        /// The Basic/Advanced switch: the last thing on the first page (on a
+        /// Mac, on the General tab).
+        static let advancedMode = "settings.advanced.mode"
+        /// In basic mode, the row at the foot of a page (or Mac tab) that
+        /// opens its advanced settings, by page key; what it opens (a page
+        /// on a phone, an iPad and an Apple TV); and the line there saying
+        /// where to turn advanced mode on.
+        static func advancedMenu(_ page: String) -> String { "settings.\(page).advanced" }
+        static func advancedMenuRoot(_ page: String) -> String { "settings.\(page).advanced.root" }
+        static let advancedMenuNote = "settings.advanced.note"
         /// One option of a picker row: the row's own name, then the option's
         /// raw value — `settings.appearance.theme.dark`. An empty raw value
         /// (the "file's choice" language) is `<row>.`.
@@ -190,8 +200,6 @@ extension TestID {
         static let downloadsAudioLanguage = "settings.downloads.audioLanguage"
 
         // Library copy (Storage on a Mac)
-        /// The Basic/Advanced switch at the top of the Advanced page.
-        static let advancedMode = "settings.advanced.mode"
         static let libraryCopyKeep = "settings.libraryCopy.keep"
         static let libraryCopyStatus = "settings.libraryCopy.status"
         static let libraryCopyContents = "settings.libraryCopy.contents"

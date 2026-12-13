@@ -1,4 +1,4 @@
-//  The server dashboard on the iPad (phase 1): Settings → Advanced shows the
+//  The server dashboard on the iPad (phase 1): Settings → Account shows the
 //  Server Dashboard rows to an administrator (suite-admin) and not to an
 //  ordinary account (this suite's own), and each read-only page opens and
 //  shows what the QA server answers: Overview, Active Sessions, Activity,
@@ -24,16 +24,16 @@ final class PadAdminDashboardTests: PadUITestCase {
     }
 
     private func openAccountPage(file: StaticString = #filePath, line: UInt = #line) {
-        let page = app.element(TestID.Settings.pageRoot("advanced"))
+        let page = app.element(TestID.Settings.pageRoot("account"))
         if !page.exists {
-            let link = app.button(TestID.Settings.pageLink("advanced"))
+            let link = app.button(TestID.Settings.pageLink("account"))
             if !link.exists {
                 let gear = app.button(TestID.Sidebar.settings)
                 if !gear.exists || !gear.isHittable { revealSidebar() }
                 gear.padTap(file: file, line: line)
                 app.element(TestID.Settings.root).waitToExist(20, file: file, line: line)
             }
-            app.element(TestID.Settings.pageLink("advanced")).padTap(file: file, line: line)
+            app.element(TestID.Settings.pageLink("account")).padTap(file: file, line: line)
         }
         page.waitToExist(15, file: file, line: line)
     }
@@ -41,7 +41,7 @@ final class PadAdminDashboardTests: PadUITestCase {
     /// Back from a dashboard page to the Account page, by the bar's back
     /// button as a person would.
     private func backToAccount(file: StaticString = #filePath, line: UInt = #line) {
-        let page = app.element(TestID.Settings.pageRoot("advanced"))
+        let page = app.element(TestID.Settings.pageRoot("account"))
         let back = app.navigationBars.buttons.element(boundBy: 0)
         if back.exists { back.padTap(file: file, line: line) }
         if !page.waitForExistence(timeout: 5) { openAccountPage(file: file, line: line) }
@@ -54,7 +54,7 @@ final class PadAdminDashboardTests: PadUITestCase {
     private func bring(_ element: XCUIElement) {
         var n = 0
         while !isOnScreen(element) && n < 16 {
-            let page = app.element(TestID.Settings.pageRoot("advanced"))
+            let page = app.element(TestID.Settings.pageRoot("account"))
             if n < 8 { page.swipeUp() } else { page.swipeDown() }
             n += 1
         }
@@ -85,9 +85,7 @@ final class PadAdminDashboardTests: PadUITestCase {
         app.element(TestID.Home.root).waitToExist(60)
         revealSidebar()
         openAccountPage()
-        // The rows are at the foot of Advanced: scroll for them.
-        XCTAssertTrue(eventually(20) { self.bring(self.row("overview")); return self.row("overview").exists },
-                      "no Server Dashboard rows for an administrator")
+        XCTAssertTrue(eventually(20) { self.row("overview").exists }, "no Server Dashboard rows for an administrator")
         // The list is lazy: rows below the fold join the tree once scrolled to.
         for page in Self.pages {
             bring(row(page))

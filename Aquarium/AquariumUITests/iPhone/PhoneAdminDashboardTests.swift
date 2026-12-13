@@ -1,4 +1,4 @@
-//  The server dashboard on the phone (phase 1): Settings → Advanced shows the
+//  The server dashboard on the phone (phase 1): Settings → Account shows the
 //  Server Dashboard rows to an administrator (suite-admin) and not to an
 //  ordinary account (this suite's own), and each read-only page opens and
 //  shows what the QA server answers: Overview, Active Sessions (the app's
@@ -29,28 +29,54 @@ final class PhoneAdminDashboardTests: PhoneSettingsDriverCase {
 
     private func backToAccount(file: StaticString = #filePath, line: UInt = #line) {
         backToSettingsList(file: file, line: line)
-        openSettingsPage("advanced", file: file, line: line)
+        openSettingsPage("account", file: file, line: line)
     }
 
     func testDashboardIsAbsentForAnOrdinaryAccount() throws {
         try standardOnly()
         launchHome()
-        openSettings(page: "advanced")
-        any(TestID.Settings.advancedMode).waitToExist(10)
+        openSettings(page: "account")
+        any(TestID.Settings.accountSignedInAs).waitToExist(10)
         // The flag is asked for with the connection check; give it the time
         // an administrator's rows take to appear, then look the page over.
         sleep(4)
-        bring(any(TestID.Settings.libraryCopyKeep))
+        bring(any(TestID.Settings.signOut))
         for page in Self.pages {
             XCTAssertFalse(any(TestID.Admin.pageLink(page)).exists, "\(page) row shown to an ordinary account")
         }
         attachScreenshot("account, ordinary account")
     }
 
+    /// In basic mode the dashboard is in Account's Advanced menu, and opens:
+    /// its pages are the server's settings, which basic mode doesn't hold.
+    /// An ordinary account has no such menu.
+    func testInBasicModeTheDashboardIsInAccountsAdvancedMenu() throws {
+        try standardOnly()
+        launchHome(account: try admin())
+        openSettings()
+        setSwitch(TestID.Settings.advancedMode, false)
+        openSettingsPage("account")
+        let menu = any(TestID.Settings.advancedMenu("account"))
+        XCTAssertTrue(eventually(timeout: 20) { self.bring(menu).exists }, "no Advanced menu on Account for an administrator")
+        for page in Self.pages { XCTAssertFalse(any(TestID.Admin.pageLink(page)).exists, "\(page) is on Account in basic mode") }
+        openAdvancedMenu("account")
+        openDashboardPage("overview")
+        XCTAssertTrue(any(TestID.Admin.overviewServerName).waitForExistence(timeout: 20), "overview never loaded")
+
+        launchHome()
+        openSettings()
+        setSwitch(TestID.Settings.advancedMode, false)
+        openSettingsPage("account")
+        any(TestID.Settings.accountSignedInAs).waitToExist(10)
+        sleep(4)
+        bring(any(TestID.Settings.signOut))
+        XCTAssertFalse(menu.exists, "an ordinary account has an Advanced menu on Account")
+    }
+
     func testDashboardPagesLoadForAnAdministrator() throws {
         try standardOnly()
         launchHome(account: try admin())
-        openSettings(page: "advanced")
+        openSettings(page: "account")
         let overviewRow = any(TestID.Admin.pageLink("overview"))
         XCTAssertTrue(eventually(timeout: 20) { self.bring(overviewRow).exists }, "no Server Dashboard rows for an administrator")
         for page in Self.pages {

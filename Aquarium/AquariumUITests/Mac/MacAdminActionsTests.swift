@@ -48,11 +48,11 @@ final class MacAdminActionsTests: MacUITestCase {
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
         app.typeKey(",", modifierFlags: .command)
         app.element(TestID.Settings.window).waitToExist(20, file: file, line: line)
-        let account = any(TestID.Settings.pageLink("advanced"))
-        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Advanced"].firstMatch.click() }
+        let account = any(TestID.Settings.pageLink("account"))
+        if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
         let link = any(TestID.Admin.pageLink(page))
         link.waitToExist(20, file: file, line: line)
-        // The Advanced pane is taller than the screen: the second group of
+        // The Account pane is taller than the screen: the second group of
         // dashboard rows sits below its bottom edge until the pane scrolls.
         let window = settingsWindow
         var n = 0
@@ -60,7 +60,7 @@ final class MacAdminActionsTests: MacUITestCase {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).scroll(byDeltaX: 0, deltaY: -300)
             n += 1
         }
-        XCTAssertTrue(link.isHittable, "the \(page) row can't be reached: the Advanced pane runs past the screen", file: file, line: line)
+        XCTAssertTrue(link.isHittable, "the \(page) row can't be reached: the Account pane runs past the screen", file: file, line: line)
         link.click()
         app.element(TestID.Admin.pageRoot(page)).waitToExist(30, file: file, line: line)
     }

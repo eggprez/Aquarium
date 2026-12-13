@@ -117,8 +117,7 @@ final class PadSettingsMoreTests: PadUITestCase {
 
     func testCustomPlaylistFieldsArtworkCheckAndLastRead() throws {
         let server = try serveLiveTV()
-        // The source and the playlist are advanced settings.
-        openSettingsPage("advanced")
+        openSettingsPage("liveTV")
 
         // Jellyfin to begin with: no Custom playlist row.
         XCTAssertFalse(app.element(Settings.liveTVCustomPlaylist).exists, "no Custom playlist row while the source is Jellyfin")
@@ -161,14 +160,10 @@ final class PadSettingsMoreTests: PadUITestCase {
                       "reads \(text(app.element(Settings.liveTVRefreshInterval)))")
         attachScreenshot("custom playlist")
 
-        // Back on Advanced the row names the playlist's host.
+        // Back on Live TV the row names the playlist's host.
         goBack()
-        app.element(Settings.pageRoot("advanced")).waitToExist(10)
+        app.element(Settings.pageRoot("liveTV")).waitToExist(10)
         XCTAssertTrue(waitUntil(10, "the row to name the host") { [self] in text(customRow).contains("127.0.0.1") }, "reads \(text(customRow))")
-        // Refresh is still on Live TV, with no source row beside it.
-        if !app.element(Settings.pageLink("liveTV")).exists { goBack() }
-        openPage("liveTV")
-        XCTAssertFalse(app.element(Settings.liveTVSource).exists, "the source row is still on Live TV")
         let refresh = app.element(Settings.liveTVRefreshNow)
         XCTAssertTrue(reveal(refresh))
         refresh.padTap()
@@ -185,12 +180,7 @@ final class PadSettingsMoreTests: PadUITestCase {
 
         // Settings again: what was read, in a line.
         openSettings()
-        // Settings comes back on Live TV, where it was left; in one column
-        // the list is a step back from there.
-        if !app.element(Settings.pageRoot("advanced")).exists {
-            if !app.element(Settings.pageLink("advanced")).exists { goBack() }
-            openPage("advanced")
-        }
+        if !app.element(Settings.pageRoot("liveTV")).exists { openPage("liveTV") }
         let summary = app.element(Settings.liveTVPlaylistSummary)
         XCTAssertTrue(summary.waitForExistence(timeout: 15), "the Last read line")
         XCTAssertEqual(summary.label, "Last read: 2 channels · 1 with artwork · 6 programmes in the guide.")
@@ -344,8 +334,8 @@ final class PadSettingsMoreTests: PadUITestCase {
     // MARK: Library copy
 
     func testLibraryCopyStatusRowsSyncAndDelete() {
-        // The library copy is the end of the Advanced page.
-        openSettingsPage("advanced")
+        // The library copy is the end of Storage.
+        openSettingsPage("downloads")
         let keep = app.switches[Settings.libraryCopyKeep]
         _ = reveal(keep)
         keep.waitToExist(10)

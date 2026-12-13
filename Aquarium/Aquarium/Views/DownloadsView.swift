@@ -600,7 +600,7 @@ struct DownloadsView: View {
             }
 
             // "Transcode one at a time" is an advanced setting: Settings →
-            // Advanced.
+            // Storage.
             #if os(iOS)
             Toggle(isOn: $prefs.downloadsKeepAwake) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

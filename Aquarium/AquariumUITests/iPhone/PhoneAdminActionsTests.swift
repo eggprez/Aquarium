@@ -38,7 +38,7 @@ final class PhoneAdminActionsTests: PhoneSettingsDriverCase {
 
     private func launchAsAdmin() throws {
         launchHome(account: QA.account(named: "suite-admin"))
-        openSettings(page: "advanced")
+        openSettings(page: "account")
     }
 
     private func open(_ page: String, file: StaticString = #filePath, line: UInt = #line) {

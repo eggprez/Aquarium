@@ -71,10 +71,12 @@ struct SettingsView: View {
             }
 
             SettingGroup("General", symbol: "gearshape") {
+                if prefs.advancedMode { LibraryCopyLink() }
                 SettingToggle(Copy.hideContinueMovies, isOn: $prefs.hidesContinueWatchingMovies)
                     .accessibilityIdentifier(TestID.Settings.hideContinueMovies)
                 SettingToggle(Copy.hideContinueShows, isOn: $prefs.hidesContinueWatchingShows)
                     .accessibilityIdentifier(TestID.Settings.hideContinueShows)
+                if prefs.advancedMode { ClearAbandonedRow() }
                 SettingChoice(Copy.nextUpDays, selection: $prefs.nextUpDays,
                               options: Preferences.nextUpDayChoices.map { ($0, Preferences.nextUpDaysLabel($0)) })
                 .accessibilityIdentifier(TestID.Settings.nextUpDays)
@@ -90,18 +92,22 @@ struct SettingsView: View {
                                 notes: [Copy.cloudUnavailable, Copy.cloudSync])
                     .accessibilityIdentifier(TestID.Settings.cloudUnavailable)
                 }
-                // What most people can leave alone, and the switch between
-                // basic and advanced.
-                // Pushed by value, as Account is: the dashboard's pages
-                // are pushed from it by value, onto the same path.
-                SettingLink(Self.row(.advanced), page: .advanced, route: .settings(.page(.advanced))) {
-                    AdvancedSettingsPage()
-                }
-                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.advanced.rawValue))
                 SettingLink(Self.row(.about), page: .about) {
                     AboutSettingsPage()
                 }
                 .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.about.rawValue))
+                AdvancedMenuLink(page: .appearance)
+            }
+
+            // Last: the switch between the two modes, and the first-run
+            // setup again.
+            SettingGroup("", symbol: "slider.horizontal.3") {
+                SettingToggle(Copy.advancedMode, isOn: $prefs.advancedMode)
+                    .accessibilityIdentifier(TestID.Settings.advancedMode)
+                SettingButton(Copy.runSetupAgain.name ?? "", notes: [Copy.runSetupAgain]) {
+                    app.showsIntro = true
+                }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
             }
         }
         .testAnchor(TestID.Settings.root)
@@ -131,11 +137,163 @@ struct SettingsView: View {
     static let subtitleLanguageRow = SettingNote(name: "Language", text: Copy.subtitleLanguage.text)
 }
 
+// MARK: - Basic and advanced
+
+/// The last row of a page in basic mode: the page's advanced settings, as a
+/// menu of their own (`AdvancedMenuPage`). Nothing in advanced mode, where
+/// they are on the page itself — see `SettingsPart`.
+private struct AdvancedMenuLink: View {
+    let page: SettingsPage
+    @Environment(Preferences.self) private var prefs
+
+    var body: some View {
+        if !prefs.advancedMode {
+            // Pushed the way its page was. Account's page is on the path (its
+            // dashboard pages are pushed by value onto it), so its menu goes
+            // there too. The other pages are pushed by destination, and a
+            // value pushed from one of those never arrives.
+            Group {
+                if page == .account {
+                    SettingLink(Copy.advancedMenu, route: .settings(.advancedMenu(page))) { EmptyView() }
+                } else {
+                    SettingLink(Copy.advancedMenu) { AdvancedMenuPage(page: page) }
+                }
+            }
+            .accessibilityIdentifier(TestID.Settings.advancedMenu(page.rawValue))
+        }
+    }
+}
+
+/// What a page's Advanced row opens: its advanced settings, showing what
+/// Aquarium has set.
+///
+/// The rows are facts here rather than disabled controls (`settingIsHeld`):
+/// a disabled row can't take the selector, and a page where nothing can
+/// leaves the remote nowhere to be.
+struct AdvancedMenuPage: View {
+    let page: SettingsPage
+
+    var body: some View {
+        SettingsColumns(title: Copy.advancedMenu.name, intro: SettingDescription(
+            title: "Advanced", symbol: page.symbol, tint: page.tint, notes: [Copy.advancedMenu]
+        )) {
+            Group {
+                switch page {
+                case .account: AdminTVSection()
+                case .appearance:
+                    SettingGroup(nil, page: page) {
+                        ClearAbandonedRow()
+                        LibraryCopyLink()
+                    }
+                case .video: SettingGroup(nil, page: page) { QualityRow() }
+                case .audio: SettingGroup(nil, page: page) { DownmixRow() }
+                case .subtitles:
+                    SettingGroup(nil, page: page) {
+                        ForcedOnlyRow()
+                        SubtitleStyleRows()
+                    }
+                case .liveTV: SettingGroup(nil, page: page) { LiveTVSourceRow() }
+                default: EmptyView()
+                }
+            }
+            .environment(\.settingIsHeld, true)
+        }
+        .testAnchor(TestID.Settings.advancedMenuRoot(page.rawValue))
+    }
+}
+
+// The advanced rows, each drawn on its page in advanced mode and on the
+// page's menu in basic mode.
+
+private struct ClearAbandonedRow: View {
+    @Environment(Preferences.self) private var prefs
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingToggle(Copy.clearAbandoned, isOn: $prefs.clearsAbandonedEpisodes)
+            .accessibilityIdentifier(TestID.Settings.clearAbandoned)
+    }
+}
+
+/// Opens in either mode: the page's switch is held in basic, and its Sync
+/// now and Delete are not.
+private struct LibraryCopyLink: View {
+    var body: some View {
+        SettingLink(SettingsView.row(.libraryCopy), page: .libraryCopy) { LibraryCopySettingsPage() }
+            .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.libraryCopy.rawValue))
+    }
+}
+
+private struct QualityRow: View {
+    var body: some View {
+        // Auto first, then every rung: the same choice the player's
+        // Quality tab makes, kept on this Apple TV alone.
+        SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
+                      options: [(PlayerModel.QualitySelection.auto, "Auto")]
+                        + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
+                      also: [Copy.defaultQualityAuto], isFirst: true)
+        .accessibilityIdentifier(TestID.Settings.videoQuality)
+    }
+}
+
+private struct DownmixRow: View {
+    @Environment(Preferences.self) private var prefs
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingToggle(Copy.downmix, isOn: $prefs.stereoDownmix)
+            .accessibilityIdentifier(TestID.Settings.audioDownmix)
+    }
+}
+
+private struct ForcedOnlyRow: View {
+    @Environment(Preferences.self) private var prefs
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
+            .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
+    }
+}
+
+private struct SubtitleStyleRows: View {
+    @Environment(Preferences.self) private var prefs
+
+    /// The steps, plus whatever size is set if it isn't one of them — a
+    /// phone's slider moves in fives, and the value syncs over, so without it
+    /// the row would read blank.
+    private var sizes: [(Double, String)] {
+        var values = [60.0, 80.0, 100.0, 120.0, 150.0, 180.0]
+        let current = prefs.subtitleSize
+        if !values.contains(current) { values.append(current); values.sort() }
+        return values.map { ($0, "\(Int($0))%") }
+    }
+
+    var body: some View {
+        @Bindable var prefs = prefs
+        // tvOS has no slider a remote can drive; the same range as a set of
+        // steps is what the platform actually offers.
+        SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize, options: sizes)
+            .accessibilityIdentifier(TestID.Settings.subtitlesSize)
+        SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
+                      options: SubtitleBackground.allCases.map { ($0, $0.label) })
+        .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
+    }
+}
+
+private struct LiveTVSourceRow: View {
+    @Environment(Preferences.self) private var prefs
+    var body: some View {
+        @Bindable var prefs = prefs
+        SettingChoice(Copy.liveTVSource, selection: $prefs.liveTVSource,
+                      options: LiveTVSource.allCases.map { ($0, $0.label) }, isFirst: true)
+        .accessibilityIdentifier(TestID.Settings.liveTVSource)
+    }
+}
+
 // MARK: - The pages
 
 struct ServerSettingsPage: View {
     @Environment(AppModel.self) private var app
     @Environment(JellyfinClient.self) private var client
+    @Environment(Preferences.self) private var prefs
 
     @State private var isSigningOut = false
     @State private var confirmSignOut = false
@@ -242,6 +400,13 @@ struct ServerSettingsPage: View {
                     }
                     .accessibilityIdentifier(TestID.Settings.syncPlay)
                 }
+                // The server dashboard, for an administrator; nothing for
+                // anyone else. See `AdminTVPages`.
+                if prefs.advancedMode {
+                    AdminTVSection()
+                } else if client.isAdministrator {
+                    SettingGroup("", page: .account) { AdvancedMenuLink(page: .account) }
+                }
                 SettingGroup("", page: .account) {
                     SettingButton(isSigningOut ? "Signing out…" : "Sign out", role: .destructive,
                                   notes: [Copy.signOut]) {
@@ -308,12 +473,13 @@ private struct VideoSettingsPage: View {
     var body: some View {
         @Bindable var prefs = prefs
         SettingsColumns(title: "Video", intro: SettingsView.intro(.video)) {
-            // Streaming quality is on Advanced. No engine row and no Battery saver: the box plays through mpv
+            if prefs.advancedMode { SettingGroup(nil, page: .video) { QualityRow() } }
+            // No engine row and no Battery saver: the box plays through mpv
             // alone, on mains.
             SettingGroup("Picture", page: .video) {
                 SettingChoice(Copy.framing, selection: $prefs.fillScreen,
                               options: [(false, "Fit — show the whole frame"), (true, "Fill — crop to the screen")],
-                              isFirst: true)
+                              isFirst: !prefs.advancedMode)
                 .accessibilityIdentifier(TestID.Settings.videoFraming)
                 // No Night mode: neither AVPlayer nor MPVKit's FFmpeg has
                 // an audio compressor, so the setting was removed.
@@ -330,6 +496,7 @@ private struct VideoSettingsPage: View {
                               options: SettingsView.audioLanguageOptions)
                 .accessibilityIdentifier(TestID.Settings.audioLanguage)
             }
+            SettingGroup("", page: .video) { AdvancedMenuLink(page: .video) }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.video.rawValue))
     }
@@ -363,7 +530,11 @@ private struct AudioSettingsPage: View {
             // A rate with no clip — 48, 120 — still gets a delay of its own
             // from the Sync tab over a video at it, and the player uses it;
             // it just isn't listed here.
-            // Convert surround to stereo is on Advanced.
+            if prefs.advancedMode {
+                SettingGroup("Output", page: .audio) { DownmixRow() }
+            } else {
+                SettingGroup("", page: .audio) { AdvancedMenuLink(page: .audio) }
+            }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.audio.rawValue))
         // The clip flashes the whole screen once a second, which is the
@@ -402,11 +573,17 @@ private struct SubtitleSettingsPage: View {
                 SettingChoice(SettingsView.subtitleLanguageRow, selection: $prefs.subtitleLanguage,
                               options: SettingsView.subtitleLanguageOptions, isFirst: true)
                 .accessibilityIdentifier(TestID.Settings.subtitlesLanguage)
+                if prefs.advancedMode { ForcedOnlyRow() }
             }
-            // Forced subtitles only, the text size and the background are on
-            // Advanced.
+            if prefs.advancedMode {
+                SettingGroup("Appearance", page: .subtitles) { SubtitleStyleRows() }
+            } else {
+                SettingGroup("", page: .subtitles) { AdvancedMenuLink(page: .subtitles) }
+            }
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.subtitles.rawValue))
+        .onChange(of: prefs.subtitleSize) { _, _ in player.refreshSubtitleStyling() }
+        .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
     }
 }
 
@@ -417,83 +594,10 @@ private struct LiveTVSettingsPage: View {
     var body: some View {
         @Bindable var prefs = prefs
         SettingsColumns(title: "Live TV", intro: SettingsView.intro(.liveTV)) {
-            // The source, and a custom playlist's addresses, are on Advanced.
-            SettingGroup(nil, page: .liveTV) {
-                SettingButton(Copy.refreshNow.name ?? "", notes: [Copy.refreshNow], isFirst: true) {
-                    prefs.liveTVRefreshToken += 1
-                    app.toast("Refreshing Live TV…", tone: .info)
-                }
-                .accessibilityIdentifier(TestID.Settings.liveTVRefreshNow)
-            }
-        }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
-    }
-}
-
-/// Every advanced setting on one page, grouped by what it is about. The
-/// first row is the mode: off is basic, where the rows stay, dimmed, and
-/// show what Aquarium is using; what was set comes back when it goes on
-/// again. See `SettingsMode`.
-struct AdvancedSettingsPage: View {
-    @Environment(Preferences.self) private var prefs
-    @Environment(PlayerModel.self) private var player
-
-    /// The steps, plus whatever size is set if it isn't one of them — a
-    /// phone's slider moves in fives, and the value syncs over, so without it
-    /// the row would read blank.
-    private var subtitleSizeOptions: [(Double, String)] {
-        var values = [60.0, 80.0, 100.0, 120.0, 150.0, 180.0]
-        let current = prefs.subtitleSize
-        if !values.contains(current) { values.append(current); values.sort() }
-        return values.map { ($0, "\(Int($0))%") }
-    }
-
-    var body: some View {
-        @Bindable var prefs = prefs
-        SettingsColumns(title: "Advanced", intro: SettingsView.intro(.advanced)) {
-            SettingGroup(nil, page: .advanced) {
-                SettingToggle(Copy.advancedMode, isOn: $prefs.advancedMode, isFirst: true)
-                    .accessibilityIdentifier(TestID.Settings.advancedMode)
-                SettingButton(Copy.runSetupAgain.name ?? "", notes: [Copy.runSetupAgain]) {
-                    AppModel.shared.showsIntro = true
-                }
-                .accessibilityIdentifier(TestID.Intro.runAgain)
-            }
-            Group {
-                SettingGroup("Home", page: .advanced) {
-                    SettingToggle(Copy.clearAbandoned, isOn: $prefs.clearsAbandonedEpisodes)
-                        .accessibilityIdentifier(TestID.Settings.clearAbandoned)
-                }
-                SettingGroup("Video", page: .video) {
-                    // Auto first, then every rung: the same choice the
-                    // player's Quality tab makes, kept on this Apple TV alone.
-                    SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
-                                  options: [(PlayerModel.QualitySelection.auto, "Auto")]
-                                    + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
-                                  also: [Copy.defaultQualityAuto])
-                    .accessibilityIdentifier(TestID.Settings.videoQuality)
-                }
-                SettingGroup("Audio", page: .audio) {
-                    SettingToggle(Copy.downmix, isOn: $prefs.stereoDownmix)
-                        .accessibilityIdentifier(TestID.Settings.audioDownmix)
-                }
-                SettingGroup("Subtitles", page: .subtitles) {
-                    SettingToggle(Copy.forcedOnly, isOn: $prefs.forcedSubtitlesOnly, also: [Copy.trackMemory])
-                        .accessibilityIdentifier(TestID.Settings.subtitlesForcedOnly)
-                    // tvOS has no slider a remote can drive; the same range
-                    // as a set of steps is what the platform actually offers.
-                    SettingChoice(Copy.subtitleSize, selection: $prefs.subtitleSize,
-                                  options: subtitleSizeOptions)
-                    .accessibilityIdentifier(TestID.Settings.subtitlesSize)
-                    SettingChoice(Copy.subtitleBackground, selection: $prefs.subtitleBackground,
-                                  options: SubtitleBackground.allCases.map { ($0, $0.label) })
-                    .accessibilityIdentifier(TestID.Settings.subtitlesBackground)
-                }
-                SettingGroup("Live TV", page: .liveTV) {
-                    SettingChoice(Copy.liveTVSource, selection: $prefs.liveTVSource,
-                                  options: LiveTVSource.allCases.map { ($0, $0.label) })
-                    .accessibilityIdentifier(TestID.Settings.liveTVSource)
-                    if prefs.liveTVSource == .custom {
+            if prefs.advancedMode {
+                SettingGroup(nil, page: .liveTV) { LiveTVSourceRow() }
+                if prefs.liveTVSource == .custom {
+                    SettingGroup("Playlist", symbol: "list.bullet.rectangle") {
                         SettingTextEntry(Copy.iptvPlaylist, text: $prefs.iptvPlaylistURL)
                             .accessibilityIdentifier(TestID.Settings.liveTVPlaylistURL)
                         SettingTextEntry(Copy.iptvGuide, text: $prefs.iptvGuideURL)
@@ -503,29 +607,20 @@ struct AdvancedSettingsPage: View {
                         SettingChoice(Copy.iptvRefresh, selection: $prefs.iptvRefreshMinutes,
                                       options: SettingsView.iptvRefreshChoices.map { ($0.minutes, $0.label) })
                         .accessibilityIdentifier(TestID.Settings.liveTVRefreshInterval)
-                        TVArtworkProbe()
                     }
                 }
             }
-            .disabled(!prefs.advancedMode)
-            // A held row can't take the selector; dimmed, it also looks it.
-            .opacity(prefs.advancedMode ? 1 : 0.45)
-            // Open in either mode: the page's switch is held in basic, and
-            // its Sync now and Delete are not.
-            SettingGroup("Storage", page: .libraryCopy) {
-                SettingLink(SettingsView.row(.libraryCopy),
-                            value: prefs.keepsLibraryCopy ? "On" : "Off", page: .libraryCopy) {
-                    LibraryCopySettingsPage()
+            SettingGroup(prefs.advancedMode ? "" : nil, page: .liveTV) {
+                SettingButton(Copy.refreshNow.name ?? "", notes: [Copy.refreshNow], isFirst: !prefs.advancedMode) {
+                    prefs.liveTVRefreshToken += 1
+                    app.toast("Refreshing Live TV…", tone: .info)
                 }
-                .accessibilityIdentifier(TestID.Settings.pageLink(SettingsPage.libraryCopy.rawValue))
+                .accessibilityIdentifier(TestID.Settings.liveTVRefreshNow)
+                if prefs.advancedMode, prefs.liveTVSource == .custom { TVArtworkProbe() }
+                AdvancedMenuLink(page: .liveTV)
             }
-            // The server dashboard, for an administrator; nothing for anyone
-            // else. Open in either mode. See `AdminTVPages`.
-            AdminTVSection()
         }
-        .testAnchor(TestID.Settings.pageRoot(SettingsPage.advanced.rawValue))
-        .onChange(of: prefs.subtitleSize) { _, _ in player.refreshSubtitleStyling() }
-        .onChange(of: prefs.subtitleBackground) { _, _ in player.refreshSubtitleStyling() }
+        .testAnchor(TestID.Settings.pageRoot(SettingsPage.liveTV.rawValue))
     }
 }
 
@@ -540,9 +635,9 @@ private struct LibraryCopySettingsPage: View {
             notes: [Copy.libraryCopy]
         )) {
             SettingGroup(nil, page: .libraryCopy) {
-                SettingToggle(Copy.libraryCopy, isOn: $prefs.keepsLibraryCopy, isFirst: prefs.advancedMode)
+                SettingToggle(Copy.libraryCopy, isOn: $prefs.keepsLibraryCopy, isFirst: true)
                     .accessibilityIdentifier(TestID.Settings.libraryCopyKeep)
-                    .disabled(!prefs.advancedMode)
+                    .environment(\.settingIsHeld, !prefs.advancedMode)
             }
             if prefs.keepsLibraryCopy {
                 SettingGroup("", page: .libraryCopy) {
@@ -621,6 +716,9 @@ extension EnvironmentValues {
     @Entry var settingSectionSymbol = "gearshape"
     /// The colour of that symbol: the group's page's, or the accent.
     @Entry var settingSectionTint: Color? = nil
+    /// Basic mode has set these rows: each is a fact, dimmed, that says what
+    /// it is set to and does nothing when pressed.
+    @Entry var settingIsHeld = false
 }
 
 /// A settings page: the panel on the left, the rows on the right.
@@ -925,6 +1023,19 @@ struct SettingInfo: View {
     }
 }
 
+/// A switch or a choice that basic mode holds: what it is set to, dimmed.
+private struct HeldSetting: View {
+    let note: SettingNote
+    let value: String
+    let also: [SettingNote]
+    let isFirst: Bool
+
+    var body: some View {
+        SettingInfo(note.name ?? "", value: value, notes: [note] + also + [Copy.advancedMenu], isFirst: isFirst)
+            .opacity(0.6)
+    }
+}
+
 /// A row that does something when pressed. With a `value`, it is also a
 /// fact — the audio delay rows show what is set and open the test that
 /// sets it.
@@ -971,12 +1082,18 @@ private struct SettingToggle: View {
         self.isFirst = isFirst
     }
 
+    @Environment(\.settingIsHeld) private var isHeld
+
     var body: some View {
-        Button { isOn.toggle() } label: {
-            SettingRowLabel(title: note.name ?? "", value: isOn ? "On" : "Off")
-                .describes(note.name ?? "", [note] + also, isFirst: isFirst)
+        if isHeld {
+            HeldSetting(note: note, value: isOn ? "On" : "Off", also: also, isFirst: isFirst)
+        } else {
+            Button { isOn.toggle() } label: {
+                SettingRowLabel(title: note.name ?? "", value: isOn ? "On" : "Off")
+                    .describes(note.name ?? "", [note] + also, isFirst: isFirst)
+            }
+            .buttonStyle(SettingRowStyle())
         }
-        .buttonStyle(SettingRowStyle())
     }
 }
 
@@ -1039,8 +1156,17 @@ private struct SettingChoice<Value: Hashable>: View {
     }
 
     @Environment(\.settingSectionSymbol) private var symbol
+    @Environment(\.settingIsHeld) private var isHeld
 
     var body: some View {
+        if isHeld {
+            HeldSetting(note: note, value: options.first { $0.value == selection }?.label ?? "", also: also, isFirst: isFirst)
+        } else {
+            link
+        }
+    }
+
+    private var link: some View {
         NavigationLink {
             SettingChoiceList(
                 description: SettingDescription(title: note.name ?? "", symbol: symbol, notes: [note] + also),

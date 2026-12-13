@@ -56,6 +56,8 @@ enum Route: Hashable, Sendable, Codable {
 /// App Icon rows on Appearance lit and opened nothing.
 enum SettingsRoute: Hashable, Sendable, Codable {
     case page(SettingsPage)
+    /// What a page's Advanced row opens in basic mode — see `SettingsPart`.
+    case advancedMenu(SettingsPage)
     case appIcon, tabBar, syncMeasure, stationMix, customPlaylist
     /// A page of the server dashboard, for an administrator: see
     /// `AdminPage`, and `Views/Admin/`. On a Mac these open in a window of

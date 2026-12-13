@@ -62,15 +62,15 @@ final class PadAdminRestrictedTests: PadUITestCase {
             app.button(TestID.Sidebar.settings).padTap(file: file, line: line)
             app.element(TestID.Settings.root).waitToExist(20, file: file, line: line)
         }
-        let accountRoot = TestID.Settings.pageRoot("advanced")
+        let accountRoot = TestID.Settings.pageRoot("account")
         if !app.element(accountRoot).exists {
-            app.element(TestID.Settings.pageLink("advanced")).padTap(file: file, line: line)
+            app.element(TestID.Settings.pageLink("account")).padTap(file: file, line: line)
         }
         app.element(accountRoot).waitToExist(15, file: file, line: line)
     }
 
     private func openPage(_ page: String, file: StaticString = #filePath, line: UInt = #line) {
-        let accountRoot = TestID.Settings.pageRoot("advanced")
+        let accountRoot = TestID.Settings.pageRoot("account")
         let link = any(TestID.Admin.pageLink(page))
         XCTAssertTrue(reached(20) { self.reach(link, in: accountRoot) }, "can't reach the \(page) row", file: file, line: line)
         link.padTap(file: file, line: line)
@@ -88,7 +88,7 @@ final class PadAdminRestrictedTests: PadUITestCase {
         }
         openAccount(launching: false, file: file, line: line)
         let overview = any(TestID.Admin.pageLink("overview"))
-        XCTAssertTrue(reached(10) { self.reach(overview, in: TestID.Settings.pageRoot("advanced")) },
+        XCTAssertTrue(reached(10) { self.reach(overview, in: TestID.Settings.pageRoot("account")) },
                       "\(what): the dashboard's rows left the Account page", file: file, line: line)
     }
 

@@ -78,10 +78,11 @@ extension SettingsRoute {
     }
 }
 
-// MARK: - The rows on the Advanced page
+// MARK: - The rows on the Account page
 
 #if os(iOS)
-/// The dashboard's rows on Settings › Advanced; nothing for anyone else.
+/// The dashboard's rows on Settings › Account (in basic mode, in Account's
+/// Advanced menu); nothing for anyone else.
 struct AdminSection: View {
     @Environment(JellyfinClient.self) private var client
 
@@ -107,7 +108,7 @@ struct AdminSection: View {
 #endif
 
 #if os(macOS)
-/// The Mac's Advanced tab: the same rows, each opening its page in a window.
+/// The Mac's Account tab: the same rows, each opening its page in a window.
 struct AdminMacSection: View {
     @Environment(JellyfinClient.self) private var client
     @Environment(\.openWindow) private var openWindow

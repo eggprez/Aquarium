@@ -35,7 +35,7 @@ final class PhoneAdminUsersTests: PhoneSettingsDriverCase {
 
     private func openUsers(file: StaticString = #filePath, line: UInt = #line) {
         launchHome(account: QA.account(named: "suite-admin"))
-        openSettings(page: "advanced")
+        openSettings(page: "account")
         let link = any(TestID.Admin.pageLink("users"))
         XCTAssertTrue(eventually(timeout: 20) { self.bring(link).exists }, "no Users row", file: file, line: line)
         link.tapNow(20, file: file, line: line)

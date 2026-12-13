@@ -44,7 +44,7 @@ final class PhoneAdminServerTests: PhoneSettingsDriverCase {
 
     private func openAccount() {
         launchHome(account: QA.account(named: "suite-admin"))
-        openSettings(page: "advanced")
+        openSettings(page: "account")
     }
 
     private func back() {

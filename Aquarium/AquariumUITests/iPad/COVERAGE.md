@@ -325,11 +325,11 @@ A smart playlist is kept in the app's settings, which every launch starts empty.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Two columns at ≥ 720 pt (landscape); the phone's list below (portrait) | PadSettingsTests.testTwoColumnsInLandscape, testOneColumnInPortrait; PadSettingsSplitTests | UI + unit | pass |
-| Every page from the split list (General … Storage, Advanced; no Library copy or About row) | PadSettingsTests.testEveryPageOpensFromTheSplitList | UI | pass 2026-12-12 |
+| Every page from the split list (General … Storage; no Library copy or About row) | PadSettingsTests.testEveryPageOpensFromTheSplitList | UI | pass 2026-12-12 |
 | Basic and advanced mode: which settings are advanced on this platform and what basic holds them at; basic holds every one and advanced brings back what was set; basic settings untouched; the mode stays on the device | SettingsModeTests (shared) | unit | pass 2026-12-12 |
-| Advanced page (2026-12-12): the advanced rows are kept across a relaunch there; a quality rung turns the speed check off; custom playlist and library copy are reached from it | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch, testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack, PadSettingsMoreTests.testCustomPlaylistFieldsArtworkCheckAndLastRead, testLibraryCopyStatusRowsSyncAndDelete | UI | pass 2026-12-12 |
-| Basic mode: the Advanced rows stay, greyed and unchangeable, reading the held values; kept across a relaunch; advanced mode brings back what was set | PadSettingsControlsTests.testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack | UI | pass 2026-12-12 |
-| Server Dashboard rows are at the foot of Advanced (moved from Account 2026-12-12) | PadAdminDashboardTests, PadAdminActionsTests | UI | pass 2026-12-12; PadAdminConfig/Server/Users/RestrictedTests changed the same way, not run |
+| Advanced mode (the starting mode): every setting is on its own page and kept across a relaunch; a quality rung turns the speed check off; custom playlist from Live TV, library copy on Storage | PadSettingsControlsTests.testSwitchesAndChoicesSurviveARelaunch, testAQualityRungTurnsTheSpeedCheckOffAndAutoBringsItBack, PadSettingsMoreTests.testCustomPlaylistFieldsArtworkCheckAndLastRead, testLibraryCopyStatusRowsSyncAndDelete | UI | pass 2026-12-12 (iPad Air 11) |
+| Basic mode: each page has its advanced rows in an Advanced menu at its foot, greyed and unchangeable, reading the held values; kept across a relaunch; advanced mode brings back what was set | PadSettingsControlsTests.testBasicModePutsAdvancedRowsInEachPagesMenuAndAdvancedBringsThemBack | UI | pass 2026-12-12 (iPad Air 11) |
+| Server Dashboard rows are on Account | PadAdmin*Tests | UI | PadAdminDashboardTests, PadAdminActionsTests pass 2026-12-12; Config/Server/Users/Restricted changed back to Account, not run |
 | Rotation switches split ↔ list | PadSettingsTests.testRotatingSwitchesBetweenSplitAndList | UI | pass |
 | "Sidebar" order page (not "Tab Bar") | PadSettingsTests.testAppearanceNamesTheSidebarNotTheTabBar | UI | pass |
 | Theme | PadSettingsTests.testThemeChoice | UI | pass |
@@ -447,7 +447,7 @@ engine-rule duplicates of AquariumTests/Shared went).
 
 ## Server dashboard, phase 1 (added 2026-12-05)
 
-Settings › Advanced's Server Dashboard rows (administrators only) and the
+Settings › Account's Server Dashboard rows (administrators only) and the
 read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
 UI tests sign in as `suite-admin`, the QA server's one administrator.
 

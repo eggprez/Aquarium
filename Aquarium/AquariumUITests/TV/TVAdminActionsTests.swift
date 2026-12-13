@@ -40,7 +40,7 @@ final class TVAdminActionsTests: TVSettingsPagesCase {
         launch(account: QA.account(named: "suite-admin"))
         app.element(TestID.Home.root).waitToExist(60, file: file, line: line)
         enterSettings(file: file, line: line)
-        openPage("advanced", file: file, line: line)
+        openPage("account", file: file, line: line)
         waitUntil("Server Dashboard rows", timeout: 20) { [weak self] in
             self?.app.element(TestID.Admin.pageLink(page)).exists == true
         }

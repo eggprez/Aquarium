@@ -1125,8 +1125,8 @@ final class Preferences {
 
     /// Advanced mode: the advanced settings (`SettingsMode.advanced`) are the
     /// person's to set. Off is basic mode, where each is held at the value
-    /// picked for it and its row on the Advanced page shows that value,
-    /// greyed. What the person had set is kept aside (`ownAdvanced`) and put
+    /// picked for it and its row, in its page's Advanced menu, shows that
+    /// value, greyed. What the person had set is kept aside (`ownAdvanced`) and put
     /// back when the mode comes on again.
     ///
     /// On until the first-run intro asks; this device's own, since how much

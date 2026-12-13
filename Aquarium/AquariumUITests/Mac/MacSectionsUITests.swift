@@ -170,7 +170,7 @@ final class MacSectionsUITests: MacUITestCase {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
-        for pane in ["General", "Account", "Video", "Audio", "Subtitles", "Live TV", "Storage", "Advanced"] {
+        for pane in ["General", "Account", "Video", "Audio", "Subtitles", "Live TV", "Storage"] {
             let tab = settingsWindow.toolbars.buttons[pane]
             XCTAssertTrue(tab.exists, pane)
         }
@@ -182,14 +182,13 @@ final class MacSectionsUITests: MacUITestCase {
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
         for (pane, id) in [("Video", "video"), ("Audio", "audio"), ("Subtitles", "subtitles"),
-                           ("Live TV", "liveTV"), ("Advanced", "advanced"), ("Account", "account"),
-                           ("General", "general")] {
+                           ("Live TV", "liveTV"), ("Account", "account"), ("General", "general")] {
             settingsWindow.toolbars.buttons[pane].tapWhenReady()
             XCTAssertTrue(app.element(TestID.Settings.pageRoot(id)).waitForExistence(timeout: 10), pane)
         }
     }
 
-    /// Advanced has the download language; General has the diagnostic log
+    /// Storage has the download language; General has the diagnostic log
     /// (the Mac's Settings has no About page), which saves and can be shared.
     func testStorageHasTheDownloadLanguageAndGeneralTheDiagnosticLog() {
         launchToHome()
@@ -197,8 +196,6 @@ final class MacSectionsUITests: MacUITestCase {
         settingsWindow.waitToExist(20)
         settingsWindow.toolbars.buttons["Storage"].tapWhenReady()
         XCTAssertTrue(app.element(TestID.Settings.downloadsQuality).waitForExistence(timeout: 10))
-        XCTAssertFalse(app.element(TestID.Settings.downloadsAudioLanguage).exists, "the download language is still on Storage")
-        settingsWindow.toolbars.buttons["Advanced"].tapWhenReady()
         XCTAssertTrue(app.element(TestID.Settings.downloadsAudioLanguage).waitForExistence(timeout: 10))
         settingsWindow.toolbars.buttons["General"].tapWhenReady()
         let save = app.element(TestID.Settings.aboutSaveLog)
@@ -211,8 +208,7 @@ final class MacSectionsUITests: MacUITestCase {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
-        // The engine is an advanced setting.
-        settingsWindow.toolbars.buttons["Advanced"].tapWhenReady()
+        settingsWindow.toolbars.buttons["Video"].tapWhenReady()
         let engine = app.element(TestID.Settings.videoEngine)
         engine.tapWhenReady()
         menuChoice(TestID.Settings.option(TestID.Settings.videoEngine, "mpv"), title: "mpv").click()
@@ -225,29 +221,44 @@ final class MacSectionsUITests: MacUITestCase {
         app.typeKey("w", modifierFlags: .command)
     }
 
-    /// Basic mode: the Advanced tab keeps its rows, greyed; advanced mode
-    /// makes them the person's again. Advanced is how the app starts.
-    func testBasicModeGreysTheAdvancedTabAndAdvancedBringsItBack() {
+    /// Basic mode: a tab's advanced rows are behind an Advanced row at its
+    /// foot, greyed; advanced mode, the switch at the foot of General, puts
+    /// them back among the others. Advanced is how the app starts.
+    func testBasicModePutsAdvancedRowsInEachTabsMenuAndAdvancedBringsThemBack() {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
-        settingsWindow.toolbars.buttons["Video"].tapWhenReady()
-        XCTAssertTrue(app.element(TestID.Settings.videoSkipInterval).waitForExistence(timeout: 10), "skip interval is basic")
-        XCTAssertFalse(app.element(TestID.Settings.videoEngine).exists, "the engine is still on Video")
-        settingsWindow.toolbars.buttons["Advanced"].tapWhenReady()
+        let tabs = settingsWindow.toolbars.buttons
         let mode = app.element(TestID.Settings.advancedMode)
         let engine = app.element(TestID.Settings.videoEngine)
-        XCTAssertTrue(mode.waitForExistence(timeout: 10), "no Advanced mode switch")
+        let menu = app.element(TestID.Settings.advancedMenu("video"))
+        func switchMode() {
+            tabs["General"].tapWhenReady()
+            XCTAssertTrue(mode.waitForExistence(timeout: 10), "no Advanced mode switch on General")
+            for _ in 0..<6 where !mode.isHittable { settingsWindow.scroll(byDeltaX: 0, deltaY: -300) }
+            mode.tapWhenReady()
+        }
+
+        tabs["Video"].tapWhenReady()
+        XCTAssertTrue(engine.waitForExistence(timeout: 10), "the engine is on Video in advanced mode")
+        XCTAssertTrue(engine.isEnabled)
+        XCTAssertFalse(menu.exists, "an Advanced row in advanced mode")
+
+        switchMode()
+        tabs["Video"].tapWhenReady()
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "no Advanced row on Video in basic mode")
+        XCTAssertTrue(app.element(TestID.Settings.videoSkipInterval).exists, "skip interval is basic")
+        XCTAssertFalse(engine.exists, "the engine is on Video in basic mode")
+        menu.tapWhenReady()
+        XCTAssertTrue(engine.waitForExistence(timeout: 10), "the Advanced row opened nothing")
+        XCTAssertFalse(engine.isEnabled, "the engine can be set in basic mode")
+        attachScreenshot("Video's advanced rows in basic mode")
+
+        switchMode()
+        tabs["Video"].tapWhenReady()
         XCTAssertTrue(engine.waitForExistence(timeout: 10))
-        XCTAssertTrue(engine.isEnabled, "the app starts in advanced mode")
-        mode.tapWhenReady()
-        let held = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == false"), object: engine)
-        XCTAssertEqual(XCTWaiter().wait(for: [held], timeout: 5), .completed, "the engine can still be set in basic mode")
-        XCTAssertTrue(engine.exists, "the row went away in basic mode")
-        attachScreenshot("Advanced tab in basic mode")
-        mode.tapWhenReady()
-        let free = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: engine)
-        XCTAssertEqual(XCTWaiter().wait(for: [free], timeout: 5), .completed, "advanced mode did not give the engine back")
+        XCTAssertTrue(engine.isEnabled, "advanced mode did not give the engine back")
+        XCTAssertFalse(menu.exists, "the Advanced row stayed in advanced mode")
     }
 
     func testSettingsSignOutAsks() {

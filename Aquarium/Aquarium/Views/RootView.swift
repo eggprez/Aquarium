@@ -873,11 +873,11 @@ struct RouteDestination: View {
             #if os(iOS)
             SettingsRouteView(route: route)
             #elseif os(tvOS)
-            // Only Account, Advanced and the server dashboard are pushed by
-            // value on a TV — see `TVSettingsView` and `AdminTVPages`.
+            // Only Account, a page's Advanced menu and the server dashboard
+            // are pushed by value on a TV — see `TVSettingsView` and `AdminTVPages`.
             switch route {
             case .page(.account): ServerSettingsPage()
-            case .page(.advanced): AdvancedSettingsPage()
+            case .advancedMenu(let page): AdvancedMenuPage(page: page)
             default: AdminTVRouteView(route: route)
             }
             #else

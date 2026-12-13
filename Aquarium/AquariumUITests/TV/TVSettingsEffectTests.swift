@@ -33,8 +33,8 @@ final class TVSettingsEffectTests: TVSettingsPagesCase {
         try api().setResume(film, seconds: 300)
         defer { leaveAndRestore(film) }
         openSettings()
-        openPage("advanced")
-        pick(TestID.Settings.videoQuality, option: "stream(Optional(5000000))", backOn: TestID.Settings.pageRoot("advanced"))
+        openPage("video")
+        pick(TestID.Settings.videoQuality, option: "stream(Optional(5000000))", backOn: TestID.Settings.pageRoot("video"))
         let row = app.element(TestID.Settings.videoQuality)
         waitUntil("the row to read 5 Mbps", timeout: 5) { row.label.contains("5 Mbps") }
         relaunchPlaying(film)

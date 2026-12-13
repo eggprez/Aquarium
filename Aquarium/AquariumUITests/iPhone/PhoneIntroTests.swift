@@ -30,10 +30,11 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
 
     private func selected(_ id: String) -> Bool { (app.button(id).value as? String) == "selected" }
 
-    /// Whether Settings › Advanced has advanced mode on.
+    /// Whether the switch at the foot of Settings has advanced mode on.
     private func advancedModeIsOn() -> Bool {
-        openSettings(page: "advanced")
+        openSettings()
         let mode = app.switches[TestID.Settings.advancedMode].firstMatch
+        bring(mode)
         mode.waitToExist(20)
         return (mode.value as? String) == "1"
     }
@@ -207,14 +208,16 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
     func testRunSetupAgainFromSettings() {
         launch()
         app.element(TestID.Home.root).waitToExist(90)
-        openSettings(page: "advanced")
+        openSettings()
         let again = app.button(TestID.Intro.runAgain)
+        bring(again)
+        settle(again)
         again.tapNow(20)
         app.element(TestID.Intro.root).waitToExist(20)
         onStep("mode", art: "fishWelcome")
         app.button(TestID.Intro.skip).tapNow(15)
         XCTAssertTrue(app.element(TestID.Intro.root).waitToVanish(15))
-        XCTAssertTrue(app.switches[TestID.Settings.advancedMode].firstMatch.waitForExistence(timeout: 15), "back on Settings › Advanced")
+        XCTAssertTrue(app.switches[TestID.Settings.advancedMode].firstMatch.waitForExistence(timeout: 15), "back on Settings")
     }
 }
 #endif

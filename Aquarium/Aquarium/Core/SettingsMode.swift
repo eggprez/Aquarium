@@ -1,9 +1,9 @@
 //  Basic and advanced.
 //
 //  Settings come in two levels. A basic setting is always the person's to
-//  set, on its usual page. An advanced one is on the Advanced page: theirs in
-//  advanced mode, and in basic mode held at the value picked for it here and
-//  shown greyed. The split and the basic values are the ones chosen on
+//  set, on its usual page. An advanced one is theirs in advanced mode, on the
+//  same page among the others; in basic mode it is held at the value picked
+//  for it here and shown greyed in the page's Advanced menu (`SettingsPart`). The split and the basic values are the ones chosen on
 //  2026-12-12. `Preferences.advancedMode` is the switch; this is the list.
 
 import Foundation

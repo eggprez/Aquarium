@@ -12,7 +12,7 @@
 #if os(tvOS)
 import SwiftUI
 
-/// The dashboard's rows on Settings › Advanced; nothing for anyone else.
+/// The dashboard's rows on Settings › Account (in basic mode, in its Advanced menu); nothing for anyone else.
 struct AdminTVSection: View {
     @Environment(JellyfinClient.self) private var client
 

@@ -71,7 +71,7 @@ class PhoneSettingsDriverCase: PhoneUITestCase {
 
     /// A row left under the top bar by the scroll that found it takes a tap
     /// on the status bar, which sends the page to its top (2026-12-12: the
-    /// first dashboard row at the foot of Advanced). Bring it down.
+    /// first dashboard row at the foot of a page). Bring it down.
     func clearOfTheTopBar(_ element: XCUIElement) {
         let window = app.windows.firstMatch
         for _ in 0..<3 where element.exists && element.frame.minY < window.frame.height * 0.16 {
@@ -99,6 +99,16 @@ class PhoneSettingsDriverCase: PhoneUITestCase {
     func openSettings(page: String, file: StaticString = #filePath, line: UInt = #line) {
         openSettings(file: file, line: line)
         openSettingsPage(page, file: file, line: line)
+    }
+
+    /// A page's advanced settings in basic mode: the row at the foot of the
+    /// page, and what it opens.
+    func openAdvancedMenu(_ page: String, file: StaticString = #filePath, line: UInt = #line) {
+        let link = any(TestID.Settings.advancedMenu(page))
+        bring(link)
+        settle(link)
+        link.tapNow(10, file: file, line: line)
+        app.element(TestID.Settings.advancedMenuRoot(page)).waitToExist(15, file: file, line: line)
     }
 
     /// Back to the Settings list from any page under it: the More tab pops

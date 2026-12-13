@@ -190,8 +190,8 @@ struct IntroView: View {
     @ViewBuilder
     private var modeScreen: some View {
         say(newcomer
-            ? "A few quick choices and you're in. First, how much do you want to set yourself? You can change this any time in Settings, under Advanced."
-            : "Aquarium now has a basic and an advanced mode. Everything you had set is still here and is shown as you go. You can change the mode any time in Settings, under Advanced.")
+            ? "A few quick choices and you're in. First, how much do you want to set yourself? You can change this any time at the bottom of \(SettingsCopy.modeHome)."
+            : "Aquarium now has a basic and an advanced mode. Everything you had set is still here and is shown as you go. You can change the mode any time at the bottom of \(SettingsCopy.modeHome).")
         modeCard(advanced: false, name: "Basic",
                  text: "Aquarium makes the technical choices for you. Best for most people.",
                  id: TestID.Intro.basic)

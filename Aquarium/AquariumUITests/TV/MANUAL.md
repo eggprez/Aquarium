@@ -389,13 +389,13 @@ against the shared QA server**. Not tested automatically:
 ## Server dashboard, phase 3: Users (2026-12-05)
 
 Users are managed on an iPhone, an iPad or a Mac only. Check that the Apple
-TV's Advanced page still shows only the phase 1 and 2 dashboard rows (no
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
 Users) for an administrator.
 
 ## Server dashboard, phase 4: libraries, plugins, API keys, backups (2026-12-05)
 
 These are managed on an iPhone, an iPad or a Mac only. Check that the Apple
-TV's Advanced page still shows only the phase 1 and 2 dashboard rows (no
+TV's Account page still shows only the phase 1 and 2 dashboard rows (no
 Libraries, Plugins, API Keys or Backups) for an administrator.
 
 ## Server dashboard, phase 5: server configuration (2026-12-05)
@@ -436,13 +436,14 @@ eye can judge how it moves.
 
 ## Basic and advanced mode (added 2026-12-12)
 
-Settings › Advanced holds every advanced setting, with the **Advanced mode**
-switch at its top. The app starts in advanced mode until the first-run intro
+The **Advanced mode** switch is at the bottom of Settings. On, every setting is
+on its own page. The app starts in advanced mode until the first-run intro
 asks. What a test cannot see:
 
-1. Turn Advanced mode off. The rows on the page stay and go grey, each showing
-   the value basic mode uses; none can be changed. The other Settings pages are
-   as they were.
+1. Turn Advanced mode off. The advanced rows leave the pages. Each page has an
+   Advanced menu at its foot that holds them, each showing the value basic mode uses,
+   dimmed; the selector can rest on one, and pressing it does nothing. A page with nothing
+   advanced has no Advanced row.
 2. In basic mode the library copy turns on and its first sync runs (Status
    counts up). Sync now and Delete still work while the switch itself is held.
 3. Turn Advanced mode on again: every row reads what it did before step 1. If
@@ -454,9 +455,9 @@ asks. What a test cannot see:
 5. Play something in basic mode with a custom Live TV playlist set beforehand:
    Live TV shows the server's channels, and the playlist comes back with
    advanced mode.
-6. Signed in as an administrator: the Server Dashboard rows are at the foot of
-   Settings › Advanced (not on Account), and open in basic mode as well as
-   advanced. An ordinary account sees none.
+6. Signed in as an administrator: the Server Dashboard rows are on Account in
+   advanced mode and in Account's Advanced menu in basic mode, and open from
+   both. An ordinary account sees neither the rows nor the menu.
 
 ## First-run intro (added 2026-12-12)
 

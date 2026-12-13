@@ -31,6 +31,23 @@ final class SettingsModeTests: XCTestCase {
         SettingsMode.advanced.first { $0.key == key }
     }
 
+    /// A page in advanced mode has every row and no menu; in basic mode it
+    /// has its basic rows and the menu has the advanced ones.
+    func testAPagesAdvancedRowsAreOnItOrInItsMenu() {
+        prefs.advancedMode = true
+        XCTAssertTrue(SettingsPart.page.showsBasic)
+        XCTAssertTrue(SettingsPart.page.showsAdvanced(prefs))
+        XCTAssertFalse(SettingsPart.page.linksToMenu(prefs))
+
+        prefs.advancedMode = false
+        XCTAssertTrue(SettingsPart.page.showsBasic)
+        XCTAssertFalse(SettingsPart.page.showsAdvanced(prefs))
+        XCTAssertTrue(SettingsPart.page.linksToMenu(prefs))
+        XCTAssertFalse(SettingsPart.menu.showsBasic)
+        XCTAssertTrue(SettingsPart.menu.showsAdvanced(prefs))
+        XCTAssertFalse(SettingsPart.menu.linksToMenu(prefs))
+    }
+
     /// The mode is this device's own, and the kept choices with it.
     func testTheModeStaysOnTheDevice() {
         XCTAssertFalse(CloudSync.syncedKeys.contains(SettingsMode.modeKey))

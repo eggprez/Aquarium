@@ -435,9 +435,9 @@ cuts the server; without it these three classes skip. Standard phone only.
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Basic and advanced mode: which settings are advanced on this platform and what basic holds them at; basic holds every one and advanced brings back what was set; basic settings untouched; the mode stays on the device | SettingsModeTests (shared) | unit | pass 2026-12-12 |
-| Advanced page (2026-12-12): Advanced mode switch, streaming quality, speed check, sound check, mix source, Latin names, Live TV source, download language, transcoded downloads at a time, library copy; none of them on another page | testEveryPageOpensWithItsRows, testTheFirstPageListsTheSharedGroups, testDefaultQualityChoices, testLiveTVSourceOffersCustomPlaylist | UI | pass 2026-12-12 (standard phone) |
-| Basic mode: the Advanced rows stay, greyed and unchangeable, reading the held values; kept across a relaunch; advanced mode brings back what was set | PhoneSettingsControlsTests.testBasicModeHoldsTheAdvancedRowsAndAdvancedBringsThemBack | UI | pass 2026-12-12 |
-| Server Dashboard rows are at the foot of Advanced (moved from Account 2026-12-12) | PhoneAdminDashboardTests, PhoneAdminActionsTests | UI | pass 2026-12-12; PhoneAdminConfig/Server/Users/RestrictedTests changed the same way, not run |
+| Advanced mode (the starting mode): every setting is on its own page, none has an Advanced menu; the switch and Run Setup Again are the foot of the list | testEveryPageOpensWithItsRows, testTheFirstPageListsTheSharedGroups, testDefaultQualityChoices, testLiveTVSourceOffersCustomPlaylist | UI | pass 2026-12-12 (iPhone 17) |
+| Basic mode: each page keeps its basic rows and has its advanced ones in an Advanced menu, greyed and unchangeable, reading the held values; no menu where nothing is advanced; kept across a relaunch; advanced mode brings back what was set | PhoneSettingsControlsTests.testBasicModePutsAdvancedRowsInEachPagesMenuAndAdvancedBringsThemBack | UI | pass 2026-12-12 (iPhone 17) |
+| Server Dashboard rows are on Account in advanced mode, in its Advanced menu in basic mode | PhoneAdminDashboardTests (both modes), PhoneAdminActions/Config/Server/Users/RestrictedTests | UI | PhoneAdminDashboardTests pass 2026-12-12 (both modes); the other admin classes changed back to Account, not run |
 | Every page and its rows (General with iCloud and About, Storage with the library copy); pinned rows absent | testEveryPageOpensWithItsRows | UI, layout | changed 2026-12-06 (pages regrouped), not yet run; was pass (17, Pro Max, Duo); skipped on SE: flaky there |
 | The first page lists the Linux app's groups (General … Storage); no Library copy, About or iCloud row of its own | testTheFirstPageListsTheSharedGroups | UI | new 2026-12-06, not yet run |
 | Apple Watch page | testAppleWatchPageOpens | UI | pass (17) |
@@ -571,7 +571,7 @@ Downloads: with a show and a film on the phone, the grids are headed "Shows" and
 
 ## Server dashboard, phase 1 (added 2026-12-05)
 
-Settings › Advanced's Server Dashboard rows (administrators only) and the
+Settings › Account's Server Dashboard rows (administrators only) and the
 read-only pages: Overview, Active Sessions, Activity, Logs and a log file.
 UI tests sign in as `suite-admin`, the QA server's one administrator.
 
