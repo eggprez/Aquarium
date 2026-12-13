@@ -39,17 +39,21 @@ final class ThroughputEstimator {
     /// mpv reads the line only while its cache fills, so a settled stream
     /// may have none in the last minute and a half; then it looks back
     /// `sparseSpan`, to the refill after the last switch, and settles for
-    /// `sparseNeeded`.
+    /// `sparseNeeded`. That is how long a slow spell holds a climb back.
+    /// A speed check's own answers are kept for `checkSpan`: checks come
+    /// minutes apart, and on a line that swings it is the last few of
+    /// them that say a high one caught the top.
     private let recentSpan: TimeInterval = 90
     private let lowShare = 0.35
     private let recentNeeded = 8
-    private let sparseSpan: TimeInterval = 900
+    private let sparseSpan: TimeInterval = 600
+    private let checkSpan: TimeInterval = 900
     private let sparseNeeded = 3
 
     private var fast: Double?
     private var slow: Double?
     private var readings = 0
-    private var recent: [(at: Date, bitsPerSecond: Double)] = []
+    private var recent: [(at: Date, bitsPerSecond: Double, checked: Bool)] = []
     private(set) var lastReadingAt: Date?
 
     /// The time, for tests to move along.
@@ -67,20 +71,20 @@ final class ThroughputEstimator {
         remember(bitsPerSecond, at: now)
     }
 
-    private func remember(_ bitsPerSecond: Double, at now: Date) {
-        recent.append((now, bitsPerSecond))
-        recent.removeAll { now.timeIntervalSince($0.at) > sparseSpan }
+    private func remember(_ bitsPerSecond: Double, at now: Date, checked: Bool = false) {
+        recent.append((now, bitsPerSecond, checked))
+        recent.removeAll { now.timeIntervalSince($0.at) > ($0.checked ? checkSpan : sparseSpan) }
     }
 
     /// `bitsPerSecond`, held to the low end of the recent readings when
     /// there are enough of them: the figure to size a climb by.
     func climbable(_ bitsPerSecond: Double) -> Double {
         let now = clock()
-        func within(_ span: TimeInterval) -> [Double] {
-            recent.filter { now.timeIntervalSince($0.at) <= span }.map(\.bitsPerSecond).sorted()
+        func within(_ span: TimeInterval, checks: TimeInterval) -> [Double] {
+            recent.filter { now.timeIntervalSince($0.at) <= ($0.checked ? checks : span) }.map(\.bitsPerSecond).sorted()
         }
-        var values = within(recentSpan)
-        if values.count < recentNeeded { values = within(sparseSpan) }
+        var values = within(recentSpan, checks: recentSpan)
+        if values.count < recentNeeded { values = within(sparseSpan, checks: checkSpan) }
         guard values.count >= (values.count >= recentNeeded ? recentNeeded : sparseNeeded) else { return bitsPerSecond }
         let low = values[Int(Double(values.count - 1) * lowShare)]
         return min(bitsPerSecond, low)
@@ -94,7 +98,7 @@ final class ThroughputEstimator {
         slow = bitsPerSecond
         readings = max(readings, readingsNeeded)
         lastReadingAt = clock()
-        remember(bitsPerSecond, at: clock())
+        remember(bitsPerSecond, at: clock(), checked: true)
     }
 
     /// What the line carries, as far as anyone knows: nil until there are

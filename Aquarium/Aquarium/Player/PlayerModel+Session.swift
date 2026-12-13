@@ -444,7 +444,7 @@ extension PlayerModel {
             // down after a network change by what it carries now.
             let figure = afterNetworkChange ? measured : self.throughput.climbable(measured)
             let moved = self.adaptive.noteCheck(
-                figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange)
+                figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange, measured: measured)
             Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, \(moved ? "moving" : "staying", privacy: .public)")
             if moved { self.maybeAdapt() }
         }

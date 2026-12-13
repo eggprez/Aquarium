@@ -645,10 +645,12 @@ final class AdaptiveQuality {
     /// and returns true. `free` marks a reading that cost nothing — what the
     /// stream itself showed — which may save a check but never counts as a
     /// failed one. `afterNetworkChange` lets a line that can no longer carry
-    /// the stream step straight down to what it can.
+    /// the stream step straight down to what it can. `measured` is what the
+    /// check itself read, where `bitsPerSecond` was held below it by slower
+    /// readings from earlier.
     @discardableResult
     func noteCheck(_ bitsPerSecond: Double, currentBitrate: Int?, free: Bool = false,
-                   afterNetworkChange: Bool = false) -> Bool {
+                   afterNetworkChange: Bool = false, measured: Double? = nil) -> Bool {
         let index = effectiveIndex(currentBitrate)
         let goal = target(for: bitsPerSecond)
         if goal < index, rungIndex(currentBitrate) > untouched, afterNetworkChange || !settling {
@@ -665,6 +667,13 @@ final class AdaptiveQuality {
             return true
         }
         guard !free else { return false }
+        // The check itself found room and only an earlier slow spell said
+        // no: ask again soon, so the climb comes when that spell is
+        // forgotten and not a long wait after it.
+        if let measured, target(for: measured) < index {
+            nextCheckAt = clock().addingTimeInterval(checkBackoff[0])
+            return false
+        }
         // No room: wait longer before asking again.
         let wait = checkBackoff[min(failedChecks, checkBackoff.count - 1)]
         failedChecks += 1
