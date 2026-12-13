@@ -292,6 +292,10 @@ struct SettingsView: View {
             Toggle(isOn: $prefs.advancedMode) { MacSettingLabel(Copy.advancedMode) }
                 .accessibilityIdentifier(TestID.Settings.advancedMode)
                 .note(Copy.advancedMode)
+            // The first-run intro again, in the main window.
+            Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                .accessibilityIdentifier(TestID.Intro.runAgain)
+                .note(Copy.runSetupAgain)
         } footer: {
             Text(Copy.advancedMode.text)
         }
@@ -859,9 +863,18 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
             .note(Copy.downloadAudioLanguage)
-            Toggle(isOn: $prefs.transcodesOneAtATime) { MacSettingLabel(Copy.transcodeOneAtATime) }
-                .accessibilityIdentifier(TestID.Downloads.transcodeOneAtATime)
-                .note(Copy.transcodeOneAtATime)
+            LabeledContent {
+                Stepper(value: $prefs.transcodesAtOnce, in: 1...max(1, prefs.downloadConcurrency)) {
+                    Text("\(prefs.transcodesAtOnce)")
+                        .monospacedDigit()
+                        .frame(minWidth: 16, alignment: .trailing)
+                        .accessibilityIdentifier(TestID.Settings.value(TestID.Downloads.transcodesAtOnce))
+                }
+                .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
+            } label: {
+                MacSettingLabel(Copy.transcodesAtOnce)
+            }
+            .note(Copy.transcodesAtOnce)
             } else {
             Picker("Download Quality", selection: $prefs.downloadQuality) {
                 ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
@@ -894,7 +907,7 @@ struct SettingsView: View {
             Text("Downloads")
         } footer: {
             if adv {
-                MacSettingFooter(Copy.downloadAudioLanguage, Copy.transcodeOneAtATime)
+                MacSettingFooter(Copy.downloadAudioLanguage, Copy.transcodesAtOnce)
             } else {
                 MacSettingFooter(Copy.concurrency, Copy.wifiOnly)
             }
@@ -1783,8 +1796,10 @@ private struct AdvancedSettingsPage: View {
             Section {
                 Toggle(Copy.advancedMode.name ?? "", isOn: $prefs.advancedMode)
                     .accessibilityIdentifier(TestID.Settings.advancedMode)
+                Button(Copy.runSetupAgain.name ?? "") { app.showsIntro = true }
+                    .accessibilityIdentifier(TestID.Intro.runAgain)
             } footer: {
-                SettingsFooter(Copy.advancedMode)
+                SettingsFooter(Copy.advancedMode, Copy.runSetupAgain)
             }
 
             Group {
@@ -1860,12 +1875,21 @@ private struct AdvancedSettingsPage: View {
                     }
                 }
                 .accessibilityIdentifier(TestID.Settings.downloadsAudioLanguage)
-                Toggle(Copy.transcodeOneAtATime.name ?? "", isOn: $prefs.transcodesOneAtATime)
-                    .accessibilityIdentifier(TestID.Downloads.transcodeOneAtATime)
+                Stepper(value: $prefs.transcodesAtOnce, in: 1...max(1, prefs.downloadConcurrency)) {
+                    HStack {
+                        Text(Copy.transcodesAtOnce.name ?? "")
+                        Spacer()
+                        Text("\(prefs.transcodesAtOnce)")
+                            .foregroundStyle(Theme.textDim)
+                            .monospacedDigit()
+                            .accessibilityIdentifier(TestID.Settings.value(TestID.Downloads.transcodesAtOnce))
+                    }
+                }
+                .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
             } header: {
                 Text("Downloads")
             } footer: {
-                SettingsFooter(Copy.downloadAudioLanguage, Copy.transcodeOneAtATime)
+                SettingsFooter(Copy.downloadAudioLanguage, Copy.transcodesAtOnce)
             }
 
             }
@@ -2825,9 +2849,13 @@ enum SettingsCopy {
         name: "Advanced mode",
         text: "Off, Aquarium sets everything on this page for you, and the rows show what it uses. Your own choices are kept and come back when you turn this on."
     )
-    static let transcodeOneAtATime = SettingNote(
-        name: "Transcode one at a time",
-        text: "A server encoding several downloads at once takes longer than encoding them one after another."
+    static let runSetupAgain = SettingNote(
+        name: "Run Setup Again",
+        text: "Opens the short setup you saw when you first signed in, with what you have set now filled in."
+    )
+    static let transcodesAtOnce = SettingNote(
+        name: "Transcoded downloads at a time",
+        text: "Transcoding more than one at a time may greatly slow your downloads. Never more than Downloads at once."
     )
     static let cloudUnavailable = SettingNote(
         text: "iCloud isn't available on this device."

@@ -400,21 +400,83 @@ pub async fn image(path: &str) -> Result<String, String> {
     Ok(format!("data:{};base64,{}", mime, base64(&bytes)))
 }
 
-/// How long the probe download is allowed to run. A connection that can't
-/// finish it in this long is already answering the question either way.
+/// How long the probe request is allowed to take to answer at all.
 const BITRATE_TEST_TIMEOUT: Duration = Duration::from_secs(4);
 
-/// Download `size` bytes of Jellyfin's own bandwidth-test payload and time how
-/// long the transfer itself takes, for a starting-bitrate estimate before a
-/// stream begins. `/Playback/BitrateTest` exists on the server for exactly
-/// this — it's what the official web and Android TV clients use for their own
-/// "Auto" quality setting, so nothing here is asking the server for anything
-/// it doesn't already expect to serve.
+/// How long the probe's body is read for: `SHORT_READ` seconds, or up to
+/// `LONG_READ` on a line that reads under `SLOW_LINE` by then, since a slow
+/// start weighs most there. The Apple app's `SpeedCheck` figures.
+const SHORT_READ: f64 = 1.5;
+const LONG_READ: f64 = 3.0;
+const SLOW_LINE: f64 = 5_000_000.0;
+/// The start of a download that is the connection getting going rather than
+/// the line, and the slices the rest is cut into.
+const WARM_UP: f64 = 0.3;
+const SLICE: f64 = 0.25;
+
+/// Bits per second from the pieces of a test download, each `(seconds after
+/// the response began, bytes)`: the bytes that arrived in each `SLICE` after
+/// the `WARM_UP`, read off a line drawn through the running total so a slice
+/// between two chunks isn't empty, and the median of those. One average
+/// from the first byte read a far line low. Too short a download for two
+/// slices is one average after the warm-up, or over the whole of it when it
+/// was over sooner. None with nothing to go on.
+pub fn speed_rate(chunks: &[(f64, usize)]) -> Option<f64> {
+    let end = chunks.last()?.0;
+    if end <= 0.0 {
+        return None;
+    }
+    let mut points: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+    let mut total = 0.0;
+    for (at, bytes) in chunks {
+        total += *bytes as f64;
+        points.push((*at, total));
+    }
+    let received = |time: f64| -> f64 {
+        let Some(after) = points.iter().position(|p| p.0 >= time) else { return total };
+        if after == 0 {
+            return 0.0;
+        }
+        let (a, b) = (points[after - 1], points[after]);
+        if b.0 <= a.0 {
+            return b.1;
+        }
+        a.1 + (b.1 - a.1) * (time - a.0) / (b.0 - a.0)
+    };
+    let slices = ((end - WARM_UP) / SLICE).floor();
+    if slices >= 2.0 {
+        let mut rates: Vec<f64> = (0..slices as usize)
+            .map(|i| {
+                let start = WARM_UP + i as f64 * SLICE;
+                (received(start + SLICE) - received(start)) * 8.0 / SLICE
+            })
+            .collect();
+        rates.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let mid = rates.len() / 2;
+        let median = if rates.len() % 2 == 0 { (rates[mid - 1] + rates[mid]) / 2.0 } else { rates[mid] };
+        return (median > 0.0).then_some(median);
+    }
+    if end > WARM_UP {
+        let after = total - received(WARM_UP);
+        if after > 0.0 {
+            return Some(after * 8.0 / (end - WARM_UP));
+        }
+    }
+    (total > 0.0).then(|| total * 8.0 / end)
+}
+
+/// Time a download of up to `size` bytes of Jellyfin's own bandwidth-test
+/// payload, for picking a stream's quality: before a stream begins, and
+/// mid-stream before Auto climbs. `/Playback/BitrateTest` exists on the
+/// server for exactly this — it's what the official web and Android TV
+/// clients use for their own "Auto" quality setting, so nothing here is
+/// asking the server for anything it doesn't already expect to serve.
 ///
-/// Only the body transfer is timed, not the request as a whole: connection
+/// Only the body is timed, from the moment the response begins: connection
 /// setup and the TLS handshake are one-time costs that would otherwise make a
-/// fast, freshly-opened connection look artificially slow on the first
-/// measurement of a session.
+/// fast, freshly-opened connection look artificially slow. The body is read
+/// for a second and a half (three on a slow line) rather than to the end, and
+/// what arrived is read by `speed_rate`.
 ///
 /// Returns bits per second. Every failure — offline, a server too old to have
 /// the endpoint, the timeout — is the caller's cue to skip the estimate
@@ -426,10 +488,10 @@ pub async fn bitrate_test(size: u32) -> Result<f64, String> {
     let token = secret::token().ok_or_else(|| err("auth", "Not signed in"))?;
     let device_id = config::device_id();
 
-    let resp = jellyfin::http()
+    let mut resp = jellyfin::http()
         .get(format!("{}/Playback/BitrateTest?Size={}", server, size))
         .header("Authorization", jellyfin::auth_header(&token, &device_id))
-        .timeout(BITRATE_TEST_TIMEOUT)
+        .timeout(BITRATE_TEST_TIMEOUT + Duration::from_secs_f64(LONG_READ))
         .send()
         .await
         .map_err(|e| offline_err(&e))?;
@@ -440,12 +502,37 @@ pub async fn bitrate_test(size: u32) -> Result<f64, String> {
         ));
     }
     let started = std::time::Instant::now();
-    let bytes = resp.bytes().await.map_err(|e| offline_err(&e))?;
-    let elapsed = started.elapsed().as_secs_f64();
-    if bytes.is_empty() || elapsed <= 0.0 {
+    let mut chunks: Vec<(f64, usize)> = Vec::new();
+    let mut failed: Option<String> = None;
+    loop {
+        let elapsed = started.elapsed().as_secs_f64();
+        if elapsed >= LONG_READ {
+            break;
+        }
+        if elapsed >= SHORT_READ && speed_rate(&chunks).is_some_and(|r| r >= SLOW_LINE) {
+            break;
+        }
+        let left = Duration::from_secs_f64(LONG_READ - elapsed);
+        match tokio::time::timeout(left, resp.chunk()).await {
+            Err(_) => break,
+            Ok(Ok(Some(bytes))) => chunks.push((started.elapsed().as_secs_f64(), bytes.len())),
+            Ok(Ok(None)) => break,
+            Ok(Err(e)) => {
+                failed = Some(offline_err(&e));
+                break;
+            }
+        }
+    }
+    if let Some(e) = failed {
+        if chunks.is_empty() {
+            return Err(e);
+        }
+    }
+    let bytes: usize = chunks.iter().map(|c| c.1).sum();
+    if bytes == 0 {
         return Err(err("server", "Bitrate test returned nothing"));
     }
-    Ok((bytes.len() as f64 * 8.0) / elapsed)
+    speed_rate(&chunks).ok_or_else(|| err("server", "Bitrate test returned nothing"))
 }
 
 /// Open the next title's stream ahead of time, so the server has it running
@@ -1434,6 +1521,35 @@ mod tests {
         assert_eq!(token_in(&asked[0]).as_deref(), Some(TEST_TOKEN));
         assert_eq!(bitrate_test(1).await.unwrap_err(), "server|Bitrate test returned nothing");
         assert_eq!(bitrate_test(2).await.unwrap_err(), "server|Bitrate test failed (404)");
+    }
+
+    /// The median of 0.25 s slices after a 0.3 s warm-up: a slow first
+    /// burst and one late lump don't pull the answer about.
+    #[test]
+    fn the_speed_rate_is_the_median_of_slices_after_the_warm_up() {
+        // 125 kB every 0.1 s is 10 Mbps, after a near-empty warm-up.
+        let mut chunks = vec![(0.05, 1_000), (0.2, 1_000)];
+        for i in 3..=15 {
+            chunks.push((i as f64 * 0.1, 125_000));
+        }
+        let r = speed_rate(&chunks).unwrap();
+        assert!((r - 10_000_000.0).abs() < 1_000_000.0, "{r}");
+        // One huge lump in a single slice doesn't move the median far.
+        let mut lumpy = chunks.clone();
+        lumpy.push((1.55, 5_000_000));
+        let r2 = speed_rate(&lumpy).unwrap();
+        assert!(r2 < 15_000_000.0, "{r2}");
+    }
+
+    #[test]
+    fn a_short_download_is_one_average_and_nothing_is_none() {
+        assert_eq!(speed_rate(&[]), None);
+        assert_eq!(speed_rate(&[(0.0, 100)]), None);
+        // Over before the warm-up: the whole of it.
+        assert_eq!(speed_rate(&[(0.1, 1_000), (0.2, 1_000)]), Some(2_000.0 * 8.0 / 0.2));
+        // Past the warm-up but short of two slices: what came after it.
+        let r = speed_rate(&[(0.3, 0), (0.5, 50_000)]).unwrap();
+        assert!((r - 2_000_000.0).abs() < 1.0, "{r}");
     }
 
     // ---------- warm ----------

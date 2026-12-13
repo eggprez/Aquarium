@@ -191,6 +191,15 @@ struct RootView: View {
                 client.enterBackground()
             }
         }
+        // The first-run intro, once the shell is up for someone signed in.
+        .onChange(of: client.isSignedIn && app.launchSettled, initial: true) { _, ready in
+            if ready { app.offerIntroIfDue() }
+        }
+        #if os(macOS)
+        .sheet(isPresented: introBinding) { IntroView { app.showsIntro = false } }
+        #else
+        .fullScreenCover(isPresented: introBinding) { IntroView { app.showsIntro = false } }
+        #endif
         // Adding an account beside the one in use: the sign-in screen, over
         // the shell rather than instead of it.
         #if os(macOS)
@@ -407,6 +416,10 @@ struct RootView: View {
         #else
         true
         #endif
+    }
+
+    private var introBinding: Binding<Bool> {
+        Binding(get: { app.showsIntro }, set: { app.showsIntro = $0 })
     }
 
     private var addingAccountBinding: Binding<Bool> {

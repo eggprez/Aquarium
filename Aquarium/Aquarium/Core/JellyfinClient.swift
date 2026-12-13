@@ -2532,6 +2532,13 @@ final class JellyfinClient {
         _ = try await request("/Sessions/Playing/Progress", method: "POST", body: report)
     }
 
+    /// Keep an encode nobody is reporting on alive: a stream lined up behind
+    /// one that is paused.
+    func pingPlayback(playSessionId: String) async {
+        let q = [URLQueryItem(name: "playSessionId", value: playSessionId)]
+        _ = try? await request("/Sessions/Playing/Ping?\(Self.encode(q))", method: "POST")
+    }
+
     /// Tell the server to tear down a transcode job we've walked away from.
     /// Without this the ffmpeg process keeps running until it times out.
     /// Release the live stream this session opened.

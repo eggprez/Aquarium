@@ -915,3 +915,63 @@ describe("signing in from the shell's sign-in screen", () => {
     expect(location.hash).toBe("#/home");
   });
 });
+
+// A tiled window is half or a quarter of the screen. jsdom lays nothing out,
+// so this reads the stylesheet: the rules that keep the shell usable at that
+// width have to exist, and have to switch on by the time a half tile of a
+// 1440-wide desktop (720px) is reached.
+describe("a narrow (tiled) window", () => {
+  function narrowRules(): { width: number; body: string } {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { resolve } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const at = /@media\s*\(max-width:\s*(\d+)px\)\s*\{/g;
+    let m: RegExpExecArray | null;
+    while ((m = at.exec(css))) {
+      // The block runs to the brace that closes the @media.
+      let depth = 1;
+      let i = at.lastIndex;
+      for (; i < css.length && depth > 0; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}") depth--;
+      }
+      const body = css.slice(at.lastIndex, i - 1);
+      if (body.includes("--sidebar-w")) return { width: Number(m[1]), body };
+    }
+    throw new Error("styles.css has no narrow-window rule for the sidebar");
+  }
+
+  it("folds the sidebar to an icon rail at half a laptop screen", () => {
+    const { width, body } = narrowRules();
+    expect(width).toBeGreaterThanOrEqual(720);
+    const rail = Number(/--sidebar-w:\s*(\d+)px/.exec(body)?.[1]);
+    expect(rail).toBeGreaterThan(0);
+    expect(rail).toBeLessThanOrEqual(72);
+    expect(body).toMatch(/\.nav-item \.nav-label\s*\{\s*display:\s*none/);
+    expect(body).toMatch(/\.brand \.wordmark\s*\{\s*display:\s*none/);
+    expect(body).toMatch(/\.account-text[^{]*\{\s*display:\s*none/);
+  });
+
+  it("closes the player bar up before its pills run under the buttons beside them", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { resolve } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // The four controls that have another way in give up their place.
+    const m = /@media\s*\(max-width:\s*(\d+)px\)\s*\{[^@]*?#pb-stop, #pb-info, #pb-fill, #pb-pip\s*\{\s*display:\s*none/.exec(css);
+    expect(m).not.toBeNull();
+    // On by the 480px minimum, off again by the 686px of a half tile.
+    expect(Number(m![1])).toBeGreaterThanOrEqual(480);
+    expect(Number(m![1])).toBeLessThan(686);
+  });
+
+  it("still names every row and the account control once the labels are gone", async () => {
+    await bootShell({ libraries: [{ Id: "a", Name: "Lib a", CollectionType: "movies" }] });
+    await settle();
+    for (const row of $("nav").querySelectorAll(".nav-item")) {
+      expect(row.getAttribute("title")).toBeTruthy();
+      expect(row.querySelector("svg")).not.toBeNull();
+    }
+    expect($("account-btn").getAttribute("title")).toBeTruthy();
+    expect($("account-btn").querySelector(".avatar")).not.toBeNull();
+  });
+});

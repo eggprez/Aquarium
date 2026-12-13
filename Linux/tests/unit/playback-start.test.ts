@@ -248,7 +248,7 @@ describe("playItem", () => {
       const { pb } = await boot({ probe: 100_000_000 });
       mockServer();
       await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
-      expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 1_000_000 });
+      expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 8_000_000 });
       expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
     });
 
@@ -669,6 +669,115 @@ describe("playLocal", () => {
     });
     await expect(pb.playLocal(download("d1"))).resolves.toBeUndefined();
     expect(errorToasts()).toEqual(["Playback failed: no mpv"]);
+  });
+});
+
+// Regression: Zootopia streamed below its bitrate came as a transcode, which
+// carries one soundtrack, and the server picked the English commentary for it.
+// The player's Audio menu then had nothing else to offer.
+describe("the soundtrack of a stream", () => {
+  const zooStreams = [
+    { Index: 0, Type: "Video" },
+    { Index: 1, Type: "Audio", Language: "eng", Title: "Commentary - English - Dolby Digital - Stereo", Channels: 2, Codec: "ac3" },
+    { Index: 2, Type: "Audio", Language: "eng", Title: "English - FLAC - 7.1", Channels: 8, Codec: "flac" },
+    { Index: 3, Type: "Audio", Language: "ita", Title: "Italian - FLAC - 5.1 - Default", Channels: 6, Codec: "flac", IsDefault: true },
+  ];
+  const zoo = (extra: Record<string, any> = {}): any =>
+    movie("zoo", { MediaSources: [{ Id: "ms-zoo", DefaultAudioStreamIndex: 1, MediaStreams: zooStreams }], ...extra });
+  const zooServer = (): void =>
+    mockServer({
+      mediaSource: (id, body) => ({
+        Id: `ms-${id}`,
+        Container: "mkv",
+        SupportsDirectPlay: true,
+        SupportsDirectStream: true,
+        DefaultAudioStreamIndex: 1,
+        MediaStreams: zooStreams,
+        ...(body.EnableDirectPlay === false ? { TranscodingUrl: transcodeUrl(id, body.MaxStreamingBitrate) } : {}),
+      }),
+    });
+
+  it("asks a transcode for the film's own track in the Audio language, not the commentary before it", async () => {
+    const { pb } = await boot({ config: { audio_lang: "eng" } });
+    zooServer();
+    await pb.playItem(zoo(), { maxBitrate: 2_500_000 }, { stream: true });
+    expect(playbackInfos().at(-1)!.body).toMatchObject({ MediaSourceId: "ms-zoo", AudioStreamIndex: 2 });
+  });
+
+  it("lists every soundtrack of the file while a transcode plays, the one it carries ticked", async () => {
+    const { pb } = await boot({ config: { audio_lang: "eng" } });
+    zooServer();
+    await pb.playItem(zoo(), { maxBitrate: 2_500_000 }, { stream: true });
+    expect(pb.streamAudioTracks()).toEqual([
+      { index: 1, title: "Commentary - English - Dolby Digital - Stereo", lang: "eng", codec: "ac3", channels: 2, default: false, selected: false },
+      { index: 2, title: "English - FLAC - 7.1", lang: "eng", codec: "flac", channels: 8, default: false, selected: true },
+      { index: 3, title: "Italian - FLAC - 5.1 - Default", lang: "ita", codec: "flac", channels: 6, default: true, selected: false },
+    ]);
+  });
+
+  it("has no server list for a direct stream, where mpv holds every track", async () => {
+    const { pb } = await boot();
+    zooServer();
+    await pb.playItem(zoo(), {}, { stream: true });
+    expect(pb.streamAudioTracks()).toBeNull();
+  });
+
+  it("restarts a transcode on another soundtrack at the same position and bitrate, and remembers it for the series", async () => {
+    const { pb } = await boot({ config: { audio_lang: "eng" } });
+    zooServer();
+    await pb.playItem(zoo({ SeriesId: "show-z" }), { maxBitrate: 2_500_000 }, { stream: true });
+    status({ position: 600, duration: 6500 });
+    await pb.switchStreamAudio(3);
+    expect(playbackInfos().at(-1)!.body).toMatchObject({
+      MediaSourceId: "ms-zoo",
+      AudioStreamIndex: 3,
+      MaxStreamingBitrate: 2_500_000,
+      StartTimeTicks: 6_000_000_000,
+    });
+    expect(pb.streamAudioTracks()!.find((t: any) => t.selected)!.index).toBe(3);
+    expect(JSON.parse(localStorage.getItem("aquarium.tracks.show-z")!).audio).toBe("ita");
+    // A quality switch after it keeps the new track.
+    await pb.switchQuality(5_000_000);
+    expect(playbackInfos().at(-1)!.body).toMatchObject({ AudioStreamIndex: 3 });
+  });
+
+  it("does not open a direct stream on a commentary when mpv picks one", async () => {
+    const { pb } = await boot();
+    zooServer();
+    await pb.playItem(zoo(), {}, { stream: true });
+    emitEvent("player-tracks", [
+      { id: 1, type: "audio", lang: "eng", title: "Commentary - English", "ff-index": 1, selected: true },
+      { id: 2, type: "audio", lang: "eng", title: "English - FLAC - 7.1", "ff-index": 2, selected: false },
+      { id: 3, type: "audio", lang: "ita", "ff-index": 3, selected: false },
+    ]);
+    expect(invokeCalls("player_set_track").at(-1)!.args).toEqual({ kind: "audio", track: 2 });
+  });
+
+  it("leaves a commentary the user picked alone after the first track list", async () => {
+    const { pb } = await boot();
+    zooServer();
+    await pb.playItem(zoo(), {}, { stream: true });
+    emitEvent("player-tracks", [{ id: 2, type: "audio", lang: "eng", title: "English", "ff-index": 2, selected: true }]);
+    const before = invokeCalls("player_set_track").length;
+    emitEvent("player-tracks", [
+      { id: 1, type: "audio", lang: "eng", title: "Commentary", "ff-index": 1, selected: true },
+      { id: 2, type: "audio", lang: "eng", title: "English", "ff-index": 2, selected: false },
+    ]);
+    expect(invokeCalls("player_set_track")).toHaveLength(before);
+  });
+
+  it("back on a direct stream, selects the soundtrack the transcode was playing", async () => {
+    const { pb } = await boot({ config: { audio_lang: "eng" } });
+    zooServer();
+    await pb.playItem(zoo(), { maxBitrate: 2_500_000 }, { stream: true });
+    await pb.switchStreamAudio(3);
+    await pb.switchQuality(undefined);
+    emitEvent("player-tracks", [
+      { id: 1, type: "audio", lang: "eng", "ff-index": 1, selected: true },
+      { id: 2, type: "audio", lang: "eng", "ff-index": 2, selected: false },
+      { id: 3, type: "audio", lang: "ita", "ff-index": 3, selected: false },
+    ]);
+    expect(invokeCalls("player_set_track").at(-1)!.args).toEqual({ kind: "audio", track: 3 });
   });
 });
 

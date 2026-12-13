@@ -1743,6 +1743,19 @@ final class AppModel {
     /// one in use. See `LoginView.addingAccount`.
     var isAddingAccount = false
 
+    /// The first-run intro, up over the shell. See `Intro` and `IntroView`.
+    var showsIntro = false
+
+    /// Signed in and the shell is drawn: put the intro up if this device
+    /// hasn't had it. After the launch splash, which holds queued work.
+    func offerIntroIfDue() {
+        guard Intro.shouldOffer, !showsIntro else { return }
+        Launch.afterFirstFrame { [weak self] in
+            guard let self, Intro.shouldOffer, JellyfinClient.shared.isSignedIn else { return }
+            self.showsIntro = true
+        }
+    }
+
     /// Set while one account is being swapped for another, so the shell can
     /// say so instead of showing the last account's Home for a beat.
     private(set) var switchingTo: SavedSession?

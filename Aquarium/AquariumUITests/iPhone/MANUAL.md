@@ -187,8 +187,17 @@ throttle proxy, never under 2.6 Mbps.
    lined up; it goes up about three seconds before the picture changes and
    stays until the new stream is on screen, then goes. It is not up for four
    seconds and gone ten seconds before anything changes, as it used to be.
-   Paused during the wait, the swap comes at once and the notice shows for a
-   few seconds after it.
+   Paused during the wait, nothing changes until a few seconds after play.
+   A climb is the other way round (2026-12-11): nothing is said until the
+   better picture is on screen, and then the notice shows for four seconds.
+   On a real iPhone, watch the whole screen, black bars included, through
+   several climbs between sizes (720p to 1080p, 1080p to 1440p): no frame of
+   the new stream shows before the change, off-centre or otherwise. One was
+   seen on 2026-12-11 and never reproduced in a simulator; the picture in
+   front now covers the one behind.
+   Pause for a minute as well, below the original on a good line: the picture
+   stays paused and unchanged, and the better one comes in some seconds after
+   play, with no stop. The same with headphones pulled out to pause it.
    While the new stream is lined up the quality pill and the Quality card's
    "Auto" badge stay on the quality on screen, and move with the picture.
    On a line that falls as a climb begins (lift the throttle, then drop it
@@ -199,6 +208,14 @@ throttle proxy, never under 2.6 Mbps.
    first): lift the throttle after the step down. About a minute and a half
    later the stream climbs, several rungs at once if the line allows; the
    log (`player` category) says "speed check mid-stream".
+   A server whose encoder is slow can hold the climb back far longer: Auto
+   also goes by how fast the stream itself arrived. On the demo server it
+   took 12 minutes once and did not come in 16 another time, every check
+   reading 30 Mbps (2026-12-11 and 12).
+   Dips and swings on the original (demo server's Dracula, 2026-12-12): 6 s
+   and 15 s at 1 Mbps, or 24 speeds from 0.7 to 60 Mbps eight seconds apart,
+   change nothing; ten dips to 1.5 Mbps of six seconds each cost at most one
+   step down, and only after the picture has stopped.
 3. Setting off: the same climb waits about five minutes and goes one rung.
 4. A real device on Wi-Fi with a stream at 1080p: turn Wi-Fi off so it moves
    to mobile data. With the setting on, a line that can't carry the stream
@@ -375,6 +392,16 @@ for the same Jellyfin server), which the test Mac cannot run.
    it loads without asking anything.
 8. A collection whose Jellyfin entry has a TMDB id (the QA library has none):
    its page lists "Missing From This Collection" with the films not yet here.
+9. (added 2026-12-12) With a local user made in Seerr's Users page (email and
+   password, not imported from Jellyfin): Connect to Seerr…, pick "Seerr
+   account", type them. Expect: connected, "Signed in as" showing that user,
+   and requests made as that user in Seerr. A wrong password says "That email
+   or password isn't right." With Seerr's local sign-in turned off in its
+   settings, expect a plain refusal, not a crash.
+10. As that Seerr account, delete its session in Seerr, then open Requests:
+    expect "Reconnect to Seerr"; Reconnect in Settings opens the sign-in sheet
+    with the address filled in and asks for the password again (it is never
+    kept, and the Jellyfin account must not be signed in instead).
 
 ## The wordmark (added 2026-11-20)
 
@@ -870,3 +897,45 @@ asks. What a test cannot see:
 6. Signed in as an administrator: the Server Dashboard rows are at the foot of
    Settings › Advanced (not on Account), and open in basic mode as well as
    advanced. An ordinary account sees none.
+
+## First-run intro (added 2026-12-12)
+
+The automated tests walk both paths, skipping, "had the app before", and
+Run Setup Again. These need a person or a real server:
+
+1. Fresh install, sign in. Expect: the intro after sign-in, starting on Basic,
+   titled "Welcome to Aquarium". After the launch splash, not over it.
+2. Install over a build from before the intro, already signed in. Expect: the
+   intro once, titled "Set up Aquarium your way", starting on Advanced, with
+   your own language, theme and download quality shown. Skip changes nothing.
+3. With an account the server admin has stopped converting video for
+   (Dashboard, Users, the user, "Allow video playback that requires
+   transcoding" off): the Streaming quality screen says the account
+   can't use transcoding and links to Jellyfin's transcoding page; in advanced the
+   quality menu offers only the original; the Downloads screen says downloads
+   are saved at original quality. With downloading switched off for the
+   account, the Downloads screen says so.
+4. Each screen has a small looping animation at its top, drawn by the app
+   (automated tests hold them still, so their motion is checked here). Walk
+   both paths and watch each come round once: the fish swim in and settle
+   round your app icon (mode); a stream stalls with a spinner, steps down to
+   480p and plays (quality, basic); the connection slows, nothing stalls and
+   a 720p clip slides in behind and takes over (quality, advanced); Download
+   is tapped, the ring fills, airplane mode comes on and the film plays
+   (downloads, basic); the original arrives big and the transcoded one is
+   squeezed at the server first (downloads, advanced); "Hello World" in
+   English, Mandarin, Hindi, Spanish, French, Arabic and Bengali on the
+   screen with the speech bubble changing in step, Arabic reading right to
+   left (languages); a small Home turns dark from its theme button outwards, then light again and the app
+   icon turns through four others and back to yours (appearance); a small
+   television changes channel over a sliding guide (Live TV); a film is
+   searched for, requested, waits, is on its way and drops into the library
+   (Seerr); a flash and a beep out of step are nudged until they line up
+   (audio sync). Expect: smooth, no stutter while scrolling or tapping, each
+   loop ends where it began, and they read in light and in dark. With Reduce
+   Motion on each is one still picture, not blank. They stop while the app
+   is in the background.
+5. Connect to Seerr from the intro's Seerr screen: the row then reads
+   "Connected to" with the server.
+6. On a second device signed in to the same iCloud account: the intro runs
+   there too, and the language and theme from the first device are shown.

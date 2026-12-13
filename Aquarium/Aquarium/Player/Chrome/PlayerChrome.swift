@@ -543,7 +543,7 @@ struct PlayerChrome: View {
             }
         }
 
-        if player.streamIsStarved, player.errorMessage == nil, player.currentBitrate != Quality.choices.last?.maxBitrate {
+        if player.offersSmallerStream {
             PlayerSlowStreamNotice()
                 .zIndex(1)
         }

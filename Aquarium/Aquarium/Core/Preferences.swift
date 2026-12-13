@@ -993,12 +993,25 @@ final class Preferences {
     var downloadConcurrency: Int {
         didSet { write(downloadConcurrency, forKey: "download_concurrency") }
     }
-    /// Never more than one transcoded download running, whatever Parallel
-    /// downloads is set to. A server encoding several at once shares its
-    /// encoder between them, and each finishes later than it would have in
-    /// turn. This device's, like the parallel count: not in `CloudSync`.
-    var transcodesOneAtATime: Bool {
-        didSet { write(transcodesOneAtATime, forKey: "downloads_one_transcode") }
+    /// The most transcoded downloads running at a time, as stored. A server
+    /// encoding several at once shares its encoder between them, and each
+    /// finishes later than it would have in turn. This device's, like the
+    /// parallel count: not in `CloudSync`. `transcodesAtOnce` is what holds.
+    var transcodeConcurrency: Int {
+        didSet { write(transcodeConcurrency, forKey: Self.transcodeConcurrencyKey) }
+    }
+    static let transcodeConcurrencyKey = "downloads_transcodes"
+    /// The same, never more than Downloads at once lets run.
+    var transcodesAtOnce: Int {
+        get { min(max(1, transcodeConcurrency), max(1, downloadConcurrency)) }
+        set { transcodeConcurrency = newValue }
+    }
+    /// What is stored, or what the switch this replaced (2026-12-12, "one at
+    /// a time") said: on was one, off was as many as Downloads at once.
+    static func storedTranscodeConcurrency(_ d: UserDefaults) -> Int {
+        let n = d.integer(forKey: transcodeConcurrencyKey)
+        if (1...maxDownloadConcurrency).contains(n) { return n }
+        return d.bool(forKey: "downloads_one_transcode") ? 1 : maxDownloadConcurrency
     }
     /// Only queue transfers while on Wi-Fi.
     var downloadsWiFiOnly: Bool {
@@ -1296,7 +1309,7 @@ final class Preferences {
         downloadConcurrency = (1...Preferences.maxDownloadConcurrency).contains(c) ? c : 1
         downloadsWiFiOnly = d.bool(forKey: "downloads_wifi_only")
         downloadsKeepAwake = d.bool(forKey: "downloads_keep_awake")
-        transcodesOneAtATime = d.bool(forKey: "downloads_one_transcode")
+        transcodeConcurrency = Self.storedTranscodeConcurrency(d)
         // The last screen was once restored at launch; Home is shown instead.
         d.removeObject(forKey: "last_route")
         recentSearches = d.stringArray(forKey: "recent_searches") ?? []

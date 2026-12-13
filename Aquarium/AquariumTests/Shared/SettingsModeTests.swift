@@ -64,7 +64,7 @@ final class SettingsModeTests: XCTestCase {
         let keys = SettingsMode.advancedKeys
         #if os(iOS)
         for key in ["adaptive", "speed_check", "music_normalize", "music_mix_source", "music_romanize",
-                    "download_audio_lang", "downloads_one_transcode"] {
+                    "download_audio_lang", "downloads_transcodes"] {
             XCTAssertTrue(keys.contains(key), key)
         }
         XCTAssertTrue(keys.isDisjoint(with: Preferences.keysNotOfferedHere), "held and pinned at once")
@@ -72,14 +72,14 @@ final class SettingsModeTests: XCTestCase {
         for key in ["adaptive", "home_clear_abandoned", "stereo_downmix", "subs_forced_only", "sub_font_size", "sub_bg"] {
             XCTAssertTrue(keys.contains(key), key)
         }
-        for key in ["speed_check", "music_normalize", "downloads_one_transcode", "player_engine"] {
+        for key in ["speed_check", "music_normalize", "downloads_transcodes", "player_engine"] {
             XCTAssertFalse(keys.contains(key), key)
         }
         #elseif os(macOS)
         for key in ["speed_check", "power_aware_quality", "player_engine", "player_battery_saver", "player_hide_after",
                     "player_show_remaining", "stereo_downmix", "audio_delay", "subs_forced_only", "sub_font_size",
                     "sub_bg", "music_normalize", "music_mix_source", "music_romanize", "home_clear_abandoned",
-                    "download_audio_lang", "downloads_one_transcode"] {
+                    "download_audio_lang", "downloads_transcodes"] {
             XCTAssertTrue(keys.contains(key), key)
         }
         XCTAssertFalse(keys.contains("adaptive"), "the Mac sets quality in the player")
@@ -93,7 +93,7 @@ final class SettingsModeTests: XCTestCase {
         XCTAssertEqual(setting("music_mix_source")?.basic as? String, MixSource.jellyfin.rawValue)
         XCTAssertEqual(setting("music_romanize")?.basic as? Bool, true)
         XCTAssertEqual(setting("download_audio_lang")?.basic as? String, Languages.sameAsPlayback)
-        XCTAssertEqual(setting("downloads_one_transcode")?.basic as? Bool, true)
+        XCTAssertEqual(setting("downloads_transcodes")?.basic as? Int, 1)
         #endif
         #if !os(iOS)
         XCTAssertEqual(setting("home_clear_abandoned")?.basic as? Bool, false)

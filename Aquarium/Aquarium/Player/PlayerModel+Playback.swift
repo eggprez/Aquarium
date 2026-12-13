@@ -62,8 +62,11 @@ extension PlayerModel {
 
     private func engineLoad(
         url: URL, startAt: Double, headers: [String: String], paused: Bool = false,
-        live: Bool = false, loop: Bool = false, hints: [EngineTrackHint] = [], prepared: (any PreparedStream)? = nil
+        live: Bool = false, loop: Bool = false, hints: [EngineTrackHint] = [], prepared: (any PreparedStream)? = nil,
+        encoded: Bool = false
     ) {
+        // The stream before has had its say about the connection.
+        clearStarvation()
         currentStreamURL = url
         lastVariantBitrate = nil
         // Already on AirPlay when the title starts: no offset from the top.
@@ -77,6 +80,7 @@ extension PlayerModel {
         request.hints = hints
         request.stereoOnly = prefs.stereoDownmix
         request.prepared = prepared
+        request.primesEncode = encoded
         if let retried = tailRetryItemId, retried == item?.Id, !isLocal, !isExternal {
             request.readAhead = Self.missingTailReadAhead
         }
@@ -189,9 +193,12 @@ extension PlayerModel {
 
         // Whether there is a picture on screen right now, of this very title,
         // worth leaving there while its replacement is built.
+        // Paused, a move of Auto's is lined up behind the still all the same
+        // and made once the picture moves again.
+        let pausedMove = meta.notice != nil && isPaused && group == nil && engine?.transport == .paused
         let streamIsPlaying = sameEngine && isActive && !isOpening && !isBuffering
             && errorMessage == nil && !isLocal && !isExternal && !isLive
-            && engine?.transport == .playing
+            && (engine?.transport == .playing || pausedMove)
             && self.item?.Id == item.Id && !options.live
 
         guard let engine = makeEngine(kind) else {
@@ -221,10 +228,12 @@ extension PlayerModel {
         MusicPlayer.shared.yield()
         shuffleSeries = nil
         errorMessage = nil
-        streamIsStarved = false
-        recentWaits = []
+        clearStarvation()
         noVideoTrack = false
         noVideoDetail = nil
+        // A stream that failed while a move was being announced, or before
+        // it could be, is reopened at the quality moved to: still said.
+        let notice = meta.notice ?? (meta.recovering && self.item?.Id == item.Id ? unfinishedBitrateNotice : nil)
         clearBitrateNotice()
 
         let startSeconds = startSeconds(for: item, options: opts)
@@ -234,13 +243,13 @@ extension PlayerModel {
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
         // Handed over, the notice waits until the swap is three seconds off.
-        if let notice = meta.notice {
+        if let notice {
             announceMove(notice, handOverAt: canHandOver ? startSeconds + handoverLead : nil)
         }
         // And the pill and the Quality card stay on what is playing.
         if canHandOver, sameSitting { handingOverFrom = HandingOver(bitrate: currentBitrate) }
         // What is playing, for an Auto climb whose new stream can't be lined up.
-        let climbingFrom = (options: self.options, bitrate: self.currentBitrate)
+        let climbingFrom = (options: self.options, bitrate: self.currentBitrate, tracksApplied: self.tracksApplied)
 
         if !canHandOver {
             quiesceOutgoingStream()
@@ -316,6 +325,7 @@ extension PlayerModel {
         generation &+= 1
         let mine = generation
         resolvingGeneration = mine
+        linedUpSession = nil
 
         // The speed check, with the player up and its quality pill turning.
         // Not the ceiling: Auto may still climb past what it picked.
@@ -349,17 +359,29 @@ extension PlayerModel {
                 src = ready.source
                 prepared = ready.prepared
             } else {
-                src = try await client.resolvePlayback(
-                    itemId: item.Id, maxBitrate: opts.maxBitrate,
-                    forceTranscode: opts.forceTranscode || opts.forceFullEncode || opts.maxBitrate != nil,
-                    live: opts.live, startTicks: requestedTicks, fullEncode: opts.forceFullEncode,
-                    audioStreamIndex: opts.audioStreamIndex,
-                    // A subtitle the app draws is left out of the stream.
-                    subtitleStreamIndex: subtitleForStream(
-                        opts.subtitleStreamIndex, item: item, sourceId: opts.mediaSourceId, engine: kind, live: opts.live),
-                    mediaSourceId: trackSourceId,
-                    engine: kind
-                )
+                let asked = opts
+                func ask() async throws -> PlaybackSource {
+                    try await client.resolvePlayback(
+                        itemId: item.Id, maxBitrate: asked.maxBitrate,
+                        forceTranscode: asked.forceTranscode || asked.forceFullEncode || asked.maxBitrate != nil,
+                        live: asked.live, startTicks: requestedTicks, fullEncode: asked.forceFullEncode,
+                        audioStreamIndex: asked.audioStreamIndex,
+                        // A subtitle the app draws is left out of the stream.
+                        subtitleStreamIndex: subtitleForStream(
+                            asked.subtitleStreamIndex, item: item, sourceId: asked.mediaSourceId, engine: kind, live: asked.live),
+                        mediaSourceId: trackSourceId,
+                        engine: kind
+                    )
+                }
+                do {
+                    src = try await ask()
+                } catch where canHandOver && Self.isUnreachable(error) {
+                    // One request lost — a pooled connection gone stale is
+                    // enough — with the picture still playing: asked again.
+                    try? await Task.sleep(for: .milliseconds(500))
+                    guard generation == mine else { return }
+                    src = try await ask()
+                }
             }
             guard generation == mine else {
                 prepared?.cancel()
@@ -382,16 +404,20 @@ extension PlayerModel {
                 request.hints = hints
                 request.stereoOnly = prefs.stereoDownmix
                 request.eager = meta.notice?.isUp != true
+                request.primesEncode = src.isTranscode
                 let handoverBegan = Date()
                 Self.log.info("handing over to \(Quality.label(for: opts.maxBitrate), privacy: .public) at \(handoverTarget, format: .fixed(precision: 1), privacy: .public), \(handoverLead, format: .fixed(precision: 1), privacy: .public) s ahead with \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
-                request.onLinedUp = { [weak self] in
+                request.onLinedUp = { [weak self] point in
                     guard let self, self.generation == mine else { return }
                     let took = Date().timeIntervalSince(handoverBegan)
                     self.lastHandoverLineUp = took
                     Self.log.info("hand-over lined up in \(took, format: .fixed(precision: 1), privacy: .public) s, opened \(handoverLead, format: .fixed(precision: 1), privacy: .public) s ahead")
-                    self.moveLinedUp()
+                    self.moveLinedUp(at: point)
                 }
+                request.isAbandoned = { [weak self] in self?.handOverShouldYield ?? true }
+                linedUpSession = src.isTranscode ? src.playSessionId : nil
                 let handOver = await engine.handOver(to: request, at: handoverTarget)
+                if generation == mine { linedUpSession = nil }
                 if handOver == .made {
                     // Overtaken while the new stream was being lined up: a
                     // later choice is on its way, and taking this one as the
@@ -410,12 +436,16 @@ extension PlayerModel {
                         await client.stopTranscode(playSessionId: previous.playSessionId)
                     }
                     moveStreamAppeared(by: .handOver)
+                    // What was said of the connection was said of the
+                    // stream just left.
+                    clearStarvation()
                     await loadExtras(for: item)
                     guard generation == mine else { return }
-                    await reportStreamOpened(item, paused: false, continuesViewing: continuesViewing)
+                    await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing)
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                        untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
+                        untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
+                        chosen: qualityPinned)
                     watchProgress()
                     return
                 }
@@ -427,9 +457,16 @@ extension PlayerModel {
                 if generation == mine, handOver == .failed, meta.inherited, meta.notice?.isUp == true {
                     self.options = climbingFrom.options
                     self.currentBitrate = climbingFrom.bitrate
+                    // The same stream with the same tracks on: left to look
+                    // unsettled, it held the next change up for 20 s.
+                    self.tracksApplied = climbingFrom.tracksApplied
                     clearBitrateNotice()
-                    adaptive.noteClimbFailed(currentBitrate: climbingFrom.bitrate)
-                    Self.log.notice("climb not lined up in time; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
+                    if handOverShouldYield {
+                        adaptive.noteClimbAbandoned()
+                    } else {
+                        adaptive.noteClimbFailed(currentBitrate: climbingFrom.bitrate)
+                    }
+                    Self.log.notice("climb not made; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
                     await release(src)
                     return
                 }
@@ -471,13 +508,16 @@ extension PlayerModel {
             #endif
 
             if canHandOver { moveBecameCutOver() }
+            // The hand-over fell through, and may have waited a while to: the
+            // pause that counts is the one now, not the one it began under.
+            let opensPaused = canHandOver ? isPaused : staysPaused
             let resumeAt = canHandOver ? max(startSeconds, position) : startSeconds
             expectedStart = !opts.live && resumeAt > 5 ? resumeAt : nil
             sameTitleReopenedAt = sameSitting ? Date() : nil
             engineLoad(
                 url: src.url, startAt: opts.live ? 0 : resumeAt,
-                headers: client.authHeaders(for: src.url), paused: staysPaused,
-                live: opts.live, hints: hints, prepared: prepared)
+                headers: client.authHeaders(for: src.url), paused: opensPaused,
+                live: opts.live, hints: hints, prepared: prepared, encoded: src.isTranscode)
 
             if let previous, previous.isTranscode, previous.playSessionId != src.playSessionId {
                 await client.stopTranscode(playSessionId: previous.playSessionId)
@@ -488,16 +528,30 @@ extension PlayerModel {
             }
             await loadExtras(for: item)
             guard generation == mine else { return }
-            await reportStreamOpened(item, paused: staysPaused, continuesViewing: continuesViewing)
+            await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing)
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed)
+                untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
+                chosen: qualityPinned)
             watchProgress()
         } catch {
             guard generation == mine else { return }
             resolvingGeneration = nil
             awaitingLoad = false
             clearBitrateNotice()
+            // A move of Auto's own the server couldn't be asked for: nobody
+            // is waiting on it, and the stream playing plays on. It was
+            // stopped for "This didn't play" with eight seconds in hand
+            // (2026-12-11). If that stream fails too, its own recovery says so.
+            if canHandOver, meta.inherited, let move = meta.notice {
+                self.options = climbingFrom.options
+                self.currentBitrate = climbingFrom.bitrate
+                self.tracksApplied = climbingFrom.tracksApplied
+                adaptive.noteMoveNotMade(wasDown: !move.isUp)
+                openingAfterAutoDrop = false
+                Self.log.error("auto move not made, the server didn't answer; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public): \(error.localizedDescription, privacy: .private)")
+                return
+            }
             if canHandOver { quiesceOutgoingStream() }
             if !canHandOver, let stale = source {
                 source = nil
@@ -515,6 +569,11 @@ extension PlayerModel {
             isBuffering = false
             isOpening = false
         }
+    }
+
+    private static func isUnreachable(_ error: any Error) -> Bool {
+        if case APIError.offline = error { return true }
+        return false
     }
 
     /// The version of `item` asked for, else its first: the one whose tracks
@@ -982,6 +1041,7 @@ extension PlayerModel {
     func maybeAdapt() {
         guard adaptsQuality, !isLocal, !isExternal, isActive else { return }
         guard let decision = adaptive.decide(currentBitrate: currentBitrate, measured: knownThroughput) else { return }
+        Self.log.info("auto move: \(decision.isDrop ? "down" : "up", privacy: .public), \(decision.reason, privacy: .public), \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
         // What the stall showed of the connection, for the next episode.
         if let speed = decision.throughput, let item {
             speedMemory = SpeedMemory(item: item, bitsPerSecond: speed, interface: client.lastInterface)
@@ -1077,6 +1137,12 @@ extension PlayerModel {
 
     /// The choice itself, now — in turn, from `chooseQuality`.
     func applyQualityChoice(_ selection: QualitySelection) async {
+        // Auto picked again while it is already on asks for nothing: it used
+        // to jump to the original, whatever Auto had settled on.
+        if selection == .auto, qualitySelection == .auto {
+            prefs.defaultBitrate = nil
+            return
+        }
         // A choice made here is the preference from now on, as it always
         // was; whatever the title page pinned gives way to it.
         qualityPinned = false
@@ -1091,7 +1157,10 @@ extension PlayerModel {
                 return
             }
             #endif
-            if currentBitrate != nil { await switchQuality(to: nil) }
+            // What is playing plays on, and Auto goes up from there once it
+            // has seen the line carry more.
+            adaptive.takeOver()
+            watchProgress()
         case .downloaded:
             #if !os(tvOS)
             guard !isLocal, let record = downloadedCopy else { return }

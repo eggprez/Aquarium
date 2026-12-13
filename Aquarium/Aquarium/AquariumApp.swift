@@ -21,6 +21,11 @@ struct AquariumApp: App {
     /// UI test mode, when a test launched the app — see Core/TestMode.swift.
     /// First, so it runs before the properties below create the singletons.
     private let testMode: Void = TestMode.prepare()
+    /// New here, or had the app before the intro existed: decided once, from
+    /// whether an account is already on the device. See `Intro.noteLaunch`.
+    private let introLaunch: Void = Intro.noteLaunch(
+        hasAccount: Preferences.shared.session != nil || !Preferences.shared.accounts.isEmpty
+    )
 
     @State private var app = AppModel.shared
     @State private var client = JellyfinClient.shared

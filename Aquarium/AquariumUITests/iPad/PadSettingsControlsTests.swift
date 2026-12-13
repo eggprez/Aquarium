@@ -226,7 +226,7 @@ final class PadSettingsControlsTests: PadUITestCase {
         _ = reveal(toggle(Settings.advancedMode))
         setToggle(Settings.advancedMode, false)
         let held = [(Settings.videoSpeedCheck, true), (Settings.musicNormalizeVolume, false), (Settings.musicRomanize, true),
-                    (TestID.Downloads.transcodeOneAtATime, true), (Settings.libraryCopyKeep, true)]
+                    (Settings.libraryCopyKeep, true)]
         for (id, on) in held {
             XCTAssertTrue(reveal(toggle(id)), "\(id) on the page in basic mode")
             XCTAssertTrue(waitUntil(5, "\(id) held") { [self] in isOn(id) == on }, "\(id) is not held \(on ? "on" : "off")")

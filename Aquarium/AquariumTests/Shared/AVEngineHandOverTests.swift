@@ -87,7 +87,7 @@ final class AVEngineHandOverTests: XCTestCase {
         let target = before + 2
         var linedUpAt: Double?
         var request = EngineLoadRequest(url: Self.films[1], headers: [:], startAt: target)
-        request.onLinedUp = { linedUpAt = engine.clock }
+        request.onLinedUp = { _ in linedUpAt = engine.clock }
         let result = await engine.handOver(to: request, at: target)
         let took = Date().timeIntervalSince(began)
         let after = try XCTUnwrap(engine.clock)
@@ -109,7 +109,19 @@ final class AVEngineHandOverTests: XCTestCase {
         XCTAssertTrue(first.isMuted, "and the other is silent")
     }
 
-    func testPausedTheChangeIsMadeWhereThePictureStands() async throws {
+    /// Starts a hand-over and hands back its result once there is one.
+    private final class Made { var result: EngineHandOver?; var linedUp = false; var abandoned = false }
+
+    private func begin(_ engine: AVEngine, at target: Double, into made: Made) {
+        var request = EngineLoadRequest(url: Self.films[1], headers: [:], startAt: target)
+        request.onLinedUp = { _ in made.linedUp = true }
+        request.isAbandoned = { made.abandoned }
+        Task { made.result = await engine.handOver(to: request, at: target) }
+    }
+
+    /// Paused, the new stream is lined up and waits; the picture stays the
+    /// old one's, still, until play — and then changes on the clock.
+    func testPausedTheChangeWaitsForPlayAndIsMadeOnTheClock() async throws {
         let engine = try await playing()
         defer { engine.shutdown() }
         let first = engine.player
@@ -117,15 +129,73 @@ final class AVEngineHandOverTests: XCTestCase {
         try await wait(for: "the pause") { engine.transport == .paused }
         let stood = try XCTUnwrap(engine.clock)
 
-        let began = Date()
-        let result = await engine.handOver(
-            to: EngineLoadRequest(url: Self.films[1], headers: [:], startAt: stood + 8), at: stood + 8)
-        XCTAssertEqual(result, .made)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 6, "not waited for a point a paused picture never reaches")
+        let made = Made()
+        begin(engine, at: stood + 2, into: made)
+        try await wait(for: "the new stream lined up") { made.linedUp }
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertNil(made.result, "changed under the pause")
+        XCTAssertTrue(engine.player === first)
+        XCTAssertEqual(engine.transport, .paused, "started itself")
+        XCTAssertEqual(try XCTUnwrap(engine.clock), stood, accuracy: 0.05)
+
+        engine.play()
+        try await wait(for: "the picture moving") { engine.transport == .playing }
+        try await wait(for: "the change") { made.result != nil }
+        XCTAssertEqual(made.result, .made)
         XCTAssertFalse(engine.player === first)
-        XCTAssertEqual(try XCTUnwrap(engine.clock), stood, accuracy: 0.1)
-        XCTAssertEqual(engine.transport, .paused)
         XCTAssertEqual(film(in: engine.player), Self.films[1])
+        XCTAssertEqual(try XCTUnwrap(engine.clock), stood + 2, accuracy: 0.3, "played up to the point first")
+        XCTAssertEqual(engine.transport, .playing)
+    }
+
+    /// The pause that comes while a change is being lined up, from the
+    /// viewer and from the system, which tells the player and not the engine.
+    func testAPauseDuringTheLineUpIsKept() async throws {
+        for bySystem in [false, true] {
+            let engine = try await playing()
+            defer { engine.shutdown() }
+            let first = engine.player
+            let made = Made()
+            begin(engine, at: try XCTUnwrap(engine.clock) + 3, into: made)
+            if bySystem { first.pause() } else { engine.pause() }
+            try await Task.sleep(for: .seconds(5))
+            XCTAssertNil(made.result, "changed under the pause (system: \(bySystem))")
+            XCTAssertEqual(engine.transport, .paused, "unpaused by the change (system: \(bySystem))")
+            XCTAssertTrue(engine.player === first)
+        }
+    }
+
+    func testAChangeWaitingUnderAPauseCanBeGivenUp() async throws {
+        let engine = try await playing()
+        defer { engine.shutdown() }
+        let first = engine.player
+        engine.pause()
+        let made = Made()
+        begin(engine, at: try XCTUnwrap(engine.clock) + 3, into: made)
+        try await wait(for: "the new stream lined up") { made.linedUp }
+        made.abandoned = true
+        try await wait(for: "the answer") { made.result != nil }
+        XCTAssertEqual(made.result, .failed)
+        XCTAssertTrue(engine.player === first)
+        XCTAssertEqual(engine.transport, .paused)
+    }
+
+    /// Picture in Picture holds the player: the change waits there too.
+    func testPausedInAPlayerThatStaysTheChangeWaitsToo() async throws {
+        let engine = try await playing()
+        defer { engine.shutdown() }
+        engine.keepsPlayer = { true }
+        engine.pause()
+        let made = Made()
+        begin(engine, at: try XCTUnwrap(engine.clock) + 2, into: made)
+        try await wait(for: "the new stream lined up") { made.linedUp }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(made.result)
+        XCTAssertEqual(film(in: engine.player), Self.films[0])
+        engine.play()
+        try await wait(for: "the change") { made.result != nil }
+        XCTAssertEqual(made.result, .made)
+        try await wait(for: "the new stream playing") { engine.transport == .playing }
     }
 
     /// The picture is past the point by the time the new stream is ready:
@@ -136,8 +206,10 @@ final class AVEngineHandOverTests: XCTestCase {
         let first = engine.player
         let before = try XCTUnwrap(engine.clock)
         let began = Date()
-        let result = await engine.handOver(
-            to: EngineLoadRequest(url: Self.films[1], headers: [:], startAt: before - 1), at: before - 1)
+        var request = EngineLoadRequest(url: Self.films[1], headers: [:], startAt: before - 1)
+        var told: [(point: Double?, clock: Double)] = []
+        request.onLinedUp = { told.append(($0, engine.clock ?? 0)) }
+        let result = await engine.handOver(to: request, at: before - 1)
         let took = Date().timeIntervalSince(began)
         let after = try XCTUnwrap(engine.clock)
         XCTAssertEqual(result, .made)
@@ -145,6 +217,12 @@ final class AVEngineHandOverTests: XCTestCase {
         XCTAssertGreaterThan(after, before)
         XCTAssertEqual(after - before, took, accuracy: 0.3, "nothing skipped and nothing repeated")
         XCTAssertEqual(engine.transport, .playing)
+        // Told once, of the place it is really made at, so a notice timed
+        // by it goes up just before the change and not over a missed try.
+        XCTAssertEqual(told.count, 1)
+        let point = try XCTUnwrap(told.first?.point)
+        XCTAssertGreaterThan(point, told[0].clock)
+        XCTAssertEqual(after, point, accuracy: 0.5)
     }
 
     /// Picture in Picture or SharePlay holds the playing player, so the
@@ -225,6 +303,99 @@ final class AVEngineHandOverTests: XCTestCase {
         surface.bring(forward: players[0])
         XCTAssertNotNil(surface.contents, "the same player in front is no change")
         surface.bring(forward: players[1])
+        XCTAssertNil(surface.contents)
+    }
+
+    /// Nothing of the player being lined up shows round the picture in
+    /// front (an off-centre flash as a climb came in, 2026-12-11).
+    func testThePictureInFrontCoversTheOneBehind() async throws {
+        let engine = AVEngine()
+        engine.isMuted = true
+        defer { engine.shutdown() }
+        let surface = engine.makeSurfaceLayer()
+        surface.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+        XCTAssertNil(surface.frontLayer.backgroundColor, "nothing drawn yet: what is behind shows")
+        engine.load(EngineLoadRequest(url: Self.films[0], headers: [:], startAt: 5))
+        try await wait(for: "the picture") { surface.frontLayer.isReadyForDisplay }
+        try await wait(for: "the cover") { surface.frontLayer.backgroundColor != nil }
+        XCTAssertEqual(surface.frontLayer.backgroundColor?.alpha, 1)
+        let back = try XCTUnwrap(surface.sublayers?.first { $0 !== surface.frontLayer })
+        XCTAssertNil(back.backgroundColor)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        surface.bring(forward: try XCTUnwrap((back as? AVPlayerLayer)?.player))
+        surface.hold(still: try XCTUnwrap(context.makeImage()))
+        XCTAssertNil(surface.frontLayer.backgroundColor, "a still is seen through the player's layer")
+    }
+
+    func testOnlyAServersEncodeOpenedPartWayInIsPrimed() {
+        var request = EngineLoadRequest(url: URL(string: "http://s/videos/a/master.m3u8?x=1")!, headers: [:], startAt: 300)
+        XCTAssertFalse(AVEngine.primes(request), "somebody else's playlist")
+        request.primesEncode = true
+        XCTAssertTrue(AVEngine.primes(request))
+        request.startAt = 0
+        XCTAssertFalse(AVEngine.primes(request), "from the top the player starts the right one")
+        request.startAt = 300
+        request.live = true
+        XCTAssertFalse(AVEngine.primes(request))
+    }
+
+    /// Pause, play and seek made while the encode is being started are the
+    /// new stream's, not lost and not the old one's.
+    func testAPauseAndASeekMadeWhileTheEncodeStartsAreKept() async throws {
+        let engine = AVEngine()
+        defer { engine.shutdown() }
+        // Nothing listens there: the primer gives up and the stream opens anyway.
+        var request = EngineLoadRequest(url: URL(string: "http://127.0.0.1:9/master.m3u8")!, headers: [:], startAt: 300)
+        request.primesEncode = true
+        engine.load(request)
+        XCTAssertNil(engine.player.currentItem, "not given to the player before the encode is asked for")
+        XCTAssertTrue(engine.seek(to: 600))
+        engine.pause()
+        try await wait(for: "the stream in the player") { engine.player.currentItem != nil }
+        XCTAssertEqual(engine.player.rate, 0)
+        // Stopped while starting, nothing is opened afterwards.
+        engine.load(request)
+        engine.stop()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(engine.player.currentItem)
+    }
+
+    /// A change missed is tried again as far ahead as the new stream takes
+    /// to be ready there, not only as its seek does (2026-12-11).
+    func testAChangeMissedIsTriedAgainFarEnoughAhead() {
+        XCTAssertEqual(AVEngine.catchUp(after: 1, seek: 0.1, ready: nil), 1)
+        XCTAssertGreaterThan(AVEngine.catchUp(after: 1, seek: 0.2, ready: 5.5), 7)
+        XCTAssertEqual(AVEngine.catchUp(after: 8, seek: 0.2, ready: 1), 8, "never less than the last")
+        XCTAssertEqual(AVEngine.catchUp(after: 1, seek: 0.2, ready: 60), 15)
+        XCTAssertEqual(AVEngine.retryPlace(from: 100, lead: 10, left: nil), 110)
+        XCTAssertEqual(AVEngine.retryPlace(from: 100, lead: 10, left: 30), 110)
+        XCTAssertEqual(AVEngine.retryPlace(from: 100, lead: 10, left: 2.5), 102.5, "the old file ends there")
+    }
+
+    /// A stream put in the player that is playing blanks its layer: the
+    /// frame it stopped on is held there until the new one draws
+    /// (seven seconds of black, 2026-12-11).
+    func testAReloadHoldsTheLastFrameUntilTheNewPicture() async throws {
+        let engine = AVEngine()
+        engine.isMuted = true
+        defer { engine.shutdown() }
+        let surface = engine.makeSurfaceLayer()
+        surface.frame = CGRect(x: 0, y: 0, width: 320, height: 320)
+        engine.load(EngineLoadRequest(url: Self.films[0], headers: [:], startAt: 5))
+        try await wait(for: "the picture") { surface.frontLayer.isReadyForDisplay && (engine.clock ?? 0) > 5.5 }
+        engine.quiesce()
+        try await Task.sleep(for: .seconds(1))
+        engine.load(EngineLoadRequest(url: Self.films[1], headers: [:], startAt: 8))
+        XCTAssertNotNil(surface.contents, "the old frame, while there is nothing new")
+        try await wait(for: "the new picture") { surface.frontLayer.isReadyForDisplay && (engine.clock ?? 0) > 8.2 }
+        XCTAssertNil(surface.contents)
+
+        // Another title empties the player first, and nothing is held.
+        engine.quiesce()
+        engine.stop()
+        engine.load(EngineLoadRequest(url: Self.films[0], headers: [:], startAt: 5))
         XCTAssertNil(surface.contents)
     }
 }

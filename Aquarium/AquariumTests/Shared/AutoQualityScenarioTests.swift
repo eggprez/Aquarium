@@ -126,4 +126,31 @@ final class AutoQualityScenarioTests: XCTestCase {
         XCTAssertLessThanOrEqual(blind.switches, 10, blind.description)
         XCTAssertLessThan(checked.stalls, blind.stalls)
     }
+
+    // MARK: Climbs that don't hold
+
+    /// Half an hour each on forty lines that come and go, as an aeroplane's
+    /// Wi-Fi does: how often Auto goes up only to come back down, or gives
+    /// up on the way. Three climbs in one film were given up on 2026-12-11.
+    func testClimbsOnALineThatComesAndGoesMostlyHold() {
+        for engine in engines {
+            var ups = 0, bad = 0, stalls = 0, played = 0.0
+            for seed in 1...20 as ClosedRange<UInt64> {
+                for line in [Lines.lurches(levels: [1.5, 3, 6, 10, 18].map { $0 * mbps }, longest: 180, seed: seed),
+                             Lines.drift(center: 7 * mbps, step: 0.2, seed: seed)] {
+                    let sim = AutoQualitySimulation(engine: engine, checks: true, seed: seed, line: line)
+                    let report = sim.run("comes and goes", seconds: halfHour)
+                    ups += report.ups
+                    bad += report.flaps + report.failedClimbs
+                    stalls += report.stalls
+                    played += report.meanMbps / 40
+                }
+            }
+            print("CLIMBS [\(engine)]: \(ups) up, \(bad) that didn't hold, \(stalls) stalls, \(String(format: "%.2f", played)) Mbps played")
+            // 73 up and 16 that didn't hold on AVPlayer, when a climb was
+            // sized like an opening.
+            XCTAssertLessThanOrEqual(Double(bad), max(Double(ups) * 0.2, 1), "\(engine)")
+            XCTAssertLessThanOrEqual(bad, 8, "\(engine)")
+        }
+    }
 }

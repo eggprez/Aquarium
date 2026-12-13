@@ -625,6 +625,42 @@ describe("input relayed from the picture", () => {
     expect(titles).toContain("Back into the window");
   });
 
+  it("offers every soundtrack of the file in the picture menu while a transcode plays, and the pick restarts the stream on it", async () => {
+    const streams = [
+      { Index: 1, Type: "Audio", Language: "eng", Title: "Commentary" },
+      { Index: 2, Type: "Audio", Language: "eng", Title: "English" },
+      { Index: 3, Type: "Audio", Language: "ita" },
+    ];
+    const shell = await bootPlayer({
+      config: { audio_lang: "eng" },
+      routes: [
+        [
+          /\/Items\/[^/]+\/PlaybackInfo/,
+          () => ({
+            PlaySessionId: "ps-1",
+            MediaSources: [{ Id: "ms-heat", Container: "mkv", DefaultAudioStreamIndex: 1, MediaStreams: streams, TranscodingUrl: "/videos/heat/master.m3u8" }],
+          }),
+        ],
+      ],
+    });
+    await shell.play({ ...MOVIE, MediaSources: [{ Id: "ms-heat", DefaultAudioStreamIndex: 1, MediaStreams: streams }] }, {}, { maxBitrate: 2_500_000 });
+    sendTracks([{ id: 1, type: "audio", lang: "eng", selected: true }]);
+    await settle();
+    input("aquarium-context", "");
+    const menu = JSON.parse(mpvCommands().at(-1)![3]);
+    const audio = menu.items.find((i: any) => i.title === "Audio");
+    expect(audio.items.map((i: any) => [i.title, i.active, i.value])).toEqual([
+      ["Commentary", false, "script-message aquarium-stream-audio 1"],
+      ["English", true, "ignore"],
+      ["Italian", false, "script-message aquarium-stream-audio 3"],
+    ]);
+    emitEvent("player-message", ["aquarium-stream-audio", "3"]);
+    await flush();
+    await settle();
+    const infos = invokeCalls("jf_request").filter((c) => /PlaybackInfo/.test(c.args.path));
+    expect(infos.at(-1)!.args.body).toMatchObject({ MediaSourceId: "ms-heat", AudioStreamIndex: 3 });
+  });
+
   it("opens no menu before the first status", async () => {
     const shell = await bootPlayer();
     await shell.playback.playItem(EPISODE, {}, { stream: true, quiet: true });

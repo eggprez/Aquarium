@@ -24,11 +24,13 @@ extension PlayerModel {
     @discardableResult
     func enqueueChange(_ name: String, _ change: @escaping @MainActor (PlayerModel) async -> Void) -> Task<Void, Never> {
         let previous = changeChain
+        changesWaiting += 1
         let mine = Task { @MainActor [weak self] in
             await previous?.value
             // No check that a title is still open: a change made after the
             // player closed stops itself (a reopen asks for an open player).
             guard let self else { return }
+            self.changesWaiting -= 1
             await self.waitForStreamToSettle()
             Self.log.info("change: \(name, privacy: .public)")
             await change(self)
@@ -37,6 +39,11 @@ extension PlayerModel {
         changeChain = mine
         return mine
     }
+
+    /// Whether a stream being lined up should make way. One lined up under a
+    /// pause waits for play, however long that is, and a subtitle picked
+    /// meanwhile would have waited with it.
+    var handOverShouldYield: Bool { isPaused && changesWaiting > 0 }
 
     /// The same, waiting for this change's turn to end.
     func runChange(_ name: String, _ change: @escaping @MainActor (PlayerModel) async -> Void) async {

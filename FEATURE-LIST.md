@@ -711,10 +711,23 @@ to carry, and reacts at once to a change of network.
 - `Core/SpeedCheck.swift` + `JellyfinClient.measureThroughput`: the test
   download is read as the median of 0.25 s slices after a 0.3 s warm-up, and
   for up to 3 s on a line under 5 Mbps.
+- Linux (2026-12-10): the same policy in `src/adaptive.ts` and
+  `src/throughput.ts`; mpv's cache speed comes over `player-status` as
+  `link_bps` (`player.rs` `link_reading`), the speed check is
+  `server.rs` `bitrate_test`/`speed_rate`, and a change of network is
+  GNetworkMonitor's `network-changed`. Not ported: the power cap (Linux has
+  no per-device quality cap) and the failed hand-over hold (Linux switches by
+  reopening, with no hand-over). A rung picked in the player gets the 90 s
+  grace; a fresh title doesn't.
+- Linux (later on 2026-12-10), from the Apple 2026-12-09/10 changes: a
+  move's note is held in the bar (`src/barNote.ts`) until the new stream's
+  picture moves, for at least 3 s (a cut, so it goes up at once rather than
+  3 s before a swap); a drain step is sized by how fast the read-ahead
+  fell; no check for 75 s after a climb. The two-player hand-over and the
+  "already playing" drop don't apply to a cut-over.
 
 **To do:**
 
-- The Linux app (`adaptive.ts`) runs the old policy; bring it level.
 - Hardware checks in `AquariumUITests/iPhone/MANUAL.md` ("Auto quality on a
   changing line") and the TV manual.
 - If early step-downs still show a pause, consider a warm standby stream one

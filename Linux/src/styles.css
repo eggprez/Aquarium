@@ -380,6 +380,41 @@ button {
   padding: 14px 12px 5px;
 }
 
+/* A narrow window — half or a quarter of a laptop screen, which is where the
+   desktop's tiling puts it. The sidebar folds to a rail of icons so the page
+   keeps the width; each row's tooltip (set in `renderNav`) still names it, and
+   the section titles become plain rules. The window's minimum size in
+   tauri.conf.json is what lets a tile be this small at all. */
+@media (max-width: 760px) {
+  :root { --sidebar-w: 64px; }
+  #sidebar { padding: 14px 8px 10px; }
+  .brand { justify-content: center; padding: 4px 0 12px; }
+  .brand .wordmark { display: none; }
+  .nav-item { justify-content: center; padding: 0; position: relative; }
+  .nav-item .nav-label { display: none; }
+  .nav-sep {
+    height: 1px;
+    padding: 0;
+    margin: 7px 10px;
+    background: var(--border);
+    font-size: 0;
+    opacity: 1;
+    flex-shrink: 0;
+  }
+  .nav-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; padding: 0 4px; }
+  .account-btn { justify-content: center; padding: 6px 0; }
+  .account-text, .account-btn > .ico, .sidebar-footer .foot-version { display: none; }
+  /* A page title and its tools (Downloads) no longer fit on one line: the
+     tools drop under the title instead of squeezing it. */
+  .section-head { flex-wrap: wrap; column-gap: 16px; }
+  .dl-title { flex: 0 0 auto; }
+}
+/* A short one (a quarter tile, or the top or bottom half): the hero gives up
+   its 516px floor, which would otherwise be the whole window. */
+@media (max-height: 700px) {
+  :root { --hero-h: max(300px, 66vh); }
+}
+
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
 
 /* The bar floats over the page rather than boxing it in from above, so a hero's
@@ -1869,6 +1904,18 @@ body.video-fs #shell { visibility: hidden; }
   /* Unless it's carrying the Up Next card, which for those twenty seconds is
      the most useful thing in the bar. */
   #player-bar.upnext .pb-title { display: flex; }
+}
+/* A third or a quarter of the screen. The pills do not shrink, so past this
+   point they would slide under the volume and fullscreen buttons. The row
+   closes up, and what has another way in steps aside: Stop (Back does the
+   same), Info (i), Fill (pinch, or Settings → Video) and picture in picture
+   (p). */
+@media (max-width: 600px) {
+  #player-bar { column-gap: 8px; padding: 0 10px; }
+  #player-bar .pb-row { gap: 6px; }
+  #player-bar .pb-pills { gap: 4px; }
+  #player-bar .pb-pill { padding: 0 7px; }
+  #pb-stop, #pb-info, #pb-fill, #pb-pip { display: none; }
 }
 
 /* ---------- Scrubber frame preview ---------- */

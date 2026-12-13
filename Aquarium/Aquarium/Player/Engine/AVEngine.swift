@@ -89,6 +89,9 @@ final class AVEngine: PlaybackEngine {
     /// be encoding at the offset before it can answer.
     private var pendingSeek: Double?
     private var holding: Bool { pendingSeek != nil }
+    /// A stream is loaded whose encode is still being started, so no player
+    /// has it yet — see `attachPlainly`.
+    private var primingLoad = false
     /// Whether playback should run once the hold releases: the model's own
     /// intent, as distinct from the player's state.
     private var wantsPlay = true
@@ -196,6 +199,7 @@ final class AVEngine: PlaybackEngine {
 
     func load(_ request: EngineLoadRequest) {
         loadGeneration &+= 1
+        primingLoad = false
         let mine = loadGeneration
         currentURL = request.url
         loadedLive = request.live
@@ -238,22 +242,63 @@ final class AVEngine: PlaybackEngine {
         if let prepared = request.prepared as? AVPreparedStream, prepared.url == request.url {
             asset = prepared.asset
         } else {
-            asset = AVURLAsset(url: request.url, options: Self.assetOptions(request.headers))
+            asset = AVURLAsset(url: request.url, options: Self.assetOptions(for: request))
         }
+        guard Self.primes(request) else {
+            open(asset, startAt: request.startAt, paused: request.paused, refusedDelay: refusedDelay)
+            return
+        }
+        // The encode is started first, and the stream opened on it. Until
+        // then this is a stream held at its position: play, pause and seek
+        // are kept for it, and the one before says nothing more.
+        let mine = loadGeneration
+        teardownObservers()
+        seekWatchdog?.cancel()
+        seekWatchdog = nil
+        player.pause()
+        playerItem = nil
+        wantsPlay = !request.paused
+        pendingSeek = request.startAt
+        primingLoad = true
+        Task {
+            let began = Date()
+            let primed = await EncodePrimer.prime(request.url, headers: request.headers, at: request.startAt)
+            guard loadGeneration == mine else { return }
+            Self.log.info("encode \(primed ? "started" : "not started", privacy: .public) ahead of the player in \(Date().timeIntervalSince(began), format: .fixed(precision: 1), privacy: .public) s")
+            primingLoad = false
+            open(asset, startAt: pendingSeek ?? request.startAt, paused: !wantsPlay, refusedDelay: refusedDelay)
+        }
+    }
+
+    private func open(_ asset: AVURLAsset, startAt: Double, paused: Bool, refusedDelay: Bool) {
         sourceAsset = asset
         composed = nil
-        install(AVPlayerItem(asset: asset), startAt: request.startAt, paused: request.paused)
+        install(AVPlayerItem(asset: asset), startAt: startAt, paused: paused)
         deliver(.audioDelayApplied(0, refused: refusedDelay))
     }
 
-    private static func assetOptions(_ headers: [String: String]) -> [String: Any] {
-        headers.isEmpty
-            ? [:]
-            // Jellyfin's own transcode URLs carry their key, but a direct-play
-            // URL is built by the model and deliberately doesn't — the token
-            // rides the request instead, so it stays out of the server's
-            // access log.
-            : ["AVURLAssetHTTPHeaderFieldsKey": headers]
+    /// Whether the server's encode is started before the player is given
+    /// the stream: one it makes, opened part-way in. From the top, the
+    /// encode a player starts for itself is the right one.
+    static func primes(_ request: EngineLoadRequest) -> Bool {
+        request.primesEncode && !request.live && request.startAt > 1
+            && request.url.pathExtension.lowercased() == "m3u8"
+    }
+
+    private static func assetOptions(for request: EngineLoadRequest) -> [String: Any] {
+        assetOptions(request.headers, encoded: request.primesEncode)
+    }
+
+    private static func assetOptions(_ headers: [String: String], encoded: Bool) -> [String: Any] {
+        var options: [String: Any] = [:]
+        // Jellyfin's own transcode URLs carry their key, but a direct-play
+        // URL is built by the model and deliberately doesn't — the token
+        // rides the request instead, so it stays out of the server's
+        // access log.
+        if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
+        // See `EncodePrimer.userAgent`.
+        if encoded { options[AVURLAssetHTTPUserAgentKey] = EncodePrimer.userAgent }
+        return options
     }
 
     /// Put a prepared item into the player. `inPlace` is an item the player
@@ -289,7 +334,9 @@ final class AVEngine: PlaybackEngine {
         playerItem = newItem
         if !inPlace {
             if startAt > 1, !loadedLive { Self.aim(newItem, at: startAt) }
+            let still = takeReloadStill()
             player.replaceCurrentItem(with: newItem)
+            if let still { for surface in surfaces.allObjects { surface.hold(still: still, replacing: true) } }
         }
         player.volume = Float(volume)
         player.isMuted = isMuted
@@ -333,6 +380,7 @@ final class AVEngine: PlaybackEngine {
 
     func stop() {
         loadGeneration &+= 1
+        primingLoad = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         standby.replaceCurrentItem(with: nil)
@@ -359,15 +407,39 @@ final class AVEngine: PlaybackEngine {
     /// last frame is what is on screen under the loading card.
     func quiesce() {
         loadGeneration &+= 1
+        primingLoad = false
         teardownObservers()
         player.pause()
         pendingSeek = nil
         seekWatchdog?.cancel()
         seekWatchdog = nil
+        // Asked for now, while the stream that follows is being fetched:
+        // an output has nothing to give at the moment it is added.
+        if let item = player.currentItem, !surfaces.allObjects.isEmpty, reloadOutput?.item !== item {
+            let output = Self.frameOutput()
+            item.add(output)
+            reloadOutput = (item, output)
+        }
+    }
+
+    /// The item a reload is taking off, and what its last frame is read by.
+    private var reloadOutput: (item: AVPlayerItem, output: AVPlayerItemVideoOutput)?
+
+    /// The frame on screen as the player is given another stream, which
+    /// blanks its layer: held under it until the new one draws. Without it
+    /// a step down made after the file had run out showed seven seconds of
+    /// black (2026-12-11). Nothing for a new title, whose player is emptied
+    /// first.
+    private func takeReloadStill() -> CGImage? {
+        guard let (item, output) = reloadOutput else { return nil }
+        reloadOutput = nil
+        defer { item.remove(output) }
+        return player.currentItem === item ? Self.still(from: output, of: item) : nil
     }
 
     func prepare(url: URL, headers: [String: String]) -> (any PreparedStream)? {
-        let asset = AVURLAsset(url: url, options: Self.assetOptions(headers))
+        let asset = AVURLAsset(url: url, options: Self.assetOptions(
+            headers, encoded: url.pathExtension.lowercased() == "m3u8"))
         return AVPreparedStream(asset: asset)
     }
 
@@ -389,6 +461,15 @@ final class AVEngine: PlaybackEngine {
     /// is ready only after the picture has passed the point it was opened
     /// at; more each time the picture gets there first.
     private static let handoverCatchUp: Double = 1
+    /// What is enough of the new stream of a step down once its first
+    /// place has been missed, and how long it may take to draw that far
+    /// ahead of the picture before it is moved further on instead.
+    private static let handoverLateFilled: Double = 2
+    private static let handoverGaining: TimeInterval = 8
+    /// How far ahead of a paused picture the new stream is lined up again
+    /// after a skip, and how far off the point may be before it is.
+    private static let handoverPausedAhead: Double = 8
+    private static let handoverFar: Double = 45
     /// With less than this left to play, the stream being replaced is as
     /// good as out.
     private static let handoverRunningDry: Double = 3
@@ -428,8 +509,14 @@ final class AVEngine: PlaybackEngine {
     /// reads no further ahead, so the line is the new stream's. A stream
     /// ready only after the picture has passed `target` is moved to a
     /// second ahead of the picture and changed there, rather than waited
-    /// for anywhere else; one the picture is standing still in front of —
-    /// paused, or run dry — is changed where the picture stands.
+    /// for anywhere else; one the picture has run dry in front of is
+    /// changed where the picture stands.
+    ///
+    /// Paused, nothing changes: the new stream is lined up a little ahead
+    /// and waits there for as long as the pause lasts, and the change is
+    /// made on the clock once the picture has played up to it. Made under
+    /// the pause it was a still that jumped, and a stream that could start
+    /// itself (2026-12-11).
     ///
     /// Returns whether the change was made. `false` leaves everything
     /// exactly as it was — the old stream is still installed and still
@@ -450,7 +537,7 @@ final class AVEngine: PlaybackEngine {
     private func handOverBetweenPlayers(to request: EngineLoadRequest, at target: Double) async -> Bool {
         let mine = loadGeneration
         guard let outgoing = playerItem else { return false }
-        let asset = AVURLAsset(url: request.url, options: Self.assetOptions(request.headers))
+        let asset = AVURLAsset(url: request.url, options: Self.assetOptions(for: request))
         let candidate = AVPlayerItem(asset: asset)
         candidate.preferredForwardBufferDuration = 0
         applySubtitleStyling(to: candidate)
@@ -462,8 +549,36 @@ final class AVEngine: PlaybackEngine {
         // decide for itself when to start.
         back.automaticallyWaitsToMinimizeStalling = false
         Self.aim(candidate, at: target)
-        back.replaceCurrentItem(with: candidate)
         back.rate = 0
+        // The player is given the stream once its encode is running where
+        // it is wanted; the old stream is watched meanwhile.
+        let opening = Opening()
+        func open(at seconds: Double) {
+            opening.task?.cancel()
+            opening.task = Task { @MainActor in
+                let began = Date()
+                let primed = await EncodePrimer.prime(request.url, headers: request.headers, at: seconds)
+                // Overtaken by another load, the player is no longer this
+                // stream's to be put in.
+                guard !Task.isCancelled,
+                      self.playerItem === candidate || (self.loadGeneration == mine && self.playerItem === outgoing)
+                else { return }
+                Self.log.info("hand-over: encode \(primed ? "started" : "not started", privacy: .public) at \(seconds, format: .fixed(precision: 1), privacy: .public) in \(Date().timeIntervalSince(began), format: .fixed(precision: 1), privacy: .public) s")
+                opening.done = true
+                opening.doneAt = Date()
+                back.replaceCurrentItem(with: candidate)
+                // Already the playing player, if the old stream ran out.
+                if self.player === back, self.playerItem === candidate, self.wantsPlay { self.startPlaying() }
+            }
+        }
+        if Self.primes(request) {
+            back.replaceCurrentItem(with: nil)
+            open(at: target)
+        } else {
+            opening.done = true
+            opening.doneAt = Date()
+            back.replaceCurrentItem(with: candidate)
+        }
 
         let outgoingAhead = outgoing.preferredForwardBufferDuration
         outgoing.preferredForwardBufferDuration = Self.handoverOutgoingAhead
@@ -473,9 +588,7 @@ final class AVEngine: PlaybackEngine {
         // For the frame it stops on, should it come to that.
         var stillOutput: AVPlayerItemVideoOutput?
         if outgoingIsFile, request.eager {
-            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            ])
+            let output = Self.frameOutput()
             outgoing.add(output)
             stillOutput = output
         }
@@ -487,6 +600,7 @@ final class AVEngine: PlaybackEngine {
                 if !changed, playerItem === outgoing, wantsPlay, !holding { startPlaying() }
             }
             if !changed {
+                opening.task?.cancel()
                 back.rate = 0
                 back.replaceCurrentItem(with: nil)
                 back.automaticallyWaitsToMinimizeStalling = true
@@ -519,10 +633,22 @@ final class AVEngine: PlaybackEngine {
         var deadline = Date().addingTimeInterval(Self.handoverLimit)
         var linedUp = false
         var catchUp = Self.handoverCatchUp
+        var retries = 0
+        /// The first place was missed, and since when the last one has been.
+        var late = false
+        var passedAt: Date?
+        /// When the candidate was last moved, for how long it takes to be
+        /// ready at a new place: the seek and the filling both.
+        var parkedAt: Date?
         /// Where the candidate was last moved to because the picture had
         /// stopped there, so it is moved once for each place.
         var stoodAt: Double?
         func stillMine() -> Bool { loadGeneration == mine && playerItem === outgoing }
+        /// Paused by the viewer, or by the system — headphones pulled out —
+        /// which `wantsPlay` hears nothing of.
+        func isPaused() -> Bool {
+            !wantsPlay || (player.timeControlStatus == .paused && !heldForHandOver && !holding)
+        }
 
         // Where the candidate stands: the frame it will start from. Moving
         // it there is not waited for — on a slow line the seek alone is
@@ -537,6 +663,7 @@ final class AVEngine: PlaybackEngine {
             parking.at = seconds
             parking.settled = false
             parking.moves += 1
+            parkedAt = Date()
             let move = parking.moves
             let began = Date()
             candidate.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
@@ -552,11 +679,14 @@ final class AVEngine: PlaybackEngine {
         }
 
         while stillMine(), Date() < deadline {
-            if candidate.status == .failed || parking.failed { return false }
+            if candidate.status == .failed || parking.failed || request.isAbandoned?() == true { return false }
+            let paused = isPaused()
+            // Nothing is being waited for that anyone can see.
+            if paused { deadline = max(deadline, Date().addingTimeInterval(Self.handoverLimit)) }
             let now = player.currentTime().seconds
             guard now.isFinite else { return false }
             let rate = max(wantedRate, 0.1)
-            let stopped = wantsPlay && !holding && player.timeControlStatus != .playing
+            let stopped = !paused && !holding && player.timeControlStatus != .playing
             let outgoingLeft = Self.loaded(outgoing, from: now)
 
             // 1. The playlist has to be readable before anything can be
@@ -571,7 +701,7 @@ final class AVEngine: PlaybackEngine {
             // started on the clock to the hundredth all the same). Waiting
             // for "ready" is what left a step down standing for 28 s with
             // the new stream in hand.
-            if parking.settled, let at = parking.at {
+            if opening.done, parking.settled, let at = parking.at {
                 filled = Self.loaded(candidate, from: at)
                 var wanted = min(Self.handoverFilled, max(candidate.duration.seconds - at - 1, 0.5))
                 var sure = candidate.isPlaybackLikelyToKeepUp || filled >= wanted * 3
@@ -581,6 +711,7 @@ final class AVEngine: PlaybackEngine {
                     // stopped, or is about to, a second of it is better
                     // than the wait.
                     sure = true
+                    if late { wanted = min(wanted, Self.handoverLateFilled) }
                     if stopped || outgoingLeft < Self.handoverRunningDry { wanted = min(wanted, 1) }
                 }
                 ready = filled >= wanted && sure
@@ -597,10 +728,10 @@ final class AVEngine: PlaybackEngine {
                 //     of it, and the wait ran out the 30 s limit
                 //     (2026-12-11). The new stream is put in front as it
                 //     is, to finish opening with the line to itself.
-                if request.eager, outgoingIsFile, wantsPlay, !holding,
+                if request.eager, outgoingIsFile, !paused, !holding,
                    stopped || (outgoingLeft < Self.handoverHoldAt && (now >= point - 0.3 || outgoingLeft < 0.6)) {
                     Self.log.info("hand-over: the old file is out at \(now, format: .fixed(precision: 1), privacy: .public) with \(filled, format: .fixed(precision: 1), privacy: .public) s of the new stream in hand; the new stream takes the line")
-                    request.onLinedUp?()
+                    request.onLinedUp?(nil)
                     guard stillMine() else { return false }
                     // The other player's layer comes forward with nothing
                     // drawn on it yet, and the file's goes blank as the
@@ -616,6 +747,7 @@ final class AVEngine: PlaybackEngine {
                     if point - now > Self.handoverNear || now - point > Self.handoverNear * 4 {
                         candidate.seek(to: CMTime(seconds: now, preferredTimescale: 600),
                                        toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
+                        if !opening.done { open(at: now) }
                     }
                     changePlayers(to: candidate, asset: asset, request: request, paused: false)
                     changed = true
@@ -638,7 +770,7 @@ final class AVEngine: PlaybackEngine {
                 // The old picture has stopped away from the point with
                 // nothing of the new stream where it stands: the new one is
                 // moved there rather than filled where the picture isn't.
-                if request.eager, stopped, parking.settled,
+                if request.eager, stopped, opening.done, parking.settled,
                    abs(point - now) > Self.handoverNear, Self.loaded(candidate, from: now) < 0.2,
                    stoodAt.map({ abs($0 - now) > 3 }) ?? true {
                     stoodAt = now
@@ -648,25 +780,39 @@ final class AVEngine: PlaybackEngine {
                 _ = await wake.next()
                 continue
             }
-            if !linedUp {
+            // Not while the picture is past the point: the change is then
+            // still some way off, and its notice stood for half a minute
+            // over tries that missed (2026-12-12).
+            let moving = !paused && !holding && player.timeControlStatus == .playing
+            if !linedUp, !moving || (at - now) / rate >= 0.35 {
                 linedUp = true
                 deadline = max(deadline, Date().addingTimeInterval(Self.handoverWait))
                 Self.log.info("hand-over: lined up at \(at, format: .fixed(precision: 1), privacy: .public) with \(filled, format: .fixed(precision: 1), privacy: .public) s in hand, picture at \(now, format: .fixed(precision: 1), privacy: .public)")
-                request.onLinedUp?()
+                request.onLinedUp?(moving || paused ? at : nil)
                 guard stillMine() else { return false }
             }
 
-            // 3. A picture standing still — paused, or out of buffer — will
-            //    not reach the point: the change is made where it stands.
+            // 3. Paused, the new stream waits where it is — or, the viewer
+            //    having skipped meanwhile, is lined up again ahead of there.
+            if paused {
+                let next = now + Self.handoverPausedAhead
+                if at < now + 0.5 || at > now + Self.handoverFar, next < candidate.duration.seconds - 5 {
+                    park(at: next)
+                }
+                _ = await wake.next()
+                continue
+            }
+            //    A picture out of buffer will not reach the point: the
+            //    change is made where it stands.
             guard player.timeControlStatus == .playing, !holding else {
                 if abs(at - now) > 0.05 {
                     park(at: now)
                     continue
                 }
                 Self.log.info("hand-over: changed where the picture stood, at \(now, format: .fixed(precision: 1), privacy: .public)")
-                changePlayers(to: candidate, asset: asset, request: request, paused: !wantsPlay)
+                changePlayers(to: candidate, asset: asset, request: request, paused: false)
                 changed = true
-                if wantsPlay { startPlaying() }
+                startPlaying()
                 return true
             }
 
@@ -675,9 +821,42 @@ final class AVEngine: PlaybackEngine {
             // stream was ready late. The point moves ahead of the picture,
             // into what the new stream has fetched since.
             if left < 0.35 {
-                catchUp = max(catchUp, min(parking.took + 0.75, 6))
-                let next = now + catchUp * rate
-                catchUp = min(catchUp + 0.5, 6)
+                // Inside what it has fetched for choice: ready as soon as it
+                // is there. Moved past that it fetches afresh, and on a line
+                // that came and went the picture got there first four times
+                // running (2026-12-12). Not there yet but gaining, it is
+                // given a while to draw ahead of the picture.
+                let inside = now + min(max(parking.took + 0.75, catchUp), 3) * rate
+                let margin = request.eager ? Self.handoverLateFilled : Self.handoverFilled
+                if Self.loaded(candidate, from: inside) >= margin {
+                    Self.log.info("hand-over: the picture is past \(at, format: .fixed(precision: 1), privacy: .public); moving the change to \(inside, format: .fixed(precision: 1), privacy: .public), inside what the new stream has")
+                    late = true
+                    passedAt = nil
+                    catchUp = min(catchUp + 0.5, 3)
+                    retries += 1
+                    if retries <= 3 { deadline = max(deadline, Date().addingTimeInterval(Self.handoverWait)) }
+                    park(at: inside)
+                    continue
+                }
+                let passed = passedAt ?? Date()
+                passedAt = passed
+                if Date().timeIntervalSince(passed) < Self.handoverGaining, Self.loaded(candidate, from: now) > 0 {
+                    _ = await wake.next()
+                    continue
+                }
+                passedAt = nil
+                late = true
+                catchUp = Self.catchUp(after: catchUp, seek: parking.took,
+                                       ready: (parkedAt ?? opening.doneAt).map { Date().timeIntervalSince($0) })
+                let next = Self.retryPlace(from: now, lead: catchUp * rate,
+                                           left: outgoingIsFile && request.eager ? outgoingLeft : nil)
+                catchUp += 0.5
+                // Given until then, and the wait after: with the limit left
+                // where it was, the try that would have made it was cut off
+                // for a full reload with 43 s still in hand (2026-12-12).
+                // Only so often: each try is longer than the last.
+                retries += 1
+                if retries <= 3 { deadline = max(deadline, Date().addingTimeInterval(catchUp + Self.handoverWait)) }
                 Self.log.info("hand-over: ready after the picture passed \(at, format: .fixed(precision: 1), privacy: .public); moving the change to \(next, format: .fixed(precision: 1), privacy: .public)")
                 park(at: next)
                 continue
@@ -697,7 +876,7 @@ final class AVEngine: PlaybackEngine {
                 atHostTime: CMTimeAdd(host, CMTime(seconds: wait, preferredTimescale: 1_000_000)))
             try? await Task.sleep(for: .seconds(max(wait, 0)))
             guard stillMine() else { return false }
-            guard wantsPlay, player.timeControlStatus == .playing else {
+            guard !isPaused(), player.timeControlStatus == .playing else {
                 // Paused or sought in that half second: line it up again.
                 back.rate = 0
                 park(at: at)
@@ -711,12 +890,46 @@ final class AVEngine: PlaybackEngine {
         return false
     }
 
+    /// How far ahead of the picture a change missed once is tried again:
+    /// as long as the new stream took to be ready where it was last moved,
+    /// and a little over. The seek alone says nothing of the filling: a
+    /// server that took five and a half seconds each time was given under
+    /// six, and missed by a hair again and again with the notice standing
+    /// (2026-12-11).
+    static func catchUp(after last: Double, seek: TimeInterval, ready: TimeInterval?) -> Double {
+        max(last, min(seek + 0.75, 6), min((ready ?? 0) * 1.25 + 1, 15))
+    }
+
+    /// Where a missed change is tried next. No further on than the old file
+    /// has picture for (`left`): aimed past that, the picture stopped short
+    /// of the place two seconds later and the new stream's fetch was started
+    /// a third time, back where it stood (2026-12-12).
+    static func retryPlace(from now: Double, lead: Double, left: Double?) -> Double {
+        now + min(lead, max(left ?? lead, 0.5))
+    }
+
+    /// For reading the frame an item stops on.
+    private static func frameOutput() -> AVPlayerItemVideoOutput {
+        AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ])
+    }
+
     /// The frame `item` is showing, as a picture.
     private static func still(from output: AVPlayerItemVideoOutput?, of item: AVPlayerItem) -> CGImage? {
         guard let output,
               let buffer = output.copyPixelBuffer(forItemTime: item.currentTime(), itemTimeForDisplay: nil) else { return nil }
         let image = CIImage(cvPixelBuffer: buffer)
         return CIContext().createCGImage(image, from: image.extent)
+    }
+
+    /// A hand-over's encode being started, and whether the second player has
+    /// the stream yet.
+    @MainActor
+    private final class Opening {
+        var task: Task<Void, Never>?
+        var done = false
+        var doneAt: Date?
     }
 
     /// Where a hand-over's candidate has been sent, and whether it is there.
@@ -741,6 +954,8 @@ final class AVEngine: PlaybackEngine {
     /// stream opened behind a starved 15.6 Mbps one spent 25 s on segments
     /// 0 to 6 and never reached the change point). A seek made on the item
     /// itself, before a player holds it, is kept and is where it opens.
+    /// Where the stream has an initialisation file that is only half of it:
+    /// see `EncodePrimer`.
     static func aim(_ item: AVPlayerItem, at seconds: Double) {
         item.seek(to: CMTime(seconds: seconds, preferredTimescale: 600),
                   toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
@@ -806,7 +1021,7 @@ final class AVEngine: PlaybackEngine {
     /// as it was — the old item is still installed and still playing.
     private func handOverInPlace(to request: EngineLoadRequest, at target: Double) async -> Bool {
         let mine = loadGeneration
-        let asset = AVURLAsset(url: request.url, options: Self.assetOptions(request.headers))
+        let asset = AVURLAsset(url: request.url, options: Self.assetOptions(for: request))
         let candidate = AVPlayerItem(asset: asset)
         candidate.preferredForwardBufferDuration = 0
         applySubtitleStyling(to: candidate)
@@ -816,10 +1031,14 @@ final class AVEngine: PlaybackEngine {
         // `AVPlayerItem` will not do on its own.
         let preroll = AVPlayer()
         preroll.isMuted = true
+        var deadline = Date().addingTimeInterval(Self.handoverLimit)
+        if Self.primes(request) {
+            await EncodePrimer.prime(request.url, headers: request.headers, at: target)
+            guard loadGeneration == mine else { return false }
+        }
         Self.aim(candidate, at: target)
         preroll.replaceCurrentItem(with: candidate)
 
-        let deadline = Date().addingTimeInterval(Self.handoverLimit)
         var ok = true
 
         // Woken by the candidate itself — its status and its buffer — rather
@@ -864,12 +1083,13 @@ final class AVEngine: PlaybackEngine {
         } else {
             ok = false
         }
-        if ok { request.onLinedUp?() }
-        // 3. Wait for the picture to reach where the new stream starts. Paused,
-        //    it never will, and the swap is worth making immediately instead.
-        while ok, transport != .paused, (clock ?? 0) < target - 0.2, Date() < deadline {
+        if ok { request.onLinedUp?(target) }
+        // 3. Wait for the picture to reach where the new stream starts —
+        //    and, paused, for it to be moving again first.
+        while ok, transport == .paused || ((clock ?? 0) < target - 0.2 && Date() < deadline) {
+            if transport == .paused { deadline = max(deadline, Date().addingTimeInterval(Self.handoverWait)) }
             try? await Task.sleep(for: .milliseconds(250))
-            ok = loadGeneration == mine
+            ok = loadGeneration == mine && request.isAbandoned?() != true
         }
 
         preroll.replaceCurrentItem(with: nil)
@@ -936,7 +1156,7 @@ final class AVEngine: PlaybackEngine {
         url: URL, headers: [String: String], delay: Double,
         audioIndex: Int?, subtitleIndex: Int?
     ) async -> (item: AVPlayerItem, source: AVAsset, audio: Int?, subtitle: Int?)? {
-        let asset = AVURLAsset(url: url, options: assetOptions(headers))
+        let asset = AVURLAsset(url: url, options: assetOptions(headers, encoded: false))
         guard let duration = try? await asset.load(.duration), duration > .zero,
               let video = (try? await asset.loadTracks(withMediaType: .video))?.first
         else { return nil }
@@ -1033,7 +1253,7 @@ final class AVEngine: PlaybackEngine {
 
     @discardableResult
     func seek(to seconds: Double) -> Bool {
-        guard playerItem != nil else { return false }
+        guard playerItem != nil || primingLoad else { return false }
         var target = max(0, seconds)
         // Before the item is ready the seek can't be made at all — an HLS
         // asset drops one issued before its playlist is in — so it becomes
@@ -1053,6 +1273,12 @@ final class AVEngine: PlaybackEngine {
         }
         hadFirstFrame = false
         seamSlip.reset()
+        // Not in the player yet — a hand-over's stream waiting for its
+        // encode: it opens there instead.
+        if let item = playerItem, player.currentItem == nil {
+            Self.aim(item, at: target)
+            return true
+        }
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
             guard let self, finished else { return }
