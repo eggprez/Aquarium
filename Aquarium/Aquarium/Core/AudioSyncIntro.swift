@@ -1,18 +1,21 @@
-//  The Apple TV's audio sync walkthrough: which cards, in what order, and
-//  when it is shown.
+//  The audio sync walkthrough: which cards, in what order, and when it is
+//  shown.
 //
-//  Audio sync is its own row in the Apple TV's Settings (2026-12-13). The
-//  first time someone opens it on a device, five cards explain the test
-//  before the sync page: why sound drifts and why the iPhone measures it,
-//  where to hold the phone, what the run through every rate looks like,
-//  what to do with the numbers, and last, always, that the test is loud and
-//  flashes. Each card has its own animation (`IntroAnimation`, drawn in
-//  Views/IntroAnimations.swift). "How it works" on the sync page shows the
-//  cards again.
+//  The five cards are the iPhone's and iPad's (2026-12-13): the first time
+//  someone opens Settings → Audio → Measure Apple TV sync on a device, they
+//  explain the test before the measuring page: why sound drifts and why the
+//  phone measures it, where to hold it, measuring one rate at a time, what
+//  to do with the number, and last, always, that the test is loud
+//  and flashes. Each card has its own animation (`IntroAnimation`, drawn in
+//  Views/IntroAnimations.swift). "How it works" on that page shows them again.
+//
+//  The Apple TV's own Audio sync page shows one card the first time instead,
+//  sending the person to their iPhone; "Start on your iPhone" there shows it
+//  again. Both use the same key on their own device.
 //
 //  Seen is kept per device in the standard defaults, like the first-run
-//  intro's `intro_done`: it isn't one of the synced settings, so each Apple
-//  TV shows it once.
+//  intro's `intro_done`: it isn't one of the synced settings, so each device
+//  shows it once.
 //
 //  This file is the plan and the bookkeeping; Views/AudioSyncIntroView.swift
 //  draws it.

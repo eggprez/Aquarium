@@ -14,9 +14,10 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
-    /// For the sidebar field's recent-terms drop-down.
-    @Environment(Preferences.self) private var prefs
     #endif
+    /// The sidebar field's recent terms on the Mac; the theme each cover
+    /// carries everywhere.
+    @Environment(Preferences.self) private var prefs
 
     /// Shared by every poster tile and every title page, so a page can zoom
     /// out of the tile that opened it — see `ZoomedDestination`.
@@ -198,7 +199,13 @@ struct RootView: View {
         #if os(macOS)
         .sheet(isPresented: introBinding) { IntroView { app.showsIntro = false } }
         #else
-        .fullScreenCover(isPresented: introBinding) { IntroView { app.showsIntro = false } }
+        // Each cover carries the theme too: a cover that comes up at launch
+        // can take the screen before the shell's own probe reaches the
+        // window, and then the theme was never set (the TV intro's Theme
+        // menu changed nothing, 2026-12-13).
+        .fullScreenCover(isPresented: introBinding) {
+            IntroView { app.showsIntro = false }.themed(prefs.theme)
+        }
         #endif
         // Adding an account beside the one in use: the sign-in screen, over
         // the shell rather than instead of it.
@@ -212,6 +219,7 @@ struct RootView: View {
         .fullScreenCover(isPresented: addingAccountBinding) {
             LoginView(addingAccount: true)
                 .overlay(alignment: .bottom) { ToastOverlay() }
+                .themed(prefs.theme)
         }
         #endif
         .overlay {
@@ -299,7 +307,7 @@ struct RootView: View {
         // pushed under the tab strip — see `AppModel.detailRoot`.
         #if os(tvOS)
         .fullScreenCover(isPresented: detailBinding) {
-            if let root = app.detailRoot { detailScreen(root) }
+            if let root = app.detailRoot { detailScreen(root).themed(prefs.theme) }
         }
         #endif
         // On iOS and tvOS the player is a full-screen cover, which is also

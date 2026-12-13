@@ -48,8 +48,9 @@ extension Font {
 
 enum Theme {
     // Dark is the app's native mode; light is the same palette inverted, as on
-    // Linux. tvOS is always dark — a television is a dark room by definition,
-    // and Apple's own focus engine assumes it.
+    // Linux. The Apple TV follows the theme too (2026-12-13): it was dark only,
+    // but tvOS has Light, Dark and Automatic (Settings → General →
+    // Appearance), and Scott wants the app's Theme to work there as anywhere.
     //
     // The Mac is different again: it is not painted from this palette at all.
     // Every token below becomes the system's semantic colour on macOS — the
@@ -164,9 +165,7 @@ enum Theme {
     #endif
 
     private static func adaptive(dark: UInt32, light: UInt32) -> Color {
-        #if os(tvOS)
-        return Color(hex: dark)
-        #elseif canImport(UIKit)
+        #if canImport(UIKit)
         return Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark)) : UIColor(Color(hex: light)) })
         #else
         return Color(nsColor: NSColor(name: nil) { appearance in
@@ -269,21 +268,37 @@ extension View {
     /// modifier kept the identity but moved the iPad hero's first page off
     /// its line in landscape (PadRegressionTests), so the window is told
     /// instead.
+    ///
+    /// The Apple TV is told the same way (2026-12-13). On the Mac it is the
+    /// app's appearance, so every window, sheet and panel changes the moment
+    /// the choice does: `preferredColorScheme` left a window dark when the
+    /// choice went from Dark back to Match system.
     @ViewBuilder
     func themed(_ pref: ThemePref) -> some View {
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
         background(WindowInterfaceStyle(style: pref.interfaceStyle))
         #else
-        switch pref {
-        case .auto: self
-        case .light: self.preferredColorScheme(.light)
-        case .dark: self.preferredColorScheme(.dark)
-        }
+        self
+            .onAppear { Self.applyAppearance(pref) }
+            .onChange(of: pref) { _, now in Self.applyAppearance(now) }
         #endif
     }
+
+    #if os(macOS)
+    /// The whole app's appearance; nil hands it back to the system.
+    @MainActor
+    static func applyAppearance(_ pref: ThemePref) {
+        let wanted: NSAppearance? = switch pref {
+        case .auto: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        if NSApp.appearance?.name != wanted?.name { NSApp.appearance = wanted }
+    }
+    #endif
 }
 
-#if os(iOS)
+#if os(iOS) || os(tvOS)
 extension ThemePref {
     var interfaceStyle: UIUserInterfaceStyle {
         switch self {

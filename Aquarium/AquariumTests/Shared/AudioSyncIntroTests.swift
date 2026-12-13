@@ -1,7 +1,8 @@
-//  The Apple TV's audio sync walkthrough's plan (Core/AudioSyncIntro.swift):
+//  The audio sync walkthrough's plan (Core/AudioSyncIntro.swift):
 //  the cards and their order, the warning always last, Skip never past it,
 //  and the walkthrough due once per device until it has been finished. The
-//  cards themselves are `TVSyncIntroTests` (Apple TV UI tests).
+//  cards themselves are `PhoneSyncIntroTests` (iPhone UI tests); the Apple
+//  TV's one card is `TVSyncIntroTests`.
 
 import XCTest
 @testable import Aquarium

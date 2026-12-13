@@ -1,8 +1,7 @@
 //  Settings → Audio → Measure Apple TV sync.
 //
 //  Point the phone at a television playing one of the Apple TV's sync clips
-//  and it says what to set the Sync tab to — or, for the Apple TV's Measure
-//  every rate, what to set each rate's to. The camera and microphone are
+//  and it says what to set the Sync tab to. The camera and microphone are
 //  `SyncCapture`'s; the timing is `SyncDetector.swift`'s; this is the page:
 //  a live picture with what is happening written over it, the one number
 //  that matters when it is done, and the readings behind it for anyone
@@ -18,6 +17,8 @@ struct SyncMeasureView: View {
     @State private var manualFps = 24
     @State private var manualTab = 0
     @State private var showsManual = false
+    /// Shows the walkthrough again (Views/AudioSyncIntroView.swift).
+    var howItWorks: (() -> Void)? = nil
 
     var body: some View {
         Form {
@@ -25,9 +26,7 @@ struct SyncMeasureView: View {
                 preview
                     .listRowInsets(EdgeInsets())
             }
-            if capture.rates.count > 1 || capture.rates.first?.code.isRun == true {
-                runSection(capture.rates)
-            } else if let rate = capture.rates.first {
+            if let rate = capture.rates.first(where: { $0.code == capture.code }) ?? capture.rates.last {
                 resultSection(rate.result, code: rate.code)
             } else if capture.unlabelled != nil {
                 Section {
@@ -50,7 +49,7 @@ struct SyncMeasureView: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier(TestID.Player.syncMeasureStart)
             } footer: {
-                Text("On the Apple TV, open Settings → Audio and press Measure every rate, or one rate. Hold your iPhone where you sit, with the whole television in the picture, and keep it still: about eight seconds for one rate, a minute or so for every rate.")
+                Text("On the Apple TV, open Settings → Audio sync and press a frame rate's row. Hold your iPhone where you sit, with the whole television in the picture, and keep it still for about eight seconds.")
             }
             if showsManual || (capture.phase == .measuring && lookingTooLong && capture.code == nil) {
                 Section {
@@ -63,6 +62,13 @@ struct SyncMeasureView: View {
             }
             if !capture.rates.isEmpty || capture.unlabelled != nil || capture.isRunning {
                 detailsSection
+            }
+            if let howItWorks {
+                Section {
+                    Button("How it works") { howItWorks() }
+                        .disabled(capture.isRunning)
+                        .accessibilityIdentifier(TestID.SyncIntro.howItWorks)
+                }
             }
         }
         .navigationTitle("Measure Apple TV sync")
@@ -108,9 +114,7 @@ struct SyncMeasureView: View {
         case .starting: "Starting the camera…"
         case .settling: "Setting the exposure…"
         case .measuring:
-            if let code = capture.code, code.isRun {
-                "Rate \(code.step) of \(code.steps) · \(code.fps) fps · \(min(capture.pairs, capture.targetPairs)) of \(capture.targetPairs) beats"
-            } else if let code = capture.code {
+            if let code = capture.code {
                 "\(code.fps) fps · \(min(capture.pairs, capture.targetPairs)) of \(capture.targetPairs) beats"
             } else {
                 "Looking for the code on screen… \(capture.pairs) beat\(capture.pairs == 1 ? "" : "s")"
@@ -160,53 +164,6 @@ struct SyncMeasureView: View {
     /// one or two of the tab's steps, and what a viewer's ear expects).
     private func late(_ result: SyncResult) -> Double {
         result.residual - capture.microphoneLatency
-    }
-
-    // MARK: - Every rate
-
-    /// Measure every rate's answer: a row a rate, in the run's order, with
-    /// the number to set its Sync tab to.
-    private func runSection(_ rates: [SyncTally.Rate]) -> some View {
-        Section {
-            ForEach(rates, id: \.code.step) { rate in
-                let advice = SyncAdvice(code: rate.code, late: late(rate.result))
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Self.rateName(rate.code.fps))
-                            .accessibilityIdentifier(TestID.Player.syncMeasureRunRow(rate.code.fps))
-                        Text("\(rate.code.fps) fps · now \(SyncAdvice.tabText(advice.tabNowMilliseconds))")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(SyncAdvice.tabText(advice.tabMilliseconds))
-                        .font(.title2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(advice.tabMilliseconds == advice.tabNowMilliseconds ? .secondary : .primary)
-                        .accessibilityIdentifier(TestID.Player.syncMeasureRunValue(rate.code.fps))
-                }
-            }
-            if let steps = rates.first?.code.steps, rates.count < steps, !capture.isRunning {
-                Label("\(steps - rates.count) of \(steps) rates weren't timed. Measure again, or measure those rates one at a time.",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .accessibilityIdentifier(TestID.Player.syncMeasureResultWarning)
-            }
-        } header: {
-            Text("Set each rate's Sync tab to")
-        } footer: {
-            Text("On the Apple TV, open Settings → Audio, press each rate, swipe down on its clip, and press + or − until the Sync tab reads its number here. Plus brings the sound forward.")
-        }
-    }
-
-    private static func rateName(_ fps: Int) -> String {
-        switch fps {
-        case 24: "Films"
-        case 25: "European TV"
-        case 30: "American TV"
-        case 50: "European sport and Live TV"
-        case 60: "Sport, Live TV and the rest"
-        default: "\(fps) fps"
-        }
     }
 
     private var manualFields: some View {

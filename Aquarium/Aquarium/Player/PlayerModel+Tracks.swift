@@ -1119,9 +1119,6 @@ extension PlayerModel {
         init(fps: Int) { self.fps = fps }
 
         static let presets = [24, 25, 30, 50, 60].map(DelayRate.init(fps:))
-        /// Measure every rate's order: the two nearly everyone needs first,
-        /// so a run cut short has done the most good.
-        static let runOrder = [60, 24, 50, 25, 30].map(DelayRate.init(fps:))
 
         var id: Int { fps }
         var name: String { "\(fps) fps" }

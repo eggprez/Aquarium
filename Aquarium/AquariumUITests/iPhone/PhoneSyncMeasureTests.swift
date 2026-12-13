@@ -23,28 +23,6 @@ final class PhoneSyncMeasureTests: PhoneSettingsDriverCase {
         start.tapNow(10, file: file, line: line)
     }
 
-    /// Measure every rate: one row a rate, in the run's order, each with
-    /// the number its Sync tab should read.
-    func testEveryRateGetsItsOwnNumber() throws {
-        openMeasure(script: "run")
-        XCTAssertFalse(any("player.syncMeasure.distance").exists, "no distance to set: the phone is held where you sit")
-        measure()
-        let expected = [60: "+40 ms", 24: "+85 ms", 50: "+40 ms", 25: "+80 ms", 30: "+45 ms"]
-        // The list sits under the camera's picture, so on a small phone its
-        // lower rows are off the screen until scrolled to.
-        XCTAssertTrue(any(TestID.Player.syncMeasureRunValue(60)).waitForExistence(timeout: 30), "the first rate's row")
-        for fps in [60, 24, 50, 25, 30] {
-            let element = any(TestID.Player.syncMeasureRunValue(fps))
-            let deadline = Date.now.addingTimeInterval(30)
-            while !element.exists, Date.now < deadline { bring(element) }
-            XCTAssertEqual(element.label, expected[fps], "\(fps) fps")
-        }
-        let rows = [60, 24, 50, 25, 30].map { any(TestID.Player.syncMeasureRunRow($0)) }
-        bring(rows[0])
-        XCTAssertLessThan(rows[0].frame.minY, rows[1].frame.minY, "60 fps first, as the TV plays them")
-        XCTAssertFalse(any(TestID.Player.syncMeasureResultWarning).exists, "every rate timed: no warning")
-    }
-
     /// One rate's clip: the single big number, as before.
     func testOneRateGetsTheNumberToSet() throws {
         openMeasure(script: "single")
@@ -53,7 +31,8 @@ final class PhoneSyncMeasureTests: PhoneSettingsDriverCase {
         XCTAssertTrue(value.waitForExistence(timeout: 20))
         XCTAssertEqual(value.label, "+65 ms")
         XCTAssertEqual(any(TestID.Player.syncMeasureResultRate).label, "Set 24 fps to")
-        XCTAssertFalse(any(TestID.Player.syncMeasureRunRow(24)).exists, "no run list for one clip")
+        XCTAssertFalse(any("player.syncMeasure.run.24").exists, "no list of rates: Measure every rate is gone")
+        XCTAssertFalse(any("player.syncMeasure.distance").exists, "no distance to set: the phone is held where you sit")
     }
 
     /// Beats timed but no code read: the rate and the Sync tab's reading

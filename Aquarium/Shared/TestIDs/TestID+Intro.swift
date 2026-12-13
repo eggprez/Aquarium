@@ -31,8 +31,9 @@ extension TestID {
         static let runAgain = "settings.intro.runAgain"
     }
 
-    /// The Apple TV's audio sync walkthrough (`AudioSyncIntroView`), shown
-    /// the first time Settings → Audio sync opens.
+    /// The audio sync walkthrough (`AudioSyncIntroView`), shown on an iPhone
+    /// or iPad the first time Measure Apple TV sync opens, and the Apple TV's
+    /// one card (`AudioSyncPhoneCard`) the first time Audio sync opens.
     enum SyncIntro {
         static let root = "syncIntro.root"
         /// The card showing: one per `AudioSyncCard` raw value.
@@ -47,7 +48,13 @@ extension TestID {
         static let warning = "syncIntro.warning"
         /// The last card's button, on to the sync page.
         static let start = "syncIntro.start"
-        /// "How it works" on the sync page: the cards again.
-        static let howItWorks = "tvSettings.audioSync.howItWorks"
+        /// "How it works" on the iPhone's Measure Apple TV sync page: the cards again.
+        static let howItWorks = "syncMeasure.howItWorks"
+        /// The Apple TV's one card before Audio sync, sending the person to
+        /// their iPhone, and its animation slot.
+        static let phoneCard = "syncIntro.phone"
+        static let phoneArt = "syncIntro.phone.art"
+        /// "Start on your iPhone" on the Apple TV's Audio sync page: that card again.
+        static let onPhone = "tvSettings.audioSync.onPhone"
     }
 }

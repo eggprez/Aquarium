@@ -175,10 +175,10 @@ final class PlaySyncMeasurementTests: XCTestCase {
     }
 }
 
-// MARK: - One rate after another
+// MARK: - The code in force
 
 /// `SyncTally`: what the phone does with beats while the Apple TV's code
-/// changes under it — Measure every rate, or the Sync tab moved mid-run.
+/// changes under it — another rate's clip played, or the Sync tab moved.
 final class PlaySyncTallyTests: XCTestCase {
     private func beat(_ tally: SyncTally, at time: Double, late: Double = 0.04) {
         tally.add(SyncFlash(onset: time, bands: [], frames: 2, strength: 100))
@@ -186,8 +186,8 @@ final class PlaySyncTallyTests: XCTestCase {
         tally.settle()
     }
 
-    private func run(_ fps: Int, step: Int, of steps: Int = 5) -> SyncCode {
-        SyncCode(fps: fps, delayMilliseconds: 0, step: step, steps: steps)
+    private func clip(_ fps: Int) -> SyncCode {
+        SyncCode(fps: fps, delayMilliseconds: 0)
     }
 
     func testOneClipIsDoneAtFiveBeats() throws {
@@ -216,14 +216,14 @@ final class PlaySyncTallyTests: XCTestCase {
 
     func testANewCodeFilesTheOldAndBeginsAgainFromWhereTheOldWasLastSeen() throws {
         let tally = SyncTally()
-        tally.saw(run(60, step: 1), at: 9.5)
+        tally.saw(clip(60), at: 9.5)
         for t in 10...12 { beat(tally, at: Double(t), late: 0.04) }
-        tally.saw(run(60, step: 1), at: 12.6)
+        tally.saw(clip(60), at: 12.6)
         // The television switched rate; two beats of the 24 fps clip were
         // timed before the phone read its code.
         beat(tally, at: 15, late: 0.09)
         beat(tally, at: 16, late: 0.09)
-        XCTAssertTrue(tally.saw(run(24, step: 2), at: 16.3))
+        XCTAssertTrue(tally.saw(clip(24), at: 16.3))
         let first = try XCTUnwrap(tally.rates.first)
         XCTAssertEqual(first.code.fps, 60)
         XCTAssertEqual(first.result.count, 3, "filed with the three it had")
@@ -236,29 +236,17 @@ final class PlaySyncTallyTests: XCTestCase {
         XCTAssertEqual(second.result.residual, 0.09, accuracy: 1e-9)
     }
 
-    func testARunIsCompleteOnlyWhenEveryStepHasItsBeats() {
+    func testCompleteIsAboutTheClipPlayingNow() {
         let tally = SyncTally()
-        var clock = 10.0
-        for (index, fps) in [60, 24, 50, 25, 30].enumerated() {
-            XCTAssertFalse(tally.isComplete, "before step \(index + 1)")
-            tally.saw(run(fps, step: index + 1), at: clock)
-            for _ in 0..<5 { clock += 1; beat(tally, at: clock) }
-            tally.saw(run(fps, step: index + 1), at: clock + 0.5)
-            clock += 3
-        }
+        tally.saw(clip(60), at: 9)
+        for t in 10...14 { beat(tally, at: Double(t)) }
         XCTAssertTrue(tally.isComplete)
-        XCTAssertEqual(tally.rates.map(\.code.fps), [60, 24, 50, 25, 30], "in the run's order")
-    }
-
-    func testAShortStepLeavesTheRunIncomplete() {
-        let tally = SyncTally()
-        tally.saw(run(60, step: 1, of: 2), at: 9)
-        for t in 10...12 { beat(tally, at: Double(t)) }
-        tally.saw(run(60, step: 1, of: 2), at: 12.5)   // read again, as the scanner does
-        tally.saw(run(24, step: 2, of: 2), at: 14)
-        for t in 15...19 { beat(tally, at: Double(t)) }
-        XCTAssertEqual(tally.rates.count, 2, "three beats still give an answer")
-        XCTAssertFalse(tally.isComplete, "but not five of them")
+        // Another rate's clip: not done until it has its own beats.
+        tally.saw(clip(24), at: 16)
+        XCTAssertFalse(tally.isComplete)
+        for t in 17...21 { beat(tally, at: Double(t)) }
+        XCTAssertTrue(tally.isComplete)
+        XCTAssertEqual(tally.rates.map(\.code.fps), [60, 24])
     }
 
     func testMovingTheDelayStartsTheRateAgainAndTheNewTimingStands() throws {
