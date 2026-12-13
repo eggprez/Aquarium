@@ -70,6 +70,8 @@ struct SearchView: View {
     /// the page (from a result, or after a fold rebuilt it) is not asking
     /// to type.
     @State private var hasFocusedOnce = false
+    /// How far the page has scrolled under the bar, for the bar's blur.
+    @State private var barScroll = BarScroll(distance: BarScroll.pageDistance)
     @Environment(\.dismiss) private var dismiss
     #endif
 
@@ -186,6 +188,9 @@ struct SearchView: View {
                 }
             }
             .padding(.top, 8)
+            #if os(iOS)
+            .padding(.top, BarBlur.pageTop)
+            #endif
         }
         .screenTitle("Search")
         .paletteBar()
@@ -197,6 +202,7 @@ struct SearchView: View {
         .toolbar(.hidden, for: .navigationBar)
         .background { BackSwipe().frame(width: 0, height: 0) }
         .safeAreaInset(edge: .top, spacing: 0) { searchBar }
+        .modifier(BarScrollWatcher(scroll: barScroll))
         .scrollDismissesKeyboard(.immediately)
         #elseif os(macOS)
         // The field is the sidebar's — see `RootView` — and this page mirrors
@@ -316,7 +322,7 @@ struct SearchView: View {
     /// Back, and the field. Back with or without a term is the way out;
     /// the field's own clear button empties it.
     private var searchBar: some View {
-        AppTopBar {
+        AppTopBar(scroll: barScroll) {
             HStack(spacing: 10) {
                 BarBackButton()
                     .accessibilityIdentifier(TestID.Search.back)

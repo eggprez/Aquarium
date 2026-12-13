@@ -2594,11 +2594,12 @@ struct AppTopBar<Content: View>: View {
     /// heading *is* this bar — nothing else on the page names it — can ask for
     /// more, the way a large title would have taken more.
     var height: CGFloat = Metrics.topBar
-    /// Whether page text is under the bar rather than artwork — see
-    /// `BarBlur`. True for the pages that draw this bar: Search and Live TV
-    /// have no artwork to run under it. The pages that do (Home, a title)
-    /// float `PhoneHeroBar` instead.
-    var overPage: Bool = true
+    /// How far the page under the bar has moved off its top, which the
+    /// bar's blur follows: none of it past the bar's foot until something
+    /// scrolls under (see `BarBlur.pageRest`). Nil where nothing ever does:
+    /// Live TV stacks this bar above its guide. The pages that open on
+    /// artwork (Home, a title) float `PhoneHeroBar` instead.
+    var scroll: BarScroll?
     @ViewBuilder var content: Content
 
     /// The way back to an iPad's collapsed sidebar — see `SidebarToggle`.
@@ -2626,7 +2627,8 @@ struct AppTopBar<Content: View>: View {
         // in mid-air. The surface is the untinted blur every bar over
         // artwork has (`BarBlur`), not a band of the page's colour.
         .background(alignment: .top) {
-            BarBlur(progress: overPage ? 1 : 0, barHeight: TopBarFrame.layoutHeight(height: height))
+            BarBlur(progress: BarBlur.followsThePage ? scroll?.progress ?? 1 : 1,
+                    barHeight: TopBarFrame.layoutHeight(height: height), overPage: true)
         }
     }
 }

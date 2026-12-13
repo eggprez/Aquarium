@@ -412,6 +412,44 @@ final class PhoneSearchTests: PhoneUITestCase {
         XCTAssertTrue(app.element(TestID.Search.recent("FX HEVC")).waitToVanish(10))
     }
 
+    /// Search opened from Home: its first line, the recent terms' heading and
+    /// then the results' count, is not smeared by the bar's blur at the top
+    /// of the page (2026-12-12). Judged on the picture: sharp text has
+    /// near-full contrast against the page, and blurred text has not.
+    func testTheFirstLineUnderTheBarIsSharp() throws {
+        try standardOnly()
+        launchHome()
+        let field = search("FX")
+        app.element(TestID.Search.results).waitToExist(30)
+        field.typeText("\n")
+        attachScreenshot("results at the top of the page")
+        let count = app.element(TestID.Search.resultCount).exists
+            ? app.element(TestID.Search.resultCount) : app.staticTexts["Artists"].firstMatch
+        if count.exists {
+            XCTAssertGreaterThan(contrast(of: count), 0.35, "the first line of the results is blurred")
+        }
+        app.swipeUp(velocity: .slow)
+        attachScreenshot("results scrolled under the bar")
+        app.button(TestID.Search.clear).tapNow(10)
+        let clear = app.button(TestID.Search.recentsClear)
+        clear.waitToExist(10)
+        attachScreenshot("recent searches")
+        let heading = app.staticTexts["Recent searches"].firstMatch
+        XCTAssertGreaterThan(contrast(of: heading), 0.35, "the recent searches heading is blurred")
+    }
+
+    /// The darkest-to-lightest range of an element's pixels, 0 to 1.
+    private func contrast(of element: XCUIElement) -> Double {
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let low = pixels.min(), let high = pixels.max() else { return 0 }
+        return Double(high - low) / 255
+    }
+
     func testClearEmptiesTheField() throws {
         try standardOnly()
         launchHome()

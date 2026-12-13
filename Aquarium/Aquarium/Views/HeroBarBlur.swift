@@ -81,6 +81,10 @@ struct BarBlur: View {
     let progress: CGFloat
     /// The bar's own row — how much of the bottom stays clear over artwork.
     let barHeight: CGFloat
+    /// Whether the bar sits on a page of text instead of artwork (Search).
+    /// The text starts right under the bar, so at the top of the page the
+    /// blur is gone by the bar's foot — see `pageRest`.
+    var overPage = false
 
     /// The shortest the blur over artwork gets: what an iPhone 17 has under
     /// its clock (59 points of status bar, less the 12 of easing), so that
@@ -94,10 +98,31 @@ struct BarBlur: View {
     /// The blur once the page has moved: down to `overhang` past the bar,
     /// and stronger.
     static let scrolled = BlurShape(radius: 18, fullUntil: 0.75, clearBottom: margin)
+    /// The blur at the top of a page of text: it and the fade under it end
+    /// at the bar's foot, so the page's first line is sharp. It used to
+    /// reach past the foot from the start, and smeared Search's "Recent
+    /// searches" heading and the first row of its results.
+    static let pageRest = BlurShape(radius: 5, fullUntil: 0.35, clearBottom: overhang + margin + VariableBlurView.fadeLength)
+
+    /// Whether the system says how far a page has scrolled
+    /// (`BarScrollWatcher`). Before iOS 18 it does not, so a page of text
+    /// keeps the whole blur and starts its content `pageTop` lower, clear
+    /// of it.
+    static var followsThePage: Bool {
+        if #available(iOS 18.0, *) { true } else { false }
+    }
+    static var pageTop: CGFloat { followsThePage ? 0 : overhang + margin }
+
+    /// What the blur is before the page has moved.
+    var rest: BlurShape {
+        overPage ? Self.pageRest
+            : BlurShape(radius: 5, fullUntil: 0.35, clearBottom: barHeight + 12 + Self.overhang + Self.margin,
+                        least: Self.least)
+    }
 
     var body: some View {
-        VariableBlur(radius: 5, fullUntil: 0.35, clearBottom: barHeight + 12 + Self.overhang + Self.margin,
-                     least: Self.least, scrolled: Self.scrolled, progress: progress)
+        VariableBlur(radius: rest.radius, fullUntil: rest.fullUntil, clearBottom: rest.clearBottom,
+                     least: rest.least, scrolled: Self.scrolled, progress: progress)
             .padding(.bottom, -(Self.overhang + Self.margin))
             .ignoresSafeArea(edges: [.top, .horizontal])
             .allowsHitTesting(false)
@@ -582,9 +607,18 @@ final class BarScroll {
     /// title is the nearest thing, over two hundred points down) can reach
     /// the bar.
     static let distance: CGFloat = 96
+    /// The same for a bar over a page of text, whose first line is only a
+    /// few points under the bar: the blur has to be there by the time that
+    /// line is.
+    static let pageDistance: CGFloat = 24
     /// The least time the blur takes to go the whole way, however fast the
     /// page moved.
     static let swing: TimeInterval = 0.5
+
+    /// Over how many points of scrolling this one goes the whole way.
+    @ObservationIgnored let distance: CGFloat
+
+    init(distance: CGFloat = BarScroll.distance) { self.distance = distance }
 
     /// What the blur draws.
     private(set) var progress: CGFloat = 0
@@ -596,7 +630,7 @@ final class BarScroll {
 
     /// `offset` is how far the page has scrolled, in points.
     func set(offset: CGFloat) {
-        target = Self.progress(offset: offset)
+        target = Self.progress(offset: offset, distance: distance)
         guard target != progress else { return }
         if ticker == nil {
             ticker = BarScrollTicker { [weak self] elapsed in self?.advance(by: elapsed) }
@@ -616,7 +650,7 @@ final class BarScroll {
 
     /// 0 at the top of the page and 1 at `distance`, eased at both ends so
     /// the blur neither starts nor stops with a jolt.
-    static func progress(offset: CGFloat) -> CGFloat {
+    static func progress(offset: CGFloat, distance: CGFloat = BarScroll.distance) -> CGFloat {
         let t = min(max(offset / distance, 0), 1)
         return t * t * (3 - 2 * t)
     }

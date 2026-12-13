@@ -67,6 +67,29 @@ final class PhoneHeroBarUnitTests: PhoneUnitTestCase {
         XCTAssertTrue(view.isHidden, "a blur with nothing above its clear part should hide")
     }
 
+    /// Over a page of text (Search) nothing past the bar's foot is blurred
+    /// until the page moves: the blur, the fade under it and the glass all
+    /// end there, so the first line is sharp. They reached 46 points past
+    /// it, over the "Recent searches" heading (2026-12-12).
+    func testBarBlurOverAPageOfTextEndsAtTheBarsFootUntilItScrolls() {
+        let bar = BarBlur(progress: 0, barHeight: 44, overPage: true)
+        // The bar alone (a foldable sideways), its front screen, an SE, a 17.
+        for foot: CGFloat in [44, 68, 64, 103] {
+            let height = foot + BarBlur.overhang + BarBlur.margin
+            let rest = BlurShape.blend(bar.rest, BarBlur.scrolled, progress: 0, height: height)
+            XCTAssertLessThanOrEqual(rest.reach + VariableBlurView.fadeLength, foot, "the page under a \(foot)-point bar is blurred at its top")
+            XCTAssertLessThanOrEqual(BarGlass.stops(rest, height: height).to * (height + BarGlass.outset) - BarGlass.outset, foot,
+                                     "the glass covers the page under a \(foot)-point bar")
+            let moved = BlurShape.blend(bar.rest, BarBlur.scrolled, progress: 1, height: height)
+            XCTAssertEqual(moved.reach, foot + BarBlur.overhang, "a scrolled page is not blurred past the bar")
+        }
+        // The first line is 8 points under the bar, so the blur comes sooner
+        // than over artwork.
+        XCTAssertEqual(BarScroll.progress(offset: 0, distance: BarScroll.pageDistance), 0)
+        XCTAssertEqual(BarScroll.progress(offset: BarScroll.pageDistance, distance: BarScroll.pageDistance), 1)
+        XCTAssertLessThan(BarScroll.progress(offset: BarScroll.pageDistance), 1)
+    }
+
     /// Where the status bar takes no room above the bar — a foldable's front
     /// screen (the bar and its 24-point touch strip, 68) and its inside
     /// screen held sideways (the bar alone, 44) — the blur over artwork
