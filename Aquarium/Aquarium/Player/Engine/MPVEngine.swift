@@ -194,6 +194,16 @@ final class MPVSampleBufferLayer: AVSampleBufferDisplayLayer, @unchecked Sendabl
             CMTimebaseSetTime(clock, time: CMTime(seconds: position, preferredTimescale: 90_000))
         }
     }
+
+    /// Back to nought and stopped, as it was made: one file has given way to
+    /// another. Left running while the next one opens, the clock gets ahead
+    /// of where that one starts by as long as the opening takes; its first
+    /// frames would be stamped with that, and held once the first playhead
+    /// set the clock back. Found by reading, not seen happen.
+    func rewind() {
+        CMTimebaseSetRate(clock, rate: 0)
+        CMTimebaseSetTime(clock, time: .zero)
+    }
 }
 #endif
 
@@ -1445,6 +1455,10 @@ final class MPVEngine: @unchecked Sendable {
                 if let data = event.data {
                     property(data.assumingMemoryBound(to: mpv_event_property.self).pointee)
                 }
+            case MPV_EVENT_START_FILE:
+                #if os(iOS)
+                sampleLayer?.rewind()
+                #endif
             case MPV_EVENT_FILE_LOADED:
                 fileIsOpen = true
                 deliver(.fileLoaded)
