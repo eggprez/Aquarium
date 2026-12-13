@@ -693,8 +693,11 @@ final class PlayerModel {
             Self.log.error("AVPlayer is not an engine on the Apple TV")
             return nil
             #else
+            // Asked first: tearing mpv down leaves AVPlayer in `engine`, and
+            // it was then never told the speed, the volume or the framing.
+            let changes = engine !== appleEngine
             tearDownMPV()
-            if engine !== appleEngine {
+            if changes {
                 engine = appleEngine
                 configure(appleEngine)
             }
