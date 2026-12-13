@@ -200,6 +200,12 @@ the tab strip rather than to Cancel Request.
 | `SyncCode` payload, round trip, rejects junk; QR drawn as the overlay draws it reads back | `TVSyncCodeTests` | unit | pass |
 | Delay rates, NTSC rounding, clips ship in the bundle, per-rate delays kept locally | `TVSyncCodeTests` | unit | pass |
 | Flashing-images warning before the clip (17206fe) | `TVSettingsTests.testTheSyncClipWarnsBeforeFlashing` | UI | pass |
+| Audio sync is its own Settings row; Audio keeps only its output rows (2026-12-13) | `TVSyncIntroTests.testAudioKeepsOnlyItsOutputRows`, `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | pass 2026-12-13 |
+| Walkthrough on the first open: five cards, each its own animation, Continue focused, warning last with no Skip, then the sync page; not on the second open or after a relaunch | `TVSyncIntroTests.testTheFirstOpenWalksTheCardsThenTheSyncPageAndNeverAgain` | UI | pass 2026-12-13 |
+| Walkthrough: Menu back a card, off the first leaves unseen; Skip to the warning, not past it; How it works shows it again | `TVSyncIntroTests.testMenuGoesBackACardAndOffTheFirstLeavesUnseen`, `testSkipGoesToTheWarningNotPastIt`, `testHowItWorksShowsTheCardsAgain` | UI | pass 2026-12-13 |
+| Walkthrough plan: cards and order, warning last, Skip target, seen once per device and never synced | `AudioSyncIntroTests` (shared) | unit | pass 2026-12-13 |
+| Walkthrough animations: run order, dark at each change, beats counted, the Sync tab pressed up to the phone's number | `IntroAnimationTests` (shared) | unit | pass 2026-12-13 |
+| Walkthrough animations in motion on a real TV | MANUAL (Audio sync walkthrough) | manual | not checked on an Apple TV |
 | Clip shows a readable code for its rate (24, 60) | `TVSyncCodeUITests.testTheClipCarriesAReadableCodeForItsRate`, `testEachPresetRateHasItsOwnClip` | UI | pass |
 | Swipe down opens Sync; a step redraws the code (bffc9e7) | `TVSyncCodeUITests.testSwipeDownOpensSyncAndAStepRedrawsTheCode` | UI | pass |
 | Menu leaves the clip back to Settings | `TVSyncCodeUITests.testMenuLeavesTheClipBackToSettings` | UI | pass |

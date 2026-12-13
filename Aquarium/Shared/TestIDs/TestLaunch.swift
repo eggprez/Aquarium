@@ -86,6 +86,10 @@ enum TestLaunch {
     /// `-AquariumTestIntro YES`: show the first-run intro after sign-in, which
     /// test mode otherwise never does. See Core/Intro.swift.
     static let intro = "AquariumTestIntro"
+    /// `-AquariumTestSyncIntro YES`: show the Apple TV's audio sync
+    /// walkthrough the first time Settings → Audio sync opens, which test
+    /// mode otherwise never does. See Core/AudioSyncIntro.swift.
+    static let syncIntro = "AquariumTestSyncIntro"
     /// `-AquariumTestIntroReturning YES`: the intro treats the person as one
     /// who had the app before this build, not as new.
     static let introReturning = "AquariumTestIntroReturning"

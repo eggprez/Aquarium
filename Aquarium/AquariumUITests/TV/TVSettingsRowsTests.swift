@@ -290,7 +290,7 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
         let menus: [(page: String, keeps: String, held: [(String, String)])] = [
             ("video", TestID.Settings.videoFraming, [(TestID.Settings.videoQuality, "Auto")]),
-            ("audio", TestID.TVSettings.audioDelay(24), [(TestID.Settings.audioDownmix, "Off")]),
+            ("audio", TestID.Settings.advancedMenu("audio"), [(TestID.Settings.audioDownmix, "Off")]),
             ("subtitles", TestID.Settings.subtitlesLanguage, [(TestID.Settings.subtitlesForcedOnly, "On"),
                                                               (TestID.Settings.subtitlesSize, "100%"),
                                                               (TestID.Settings.subtitlesBackground, "")]),
@@ -348,7 +348,7 @@ final class TVSettingsRowsTests: TVSettingsPagesCase {
 
     func testEveryDelayRowReadsInStepOnACleanLaunch() {
         openSettings()
-        openPage("audio")
+        openPage("audioSync")
         for fps in [24, 25, 30, 50, 60] {
             let row = app.element(TestID.TVSettings.audioDelay(fps))
             row.waitToExist(10)

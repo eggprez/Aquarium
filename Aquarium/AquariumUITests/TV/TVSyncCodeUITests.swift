@@ -1,5 +1,5 @@
 //  The audio sync clip and its code (Player/TV/SyncCodeOverlay.swift), driven
-//  the way a viewer reaches it: Settings → Audio → a frame rate's row → the
+//  the way a viewer reaches it: Settings → Audio sync → a frame rate's row → the
 //  flashing-images warning → Play. The QR code in the corner is read back
 //  off a screenshot, the way the iPhone's Measure screen reads it off the TV.
 
@@ -20,14 +20,14 @@ final class TVSyncCodeUITests: TVPlayerTestCase {
         start(row: TestID.TVSettings.audioDelay(fps), file: file, line: line)
     }
 
-    /// Settings → Audio → `row` → the flashing-images warning → Play.
+    /// Settings → Audio sync → `row` → the flashing-images warning → Play.
     private func start(row: String, arguments: [String] = [], file: StaticString = #filePath, line: UInt = #line) {
         launchHome(arguments: arguments, file: file, line: line)
         openTab("settings", title: "Settings", anchor: TestID.Settings.root, file: file, line: line)
         Remote.press(.down)
-        XCTAssertTrue(focusInColumn(app.element(TestID.Settings.pageLink("audio"))), file: file, line: line)
+        XCTAssertTrue(focusInColumn(app.element(TestID.Settings.pageLink("audioSync"))), file: file, line: line)
         Remote.select()
-        app.element(TestID.Settings.pageRoot("audio")).waitToExist(15, file: file, line: line)
+        app.element(TestID.Settings.pageRoot("audioSync")).waitToExist(15, file: file, line: line)
         XCTAssertTrue(focusInColumn(app.element(row)), file: file, line: line)
         Remote.select()
         let play = app.element(TestID.TVSettings.syncTestPlay)
@@ -124,7 +124,7 @@ final class TVSyncCodeUITests: TVPlayerTestCase {
         XCTAssertTrue(code?.hasSuffix(":2:5") == true, "step 2 of 5: \(code ?? "nothing")")
         // Three rates to go, about eight seconds each, then the player closes.
         XCTAssertTrue(app.element(TestID.Player.root).waitToVanish(90), "the player closed after the last rate")
-        app.element(TestID.Settings.pageRoot("audio")).waitToExist(10)
+        app.element(TestID.Settings.pageRoot("audioSync")).waitToExist(10)
     }
 
     func testMenuEndsAMeasureEveryRateRun() {
@@ -146,8 +146,8 @@ final class TVSyncCodeUITests: TVPlayerTestCase {
         Remote.menu()
         if app.element(TestID.Player.root).exists { Remote.menu() }
         XCTAssertTrue(app.element(TestID.Player.root).waitToVanish(15), "the clip didn't close")
-        app.element(TestID.Settings.pageRoot("audio")).waitToExist(10)
-        assertFocusPresent("Settings → Audio after the clip")
+        app.element(TestID.Settings.pageRoot("audioSync")).waitToExist(10)
+        assertFocusPresent("Settings → Audio sync after the clip")
     }
 }
 #endif

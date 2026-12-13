@@ -40,6 +40,21 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
     case seerrRequest
     /// A flash and a beep out of step, nudged until they line up.
     case audioSync
+    // The Apple TV's audio sync walkthrough (Core/AudioSyncIntro.swift), a
+    // card each.
+    /// The TV flashes, the soundbar's beep arrives late; the Apple TV can't
+    /// hear it, so an iPhone times the gap; then the two are in step.
+    case syncWhy
+    /// The phone is carried to the seat and raised, the TV comes into its
+    /// frame, and the code in the screen's corner is read.
+    case syncSetUp
+    /// The TV steps through 60, 24, 50, 25 and 30 fps, dark for a moment at
+    /// each change, while the phone ticks off five beats a rate.
+    case syncRun
+    /// The phone lists a number a rate; one is set on the TV's Sync tab.
+    case syncResult
+    /// A beep and a flash once a second, under a warning sign.
+    case syncWarning
 
     var id: String { rawValue }
 
@@ -55,6 +70,17 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         case .liveTV: .channelSurfing
         case .seerr: .seerrRequest
         case .audioSync: .audioSync
+        }
+    }
+
+    /// The animation for a card of the audio sync walkthrough.
+    static func animation(for card: AudioSyncCard) -> IntroAnimation {
+        switch card {
+        case .why: .syncWhy
+        case .setUp: .syncSetUp
+        case .run: .syncRun
+        case .result: .syncResult
+        case .warning: .syncWarning
         }
     }
 
@@ -89,6 +115,16 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
                     b("drop", 1.4), b("inLibrary", 2.1), b("reset", 0.8)]
         case .audioSync:
             return [b("off", 3.0), b("nudging", 3.0), b("inStep", 3.0), b("reset", 1.0)]
+        case .syncWhy:
+            return [b("late", 3.6), b("measure", 3.0), b("inStep", 2.6), b("reset", 0.8)]
+        case .syncSetUp:
+            return [b("carry", 2.2), b("frame", 2.4), b("code", 2.6), b("steady", 1.6), b("reset", 0.8)]
+        case .syncRun:
+            return IntroSyncRun.rates.map { b("r\($0)", IntroSyncRun.each) } + [b("done", 1.0)]
+        case .syncResult:
+            return [b("list", 2.4), b("choose", 1.2), b("sync", 3.2), b("set", 1.6), b("reset", 0.8)]
+        case .syncWarning:
+            return (1...8).map { b("beat\($0)", 1.0) }
         }
     }
 
@@ -110,6 +146,13 @@ enum IntroAnimation: String, CaseIterable, Identifiable, Sendable {
         case .channelSurfing: 1.2
         case .seerrRequest: 6.0
         case .audioSync: 1.32
+        // Mid-beep, the gap between flash and sound in view.
+        case .syncWhy: 1.32
+        case .syncSetUp: 5.6
+        // Part way through the second rate, the first ticked off.
+        case .syncRun: IntroSyncRun.each * 1.75
+        case .syncResult: 5.0
+        case .syncWarning: 0.26
         }
     }
 
@@ -359,4 +402,77 @@ enum IntroClock {
         default: return p < 0.5 ? 300 : 0
         }
     }
+}
+
+// MARK: - The audio sync walkthrough
+
+/// The run through every rate as the walkthrough's third card draws it: the
+/// TV's own order (`PlayerModel.DelayRate.runOrder`), each rate a short
+/// turn here where the real one is about ten seconds.
+enum IntroSyncRun {
+    static let rates = [60, 24, 50, 25, 30]
+    /// Seconds each rate is up.
+    static let each: Double = 1.9
+    /// The dark moment at the start of each, as the TV changes rate.
+    static let blank: Double = 0.22
+    /// The beats the phone counts for each rate, as it does for real.
+    static let beatsPerRate = 5
+
+    /// Where the run is at `time` into the loop: which rate (nil once it
+    /// has finished), whether the screen is dark for the change, and how
+    /// many of that rate's beats the phone has counted.
+    static func state(at time: Double) -> (rate: Int?, dark: Bool, counted: Int) {
+        let t = IntroAnimation.syncRun.looped(time)
+        let index = Int(t / each)
+        guard index < rates.count else { return (nil, false, beatsPerRate) }
+        let within = t - Double(index) * each
+        if within < blank { return (index, true, 0) }
+        let gap = (each - blank) / Double(beatsPerRate)
+        return (index, false, min(beatsPerRate, Int((within - blank) / gap) + 1))
+    }
+
+    /// The number the result card's phone lists for each rate, in
+    /// milliseconds. Made up, but the kind a soundbar gives: a different
+    /// lag at each rate.
+    static let results: [(fps: Int, ms: Int)] = [(60, 40), (24, 120), (50, 60), (25, 80), (30, 45)]
+}
+
+extension IntroClock {
+    /// How late the soundbar's beep is behind the TV's flash on the first
+    /// card: late while the phone measures, brought in, then let go.
+    static func syncWhyLag(at time: Double) -> Double {
+        let a = IntroAnimation.syncWhy
+        let (beat, p) = a.moment(at: time)
+        func slide(_ x: Double) -> Double {
+            let c = min(1, max(0, x))
+            return c * c * (3 - 2 * c)
+        }
+        switch beat {
+        case "late", "measure": return syncWhyLagStart
+        case "inStep": return syncWhyLagStart * (1 - slide(p / 0.35))
+        default: return syncWhyLagStart * slide(p)
+        }
+    }
+
+    static let syncWhyLagStart = 0.28
+
+    /// The Sync tab's reading on the result card, in milliseconds: the
+    /// presses that bring it to the 24 fps number, +50 twice then +5 four
+    /// times, and back to nothing on the reset.
+    static func syncResultValue(at time: Double) -> Int {
+        let a = IntroAnimation.syncResult
+        let (beat, p) = a.moment(at: time)
+        switch beat {
+        case "list", "choose": return 0
+        case "sync":
+            let steps = syncResultSteps
+            let done = min(steps.count, Int(p * Double(steps.count + 1)))
+            return steps.prefix(done).reduce(0, +)
+        case "set": return syncResultSteps.reduce(0, +)
+        default: return p < 0.5 ? syncResultSteps.reduce(0, +) : 0
+        }
+    }
+
+    /// The presses on the result card's Sync tab.
+    static let syncResultSteps = [50, 50, 5, 5, 5, 5]
 }

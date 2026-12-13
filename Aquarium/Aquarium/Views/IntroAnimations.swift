@@ -125,6 +125,11 @@ private struct IntroPen {
         case .channelSurfing: channelSurfing()
         case .seerrRequest: seerrRequest()
         case .audioSync: audioSync()
+        case .syncWhy: syncWhy()
+        case .syncSetUp: syncSetUp()
+        case .syncRun: syncRun()
+        case .syncResult: syncResult()
+        case .syncWarning: syncWarning()
         }
     }
 
@@ -997,5 +1002,411 @@ private struct IntroPen {
         head.move(to: CGPoint(x: hx, y: 102))
         head.addLine(to: CGPoint(x: hx, y: 158))
         g.stroke(head, with: .color(Theme.textDim.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+    }
+}
+
+// MARK: - 11–15. The Apple TV's audio sync walkthrough
+//
+// The TV in these is the real sync clip in small: its blue, a white flash on
+// the beat, and the code in the top-right corner. The flashes are kept soft
+// and small here, on purpose: the last card warns about the real ones, and
+// the walkthrough itself shouldn't need the warning.
+
+private extension IntroPen {
+    /// The sync clip's blue (Tools/SyncTestClip/make-sync-test.swift).
+    var clipBlue: Color { rgb(0x3373BD) }
+
+    /// What is left of a pulse that fired `at` into each second, counting
+    /// the one from the second before.
+    func pulse(_ at: Double, sharp: Double = 8) -> CGFloat {
+        var since = frac(time) - frac(at)
+        if since < 0 { since += 1 }
+        return CGFloat(exp(-since * sharp))
+    }
+
+    /// A made-up QR code: finder squares in three corners and a fixed
+    /// scatter of modules, on white.
+    func code(_ rect: CGRect, opacity: CGFloat = 1, in context: GraphicsContext? = nil) {
+        guard opacity > 0.01 else { return }
+        var c = context ?? g
+        c.opacity *= Double(clamp(opacity))
+        c.fill(Path(rect), with: .color(.white))
+        let n = 9
+        let inner = rect.insetBy(dx: rect.width * 0.08, dy: rect.height * 0.08)
+        let m = inner.width / CGFloat(n)
+        func cell(_ x: Int, _ y: Int) -> CGRect {
+            CGRect(x: inner.minX + CGFloat(x) * m, y: inner.minY + CGFloat(y) * m, width: m, height: m)
+        }
+        for (fx, fy) in [(0, 0), (n - 3, 0), (0, n - 3)] {
+            let outer = cell(fx, fy).union(cell(fx + 2, fy + 2))
+            c.fill(Path(outer), with: .color(.black))
+            c.fill(Path(outer.insetBy(dx: m * 0.5, dy: m * 0.5)), with: .color(.white))
+            c.fill(Path(cell(fx + 1, fy + 1)), with: .color(.black))
+        }
+        let scatter = [(4, 0), (5, 1), (4, 2), (3, 4), (5, 4), (7, 4), (4, 5), (8, 5), (6, 6), (4, 7), (7, 7), (5, 8), (8, 8), (0, 4), (1, 5), (2, 4)]
+        for (x, y) in scatter { c.fill(Path(cell(x, y)), with: .color(.black)) }
+    }
+
+    /// The television playing the sync clip: blue, a soft white flash
+    /// (`flash` 0 to 1), the code in the corner, and whatever `label` says
+    /// across the middle. `dark` blacks it out, as a change of rate does.
+    func syncTV(_ rect: CGRect, flash: CGFloat, label: String? = nil, codeOpacity: CGFloat = 1,
+                dark: CGFloat = 0, stand: Bool = true) {
+        if stand {
+            g.fill(rr(CGRect(x: rect.midX - 3, y: rect.maxY + 2, width: 6, height: 7), 1), with: .color(rgb(0x15151D)))
+            g.fill(rr(CGRect(x: rect.midX - 18, y: rect.maxY + 8, width: 36, height: 3), 1.5), with: .color(rgb(0x15151D)))
+        }
+        bezel(rect, corner: 5)
+        var screen = g
+        screen.clip(to: rr(rect, 5))
+        screen.fill(Path(rect), with: .color(clipBlue))
+        // The ruler the clip draws, and its dots.
+        var ruler = Path()
+        ruler.move(to: CGPoint(x: rect.minX + rect.width * 0.12, y: rect.midY + rect.height * 0.22))
+        ruler.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.32, y: rect.midY + rect.height * 0.22))
+        screen.stroke(ruler, with: .color(.white.opacity(0.55)), lineWidth: 1)
+        if let label {
+            text(label, at: CGPoint(x: rect.minX + rect.width * 0.4, y: rect.midY - rect.height * 0.04),
+                 size: max(7, rect.height * 0.16), weight: .bold, color: .white, in: screen)
+        }
+        let side = rect.height * 0.3
+        code(CGRect(x: rect.maxX - side - rect.height * 0.08, y: rect.minY + rect.height * 0.08, width: side, height: side),
+             opacity: codeOpacity, in: screen)
+        if flash > 0.01 { screen.fill(Path(rect), with: .color(.white.opacity(0.7 * Double(clamp(flash))))) }
+        if dark > 0.01 { screen.fill(Path(rect), with: .color(.black.opacity(Double(clamp(dark))))) }
+    }
+
+    /// An iPhone, upright, its screen filled by `screen`.
+    func phone(_ rect: CGRect, turn: Double = 0, opacity: CGFloat = 1,
+               screen: (inout GraphicsContext, CGRect) -> Void = { _, _ in }) {
+        guard opacity > 0.01 else { return }
+        var c = g
+        c.opacity *= Double(clamp(opacity))
+        c.translateBy(x: rect.midX, y: rect.midY)
+        if turn != 0 { c.rotate(by: .radians(turn)) }
+        let body = CGRect(x: -rect.width / 2, y: -rect.height / 2, width: rect.width, height: rect.height)
+        c.fill(rr(body, rect.width * 0.2), with: .color(rgb(0x1C1C22)))
+        let glass = body.insetBy(dx: rect.width * 0.07, dy: rect.width * 0.07)
+        c.fill(rr(glass, rect.width * 0.15), with: .color(rgb(0x0E0E12)))
+        var inside = c
+        inside.clip(to: rr(glass, rect.width * 0.15))
+        screen(&inside, glass)
+        c.fill(rr(CGRect(x: -rect.width * 0.14, y: glass.minY + 2, width: rect.width * 0.28, height: 3.5), 1.75),
+               with: .color(.black))
+    }
+
+    /// Rings going out from a speaker, one set each second from `at`.
+    func soundRings(from centre: CGPoint, at: Double, reach: CGFloat, colour: Color, towards right: Bool = true) {
+        var since = frac(time) - frac(at)
+        if since < 0 { since += 1 }
+        for k in 0..<3 {
+            let age = since - Double(k) * 0.08
+            guard age >= 0, age < 0.55 else { continue }
+            let r = 6 + reach * CGFloat(age / 0.55)
+            var arc = Path()
+            let mid: Double = right ? 0 : 180
+            arc.addArc(center: centre, radius: r, startAngle: .degrees(mid - 40), endAngle: .degrees(mid + 40), clockwise: false)
+            var c = g
+            c.opacity *= Double(1 - age / 0.55)
+            c.stroke(arc, with: .color(colour), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+        }
+    }
+
+    /// A soundbar under a television.
+    func soundbar(_ rect: CGRect, glow: CGFloat) {
+        g.fill(rr(rect, rect.height / 2), with: .color(rgb(0x2A2A33)))
+        for i in 0..<5 {
+            let x = rect.minX + rect.width * (0.18 + 0.16 * CGFloat(i))
+            g.fill(circle(CGPoint(x: x, y: rect.midY), 1.3), with: .color(.white.opacity(0.25 + 0.6 * Double(glow))))
+        }
+    }
+
+    // MARK: 11. Why: the beep arrives late, the Apple TV can't hear it, the phone measures
+
+    func syncWhy() {
+        let lag = IntroClock.syncWhyLag(at: time)
+        let flashAt = IntroClock.flashAt
+        let flash = pulse(flashAt) * 0.6
+        let beep = pulse(flashAt + lag)
+
+        let tv = CGRect(x: 22, y: 14, width: 120, height: 68)
+        syncTV(tv, flash: flash, stand: false)
+        let bar = CGRect(x: 36, y: 90, width: 92, height: 9)
+        soundbar(bar, glow: beep)
+        soundRings(from: CGPoint(x: bar.maxX + 2, y: bar.midY), at: flashAt + lag, reach: 26, colour: Theme.accent)
+        // The Apple TV, which can't hear its own speakers.
+        let box = CGRect(x: 52, y: 110, width: 34, height: 12)
+        g.fill(rr(box, 3), with: .color(rgb(0x2A2A33)))
+        text("tv", at: CGPoint(x: box.midX, y: box.midY), size: 6.5, weight: .bold, color: .white.opacity(0.7))
+        let deaf = clamp(p("late") * 5) * (1 - e("measure"))
+        let ear = CGPoint(x: 104, y: 116)
+        symbol("ear", at: ear, size: 13, color: Theme.textDim, opacity: deaf)
+        var slash = Path()
+        slash.move(to: CGPoint(x: ear.x - 8, y: ear.y + 8))
+        slash.addLine(to: CGPoint(x: ear.x + 8, y: ear.y - 8))
+        var sc = g
+        sc.opacity *= Double(deaf)
+        sc.stroke(slash, with: .color(Theme.warn), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+        caption("Apple TV can't hear itself", at: CGPoint(x: 70, y: 138), opacity: deaf)
+
+        // The phone comes in to time it, and leaves once it is in step.
+        let inn = e("measure") * (1 - e("reset"))
+        let phoneRect = CGRect(x: lerp(360, 156, inn), y: 52, width: 34, height: 62)
+        phone(phoneRect, turn: -0.12 * Double(inn)) { c, glass in
+            c.fill(Path(glass), with: .color(rgb(0x101018)))
+            c.fill(rr(glass.insetBy(dx: 4, dy: 12), 2), with: .color(clipBlue.opacity(0.6 + 0.4 * Double(flash))))
+            c.draw(Text(Image(systemName: "mic.fill")).font(.system(size: 6)).foregroundStyle(.white.opacity(0.4 + 0.6 * Double(beep))),
+                   at: CGPoint(x: glass.midX, y: glass.maxY - 6))
+        }
+
+        // One second, laid out: where the flash falls and where the beep does.
+        let x0: CGFloat = 244, span: CGFloat = 86
+        let rows: [(String, CGFloat, Double, Color, CGFloat)] = [
+            ("Picture", 44, flashAt, Theme.text, flash), ("Sound", 80, flashAt + lag, Theme.accent, beep),
+        ]
+        for (name, y, at, colour, glow) in rows {
+            caption(name, at: CGPoint(x: x0 - 8, y: y), anchor: .trailing)
+            g.fill(rr(CGRect(x: x0, y: y - 3, width: span, height: 6), 3), with: .color(Theme.textDim.opacity(0.2)))
+            let x = x0 + span * CGFloat(at)
+            g.fill(rr(CGRect(x: x - 3 - glow, y: y - 8 - glow, width: 6 + glow * 2, height: 16 + glow * 2), 3), with: .color(colour))
+        }
+        let flashX = x0 + span * CGFloat(flashAt)
+        let gap = CGFloat(lag) * span
+        if gap > 1.5 {
+            var between = Path()
+            between.move(to: CGPoint(x: flashX, y: 62))
+            between.addLine(to: CGPoint(x: flashX + gap, y: 62))
+            g.stroke(between, with: .color(Theme.warn), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 3]))
+        }
+        let measuring = clamp(p("measure") * 3) * (1 - e("inStep"))
+        text("Sound \(Int((lag * 1000).rounded())) ms late", at: CGPoint(x: x0 + span / 2 - 14, y: 108), size: 10.5,
+             weight: .semibold, color: Theme.text, opacity: measuring)
+        let together = clamp(p("inStep") * 3) * (1 - clamp(p("reset") * 4))
+        symbol("checkmark.circle.fill", at: CGPoint(x: x0 + span / 2 - 38, y: 108), size: 12, color: Theme.ok, opacity: together)
+        text("In step", at: CGPoint(x: x0 + span / 2 - 4, y: 108), size: 10.5, weight: .semibold, color: Theme.text, opacity: together)
+        var head = Path()
+        let hx = x0 + span * CGFloat(frac(time))
+        head.move(to: CGPoint(x: hx, y: 30))
+        head.addLine(to: CGPoint(x: hx, y: 94))
+        g.stroke(head, with: .color(Theme.textDim.opacity(0.6)), style: StrokeStyle(lineWidth: 1, lineCap: .round))
+    }
+
+    // MARK: 12. Set up: the phone at the seat, the TV in frame, the code read
+
+    func syncSetUp() {
+        let tv = CGRect(x: 18, y: 16, width: 118, height: 66)
+        let read = e("code") * (1 - e("reset"))
+        syncTV(tv, flash: pulse(IntroClock.flashAt) * 0.35)
+        // The code in the corner, picked out once the phone sees it.
+        let side = tv.height * 0.3
+        let codeRect = CGRect(x: tv.maxX - side - tv.height * 0.08, y: tv.minY + tv.height * 0.08, width: side, height: side)
+        let ring = (0.5 + 0.5 * sin(time * 7)) * read
+        g.stroke(rr(codeRect.insetBy(dx: -3 - 2 * ring, dy: -3 - 2 * ring), 3), with: .color(Theme.ok.opacity(Double(read))), lineWidth: 1.6)
+
+        // The seat.
+        let seat = CGRect(x: 214, y: 124, width: 104, height: 26)
+        g.fill(rr(seat, 8), with: .color(Theme.textDim.opacity(0.35)))
+        g.fill(rr(CGRect(x: seat.minX - 6, y: seat.minY - 18, width: seat.width + 12, height: 22), 9), with: .color(Theme.textDim.opacity(0.25)))
+        g.fill(rr(CGRect(x: seat.minX - 10, y: seat.minY - 6, width: 14, height: 34), 6), with: .color(Theme.textDim.opacity(0.3)))
+        g.fill(rr(CGRect(x: seat.maxX - 4, y: seat.minY - 6, width: 14, height: 34), 6), with: .color(Theme.textDim.opacity(0.3)))
+        caption("Where you sit", at: CGPoint(x: seat.midX, y: seat.maxY + 10))
+
+        // Carried in from the side and raised at the seat.
+        let carry = e("carry") * (1 - e("reset"))
+        let raise = e("frame") * (1 - e("reset"))
+        let centre = CGPoint(x: lerp(372, 262, carry), y: lerp(150, 118, carry) - 34 * raise)
+        // The camera's view of the TV, while it is held up.
+        if raise > 0.01 {
+            var cone = Path()
+            cone.move(to: CGPoint(x: centre.x - 14, y: centre.y - 10))
+            cone.addLine(to: CGPoint(x: tv.maxX + 4, y: tv.minY - 2))
+            cone.addLine(to: CGPoint(x: tv.maxX + 4, y: tv.maxY + 2))
+            cone.closeSubpath()
+            var c = g
+            c.opacity *= Double(raise) * 0.5
+            c.fill(cone, with: .color(Theme.accent.opacity(0.18)))
+            c.stroke(cone, with: .color(Theme.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
+        }
+        let rect = CGRect(x: centre.x - 20, y: centre.y - 36, width: 40, height: 72)
+        phone(rect, turn: 0.35 * Double(1 - carry) - 0.08 * Double(raise)) { c, glass in
+            c.fill(Path(glass), with: .color(rgb(0x101018)))
+            // The TV in the viewfinder, and the brackets closing round it.
+            let small = CGRect(x: glass.minX + 4, y: glass.midY - 10, width: glass.width - 8, height: 18)
+            var view = c
+            view.opacity *= Double(raise)
+            view.fill(Path(small), with: .color(clipBlue))
+            view.fill(Path(CGRect(x: small.maxX - 6, y: small.minY + 1.5, width: 5, height: 5)), with: .color(.white))
+            let pad = 6 * (1 - ease(p("frame") * 1.4))
+            let frame = small.insetBy(dx: -2 - pad, dy: -3 - pad)
+            for (cx, cy, sx, sy) in [(frame.minX, frame.minY, 1.0, 1.0), (frame.maxX, frame.minY, -1.0, 1.0),
+                                     (frame.minX, frame.maxY, 1.0, -1.0), (frame.maxX, frame.maxY, -1.0, -1.0)] {
+                var b = Path()
+                b.move(to: CGPoint(x: cx, y: cy + 4 * sy))
+                b.addLine(to: CGPoint(x: cx, y: cy))
+                b.addLine(to: CGPoint(x: cx + 4 * sx, y: cy))
+                view.stroke(b, with: .color(.yellow), lineWidth: 1)
+            }
+            var got = c
+            got.opacity *= Double(read)
+            got.draw(Text("60 fps").font(.system(size: 5.5, weight: .bold)).foregroundStyle(.white), at: CGPoint(x: glass.midX, y: small.maxY + 8))
+            got.draw(Text(Image(systemName: "checkmark.circle.fill")).font(.system(size: 7)).foregroundStyle(Theme.ok),
+                     at: CGPoint(x: glass.midX, y: small.minY - 8))
+        }
+        text("Whole TV in the frame", at: CGPoint(x: 170, y: 104), size: 9.5, weight: .semibold, color: Theme.text,
+             opacity: clamp(p("frame") * 3) * (1 - clamp(p("code") * 3)))
+        text("Code read", at: CGPoint(x: 170, y: 104), size: 9.5, weight: .semibold, color: Theme.text,
+             opacity: read)
+    }
+
+    // MARK: 13. The run: every rate in turn, five beats each
+
+    func syncRun() {
+        let state = IntroSyncRun.state(at: time)
+        let rates = IntroSyncRun.rates
+        let t = animation.looped(time)
+        // The beat inside the current rate: a small soft pulse on the TV, not a flash.
+        let gap = (IntroSyncRun.each - IntroSyncRun.blank) / Double(IntroSyncRun.beatsPerRate)
+        var beat: CGFloat = 0
+        if let index = state.rate, !state.dark {
+            let within = t - Double(index) * IntroSyncRun.each - IntroSyncRun.blank
+            beat = CGFloat(exp(-(within - gap * Double(state.counted - 1)) * 10))
+        }
+        let tv = CGRect(x: 20, y: 18, width: 150, height: 84)
+        let label = state.rate.map { "\(rates[$0]) fps" } ?? "Done"
+        syncTV(tv, flash: beat * 0.3, label: label, codeOpacity: state.rate == nil ? 0 : 1,
+               dark: state.dark ? 1 : (state.rate == nil ? 0.55 : 0))
+        if let index = state.rate, !state.dark {
+            caption("Rate \(index + 1) of \(rates.count)", at: CGPoint(x: tv.maxX - 18, y: tv.maxY + 12))
+        }
+        // How far through the whole run.
+        let done = CGFloat(min(1, t / (IntroSyncRun.each * Double(rates.count))))
+        scrubber(from: tv.minX, to: tv.maxX, y: 140, done: done)
+        caption("About 10 seconds a rate", at: CGPoint(x: tv.midX, y: 156))
+
+        // The phone, ticking off each rate's beats.
+        let rect = CGRect(x: 232, y: 10, width: 82, height: 150)
+        phone(rect) { c, glass in
+            c.fill(Path(glass), with: .color(rgb(0x14141A)))
+            for (i, fps) in rates.enumerated() {
+                let y = glass.minY + 24 + CGFloat(i) * 22
+                let current = state.rate == i
+                if current {
+                    c.fill(rr(CGRect(x: glass.minX + 3, y: y - 9, width: glass.width - 6, height: 18), 4),
+                           with: .color(.white.opacity(0.1)))
+                }
+                c.draw(Text("\(fps)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white),
+                       at: CGPoint(x: glass.minX + 14, y: y))
+                let finished = state.rate.map { i < $0 } ?? true
+                let counted = finished ? IntroSyncRun.beatsPerRate : (current ? state.counted : 0)
+                if finished {
+                    c.draw(Text(Image(systemName: "checkmark.circle.fill")).font(.system(size: 8)).foregroundStyle(Theme.ok),
+                           at: CGPoint(x: glass.maxX - 10, y: y))
+                }
+                for k in 0..<IntroSyncRun.beatsPerRate {
+                    let dot = CGPoint(x: glass.minX + 27 + CGFloat(k) * 6.5, y: y)
+                    let lit = k < counted
+                    c.fill(circle(dot, 2.1), with: .color(lit ? Theme.accent : .white.opacity(0.18)))
+                }
+            }
+        }
+    }
+
+    // MARK: 14. The result: a number a rate, typed into the Sync tab
+
+    func syncResult() {
+        let results = IntroSyncRun.results
+        let chosen = 1  // 24 fps
+        let listed = p("list")
+        let pick = e("choose") * (1 - e("reset"))
+        let phoneRect = CGRect(x: 18, y: 8, width: 84, height: 154)
+        phone(phoneRect) { c, glass in
+            c.fill(Path(glass), with: .color(rgb(0x14141A)))
+            c.draw(Text("Sync tab numbers").font(.system(size: 6, weight: .semibold)).foregroundStyle(.white.opacity(0.6)),
+                   at: CGPoint(x: glass.midX, y: glass.minY + 13))
+            for (i, r) in results.enumerated() {
+                let shown = clamp((listed - CGFloat(i) * 0.16) * 4) * (1 - e("reset"))
+                let y = glass.minY + 30 + CGFloat(i) * 22
+                var row = c
+                row.opacity *= Double(shown)
+                if i == chosen, pick > 0.01 {
+                    var lit = row
+                    lit.opacity *= Double(pick)
+                    lit.fill(rr(CGRect(x: glass.minX + 3, y: y - 9, width: glass.width - 6, height: 18), 4), with: .color(Theme.accent.opacity(0.45)))
+                }
+                row.draw(Text("\(r.fps) fps").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8)),
+                         at: CGPoint(x: glass.minX + 8, y: y), anchor: .leading)
+                row.draw(Text("+\(r.ms)").font(.system(size: 8, weight: .bold).monospacedDigit()).foregroundStyle(.white),
+                         at: CGPoint(x: glass.maxX - 8, y: y), anchor: .trailing)
+            }
+        }
+
+        // Over to the TV: that rate's row, then its Sync tab.
+        let tv = CGRect(x: 150, y: 14, width: 172, height: 96)
+        syncTV(tv, flash: 0, label: "24 fps", stand: true)
+        if pick > 0.01 {
+            var arrow = Path()
+            let y: CGFloat = phoneRect.minY + 7 + 30 + CGFloat(chosen) * 22 + 6
+            let x1 = lerp(phoneRect.maxX + 4, tv.minX - 6, pick)
+            arrow.move(to: CGPoint(x: phoneRect.maxX + 4, y: y))
+            arrow.addLine(to: CGPoint(x: x1, y: y))
+            g.stroke(arrow, with: .color(Theme.accent), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [3, 3]))
+            symbol("arrowtriangle.right.fill", at: CGPoint(x: x1, y: y), size: 7, color: Theme.accent)
+        }
+        // The Sync tab, come down over the clip.
+        let tab = e("choose") * (1 - e("reset"))
+        let panel = CGRect(x: tv.minX + 8, y: tv.maxY - 34 * tab, width: tv.width - 16, height: 30)
+        var pc = g
+        pc.clip(to: rr(tv, 5))
+        pc.opacity *= Double(tab)
+        pc.fill(rr(panel, 6), with: .color(rgb(0x1C1C22, 0.92)))
+        let value = IntroClock.syncResultValue(at: time)
+        let steps = ["−50", "−5", "", "+5", "+50"]
+        let stepsDone = IntroClock.syncResultSteps
+        let (beatName, bp) = animation.moment(at: time)
+        var pressing: String?
+        if beatName == "sync" {
+            let k = bp * Double(stepsDone.count + 1)
+            let i = Int(k)
+            if i < stepsDone.count, k - Double(i) < 0.45 { pressing = stepsDone[i] == 50 ? "+50" : "+5" }
+        }
+        let places: [CGFloat] = [0.09, 0.24, 0.5, 0.76, 0.91]
+        for (i, name) in steps.enumerated() {
+            let x = panel.minX + panel.width * places[i]
+            let centre = CGPoint(x: x, y: panel.midY)
+            if name.isEmpty {
+                text("\(value > 0 ? "+" : "")\(value) ms", at: centre, size: 9.5, weight: .bold, color: .white, in: pc)
+            } else {
+                let lit = pressing == name
+                pc.fill(rr(CGRect(x: x - 11, y: centre.y - 8, width: 22, height: 16), 8),
+                        with: .color(lit ? Theme.accent : .white.opacity(0.14)))
+                text(name, at: centre, size: 7.5, weight: .semibold, color: .white, in: pc)
+            }
+        }
+        let set = clamp(p("set") * 3) * (1 - clamp(p("reset") * 4))
+        symbol("checkmark.circle.fill", at: CGPoint(x: tv.midX - 34, y: 140), size: 12, color: Theme.ok, opacity: set)
+        text("24 fps set", at: CGPoint(x: tv.midX + 4, y: 140), size: 10.5, weight: .semibold, color: Theme.text, opacity: set)
+        caption("Each rate keeps its own", at: CGPoint(x: tv.midX, y: 156), opacity: set)
+    }
+
+    // MARK: 15. The warning: a beep and a flash, once a second
+
+    func syncWarning() {
+        let flashAt = 0.1
+        let flash = pulse(flashAt, sharp: 7)
+        let tv = CGRect(x: 22, y: 30, width: 104, height: 60)
+        syncTV(tv, flash: flash * 0.45)
+        symbol("sun.max.fill", at: CGPoint(x: tv.midX, y: tv.maxY + 30), size: 15, color: Theme.warn.opacity(0.5 + 0.5 * Double(flash)))
+        caption("Flashes", at: CGPoint(x: tv.midX, y: tv.maxY + 50))
+
+        let speaker = CGPoint(x: 262, y: 60)
+        symbol("speaker.fill", at: speaker, size: 26, color: Theme.text, scale: 1 + 0.08 * flash)
+        soundRings(from: CGPoint(x: speaker.x + 14, y: speaker.y), at: flashAt, reach: 34, colour: Theme.warn)
+        symbol("speaker.wave.3.fill", at: CGPoint(x: speaker.x, y: speaker.y + 60), size: 15, color: Theme.warn.opacity(0.5 + 0.5 * Double(flash)))
+        caption("Beeps", at: CGPoint(x: speaker.x, y: speaker.y + 80))
+
+        let sign = CGPoint(x: 176, y: 76)
+        let bob = CGFloat(sin(time * 2 * .pi / 4)) * 2
+        symbol("exclamationmark.triangle.fill", at: CGPoint(x: sign.x, y: sign.y + bob), size: 40, color: Theme.warn)
+        caption("Once a second", at: CGPoint(x: sign.x, y: sign.y + 42))
     }
 }
