@@ -150,6 +150,8 @@ physics, not the TV. Measured from the seat with the correction at 0, the result
 gives sync *at the ear*, which is what they asked for. Either is defensible: at the
 default 2.5 m the difference is 7 ms, about one tab step. The stepper is the one
 concept the screen asks people to understand that does not change the answer much.
+**Decided (Scott, 13 Dec 2026): measure at the seat, with no distance correction.**
+See A9.
 
 **W4. A real television is not a square flash.** The onset reading assumes the
 light steps up and stays flat for one TV frame. Real panels add: LCD pixel rise
@@ -343,14 +345,24 @@ permanently, then hardware.
 *Tests:* the clip generator's own read-back check. Hardware with a 5.1 soundbar,
 comparing the 2.0 and 5.1 clips.
 
-### A9. Drop the distance stepper, or make it "where are you?" — **S**
-*What:* default to measuring from the seat with no subtraction (sync at the ear), and
-say so: "Hold the phone where you sit." Keep the distance only behind "Details" for
-people measuring at the speaker. A record of the choice belongs in the code comment
-(W3).
-*Why:* one less concept and control.
-*Risk:* changes results by about 7 ms for anyone who measured before. That is within
-one step; mention it in the release notes.
+### A9. Measure at the seat; the distance stepper goes — **S, decided**
+**Decision (Scott, 13 Dec 2026):** the phone is held where the person sits, and
+nothing is subtracted for the sound's trip across the room. The result is sync *at
+the ear*, which is what people want. Sound takes about 0.9 ms a foot, so across the
+3–15 ft people actually sit, the trip is 3–13 ms. That is at most about two tab
+steps, and the ear is used to it: people only notice sound arriving early from
+about 45 ms and late from about 125 ms. Leaving a forgotten 8 ft default in place
+would have been off by −5 to +6 ms over that range anyway.
+*What:* take the "Distance to the speaker" stepper off the main screen and set the
+correction to 0. The instruction becomes "Hold your iPhone where you sit". Keep a
+distance field only under Details, for someone measuring while standing at the TV
+(where it would be about 0 anyway). Record the choice in the `SyncAdvice` comment.
+The walkthrough and the measure clip say "where you sit" too.
+*Why:* one less concept and control, for an answer that changes by less than a
+step.
+*Risk:* results move by about 7 ms (the old 2.5 m default) for anyone who measured
+before. That is within about one step; a release note covers it. Stored delays are
+not migrated.
 *Tests:* update `SyncAdvice` tests and the UI test that reads the distance stepper.
 
 ### A10. Small reliability fixes — **S each**
@@ -475,7 +487,7 @@ argument" error in `Tools/SyncMeasure/main.swift`.
 | 7 | B1 Calm "measure" clip, simpler manual clip | looks | M | low | generator check + hardware |
 | 8 | A6 Per-model phone calibration rig | works | M | low | hardware only |
 | 9 | A8 5.1 clip, beep in centre | works | S/M | low | hardware |
-| 10 | A9 Measure at the seat, drop the stepper | UX | S | low | unit/UI |
+| 10 | A9 Measure at the seat, drop the stepper (**decided**) | UX | S | low | unit/UI |
 | 11 | B3/B4 Sync tab scale, "measured" provenance, TV QR to open the phone screen | looks | S | low | UI tests |
 | 12 | A7 Centroid onset | works | S | needs data | harness → hardware |
 | 13 | A10 Small fixes (steadiness, spread-driven stop, TV logging) | works | S | low | unit |
