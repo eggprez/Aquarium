@@ -81,7 +81,7 @@ struct DownloadedSeriesView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(show.title)
-                        .font(.title3.weight(.semibold))
+                        .font(.titleHeading)
                         .foregroundStyle(Theme.text)
                         .accessibilityIdentifier(TestID.Downloads.seriesTitle)
                     Text(show.subtitle)
@@ -161,6 +161,7 @@ struct DownloadedSeriesView: View {
                     .accessibilityIdentifier(TestID.Downloads.seriesDeleteAll)
                 } label: {
                     Label("Delete", systemImage: "trash")
+                        .labelStyle(SymbolOnlyLabelStyle())
                 }
                 .buttonStyle(.bordered)
                 .tint(Theme.danger)

@@ -293,8 +293,10 @@ private struct SubtitlesMenu: View {
 
 // MARK: - Quality
 
-/// Every rung, the one playing ticked and saying whether it is a transcode.
-/// Only offered for a stream the server is choosing a bitrate for.
+/// Auto, the download, then every rung, and nothing else: no lines under the
+/// rows and no explanation at the foot (2026-12-12). The choice is ticked; on
+/// Auto that is Auto, and what it has landed on wears an "Auto" badge instead
+/// of a tick. Only offered for a stream the server is choosing a bitrate for.
 private struct QualityMenu: View {
     @Environment(PlayerModel.self) private var player
     let onInteract: () -> Void
@@ -306,7 +308,7 @@ private struct QualityMenu: View {
         // and picking a rung asks before leaving the download — see
         // `PlayerModel.chooseQuality`.
         if player.isLocal, JellyfinClient.shared.isOffline {
-            PanelRow(title: player.downloadedTitle, detail: "Playing from this device", isSelected: true) {
+            PanelRow(title: player.downloadedTitle, isSelected: true) {
                 onInteract()
                 close()
             }
@@ -317,10 +319,7 @@ private struct QualityMenu: View {
     }
 
     @ViewBuilder private var rungs: some View {
-        let selection = player.qualitySelection
-        let auto = selection == .auto
-        // A download's card: every row plain, the question on picking one
-        // doing the explaining.
+        let auto = player.qualitySelection == .auto
         let local = player.isLocal
         let streamable = player.offersQuality || local
 
@@ -330,15 +329,14 @@ private struct QualityMenu: View {
         }
         // Auto first, then the rows in the order Auto tries them: the
         // download, Direct, and the transcodes from the largest down.
-        PanelRow(title: "Auto",
-                 detail: local ? nil : auto ? "Playing now · \(playingNow)" : "Downloaded, then Direct, then smaller streams",
-                 isSelected: auto) {
+        PanelRow(title: "Auto", isSelected: auto) {
             pick(.auto)
         }
         .accessibilityIdentifier(TestID.Player.qualityAuto)
         #if !os(tvOS)
         if player.downloadedCopy != nil {
-            PanelRow(title: player.downloadedTitle, detail: local ? nil : "From this device", isSelected: local) {
+            PanelRow(title: player.downloadedTitle, isSelected: local && !auto,
+                     badge: local && auto ? PanelRowBadge.auto : nil) {
                 pick(.downloaded)
             }
             .accessibilityIdentifier(TestID.Player.qualityDownloaded)
@@ -347,25 +345,13 @@ private struct QualityMenu: View {
         ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
             let playing = !local && player.playingBitrate == choice.maxBitrate
             PanelRow(title: choice.maxBitrate == nil ? "Direct (original)" : choice.label,
-                     detail: local ? nil : playing ? (player.isTranscoding ? "Playing now · \(player.deliveryWords)" : "Playing now")
-                        : choice.maxBitrate == nil ? "The file as it is, no transcode" : nil,
-                     isSelected: !auto && playing,
+                     isSelected: playing && !auto,
+                     badge: playing && auto ? PanelRowBadge.auto : nil,
                      disabledReason: streamable ? nil : "Not for this stream") {
                 pick(.stream(choice.maxBitrate))
             }
             .accessibilityIdentifier(TestID.Player.qualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
         }
-        if !local {
-        PanelNote(text: "Auto plays the downloaded copy if there is one, then Direct — the original file, no transcode — and steps down through the streams below it when the connection struggles, climbing back once it is steady. Picking a quality keeps it there.")
-            .accessibilityIdentifier(TestID.Player.qualityNote)
-        }
-    }
-
-    /// What Auto has landed on, in the pill's words.
-    private var playingNow: String {
-        // "Direct" only when it is: an original the server has to repackage
-        // or re-encode for this device is still the original, not direct.
-        player.playingBitrate == nil ? player.deliveryWords : Quality.shortLabel(for: player.playingBitrate)
     }
 
     private func pick(_ selection: PlayerModel.QualitySelection) {
@@ -377,15 +363,25 @@ private struct QualityMenu: View {
 
 // MARK: - Up Next
 
-/// What is queued by hand, else the next few episodes the series has left
-/// (`PlayerModel.upNextLimit`) with their stills, or for a download the
-/// episodes after it on this device. A row plays its title now.
+/// Whether to stop after this one, then what is queued by hand, else the next
+/// few episodes the series has left (`PlayerModel.upNextLimit`) with their
+/// stills, or for a download the episodes after it on this device. A row
+/// plays its title now.
 private struct UpNextMenu: View {
     @Environment(PlayerModel.self) private var player
     let onInteract: () -> Void
     let close: () -> Void
 
     var body: some View {
+        // Above the list it holds back. Only with something to stop before:
+        // a film on its own, or a show's last episode, has nothing after it.
+        if !player.isLive, player.hasUpNext {
+            PanelRow(title: player.stopAfterTitle, isSelected: player.autoplayCancelled) {
+                onInteract()
+                if player.autoplayCancelled { player.resumeAutoplay() } else { player.cancelAutoplay() }
+            }
+            .accessibilityIdentifier(TestID.Player.stopAfterThis)
+        }
         if !player.queue.isEmpty {
             ForEach(player.queue, id: \.Id) { entry in
                 PanelRow(title: PlayerModel.displayTitle(entry), styledTitle: EpisodeLine.row(entry)) {
@@ -442,8 +438,7 @@ private struct UpNextMenu: View {
 
 // MARK: - More
 
-/// The rest: the speed, the sleep timer, what happens after this episode,
-/// the channel lineup, Watch Together.
+/// The rest: the speed, the sleep timer, the channel lineup, Watch Together.
 private struct MoreMenu: View {
     @Environment(PlayerModel.self) private var player
     let onInteract: () -> Void
@@ -455,9 +450,8 @@ private struct MoreMenu: View {
     private let chipColumns = [GridItem(.adaptive(minimum: 64), spacing: 6)]
 
     var body: some View {
-        // First: under the speed, the sleep timer and "After this" it was
-        // below the fold of a card on a phone held sideways, and on an
-        // episode — which has the most above it — looked not to be there.
+        // First: under the speed and the sleep timer it was below the fold of
+        // a card on a phone held sideways, and looked not to be there.
         if player.offersWatchTogether {
             PanelHeading(text: "Watch Together")
             WatchTogetherRows(onInteract: onInteract, close: close)
@@ -511,20 +505,6 @@ private struct MoreMenu: View {
                     .accessibilityIdentifier(TestID.Player.sleepOption(minutes))
                 }
             }
-        }
-
-        // Only with something to stop before: a film on its own, or a
-        // show's last episode, has nothing after it.
-        if !player.isLive, player.hasUpNext {
-            PanelHeading(text: "After this")
-            PanelRow(title: player.stopAfterTitle,
-                     detail: player.autoplayCancelled ? "Nothing plays after this one"
-                        : player.upNextTitle.map { "Otherwise next: \($0)" },
-                     isSelected: player.autoplayCancelled) {
-                onInteract()
-                if player.autoplayCancelled { player.resumeAutoplay() } else { player.cancelAutoplay() }
-            }
-            .accessibilityIdentifier(TestID.Player.stopAfterThis)
         }
 
         if player.isLive, player.channelLineup.count > 1 {

@@ -410,7 +410,7 @@ struct SearchView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(group.0)
-                        .font(.title3.weight(.semibold))
+                        .font(.sectionHeading)
                         .foregroundStyle(Theme.text)
                     Text("\(group.1.count)")
                         .font(.subheadline)

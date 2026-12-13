@@ -457,6 +457,7 @@ final class MacPlayerUITests: MacUITestCase {
         chooseMenu("Playback", id: TestID.Player.menuUpNext, title: "Up Next")
         XCTAssertTrue(app.menuItems.matching(NSPredicate(format: "identifier BEGINSWITH 'player.menu.upNext.'")).firstMatch.waitForExistence(timeout: 10)
                       || !app.menuItems["Nothing Queued"].exists)
+        XCTAssertTrue(app.menuItems.matching(identifier: TestID.Player.menuStopAfterThis).firstMatch.exists, "Stop After is not in Up Next")
         dismissMenus()
     }
 
@@ -465,7 +466,7 @@ final class MacPlayerUITests: MacUITestCase {
     func testBugStopAfterNotOfferedOnAFilm() throws {
         _ = try playLongDirect()
         focusPlayerWindow()
-        chooseMenu("Playback", id: TestID.Player.menuSleep, title: "Sleep")
+        chooseMenu("Playback", id: TestID.Player.menuUpNext, title: "Up Next")
         XCTAssertFalse(app.menuItems.matching(identifier: TestID.Player.menuStopAfterThis).firstMatch.waitForExistence(timeout: 2))
         XCTAssertFalse(app.menuItems["Stop After This"].exists)
         dismissMenus()

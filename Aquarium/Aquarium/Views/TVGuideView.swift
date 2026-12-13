@@ -1489,7 +1489,7 @@ private struct ChannelGuideCell: View {
                             #else
                             // A phone's size in a television's 104-point tile
                             // was a smudge in its middle.
-                            .font(.system(size: Self.initialsSize, weight: .semibold, design: .rounded))
+                            .font(.system(size: Self.initialsSize, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             #endif

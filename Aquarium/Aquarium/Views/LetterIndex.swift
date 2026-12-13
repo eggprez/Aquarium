@@ -78,7 +78,7 @@ struct LetterIndexBar: View {
                             Circle().frame(width: 3, height: 3)
                         } else {
                             Text(letter)
-                                .font(.system(size: fontSize, weight: .semibold, design: .rounded))
+                                .font(.system(size: fontSize, weight: .semibold))
                                 .fixedSize()
                         }
                     }
@@ -122,7 +122,7 @@ struct LetterIndexBar: View {
 
     private func bubble(_ letter: String) -> some View {
         Text(letter)
-            .font(.system(size: 24, weight: .bold, design: .rounded))
+            .font(.system(size: 24, weight: .bold))
             .foregroundStyle(Theme.text)
             .frame(width: 44, height: 44)
             .background(Circle().fill(Theme.raised))

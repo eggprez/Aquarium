@@ -1077,7 +1077,7 @@ private struct SettingsSplitPage: View {
                 .safeAreaInset(edge: .top, spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(page.title)
-                            .font(.title2.weight(.semibold))
+                            .font(.titleHeading)
                             .foregroundStyle(Theme.text)
                             .accessibilityIdentifier(TestID.Settings.splitPageTitle)
                         Text(page.note)

@@ -76,7 +76,7 @@ struct RequestsView: View {
     private var yours: some View {
         VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
             Text("Your Requests")
-                .font(headingFont)
+                .font(.sectionHeading)
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, Metrics.gutter)
@@ -141,16 +141,6 @@ struct RequestsView: View {
         .padding(.horizontal, Metrics.gutter)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(TestID.Requests.postersOff)
-    }
-
-    private var headingFont: Font {
-        #if os(iOS)
-        return Metrics.phoneLayout ? .headline : .title2.weight(.bold)
-        #elseif os(macOS)
-        return .title2.weight(.bold)
-        #else
-        return .title3.weight(.semibold)
-        #endif
     }
 
     private func open(_ request: SeerrRequest) {

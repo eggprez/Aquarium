@@ -775,7 +775,7 @@ struct DownloadsView: View {
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(.sectionHeading)
                 .foregroundStyle(Theme.text)
             content()
         }
@@ -786,7 +786,7 @@ struct DownloadsView: View {
     private func grid(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
             Text(title)
-                .font(.title3.weight(.semibold))
+                .font(.sectionHeading)
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, Metrics.gutter)
             LazyVGrid(

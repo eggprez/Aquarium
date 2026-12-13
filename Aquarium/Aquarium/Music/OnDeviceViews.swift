@@ -117,7 +117,7 @@ struct OfflineListenNowView: View {
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ListenNowView.greetingText())
-                .font(.largeTitle.weight(.bold))
+                .font(.pageHeading)
                 .foregroundStyle(Theme.text)
                 .accessibilityIdentifier(TestID.Music.greeting)
             Button { shuffleAll() } label: { Label(MusicMixes.shuffleAllTitle, systemImage: "shuffle") }
@@ -300,7 +300,7 @@ struct OnDeviceLibraryView: View {
                 DownloadedStationsShelf()
                 if !recent.isEmpty {
                     Text("Recently Downloaded")
-                        .font(.title3.weight(.bold))
+                        .font(.sectionHeading)
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, Metrics.gutter)
                         .padding(.top, 24)

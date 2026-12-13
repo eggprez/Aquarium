@@ -209,7 +209,7 @@ struct PlayerUpNextCard: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text(player.isStartingNext ? "STARTING…" : (startsByItself ? "UP NEXT IN \(count)" : "UP NEXT"))
-                    .font(.caption.weight(.heavy))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(Theme.link)
                 Text(next?.title ?? title)
                     .font(next?.isEpisode == true ? Font.headline.titleRole(.episode) : .headline)

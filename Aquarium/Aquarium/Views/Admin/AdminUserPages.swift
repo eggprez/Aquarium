@@ -77,7 +77,7 @@ struct AdminUserAvatar: View {
         ZStack {
             Circle().fill(Theme.accentSoft)
             Text(String(user.Name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
+                .font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(Theme.accent)
             if let url = client.adminUserImageURL(user, width: Int(size * 3)) {
                 RemoteImage(url: url, placeholderFill: Self.clear)

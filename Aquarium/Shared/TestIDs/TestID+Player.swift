@@ -135,8 +135,6 @@ extension TestID {
         static let qualityDownloaded = qualityOption(qualityDownloadedKey)
         /// The sentence saying why quality can't be chosen for this stream.
         static let qualityUnavailable = "player.quality.unavailable"
-        /// The paragraph explaining Auto.
-        static let qualityNote = "player.quality.note"
 
         // MARK: Up Next
 
@@ -157,8 +155,8 @@ extension TestID {
         static func sleepOption(_ minutes: Int) -> String { "player.sleep.option.\(minutes)" }
         /// The row shown while a timer runs; choosing it cancels the timer.
         static let sleepCancel = "player.sleep.cancel"
-        /// Stop after this episode / let the next one play: the More card's
-        /// "After this" row and the Apple TV Info tab's Autoplay card.
+        /// Stop after this episode / let the next one play: the row at the top
+        /// of the Up Next card and the Apple TV Info tab's Autoplay card.
         static let stopAfterThis = "player.afterThis.stop"
         /// The More card's row that opens the channel line-up.
         static let moreChannels = "player.more.channels"

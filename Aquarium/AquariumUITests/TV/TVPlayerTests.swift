@@ -400,14 +400,15 @@ final class TVPlayerTests: TVPlayerTestCase {
     func testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt() throws {
         try play(film, from: 120)
         openPanel("quality")
-        // A new Apple TV is on Auto: its card is first and ticked, says what
-        // it is playing, and no rung is ticked beside it.
+        // A new Apple TV is on Auto: its card is first and ticked and says
+        // only Auto; the rung it is playing wears a badge, not a tick.
         let auto = app.element(TestID.Player.qualityAuto)
         let original = app.element(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey))
         auto.waitToExist(10)
         original.waitToExist(10)
         XCTAssertTrue(auto.isSelected, "Auto is not the choice on a new Apple TV")
-        XCTAssertTrue(auto.label.contains("Original"), "Auto doesn't say what it is playing: \(auto.label)")
+        XCTAssertFalse(auto.label.contains("Original"), "Auto names a quality: \(auto.label)")
+        XCTAssertEqual(original.value as? String, "Auto", "what Auto is playing has no badge")
         XCTAssertFalse(original.isSelected, "a rung ticked beside Auto")
         XCTAssertLessThan(auto.frame.minX, original.frame.minX, "Auto is not the first card")
         attachScreenshot("quality tab on Auto")

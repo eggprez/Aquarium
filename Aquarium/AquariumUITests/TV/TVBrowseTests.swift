@@ -184,6 +184,13 @@ final class TVBrowseTests: TVTestCase {
             XCTAssertTrue(app.element(id).waitForExistence(timeout: 10), "\(id) missing")
         }
         XCTAssertEqual(focusedID, TestID.Detail.play, "the page should open on Play")
+        // Symbols only, still named for VoiceOver (2026-12-12).
+        for (id, name) in [(TestID.Detail.quality, "Quality"), (TestID.Detail.favorite, "Favorite")] {
+            let button = app.button(id)
+            XCTAssertLessThan(button.frame.width, button.frame.height * 1.8, "\(name) still has its word: \(button.frame)")
+            XCTAssertTrue(button.label.localizedCaseInsensitiveContains(name), button.label)
+        }
+        attachScreenshot("film page actions")
         XCTAssertTrue(app.element(TestID.Detail.facts).exists || app.element(TestID.Detail.genres).exists)
         // Down goes through the page and Up comes all the way back.
         press(.down, until: { [unowned self] in self.focusedID.hasPrefix("detail.cast.person.") }, max: 6)
@@ -198,7 +205,8 @@ final class TVBrowseTests: TVTestCase {
         XCTAssertTrue(Remote.focus(on: app.button(TestID.Detail.quality), in: app))
         Remote.select()
         app.element(TestID.Detail.qualityCancel).waitToExist(10)
-        for bitrate in [nil, 36_000_000, 10_000_000, 2_500_000] as [Int?] {
+        // The film is 720p: nothing bigger is offered (no upscales, 2026-11-28).
+        for bitrate in [nil, 5_000_000, 2_500_000] as [Int?] {
             XCTAssertTrue(app.element(TestID.Detail.qualityOption(bitrate)).exists, "no \(bitrate.map(String.init) ?? "original") rung")
         }
         Remote.menu()
@@ -214,11 +222,10 @@ final class TVBrowseTests: TVTestCase {
         let rung = app.element(TestID.Detail.qualityOption(2_500_000))
         rung.waitToExist(10)
         if !Remote.focus(on: rung, in: app, maxPresses: 10) {
-            // The dialog's buttons don't report focus to XCUITest; they run
-            // Original, 4K, 1440p, 1080p·16, 1080p·10, 720p, 480p from the top,
-            // and the dialog opens on the first.
+            // The dialog's buttons don't report focus to XCUITest; for
+            // this 720p film they run Original, 720p, 480p from the top.
             Remote.press(.up, times: 8)
-            Remote.press(.down, times: 6)
+            Remote.press(.down, times: 2)
         }
         Remote.select()
         app.element(TestID.Player.root).waitToExist(30)

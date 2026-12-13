@@ -831,7 +831,7 @@ struct ItemDetailView: View {
                         .testAnchor(TestID.Detail.ancestors)
                     #endif
                     Text(item.title)
-                        .font(.title2.weight(.semibold))
+                        .font(.titleHeading)
                         .foregroundStyle(Theme.text)
                         .accessibilityIdentifier(TestID.Detail.title)
                 }
@@ -973,7 +973,7 @@ struct ItemDetailView: View {
                     .testAnchor(TestID.Detail.ancestors)
             }
             Text(item.title)
-                .font(.system(size: compact ? 30 : 40, weight: .heavy))
+                .font(.system(size: compact ? 30 : 40, weight: .bold))
                 .foregroundStyle(Theme.text)
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
@@ -1156,7 +1156,7 @@ struct ItemDetailView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: item.userData.isFavorite)
             }
-            .labelStyle(IconDiscLabelStyle(tint: item.userData.isFavorite ? Theme.warn : nil))
+            .labelStyle(IconDiscLabelStyle(tint: item.userData.isFavorite ? Theme.warn : nil, showsTitle: false))
             .buttonStyle(.plain)
             .help(item.userData.isFavorite ? "Remove from Favorites (⌘D)" : "Add to Favorites (⌘D)")
             .accessibilityIdentifier(TestID.Detail.favorite)
@@ -1184,7 +1184,7 @@ struct ItemDetailView: View {
                 } label: {
                     Label("Add to Next Up", systemImage: "text.badge.plus")
                 }
-                .labelStyle(IconDiscLabelStyle())
+                .labelStyle(IconDiscLabelStyle(showsTitle: false))
                 .buttonStyle(.plain)
                 .help("Add to Next Up")
                 .accessibilityIdentifier(TestID.Detail.addToNextUp)
@@ -1208,7 +1208,7 @@ struct ItemDetailView: View {
             }
 
             serverDeleteButton(item)
-                .labelStyle(IconDiscLabelStyle())
+                .labelStyle(IconDiscLabelStyle(showsTitle: false))
                 .buttonStyle(.plain)
                 .help("Delete from Server…")
 
@@ -1218,7 +1218,7 @@ struct ItemDetailView: View {
                 } label: {
                     Label("Quality", systemImage: "slider.horizontal.3")
                 }
-                .labelStyle(IconDiscLabelStyle())
+                .labelStyle(IconDiscLabelStyle(showsTitle: false))
                 .discMenuStyle()
                 .help("Play at a set quality")
                 .accessibilityIdentifier(TestID.Detail.quality)
@@ -1238,7 +1238,7 @@ struct ItemDetailView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
                 Text("Episodes")
-                    .font(shelfTitleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     #if os(macOS)
                     // Where the page scrolls to for an arrival — see `scroll`.
@@ -1626,6 +1626,7 @@ struct ItemDetailView: View {
                 qualityChoice = playable
             } label: {
                 Label("Quality", systemImage: "slider.horizontal.3")
+                    .labelStyle(SymbolOnlyLabelStyle())
             }
             .appButtonStyle()
             .focused($focus, equals: .quality)
@@ -1647,6 +1648,7 @@ struct ItemDetailView: View {
                 qualityMenu(playable)
             } label: {
                 Label("Quality", systemImage: "slider.horizontal.3")
+                    .labelStyle(SymbolOnlyLabelStyle())
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier(TestID.Detail.quality)
@@ -1660,6 +1662,7 @@ struct ItemDetailView: View {
                 item.userData.isFavorite ? "Favorited" : "Favorite",
                 systemImage: item.userData.isFavorite ? "star.fill" : "star"
             )
+            .labelStyle(SymbolOnlyLabelStyle())
             .contentTransition(.symbolEffect(.replace))
             .symbolEffect(.bounce, value: item.userData.isFavorite)
         }
@@ -1694,6 +1697,7 @@ struct ItemDetailView: View {
                 NextUpAdding.ask(item, app: app)
             } label: {
                 Label("Add to Next Up", systemImage: "text.badge.plus")
+                    .labelStyle(SymbolOnlyLabelStyle())
             }
             .appButtonStyle()
             .accessibilityIdentifier(TestID.Detail.addToNextUp)
@@ -1718,6 +1722,7 @@ struct ItemDetailView: View {
         #endif
 
         serverDeleteButton(item)
+            .labelStyle(SymbolOnlyLabelStyle())
             .appButtonStyle()
     }
 
@@ -2152,7 +2157,7 @@ struct ItemDetailView: View {
         if !seasons.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
                 Text("Seasons")
-                    .font(shelfTitleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, Metrics.gutter)
 
@@ -2194,7 +2199,7 @@ struct ItemDetailView: View {
         if !episodes.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Episodes")
-                    .font(shelfTitleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, Metrics.gutter)
                     .id(Self.episodesAnchor)
@@ -2213,7 +2218,7 @@ struct ItemDetailView: View {
         episodeStack {
             if !episodes.isEmpty {
                 Text("Episodes")
-                    .font(shelfTitleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
             }
             ForEach(episodes) { episode in
@@ -2287,17 +2292,6 @@ struct ItemDetailView: View {
         #endif
     }
 
-    private var shelfTitleFont: Font {
-        #if os(iOS)
-        // The weight Home's shelves have on an iPad — see `MediaShelf`.
-        return Metrics.phoneLayout ? .headline : .title2.weight(.bold)
-        #elseif os(macOS)
-        return .title2.weight(.bold)
-        #else
-        return .title3.weight(.semibold)
-        #endif
-    }
-
     private func episodeCount(_ season: BaseItem) -> String {
         let n = season.ChildCount ?? season.RecursiveItemCount ?? 0
         guard n > 0 else { return "" }
@@ -2313,7 +2307,7 @@ struct ItemDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 // The same heading as the seasons and episodes above it.
                 Text("Cast & Crew")
-                    .font(shelfTitleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     .padding(.horizontal, Metrics.gutter)
                 ScrollView(.horizontal, showsIndicators: Self.showsShelfIndicators) {
@@ -2891,7 +2885,7 @@ struct SpacePromptView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Not enough disk space")
-                .font(.title2.weight(.semibold))
+                .font(.titleHeading)
             Text("\(prompt.items.count) item\(prompt.items.count == 1 ? "" : "s") at \(prompt.requested.label) needs about \(Format.bytes(prompt.verdict.needed)), and there is \(Format.bytes(prompt.verdict.free)) free where downloads are kept.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.textBody)

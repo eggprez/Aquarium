@@ -132,7 +132,7 @@ struct RequestShelf: View {
             VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(titleFont)
+                        .font(.sectionHeading)
                         .foregroundStyle(Theme.text)
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier(TestID.Common.shelfTitle("requests-\(key)"))
@@ -168,16 +168,6 @@ struct RequestShelf: View {
             }
             .testAnchor(TestID.Requests.shelf(key))
         }
-    }
-
-    private var titleFont: Font {
-        #if os(iOS)
-        return Metrics.phoneLayout ? .headline : .title2.weight(.bold)
-        #elseif os(macOS)
-        return .title2.weight(.bold)
-        #else
-        return .title3.weight(.semibold)
-        #endif
     }
 }
 

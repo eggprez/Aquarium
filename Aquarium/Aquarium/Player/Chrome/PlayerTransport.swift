@@ -394,7 +394,7 @@ struct PlayerTransport: View {
 
     private var liveBadge: some View {
         Text("LIVE")
-            .font(PlayerMetrics.television ? .caption.weight(.heavy) : .caption2.weight(.heavy))
+            .font(PlayerMetrics.television ? .caption.weight(.bold) : .caption2.weight(.bold))
             .padding(.horizontal, PlayerMetrics.television ? 12 : 7)
             .padding(.vertical, PlayerMetrics.television ? 4 : 3)
             .background(Capsule().fill(Theme.danger))
@@ -431,8 +431,8 @@ struct PlayerTransport: View {
         return player.playingEpisode != nil ? size.titleRole(.episode) : size.weight(.semibold)
     }
 
-    /// The "…" button: the More card — speed, the sleep timer, what happens
-    /// after this episode, the channels, Watch Together. See `PlayerMenus`.
+    /// The "…" button: the More card — speed, the sleep timer,
+    /// the channels, Watch Together. See `PlayerMenus`.
     private var moreButton: some View {
         PlayerGlyphButton(symbol: "ellipsis", label: "More", size: 18, isOn: chrome.menu == .more) {
             toggleMenu(.more)
