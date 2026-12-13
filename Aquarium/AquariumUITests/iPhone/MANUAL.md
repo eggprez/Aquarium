@@ -824,3 +824,16 @@ eye can judge how it moves.
    says "splash frames steady after N ms" (under 900) and "main thread
    during splash: … dropped, longest gap …", which is how busy the launch
    kept the main thread meanwhile, not how the splash looked.
+
+## Leaving a download for a stream (2026-12-12)
+
+Reported on a real iPhone, with an original-quality download: from Auto
+(Downloaded) to another quality, the sound played on under a still picture
+until playback was paused and started again. No simulator run has shown it.
+
+1. Download a film at original quality, HEVC or HDR if there is one, and play
+   it from Downloads for half a minute.
+2. Quality › a smaller quality › stream. The picture must move as soon as the
+   sound is heard. Repeat with Original, and from the middle of the film.
+3. If it stands still: leave it ten seconds, pause and play, then Settings ›
+   About › Save Diagnostic Log without quitting the app.

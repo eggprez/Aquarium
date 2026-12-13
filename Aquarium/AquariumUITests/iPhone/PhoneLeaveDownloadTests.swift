@@ -74,6 +74,16 @@ final class PhoneLeaveDownloadTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    /// What an original is more often than the plain fixtures: HEVC, ten bits
+    /// and HDR, left for an ordinary H.264 stream.
+    func testLeavingAnHDRDownloadForASmallerStreamKeepsThePictureMoving() throws {
+        try leaveDownload("film.hdr10_mp4", for: "2500000")
+    }
+
+    func testLeavingAnHLGDownloadForASmallerStreamKeepsThePictureMoving() throws {
+        try leaveDownload("film.hlg_mkv", for: "2500000")
+    }
+
     func testLeavingAnMP4DownloadForASlowOriginalKeepsThePictureMoving() throws {
         try leaveDownload("film.long_direct", for: TestID.Player.qualityOriginalKey, opening: 25)
     }
@@ -82,6 +92,9 @@ final class PhoneLeaveDownloadTests: PhoneProxyTestCase {
     /// controls down, each different from the one before.
     private func pictureMoves(within timeout: TimeInterval) -> Bool {
         let controls = app.element(TestID.Player.controls)
+        // They stay up some seconds after a change, which is not the
+        // picture's time to be charged with.
+        _ = eventually(timeout: 15) { !controls.exists }
         var last: [UInt8]?
         var changes = 0
         return eventually(timeout: timeout) {
