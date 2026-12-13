@@ -38,7 +38,7 @@ struct MusicLibraryView: View {
 
                 if !recent.isEmpty || isLoading {
                     Text("Recently Added")
-                        .font(.title3.weight(.bold))
+                        .font(.sectionHeading)
                         .foregroundStyle(Theme.text)
                         .padding(.horizontal, Metrics.gutter)
                         .padding(.top, 24)
@@ -577,7 +577,7 @@ struct PlaylistsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Smart Playlists")
-                            .font(.title3.weight(.bold))
+                            .font(.sectionHeading)
                             .foregroundStyle(Theme.text)
                             .accessibilityIdentifier(TestID.SmartPlaylists.heading)
                         Spacer()

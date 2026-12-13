@@ -584,7 +584,7 @@ struct LoginView: View {
                 HStack(spacing: 12) {
                     if let quick {
                         Text(Self.spaced(quick.code))
-                            .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 34, weight: .bold).monospacedDigit())
                             .foregroundStyle(quickExpired ? .secondary : .primary)
                             .contentTransition(.numericText())
                             .animation(.default, value: quick.code)
@@ -1083,7 +1083,7 @@ struct LoginView: View {
             VStack(spacing: 10) {
                 if let quick {
                     Text(Self.spaced(quick.code))
-                        .font(.system(size: codePointSize, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: codePointSize, weight: .bold).monospacedDigit())
                         .foregroundStyle(quickExpired ? Theme.textDim : Theme.text)
                         .contentTransition(.numericText())
                         .animation(.default, value: quick.code)
@@ -1526,7 +1526,7 @@ struct AccountAvatar: View {
         ZStack {
             Circle().fill(Theme.accentSoft)
             Text(String(account.userName.prefix(1)).uppercased())
-                .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
+                .font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(Theme.accent)
             RemoteImage(url: JellyfinClient.avatarURL(for: account, width: Int(size * 3)), placeholderFill: Self.clear)
                 .clipShape(Circle())

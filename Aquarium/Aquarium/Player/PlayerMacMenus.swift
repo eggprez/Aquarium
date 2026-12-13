@@ -214,13 +214,17 @@ struct PlayerMenuItems: View {
                         Text("Auto").tag(PlayerModel.QualitySelection.auto)
                             .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityAutoKey))
                     }
+                    // What Auto is playing says so; the tick is Auto's.
+                    let auto = player.qualitySelection == .auto
                     if player.downloadedCopy != nil {
-                        Text(player.downloadedTitle).tag(PlayerModel.QualitySelection.downloaded)
+                        Text(auto && player.isLocal ? "\(player.downloadedTitle) (Auto)" : player.downloadedTitle).tag(PlayerModel.QualitySelection.downloaded)
                             .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityDownloadedKey))
                     }
                     if streams {
                         ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
-                            Text(choice.maxBitrate == nil ? "Direct (original)" : choice.label)
+                            let title = choice.maxBitrate == nil ? "Direct (original)" : choice.label
+                            let playing = !player.isLocal && player.playingBitrate == choice.maxBitrate
+                            Text(auto && playing ? "\(title) (Auto)" : title)
                                 .tag(PlayerModel.QualitySelection.stream(choice.maxBitrate))
                                 .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
                         }
@@ -293,6 +297,14 @@ struct PlayerMenuItems: View {
         // next few episodes the series has left. A row plays its title now;
         // for the queue, the rows above it go.
         Menu("Up Next") {
+            if !player.isLive, player.hasUpNext {
+                Toggle(player.stopAfterTitle.capitalized, isOn: Binding(
+                    get: { player.autoplayCancelled },
+                    set: { if $0 { player.cancelAutoplay() } else { player.resumeAutoplay() } }
+                ))
+                .accessibilityIdentifier(TestID.Player.menuStopAfterThis)
+                Divider()
+            }
             if !player.queue.isEmpty {
                 ForEach(player.queue, id: \.Id) { queued in
                     Button(PlayerModel.displayTitle(queued)) { Task { await player.playQueued(queued.Id) } }
@@ -348,14 +360,6 @@ struct PlayerMenuItems: View {
                     Button("Stop in \(minutes) Minutes") { player.setSleepTimer(minutes: minutes) }
                         .accessibilityIdentifier(TestID.Player.menuSleepOption(minutes))
                 }
-            }
-            if !player.isLive, player.hasUpNext {
-                Divider()
-                Toggle(player.stopAfterTitle.capitalized, isOn: Binding(
-                    get: { player.autoplayCancelled },
-                    set: { if $0 { player.cancelAutoplay() } else { player.resumeAutoplay() } }
-                ))
-                .accessibilityIdentifier(TestID.Player.menuStopAfterThis)
             }
         }
         .disabled(!player.isActive)

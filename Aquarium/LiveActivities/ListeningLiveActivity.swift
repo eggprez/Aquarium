@@ -153,7 +153,7 @@ private struct ListeningSmall: View {
             if !isStale {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     SleepCountdown(deadline: state.sleepDeadline, alignment: .leading)
-                        .font(.system(.title2, design: .rounded).weight(.bold))
+                        .font(.title2.weight(.bold))
                         .frame(maxWidth: 110, alignment: .leading)
                         .fixedSize(horizontal: true, vertical: false)
                     Text("to sleep")
@@ -163,7 +163,7 @@ private struct ListeningSmall: View {
                 }
             } else {
                 Text("Paused")
-                    .font(.system(.title3, design: .rounded).weight(.bold))
+                    .font(.title3.weight(.bold))
                     .foregroundStyle(ActivityPalette.smallDim)
             }
         }

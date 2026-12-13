@@ -91,7 +91,7 @@ struct RequestTitleView: View {
                 .cardChrome()
             VStack(alignment: .leading, spacing: 8) {
                 Text(title.displayTitle)
-                    .font(.title2.weight(.bold))
+                    .font(.titleHeading)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(TestID.Requests.titleName)

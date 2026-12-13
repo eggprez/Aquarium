@@ -317,7 +317,7 @@ struct LibraryTilesRow: View {
         if !libraries.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
                 Text("My Media")
-                    .font(titleFont)
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, Metrics.gutter)
@@ -436,16 +436,4 @@ struct LibraryTilesRow: View {
         }
     }
     #endif
-
-    /// Matched to `MediaShelf`, so a heading is a heading whichever row it sits
-    /// above. A phone fits more rows on screen with a heading the weight of a
-    /// list header than with one the weight of a page title; a Mac, like a
-    /// television, has the room for the shelf heading the other rows use.
-    private var titleFont: Font {
-        #if os(iOS)
-        return .headline
-        #else
-        return .title3.weight(.semibold)
-        #endif
-    }
 }

@@ -293,7 +293,7 @@ struct ArtistDetailView: View {
             LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 4) {
                 Text(artist.title)
-                    .font(.largeTitle.weight(.bold))
+                    .font(.pageHeading)
                     .foregroundStyle(.white)
                     .accessibilityIdentifier(TestID.Music.artistName)
                 if let genres = artist.Genres, !genres.isEmpty {

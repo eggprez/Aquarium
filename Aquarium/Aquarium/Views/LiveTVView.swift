@@ -139,7 +139,7 @@ struct LiveTVView: View {
                     BarBackButton()
                 }
                 Text("Live TV")
-                    .font(roomy ? .largeTitle.weight(.bold) : .headline)
+                    .font(roomy ? .pageHeading : .headline)
                     .foregroundStyle(Theme.text)
                     .lineLimit(1)
                     .accessibilityIdentifier(TestID.LiveTV.title)

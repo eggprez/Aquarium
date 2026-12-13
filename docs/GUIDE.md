@@ -160,7 +160,7 @@ corner on Apple TV.
 
 - To put a show on Next Up, press and hold it and choose **Add to Next Up**
   (on a season or episode, **Add Show to Next Up**). You can also use the
-  **Add to Next Up** button on the show's page. Then choose
+  **Add to Next Up** button (a symbol) on the show's page. Then choose
   **Add from Last Watched Episode** or **Add from First Episode**. Starting
   from the first episode marks every episode unwatched on the server.
 - To take a show off, press and hold it in the **Next Up** row and choose
@@ -342,6 +342,8 @@ Tap the quality button to choose:
 - A fixed stream, from **36 Mbps · 4K** down to **2.5 Mbps · 480p**. Choosing
   one keeps playback at that quality.
 
+On Auto, a small **Auto** badge marks the quality playing now.
+
 If the connection can't keep up, a card offers **Try a smaller stream**.
 
 **Settings → Video → Streaming quality** sets where every stream starts.
@@ -363,7 +365,6 @@ waits a few minutes before trying that quality again.
 - **Chapters**: tap one to jump to it.
 - **Sleep timer**: 15, 30, 60 or 90 minutes. A moon with the minutes left
   shows at the top while it runs. Tap the timer again to cancel it.
-- **After this**: **Stop after this episode**.
 - **Watch Together**: see [Watching together](#11-watching-together).
 
 ### Skip intro, credits and Up Next
@@ -371,8 +372,9 @@ waits a few minutes before trying that quality again.
 When the server has marked an intro or the credits, a **Skip intro** or
 **Skip credits** button appears. Near the end of an episode, an **Up next**
 card counts down to the next one. Tap **Play now** to start it at once, or
-**Not now** to stay. To stop it starting by itself, turn off
-**Settings → Video → Autoplay next episode**.
+**Not now** to stay. To stop after the one you're watching, choose
+**Stop after this episode** at the top of the **Up Next** menu. To stop it
+always, turn off **Settings → Video → Autoplay next episode**.
 
 ### Picture in Picture, AirPlay and the lock screen
 

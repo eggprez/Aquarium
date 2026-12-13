@@ -132,7 +132,7 @@ struct ListenNowView: View {
     private var greeting: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(Self.greetingText())
-                .font(.largeTitle.weight(.bold))
+                .font(.pageHeading)
                 .foregroundStyle(Theme.text)
                 .accessibilityIdentifier(TestID.Music.greeting)
             Button {

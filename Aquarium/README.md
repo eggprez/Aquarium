@@ -101,16 +101,18 @@ Everything the Linux build does, with the exceptions listed further down.
   says so rather than acting until the package's FFmpeg does.
 - **The player's controls** (iPhone, iPad, Mac) — a row of pills under the
   timeline: Info opens the episode and every fact about the file and the
-  stream; Audio, Subtitles, Quality and Up Next (the next five episodes,
-  with their stills) each drop a card of the player's own; Fill is a
-  switch. The "…" button's card has the speed, the sleep timer, stop after
-  this episode, the channels and Watch Together. A card stays up until you
+  stream; Audio, Subtitles, Quality and Up Next (stop after this episode,
+  then the next five episodes with their stills) each drop a card of the
+  player's own; Fill is a switch. The "…" button's card has the speed, the
+  sleep timer, the channels and Watch Together. On Auto the Quality card
+  ticks Auto and badges the quality it is playing. A card stays up until you
   choose or tap the picture.
 - **MKV direct play**, DTS, TrueHD and picture subtitles (PGS, VOBSUB, ASS)
   — direct from the file on mpv, chosen automatically when the video is one
   this device decodes in hardware; a Matroska download plays on mpv since
   there is no server to remux it.
-- **Sleep timer** — 15/30/60/90 minutes, or "stop after this episode". Not on
+- **Sleep timer** — 15/30/60/90 minutes; "stop after this episode" is at the
+  top of Up Next. Not on
   Apple TV, where the television has its own.
 - **Per-series track memory** — override the audio or subtitle language for one
   show and the next episode opens the same way.

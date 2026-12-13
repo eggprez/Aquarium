@@ -355,6 +355,12 @@ struct PanelRows<Content: View>: View {
     }
 }
 
+/// What a row's badge says.
+enum PanelRowBadge {
+    /// Not chosen, but what Auto is playing.
+    static let auto = "Auto"
+}
+
 /// One choice in a tab: a title, an optional line under it, a tick when it is
 /// the current one. A row that cannot be chosen keeps its place and says why.
 /// On a television it is a card: the accent behind it while it has focus, a
@@ -364,6 +370,8 @@ struct PanelRow<Leading: View>: View {
     let title: String
     var detail: String? = nil
     var isSelected = false
+    /// A word in a small capsule where the tick would be — see `PanelRowBadge`.
+    var badge: String? = nil
     var disabledReason: String? = nil
     /// A television card's width; nil shares the row. Ignored elsewhere.
     var width: CGFloat? = nil
@@ -386,11 +394,11 @@ struct PanelRow<Leading: View>: View {
     var body: some View {
         Button(action: action) {
             if PlayerMetrics.television {
-                PanelCardLabel(title: title, detail: detail, isSelected: isSelected, disabledReason: disabledReason,
+                PanelCardLabel(title: title, detail: detail, isSelected: isSelected, badge: badge, disabledReason: disabledReason,
                                width: width ?? rowWidth, height: height, centered: centered,
                                styledTitle: styledTitle, leading: leading)
             } else {
-                PanelRowLabel(title: title, detail: detail, isSelected: isSelected, disabledReason: disabledReason,
+                PanelRowLabel(title: title, detail: detail, isSelected: isSelected, badge: badge, disabledReason: disabledReason,
                               styledTitle: styledTitle, leading: leading)
             }
         }
@@ -398,14 +406,15 @@ struct PanelRow<Leading: View>: View {
         .disabled(disabledReason != nil)
         .opacity(disabledReason != nil ? 0.75 : 1)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        .accessibilityValue(badge ?? "")
         .accessibilityHint(disabledReason ?? "")
     }
 }
 
 extension PanelRow where Leading == EmptyView {
-    init(title: String, detail: String? = nil, isSelected: Bool = false, disabledReason: String? = nil,
-         width: CGFloat? = nil, height: CGFloat? = nil, centered: Bool = false, action: @escaping () -> Void) {
-        self.init(title: title, detail: detail, isSelected: isSelected, disabledReason: disabledReason,
+    init(title: String, detail: String? = nil, isSelected: Bool = false, badge: String? = nil,
+         disabledReason: String? = nil, width: CGFloat? = nil, height: CGFloat? = nil, centered: Bool = false, action: @escaping () -> Void) {
+        self.init(title: title, detail: detail, isSelected: isSelected, badge: badge, disabledReason: disabledReason,
                   width: width, height: height, centered: centered, action: action) { EmptyView() }
     }
 }
@@ -415,6 +424,7 @@ private struct PanelRowLabel<Leading: View>: View {
     let title: String
     let detail: String?
     let isSelected: Bool
+    let badge: String?
     let disabledReason: String?
     var styledTitle: ((Font, TitleTone) -> Text)? = nil
     @ViewBuilder var leading: () -> Leading
@@ -440,6 +450,7 @@ private struct PanelRowLabel<Leading: View>: View {
                 }
             }
             Spacer(minLength: 0)
+            if let badge { PanelBadge(text: badge, isFocused: isFocused) }
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))
@@ -456,12 +467,32 @@ private struct PanelRowLabel<Leading: View>: View {
     }
 }
 
+/// The capsule a row wears for `PanelRow.badge`. Spoken as the row's value.
+private struct PanelBadge: View {
+    let text: String
+    let isFocused: Bool
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, PlayerMetrics.television ? 10 : 7)
+            .padding(.vertical, PlayerMetrics.television ? 4 : 3)
+            // Solid: over the glass, with a bright picture behind, the soft
+            // accent was all but invisible.
+            .background(Capsule().fill(isFocused ? Color.white.opacity(0.22) : Theme.accent))
+            .fixedSize()
+            .accessibilityHidden(true)
+    }
+}
+
 /// The television's card. Lifted from the Apple TV player's `ChoiceCard`.
 private struct PanelCardLabel<Leading: View>: View {
     @Environment(\.isFocused) private var isFocused
     let title: String
     let detail: String?
     let isSelected: Bool
+    let badge: String?
     let disabledReason: String?
     let width: CGFloat?
     let height: CGFloat?
@@ -523,6 +554,7 @@ private struct PanelCardLabel<Leading: View>: View {
         // the tick, so there it sits in the corner instead.
         .overlay(alignment: .topTrailing) {
             if isSelected, tickInCorner { checkmark.padding(12) }
+            if let badge { PanelBadge(text: badge, isFocused: isFocused).padding(10) }
         }
     }
 
@@ -579,7 +611,7 @@ struct PanelHeading: View {
 
     var body: some View {
         Text(text.uppercased())
-            .font(.caption.weight(.heavy))
+            .font(.caption.weight(.bold))
             .foregroundStyle(Theme.link)
             .padding(.top, 10)
             .padding(.bottom, 2)
@@ -1110,83 +1142,48 @@ private struct SubtitlesTab: View {
 
 // MARK: - Quality
 
-/// Every rung: a column of rows, or on a television every card at once
-/// across the panel, each the same size.
+/// Auto, then every rung, as one row of cards the same size: the tab is the
+/// television's alone (`PlayerModel.panelTabs`), and everything else has the
+/// Quality card. The choice is ticked; on Auto what it has landed on wears an
+/// "Auto" badge, as on that card. Either is the choice from now on, as in
+/// Settings — see `PlayerModel.chooseQuality`.
 private struct QualityTab: View {
     @Environment(PlayerModel.self) private var player
-    @Environment(Preferences.self) private var prefs
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // A download plays as it was saved, and the page says only
-            // that — see `PlayerModel.chooseQuality`.
-            if player.isLocal {
-                PanelRows(fills: true) {
-                    PanelRow(title: player.downloadedTitle, detail: PlayerMetrics.television ? nil : "Playing from this device",
-                             isSelected: true, height: PlayerMetrics.television ? 96 : nil) {}
-                        .accessibilityIdentifier(TestID.Player.qualityDownloaded)
-                }
-            } else if let reason = player.qualityUnavailableReason {
+            if let reason = player.qualityUnavailableReason {
                 PanelNote(text: reason)
                     .accessibilityIdentifier(TestID.Player.qualityUnavailable)
             }
-            if !player.isLocal {
-                // Auto first, then every rung. Auto's card says what it has
-                // landed on; a rung is ticked only while it is the one kept.
-                // Either is the choice from now on, as in Settings — see
-                // `PlayerModel.chooseQuality`.
-                let auto = player.qualitySelection == .auto
-                PanelRows(fills: true) {
-                    if PlayerMetrics.television {
-                        PanelRow(title: auto ? "Auto\n\(Self.playingNow(player))" : "Auto",
-                                 isSelected: auto,
-                                 disabledReason: player.qualityUnavailableReason == nil ? nil : "Not for this stream",
-                                 height: 96) {
-                            guard !auto else { return }
-                            Task { await player.chooseQuality(.auto) }
-                        }
-                        .accessibilityIdentifier(TestID.Player.qualityAuto)
+            let auto = player.qualitySelection == .auto
+            let disabledReason = player.qualityUnavailableReason == nil ? nil : "Not for this stream"
+            PanelRows(fills: true) {
+                PanelRow(title: "Auto", isSelected: auto, disabledReason: disabledReason, height: 96) {
+                    guard !auto else { return }
+                    Task { await player.chooseQuality(.auto) }
+                }
+                .accessibilityIdentifier(TestID.Player.qualityAuto)
+                ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
+                    let current = player.playingBitrate == choice.maxBitrate
+                    PanelRow(title: Self.title(choice),
+                             isSelected: current && !auto,
+                             badge: current && auto ? PanelRowBadge.auto : nil,
+                             disabledReason: disabledReason,
+                             height: 96) {
+                        guard auto || !current else { return }
+                        Task { await player.chooseQuality(.stream(choice.maxBitrate)) }
                     }
-                    ForEach(Quality.choices(for: player.source?.mediaSource)) { choice in
-                        let current = player.playingBitrate == choice.maxBitrate
-                        PanelRow(title: Self.title(choice),
-                                 detail: PlayerMetrics.television ? nil
-                                    : current && player.isTranscoding ? "Playing now · \(player.deliveryWords)" : current ? "Playing now" : nil,
-                                 isSelected: current && !(auto && PlayerMetrics.television),
-                                 disabledReason: player.qualityUnavailableReason == nil ? nil : "Not for this stream",
-                                 height: PlayerMetrics.television ? 96 : nil) {
-                            if PlayerMetrics.television {
-                                guard auto || !current else { return }
-                                Task { await player.chooseQuality(.stream(choice.maxBitrate)) }
-                            } else {
-                                guard !current else { return }
-                                Task { await player.changeQuality(to: choice.maxBitrate) }
-                            }
-                        }
-                        .accessibilityIdentifier(TestID.Player.qualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
-                    }
+                    .accessibilityIdentifier(TestID.Player.qualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
                 }
             }
-            if player.qualitySelection == .auto, player.offersQuality, !PlayerMetrics.television {
-                PanelNote(text: "The stream steps down on its own when the connection struggles, and back up once it is steady. Picking a quality keeps it there.")
-                    .accessibilityIdentifier(TestID.Player.qualityNote)
-            }
         }
-    }
-
-    /// What Auto is playing right now, for its card: "Original", or the
-    /// rung's size.
-    private static func playingNow(_ player: PlayerModel) -> String {
-        guard let bitrate = player.playingBitrate else { return "Original" }
-        return Quality.shortLabel(for: bitrate)
     }
 
     /// "4K" over "36 Mbps" on a television: seven cards to a row leaves no
     /// room for the two side by side.
     private static func title(_ choice: QualityChoice) -> String {
-        guard PlayerMetrics.television, choice.maxBitrate != nil else {
-            return choice.maxBitrate == nil && PlayerMetrics.television ? "Original" : choice.label
-        }
+        guard choice.maxBitrate != nil else { return "Original" }
         return choice.label.components(separatedBy: " · ").reversed().joined(separator: "\n")
     }
 }

@@ -394,6 +394,34 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         attachScreenshot("quality card (\(device.rawValue))")
     }
 
+    /// On Auto the Auto row is the one ticked and names no quality; the rung
+    /// it is playing wears an "Auto" badge and no tick, and nothing in the
+    /// card explains itself (2026-12-12).
+    func testOnAutoTheRungPlayingWearsABadgeNotATick() throws {
+        try standardOnly()
+        _ = try play("film.long_direct", resumeAt: 0)
+        pause()
+        openPill("quality")
+        let auto = app.button(TestID.Player.qualityAuto)
+        auto.waitToExist(10)
+        XCTAssertTrue(auto.isSelected, "Auto is not the choice")
+        XCTAssertEqual(auto.label, "Auto")
+        let rungs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'player.quality.option.' AND NOT identifier ENDSWITH '.auto'"))
+            .allElementsBoundByIndex
+        XCTAssertEqual(rungs.filter { $0.value as? String == "Auto" }.count, 1, "one rung wears the badge")
+        XCTAssertFalse(rungs.contains(where: \.isSelected), "a rung ticked beside Auto")
+        let words = app.element(TestID.Player.cardQuality).staticTexts.allElementsBoundByIndex.map(\.label)
+        XCTAssertFalse(words.contains { $0.contains("Playing now") || $0.contains("no transcode") || $0.contains("steps down") }, "\(words)")
+        // A rung picked takes the tick, and the badge goes.
+        app.button(TestID.Player.qualityOption("2500000")).tapNow(10)
+        showControls()
+        openPill("quality")
+        let picked = app.button(TestID.Player.qualityOption("2500000"))
+        XCTAssertTrue(wait(for: picked, "selected == true", timeout: 30), "the rung is not ticked")
+        XCTAssertNotEqual(picked.value as? String, "Auto", "still wears the badge")
+        XCTAssertFalse(app.button(TestID.Player.qualityAuto).isSelected, "Auto still ticked")
+    }
+
     /// Picking 720p transcodes, and (regression R-B2, qa-2026-11-11-player
     /// B2) a quality change while paused stays paused.
     func testPickingARungTranscodesAndStaysPaused() throws {
@@ -488,6 +516,8 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         try standardOnly()
         _ = try play("film.hevc_mp4")
         pause()
+        // The row is at the top of Up Next, which a film has no pill for.
+        XCTAssertFalse(app.button(TestID.Player.pillUpNext).exists, "Up Next on a film")
         openPlayerMore()
         XCTAssertFalse(app.button(TestID.Player.stopAfterThis).exists)
     }
@@ -586,12 +616,20 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         try standardOnly()
         _ = try playEpisode("show.long", season: 1, number: 3, name: "Long Episode 1.3")
         pause()
+        // Moved from the "…" card to the top of Up Next (2026-12-12).
         openPlayerMore()
+        XCTAssertFalse(app.button(TestID.Player.stopAfterThis).exists, "still in the … card")
+        app.button(TestID.Player.pillUpNext).tapNow(20)
         let stop = app.button(TestID.Player.stopAfterThis)
         stop.waitToExist(20)
+        let next = try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: 4))
+        let first = app.element(TestID.Player.upNextItem(next))
+        first.waitToExist(20)
+        XCTAssertLessThan(stop.frame.minY, first.frame.minY, "not above the episodes")
         stop.tap()
-        openPlayerMore()
-        XCTAssertTrue(app.button(TestID.Player.stopAfterThis).isSelected, "After this not marked")
+        if !app.element(TestID.Player.cardUpNext).exists { app.button(TestID.Player.pillUpNext).tapNow(10) }
+        XCTAssertTrue(wait(for: stop, "selected == true", timeout: 10), "Stop after this not marked")
+        attachScreenshot("up next card (\(device.rawValue))")
     }
 
     /// Short Show episodes are 45 s: the Up Next card is due almost at once,

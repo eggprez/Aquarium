@@ -190,7 +190,7 @@ throttle proxy, never under 2.6 Mbps.
    Paused during the wait, the swap comes at once and the notice shows for a
    few seconds after it.
    While the new stream is lined up the quality pill and the Quality card's
-   Auto row keep naming the quality on screen, and change with the picture.
+   "Auto" badge stay on the quality on screen, and move with the picture.
    On a line that falls as a climb begins (lift the throttle, then drop it
    again within ten seconds of the log's climb), nothing is announced and
    the pill never names the higher quality; the log says "climb not lined up

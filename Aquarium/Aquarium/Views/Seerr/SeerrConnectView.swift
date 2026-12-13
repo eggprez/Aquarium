@@ -34,7 +34,7 @@ struct SeerrConnectView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Connect to Seerr")
-                    .font(.title2.weight(.bold))
+                    .font(.titleHeading)
                     .foregroundStyle(Theme.text)
                 switch step {
                 case .address: addressStep

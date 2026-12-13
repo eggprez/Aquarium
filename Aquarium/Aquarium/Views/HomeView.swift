@@ -1639,16 +1639,16 @@ struct HeroHeader: View {
     private var typesetTitleFont: Font {
         #if os(iOS)
         Metrics.phoneLayout
-            ? .system(.largeTitle, design: .default, weight: .bold)
-            : .system(size: 46, weight: .heavy)
+            ? .largeTitle.weight(.bold)
+            : .system(size: 46, weight: .bold)
         #elseif os(macOS)
         // The iPad's display size on a window with the room for it; a
         // narrow window keeps the large title, which wraps sooner.
         availableWidth >= 900
-            ? .system(size: 46, weight: .heavy)
-            : .system(.largeTitle, design: .default, weight: .bold)
+            ? .system(size: 46, weight: .bold)
+            : .largeTitle.weight(.bold)
         #else
-        .system(.largeTitle, design: .default, weight: .bold)
+        .largeTitle.weight(.bold)
         #endif
     }
 

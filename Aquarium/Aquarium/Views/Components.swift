@@ -799,7 +799,7 @@ struct MediaShelf: View {
             Button(action: seeAll) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(titleFont)
+                        .font(.sectionHeading)
                         .foregroundStyle(Theme.text)
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
@@ -816,14 +816,14 @@ struct MediaShelf: View {
             .accessibilityIdentifier(TestID.Common.shelfHeadingLink(shelfKey))
         } else {
             Text(title)
-                .font(titleFont)
+                .font(.sectionHeading)
                 .foregroundStyle(Theme.text)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(TestID.Common.shelfTitle(shelfKey))
         }
         #else
         Text(title)
-            .font(titleFont)
+            .font(.sectionHeading)
             .foregroundStyle(Theme.text)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(TestID.Common.shelfTitle(shelfKey))
@@ -939,21 +939,6 @@ struct MediaShelf: View {
         }
     }
     #endif
-
-    /// A phone fits more rows on screen with a heading the weight of a list
-    /// header than with one the weight of a page title. An iPad has the
-    /// rows' height to spare, and its cards are big enough that a headline
-    /// over them read as a caption.
-    private var titleFont: Font {
-        #if os(iOS)
-        return Metrics.phoneLayout ? .headline : .title2.weight(.bold)
-        #elseif os(macOS)
-        // The iPad's weight: the Mac's cards are the iPad's size and more.
-        return .title2.weight(.bold)
-        #else
-        return .title3.weight(.semibold)
-        #endif
-    }
 }
 
 /// The row key a `MediaShelf` names itself by for UI tests: its anchor, its
@@ -2266,7 +2251,7 @@ struct OfflineState: View {
             Image(systemName: shutDown == nil ? "wifi.slash" : "power")
                 .font(.system(size: StateSize.glyph(34)))
                 .foregroundStyle(Theme.warn)
-            Text(title).font(.title2.weight(.semibold))
+            Text(title).font(.titleHeading)
                 .accessibilityIdentifier(TestID.Shell.offlineScreenTitle)
             Text(message)
                 .font(.subheadline)
@@ -2839,6 +2824,25 @@ struct BackSwipe: UIViewControllerRepresentable {
 
 #endif
 
+/// A button's symbol without its word, which VoiceOver still reads: the
+/// title page's Quality, Favorite, Add to Next Up and Delete, whose words
+/// took up the row (2026-12-12). As tall as a line of text, so the button
+/// matches the ones beside it that kept their words — a button is otherwise
+/// as tall as its glyph, and glyphs differ.
+struct SymbolOnlyLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label {
+            configuration.title
+        } icon: {
+            ZStack {
+                Text(verbatim: "M").hidden().accessibilityHidden(true)
+                configuration.icon
+            }
+        }
+        .labelStyle(.iconOnly)
+    }
+}
+
 #if os(iOS) || os(macOS)
 /// An action as a glass disc with its word underneath — the row under a
 /// title on an iPad and a Mac, where five spelled-out capsules were a row
@@ -2846,9 +2850,28 @@ struct BackSwipe: UIViewControllerRepresentable {
 /// colour.
 struct IconDiscLabelStyle: LabelStyle {
     var tint: Color?
+    /// False for the symbols that need no word under them; VoiceOver still
+    /// reads it.
+    var showsTitle = true
 
     func makeBody(configuration: Configuration) -> some View {
-        VStack(spacing: 6) {
+        if showsTitle {
+            VStack(spacing: 6) {
+                disc(configuration)
+                configuration.title
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Theme.textDim)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 64)
+        } else {
+            Label { configuration.title } icon: { disc(configuration) }
+                .labelStyle(.iconOnly)
+        }
+    }
+
+    private func disc(_ configuration: Configuration) -> some View {
             configuration.icon
                 .font(.body.weight(.semibold))
                 .foregroundStyle(tint ?? Theme.text)
@@ -2863,13 +2886,6 @@ struct IconDiscLabelStyle: LabelStyle {
                 }
                 .overlay(Circle().strokeBorder((tint ?? .white).opacity(tint == nil ? 0.1 : 0.4), lineWidth: 1))
                 .contentShape(Circle())
-            configuration.title
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Theme.textDim)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(width: 64)
     }
 }
 
@@ -2969,7 +2985,7 @@ struct PageHeading: View {
 
     var body: some View {
         Text(title)
-            .font(.title.weight(.semibold))
+            .font(.pageHeading)
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Metrics.gutter)

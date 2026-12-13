@@ -15,6 +15,37 @@ extension Color {
     }
 }
 
+extension Font {
+    // The headings, all in the system's own face (San Francisco) and all
+    // bold. Every page takes its heading from here: each choosing a weight
+    // and a size for itself is how two rows on one page came to look set in
+    // different fonts (2026-12-12). The wordmark alone is set otherwise.
+
+    /// What a page is called, at the top of it.
+    static var pageHeading: Font {
+        #if os(tvOS)
+        .title.weight(.bold)
+        #else
+        .largeTitle.weight(.bold)
+        #endif
+    }
+
+    /// A title's own name on its page, or the name of a page's panel.
+    static var titleHeading: Font { .title2.weight(.bold) }
+
+    /// Over a row of cards, a grid or a list. An iPad and a Mac have bigger
+    /// cards under it, and the room.
+    @MainActor static var sectionHeading: Font {
+        #if os(iOS)
+        Metrics.phoneLayout ? .title3.weight(.bold) : .title2.weight(.bold)
+        #elseif os(macOS)
+        .title2.weight(.bold)
+        #else
+        .title3.weight(.bold)
+        #endif
+    }
+}
+
 enum Theme {
     // Dark is the app's native mode; light is the same palette inverted, as on
     // Linux. tvOS is always dark — a television is a dark room by definition,

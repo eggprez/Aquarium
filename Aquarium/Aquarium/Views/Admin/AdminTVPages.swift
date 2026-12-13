@@ -442,7 +442,7 @@ private struct AdminTVLogReader: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 4) {
                         Text(name)
-                            .font(.title3.weight(.semibold))
+                            .font(.sectionHeading)
                             .foregroundStyle(Theme.text)
                             .padding(.bottom, 12)
                         if text.isTruncated {

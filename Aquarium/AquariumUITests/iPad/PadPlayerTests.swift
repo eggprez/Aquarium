@@ -370,7 +370,12 @@ final class PadPlayerTracksTests: PadPlayerTestCase {
         play(film.id)
         waitForPlaying()
         _ = openCard(pill: TestID.Player.pillQuality, card: TestID.Player.cardQuality)
-        XCTAssertTrue(app.button(TestID.Player.qualityAuto).exists, "Auto at the top")
+        let auto = app.button(TestID.Player.qualityAuto)
+        XCTAssertTrue(auto.exists, "Auto at the top")
+        XCTAssertTrue(auto.isSelected, "Auto is the choice")
+        XCTAssertEqual(auto.label, "Auto")
+        XCTAssertEqual(app.button(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey)).value as? String, "Auto",
+                       "what Auto is playing wears the badge")
         let rungs = app.elements(prefix: "player.quality.option.").allElementsBoundByIndex
             .filter { !$0.identifier.hasSuffix(".auto") && !$0.identifier.hasSuffix(".original") }
         guard let low = rungs.last else { return XCTFail("no rungs") }
@@ -501,9 +506,9 @@ final class PadPlayerMomentsTests: PadPlayerTestCase {
         launchHome()
         play(e3.id)
         waitForPlaying()
-        _ = openCard(pill: TestID.Player.more, card: TestID.Player.cardMore)
+        _ = openCard(pill: TestID.Player.pillUpNext, card: TestID.Player.cardUpNext)
         let stop = app.button(TestID.Player.stopAfterThis)
-        XCTAssertTrue(reveal(stop, in: app.element(TestID.Player.cardMore)), "Stop after this on an episode")
+        XCTAssertTrue(stop.waitForExistence(timeout: 20) && stop.isHittable, "Stop after this at the top of Up Next")
         stop.padTap()
         XCTAssertTrue(infoFact("after-this").contains("Stop"))
         closePanel()

@@ -65,7 +65,7 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       then play FX Long Direct Play through the 8098 throttle proxy at about
       4 Mbps. It opens at Original, stalls, and steps down by itself with a
       "Network slowed" notice; the Quality tab's Auto card stays ticked and
-      names the rung. Lift the throttle and it climbs back after about a
+      the rung playing wears the "Auto" badge. Lift the throttle and it climbs back after about a
       minute and a half of clean play (a speed check: the log says "speed
       check mid-stream"), as far as the line carries in one go. Then pick
       720p in the Quality tab and throttle again: it stalls but never moves.

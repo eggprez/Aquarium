@@ -670,7 +670,7 @@ struct SettingsColumns<Rows: View>: View {
                         Color.clear.frame(height: 0).id(Self.topID)
                         if let title {
                             Text(title)
-                                .font(.title2.weight(.semibold))
+                                .font(.titleHeading)
                                 .foregroundStyle(Theme.text)
                                 .padding(.horizontal, 28)
                                 .padding(.top, 20)
@@ -730,7 +730,7 @@ private struct SettingDetailPanel: View {
                 .frame(height: 96, alignment: .bottomLeading)
 
             Text(description.title)
-                .font(.title3.weight(.semibold))
+                .font(.sectionHeading)
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier(TestID.TVSettings.panelTitle)

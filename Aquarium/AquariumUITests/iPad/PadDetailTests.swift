@@ -83,6 +83,21 @@ final class PadDetailTests: PadUITestCase {
         })
     }
 
+    /// Quality, Favorite and Add to Next Up are their symbol alone, still
+    /// named for VoiceOver (2026-12-12). A circle is about as wide as it is
+    /// tall; with its word it was three times that.
+    func testSecondaryActionsAreSymbolsOnly() throws {
+        launchHome()
+        openItem(try fx.item("film.long_direct").id)
+        for (id, name) in [(TestID.Detail.quality, "Quality"), (TestID.Detail.favorite, "Favorite")] {
+            let button = app.button(id)
+            button.waitToExist(20)
+            XCTAssertLessThan(button.frame.width, button.frame.height * 1.6, "\(name) still has its word: \(button.frame)")
+            XCTAssertTrue(button.label.localizedCaseInsensitiveContains(name), button.label)
+        }
+        attachScreenshot("title page actions")
+    }
+
     func testWatchedDiscReachesTheServer() throws {
         let film = try fx.item("film.aac71_mp4")
         let api = try api()

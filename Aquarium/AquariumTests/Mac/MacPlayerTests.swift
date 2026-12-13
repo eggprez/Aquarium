@@ -346,7 +346,7 @@ final class MacPlayerTests: MacUnitTestCase {
     // MARK: Up Next and Stop After
 
     /// Regression: StopAfterOfferedOnFilm. A film on its own has nothing to
-    /// stop before; Playback ▸ Sleep ▸ Stop After This is gated on
+    /// stop before; Playback ▸ Up Next ▸ Stop After This is gated on
     /// `hasUpNext`. Source: commit d5792c6 (master fix list Pro Max #11);
     /// Aquarium/Player/PlayerModel.swift:1018-1021, PlayerMacMenus.swift:341.
     func testBugStopAfterOfferedOnFilm() throws {

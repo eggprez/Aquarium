@@ -339,7 +339,7 @@ struct ShelfHeading: View {
                         .foregroundStyle(Theme.textDim)
                 }
                 Text(title)
-                    .font(.title3.weight(.bold))
+                    .font(.sectionHeading)
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier(TestID.Music.shelfTitle(TestID.key(title)))
             }
@@ -598,7 +598,7 @@ struct CollectionHeader<Art: View, Detail: View>: View {
                     .foregroundStyle(Theme.link)
                     .accessibilityIdentifier(TestID.Music.headerKicker)
                 Text(title)
-                    .font(.title2.weight(.bold))
+                    .font(.titleHeading)
                     .lineLimit(3)
                     .minimumScaleFactor(0.8)
                     .multilineTextAlignment(.leading)

@@ -104,7 +104,7 @@ struct PersonView: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: Metrics.shelfTitleSpacing) {
                 Text(title)
-                    .font(.title3.weight(.semibold))
+                    .font(.sectionHeading)
                     .padding(.horizontal, Metrics.gutter)
                 MediaGrid(items: items) { app.push(.item($0.Id)) }
             }
@@ -143,7 +143,7 @@ struct PersonView: View {
                 #if os(tvOS)
                 // No navigation bar to carry it on a television.
                 Text(displayName)
-                    .font(.title2.weight(.semibold))
+                    .font(.titleHeading)
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier(TestID.Person.name)
                 #endif
