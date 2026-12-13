@@ -581,8 +581,9 @@ struct SearchView: View {
         term.trimmingCharacters(in: .whitespaces) != searchedTerm
     }
 
-    /// One search in flight at a time; a query typed a letter at a time costs
-    /// one request, not eleven.
+    /// A query typed a letter at a time costs one search, not eleven: each
+    /// keystroke restarts the pause before sending. A search already sent is
+    /// not cancelled; its answer is dropped if the term has moved on.
     private func schedule(immediate: Bool = false) {
         searchTask?.cancel()
         let query = term.trimmingCharacters(in: .whitespaces)
@@ -637,14 +638,25 @@ struct SearchView: View {
             // counted as a match, and a term that matched nothing but an
             // album drew a page with nothing on it.
             #if os(iOS)
-            async let musicTask: JellyfinClient.MusicSearchResults? = app.hasAudio ? client.searchMusic(query, limit: 12) : nil
-            #endif
-            let response = try await client.search(query, types: scope.types)
-            #if os(iOS)
-            let found = (try? await musicTask) ?? nil
+            let wantsMusic = app.hasAudio
             #else
-            let found: JellyfinClient.MusicSearchResults? = nil
+            let wantsMusic = false
             #endif
+            let client = client
+            let types = scope.types
+            // Sent, it is let finish even when the next term overtakes it,
+            // and its answer dropped: the server logs every search cancelled
+            // under it as "Search provider Database failed" (2026-12-13).
+            // Only the pause before sending is cut short by a keystroke. An
+            // unstructured task is what keeps this one's cancellation off it.
+            let fetch = Task {
+                async let musicTask: JellyfinClient.MusicSearchResults? = wantsMusic
+                    ? client.searchMusic(query, limit: 12) : nil
+                let response = try await client.search(query, types: types)
+                let found = (try? await musicTask) ?? nil
+                return (response, found)
+            }
+            let (response, found) = try await fetch.value
             guard !Task.isCancelled else { return }
             results = Self.ranked(response.items, for: query)
             total = response.total

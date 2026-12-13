@@ -1579,8 +1579,15 @@ final class MPVEngine: @unchecked Sendable {
             // A channel that fails to open is reopened as it always was on
             // the Apple TV, where there is no reading of the stream to
             // explain it; everything else says whether it had been playing.
+            // "Loading failed" on a stream from the server is the connection,
+            // not the media: mpv gives it when the playlist or a segment
+            // can't be read — on a poor line, a TLS read cut off ("tls: Error
+            // in the pull function"). Media it can't play is another error
+            // (an unknown format, nothing to decode). Asked again, it opens.
+            let lostConnection = loadedFromNetwork && !loadedLive
+                && end.error == MPV_ERROR_LOADING_FAILED.rawValue
             deliver(.failed(EngineFailure(
-                message: error, duringPlayback: loadedLive || (wasOpen && hadFrame), isSessionLoss: false
+                message: error, duringPlayback: loadedLive || (wasOpen && hadFrame), isSessionLoss: lostConnection
             )))
         default:
             // A `loadfile … replace` ends the file before it; that is not the

@@ -77,6 +77,13 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   they do not snap on ahead of them or cut off as the fade starts
   [2026-12-09: measured frame by frame on the simulator's front screen;
   the inner screen and the device by eye only]. No UI test can see a fade.
+- **No stutter as the controls fade in**: on the front screen, during a
+  playing title, let the controls hide and tap the picture twenty times,
+  waiting at least a second each time. Every fade in is even, none catches
+  on its first frames. Since 2026-12-13 the controls stay mounted while
+  hidden and only fade, rather than being rebuilt on each show (the
+  sometimes-stutter reported on the Duo). Real hardware only: the
+  simulator never dropped the frame.
 
 ## AirPlay
 
@@ -1021,3 +1028,16 @@ Not done in this change: devices that took up a sign-in from iCloud
 Keychain still share that token, and Jellyfin lists a device per token, so
 the device list only settles once each device signs in on its own.
 
+
+## TLS drops on a poor line (2026-12-13)
+
+On a poor Wi-Fi line (or a phone hotspot at the edge of its range) a secure
+handshake is cut off half way and reads as a TLS error. Both players now take
+it as a lost connection: they wait a second, reopen at the playhead, wait
+three seconds before a second try, and get their two tries back after two
+minutes of playing. The unit tests cover the rules (`PlayEngineValuesTests`);
+on a real phone, on a line that drops now and then, play a film for an hour
+in Automatic and with mpv forced: it rides out each drop with a spinner and
+never shows "A TLS error caused the secure connection to fail" while the line
+comes back within a few seconds. Server › Activity still shows one start and
+one stop.

@@ -2029,12 +2029,20 @@ final class AVEngine: PlaybackEngine {
     private static let recoverableMediaCodes: Set<Int> = [-12889, -12888, -12927, -12660, -1102]
 
     /// The URL-loading failures worth one more go: the connection dropped, the
-    /// request timed out, the host went away for a moment.
+    /// request timed out, the host went away for a moment. A secure handshake
+    /// that failed is one of them: on a poor Wi-Fi line the handshake is cut
+    /// off half way (-9816, the server's end closed with no notice), and it
+    /// reads as a TLS error, not a lost connection. That error went straight
+    /// to the error card mid-film (2026-12-13). A certificate the device
+    /// refuses is not on the list: asking again gets the same certificate.
     private static let recoverableURLCodes: Set<Int> = [
         NSURLErrorNetworkConnectionLost,
         NSURLErrorTimedOut,
         NSURLErrorCannotConnectToHost,
         NSURLErrorResourceUnavailable,
+        NSURLErrorSecureConnectionFailed,
+        NSURLErrorNotConnectedToInternet,
+        NSURLErrorDNSLookupFailed,
     ]
 
     /// The code is looked for on the error *and* on whatever it is wrapping.

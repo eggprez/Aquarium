@@ -221,7 +221,12 @@ struct MusicSearchView: View {
             error = nil
             defer { isSearching = false }
             do {
-                let found = try await MusicSearch.run(query, scope: scope, client: client)
+                // Sent, it is let finish and its answer dropped if the term
+                // has moved on: the server logs a cancelled search as a
+                // failed one. Only the pause before sending is cancelled.
+                let client = client
+                let scope = scope
+                let found = try await Task { try await MusicSearch.run(query, scope: scope, client: client) }.value
                 guard !Task.isCancelled else { return }
                 answer = found
             } catch is CancellationError {

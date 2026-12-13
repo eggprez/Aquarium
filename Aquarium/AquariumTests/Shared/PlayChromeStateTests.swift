@@ -200,10 +200,33 @@ final class PlayEngineValuesTests: XCTestCase {
         XCTAssertTrue(AVEngine.isRecoverableStreamFailure(URLError(.timedOut)))
         XCTAssertTrue(AVEngine.isRecoverableStreamFailure(URLError(.networkConnectionLost)))
         XCTAssertFalse(AVEngine.isRecoverableStreamFailure(URLError(.badURL)))
+        // A poor line cuts a TLS handshake off half way (2026-12-13): the
+        // connection, not the stream. A certificate the device refuses is
+        // the same certificate when asked again.
+        XCTAssertTrue(AVEngine.isRecoverableStreamFailure(URLError(.secureConnectionFailed)))
+        XCTAssertTrue(AVEngine.isRecoverableStreamFailure(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(AVEngine.isRecoverableStreamFailure(URLError(.serverCertificateUntrusted)))
+        XCTAssertFalse(AVEngine.isRecoverableStreamFailure(URLError(.serverCertificateHasBadDate)))
         XCTAssertFalse(AVEngine.isRecoverableStreamFailure(NSError(domain: "CoreMediaErrorDomain", code: -1)),
                        "a media error that is about the media")
         XCTAssertFalse(AVEngine.isRecoverableStreamFailure(NSError(domain: "SomethingElse", code: -12889)),
                        "the code only means it in CoreMedia's domain")
+    }
+
+    /// Two recoveries in a row and the stream is given up; two minutes of
+    /// playing since the last gives them back, so a film on a poor line can
+    /// lose its connection more than twice in its length.
+    func testTheRecoveryBudgetComesBackAfterAStretchOfPlaying() {
+        let now = Date()
+        XCTAssertEqual(PlayerModel.recoveriesUsed(2, lastAt: now.addingTimeInterval(-30), now: now), 2)
+        XCTAssertEqual(PlayerModel.recoveriesUsed(2, lastAt: now.addingTimeInterval(-PlayerModel.recoveryBudgetRefill), now: now), 0)
+        XCTAssertEqual(PlayerModel.recoveriesUsed(1, lastAt: nil, now: now), 1)
+    }
+
+    /// Asked again at once, a line that has just dropped fails the same way.
+    func testARecoveryWaitsForTheLineAndLongerTheSecondTime() {
+        XCTAssertEqual(PlayerModel.recoveryWait(afterUsing: 0), 1)
+        XCTAssertEqual(PlayerModel.recoveryWait(afterUsing: 1), 3)
     }
 
     func testARecoverableFailureIsFoundUnderWhatWrapsIt() {

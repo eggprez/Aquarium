@@ -42,6 +42,8 @@ extension PlayerModel {
     /// How close to the end the next title's stream is asked for.
     static let prefetchLead: Double = 90
     static let streamRecoveryLimit = 2
+    /// Playing this long since the last recovery gives the budget back.
+    nonisolated static let recoveryBudgetRefill: TimeInterval = 120
 
     private func streamHints(for source: MediaSource?) -> [EngineTrackHint] {
         guard let source else { return [] }
@@ -1232,16 +1234,40 @@ extension PlayerModel {
 
     func recoverFromStreamFailure() -> Bool {
         guard let item, isActive, !isLive, !isLocal else { return false }
+        streamRecoveries = Self.recoveriesUsed(streamRecoveries, lastAt: lastRecoveryAt, now: Date())
         guard streamRecoveries < Self.streamRecoveryLimit else { return false }
+        let wait = Self.recoveryWait(afterUsing: streamRecoveries)
         streamRecoveries += 1
         lastRecoveryAt = Date()
-        let resume = isOpening ? position : position
+        let resume = position
         isOpening = false
         isBuffering = true
         var opts = options
         opts.startSeconds = max(0, resume)
-        Task { await play(item: item, options: opts, meta: StartMeta(inherited: true, quiet: true, recovering: true)) }
+        let mine = generation
+        Task {
+            // A line that just dropped usually needs a moment back; asked
+            // at once, the second try failed the same way and spent the
+            // budget. Closed or replaced meanwhile: nothing to recover.
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard isActive, generation == mine else { return }
+            await play(item: item, options: opts, meta: StartMeta(inherited: true, quiet: true, recovering: true))
+        }
         return true
+    }
+
+    /// Recoveries used, with the budget given back after a stretch of good
+    /// playback since the last one. The budget is for a stream failing over
+    /// and over; a film on a poor line drops now and then for its whole
+    /// length, and two recoveries for all of it ended it at the error card.
+    nonisolated static func recoveriesUsed(_ used: Int, lastAt: Date?, now: Date) -> Int {
+        guard let lastAt, now.timeIntervalSince(lastAt) >= recoveryBudgetRefill else { return used }
+        return 0
+    }
+
+    /// How long a recovery waits before asking again.
+    nonisolated static func recoveryWait(afterUsing used: Int) -> Double {
+        used == 0 ? 1 : 3
     }
 
     @discardableResult
