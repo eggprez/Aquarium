@@ -259,10 +259,16 @@ extension PadUITestCase {
         // Asked of a button with no frame yet — the controls coming back while
         // a stream reopens after a pick — `isHittable` raises rather than
         // answering no, and fails the test.
-        if controls.exists, playPause.exists, !playPause.frame.isEmpty, playPause.isHittable { return }
-        app.element(TestID.Player.video).waitToExist(20, file: file, line: line)
-        app.element(TestID.Player.video).padTap()
-        controls.waitToExist(10, file: file, line: line)
+        func ready() -> Bool { controls.exists && playPause.exists && !playPause.frame.isEmpty && playPause.isHittable }
+        for _ in 0..<3 {
+            // Up but not settled, while a stream reopens: a tap now would put
+            // them away (2026-12-12). Given a moment, they are ready or gone.
+            if eventually(controls.exists ? 5 : 0.1, ready) { return }
+            app.element(TestID.Player.video).waitToExist(20, file: file, line: line)
+            if !controls.exists { app.element(TestID.Player.video).padTap() }
+            if controls.waitForExistence(timeout: 4) { return }
+        }
+        XCTFail("the controls never came up", file: file, line: line)
     }
 
     /// Taps a control over the picture, bringing the controls up first. The
