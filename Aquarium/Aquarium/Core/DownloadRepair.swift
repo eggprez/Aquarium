@@ -170,6 +170,20 @@ enum DownloadRepair {
         var mended: Int
         /// Still short: the server could not be asked, or did no better.
         var left: Int
+        /// Of `left`, the ones the server did send again and whose copy was
+        /// no better. Asking again gets the same answer from a fresh encode,
+        /// so these are never asked for again.
+        var noBetter: Int = 0
+        /// How many times this download has been looked over.
+        var tries: Int = 1
+
+        /// The most times one download is looked over. Each look at a short
+        /// segment is an encode on the server, started and thrown away.
+        static let maxTries = 3
+
+        /// Only a segment the server could not be asked for is worth asking
+        /// for again, and only a few times.
+        var worthAnotherTry: Bool { left > noBetter && tries < Self.maxTries }
     }
 
     static let fileName = "repair.json"
@@ -193,8 +207,12 @@ enum DownloadRepair {
             let manager = DownloadManager.shared
             for record in manager.records where record.status == .complete && record.hlsPath != nil {
                 let folder = DownloadManager.folder(for: record.itemId)
-                // One left unfinished is tried again; one looked over is not.
-                if let note = note(in: folder), note.version == version, note.left == 0 { continue }
+                // Looked over already, unless the server could not be asked
+                // last time. A segment the server sent back no better is not
+                // asked for again: every ask is an encode started at that
+                // spot and stopped, and the answer does not change. Asked on
+                // every launch, that was two encodes thrown away each time.
+                if let note = note(in: folder), note.version == version, !note.worthAnotherTry { continue }
                 guard await mend(record.itemId) != nil else { return }
             }
         }
@@ -213,16 +231,18 @@ enum DownloadRepair {
         let package = DownloadManager.hlsURL(forRelativePath: path)
         let folder = DownloadManager.folder(for: itemId)
 
+        let earlier = note(in: folder).flatMap { $0.version == version ? $0.tries : nil } ?? 0
         let short = await Task.detached(priority: .utility) { StreamSeams.cutShort(in: package) }.value
         guard !short.isEmpty else {
-            keep(Note(version: version, mended: 0, left: 0), in: folder)
-            return Note(version: version, mended: 0, left: 0)
+            let note = Note(version: version, mended: 0, left: 0, tries: earlier + 1)
+            keep(note, in: folder)
+            return note
         }
         log.notice("\(itemId, privacy: .public): \(short.count, privacy: .public) segments cut short, \(short.reduce(0) { $0 + $1.missing }, format: .fixed(precision: 1), privacy: .public) s missing; fetching them again")
 
         // An encode of its own, so stopping it afterwards stops nothing else.
         let session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        var mended = 0
+        var mended = 0, noBetter = 0
         for segment in short {
             // Not under a player: it has the old file open and its length in mind.
             guard !client.isOffline, PlayerActions.active == nil,
@@ -231,13 +251,16 @@ enum DownloadRepair {
             guard let data = await fetch(segment, session: session) else { continue }
             if await Task.detached(priority: .utility, operation: { StreamSeams.replace(segment, with: data) }).value {
                 mended += 1
+            } else {
+                noBetter += 1
             }
         }
         await client.stopTranscode(playSessionId: session)
         if mended > 0 { StreamSeams.forget(package: package) }
 
-        let note = Note(version: version, mended: mended, left: short.count - mended)
-        log.notice("\(itemId, privacy: .public): mended \(mended, privacy: .public) of \(short.count, privacy: .public)")
+        let note = Note(version: version, mended: mended, left: short.count - mended,
+                        noBetter: noBetter, tries: earlier + 1)
+        log.notice("\(itemId, privacy: .public): mended \(mended, privacy: .public) of \(short.count, privacy: .public), \(noBetter, privacy: .public) no better, try \(note.tries, privacy: .public)")
         keep(note, in: folder)
         return note
     }
@@ -277,6 +300,19 @@ enum DownloadRepair {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
+    }
+}
+
+// Notes kept before tries were counted: those builds tried again on every
+// launch, so a note of theirs has had its tries.
+extension DownloadRepair.Note {
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        mended = try c.decode(Int.self, forKey: .mended)
+        left = try c.decode(Int.self, forKey: .left)
+        noBetter = try c.decodeIfPresent(Int.self, forKey: .noBetter) ?? 0
+        tries = try c.decodeIfPresent(Int.self, forKey: .tries) ?? Self.maxTries
     }
 }
 #endif

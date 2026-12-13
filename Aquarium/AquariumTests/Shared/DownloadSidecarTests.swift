@@ -463,5 +463,46 @@ final class DownloadSidecarTests: DownloadTestCase {
         }
         XCTAssertNil(DownloadRepair.note(in: DownloadManager.folderPath(for: film)), "a file download has no segments to mend")
     }
+
+    func testANoteFromBeforeTriesWereCountedIsNotTriedAgain() throws {
+        let old = Data(#"{"version":1,"mended":0,"left":1}"#.utf8)
+        let note = try JSONDecoder().decode(DownloadRepair.Note.self, from: old)
+        XCTAssertEqual(note.tries, DownloadRepair.Note.maxTries, "those builds tried on every launch")
+        XCTAssertFalse(note.worthAnotherTry)
+    }
+
+    func testOnlyASegmentTheServerCouldNotBeAskedForIsTriedAgainAndOnlyAFewTimes() {
+        typealias Note = DownloadRepair.Note
+        let v = DownloadRepair.version
+        XCTAssertFalse(Note(version: v, mended: 0, left: 0, tries: 1).worthAnotherTry, "nothing missing")
+        XCTAssertFalse(Note(version: v, mended: 0, left: 1, noBetter: 1, tries: 1).worthAnotherTry,
+                       "the server sent it again no better; another encode would say the same")
+        XCTAssertTrue(Note(version: v, mended: 0, left: 1, noBetter: 0, tries: 1).worthAnotherTry,
+                      "the server could not be asked")
+        XCTAssertFalse(Note(version: v, mended: 0, left: 1, noBetter: 0, tries: Note.maxTries).worthAnotherTry)
+    }
+
+    func testTheSweepLeavesAStreamAlreadyGivenUpOn() async throws {
+        let givenUp = newId(), fresh = newId()
+        for id in [givenUp, fresh] {
+            let path = try emptyPackage()
+            seed(id, .complete) {
+                $0.transport = .hls
+                $0.hlsPath = path
+            }
+        }
+        let folder = DownloadManager.folderPath(for: givenUp)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"version":1,"mended":0,"left":1}"#.utf8)
+            .write(to: folder.appendingPathComponent(DownloadRepair.fileName))
+        DownloadRepair.sweep()
+        await waitUntil("the other stream has been looked over") {
+            DownloadRepair.note(in: DownloadManager.folderPath(for: fresh)) != nil
+        }
+        // Whichever order the two came in, the sweep has reached both by now.
+        // Looked over again, the empty package would have been noted as whole.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(DownloadRepair.note(in: folder)?.left, 1, "not asked for again")
+    }
 }
 #endif

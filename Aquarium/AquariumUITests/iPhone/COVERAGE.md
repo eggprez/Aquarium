@@ -133,6 +133,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | Junk at a `.movpkg` address is not a download; a package gone at finish does not raise | DownloadStreamTests | unit | pass (fixed 2026-11-14: the package is looked at before AVFoundation is asked) |
 | `OfflineProgress.sync`, `refreshFromServer`, a sitting | DownloadProgressSyncTests (shared) | unit | pass (two syncs at once fixed 2026-11-14: the second waits for the first) |
 | `DownloadGroups`, `DownloadSubtitles`, `DownloadAudioList`, `DownloadSegments`, `DownloadItemInfo`, `DownloadSizes`, repair notes | DownloadGroupsTests, DownloadSidecarTests, DownloadSizeTests (shared) | unit | pass |
+| Repair gives up on a segment the server sends back no better, and after 3 tries; notes from older builds count as used up (no encode per launch) | DownloadSidecarTests (shared) | unit | not run (added 2026-12-13) |
 | `DownloadManager` on real background sessions (`start`, `reconcile`, stall verdict, `judgeIdle`, `restartDemotedTransfers`) | — | manual | needs real background sessions and the clock (MANUAL.md) |
 | `OrientationLock` | — | manual | needs the hinge and real rotation (MANUAL.md) |
 | `ImageLoader`: widths, outcomes, coalescing, memory and disk filing | ImageLoaderTests (shared) | unit | pass; the ten-minute 404 memory has no clock seam |
