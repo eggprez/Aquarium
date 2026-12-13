@@ -954,6 +954,23 @@ until playback was paused and started again. No simulator run has shown it.
 3. If it stands still: leave it ten seconds, pause and play, then Settings ›
    About › Save Diagnostic Log without quitting the app.
 
+## Measure Apple TV sync, every rate in one go (2026-12-13)
+
+Needs a real iPhone (camera and microphone) and an Apple TV in a room. The
+page's sums and its lists are tested on made-up timings; only the camera,
+the microphone and a real television are left.
+
+1. On the Apple TV: Settings › Audio › Measure every rate › Play. On the
+   iPhone: Settings › Audio › Measure Apple TV sync › Measure, held at the
+   seat with the whole television in the picture.
+2. The status reads "Rate 1 of 5 · 60 fps · n of 5 beats" and moves on with
+   each rate; there is no distance setting.
+3. After about a minute the page lists all five rates, 60 fps first, each with
+   a number and "now" the tab's present reading. A rate the TV took too long
+   to switch to is named in a warning instead of left out quietly.
+4. One rate's row (Settings › Audio › 24 fps on the TV) still gives the single
+   large number, in about eight seconds.
+
 ## One glass search field (2026-12-13)
 
 Search, Music, Downloaded music, Audiobooks and a film or TV library now share
@@ -964,10 +981,12 @@ the same size everywhere; they don't judge the look. By eye:
 1. Light and dark mode, and Settings › Appearance › Liquid Glass at Clear and
    Tinted: the field and Search's back button read as one set of glass, like
    the tab bar.
-2. Scroll a long list under each field: the page fades out softly under it,
-   with no hard line and no text sitting on the field.
-3. Before iOS 26 (an iOS 17 or 18 device or simulator): the fade is the page's
-   own colour, not glass; nothing in the suite runs there.
+2. Scroll a long list under each field: the page fades into its own colour
+   under it, with no blur, no hard line and no text showing beside or
+   through the field (iOS's own soft edge blurred, so it is turned off; the
+   Search test checks for show-through on the standard iPhone only).
+3. Before iOS 26 (an iOS 17 or 18 device or simulator): the same fade, with
+   the field in material instead of glass; nothing in the suite runs there.
 4. Audiobooks and a film or TV library now have an inline title (as Music
    always had): check that nobody misses the large title.
 5. The real iPhone Duo, inner screen in each pose: the field clears the status

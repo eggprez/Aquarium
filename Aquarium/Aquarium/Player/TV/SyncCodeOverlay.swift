@@ -7,7 +7,8 @@
 //  flash and the beep, so the phone knows what to add its reading to and
 //  which rate to name — and the two apps never need to find each other on
 //  the network. Redrawn as the Sync tab moves the delay, so what the phone
-//  reads is always what is in force.
+//  reads is always what is in force. In Measure every rate it also says
+//  which step of the run this clip is, in the code and under it.
 
 #if os(tvOS)
 
@@ -25,7 +26,9 @@ struct SyncCodeOverlay: View {
 
     private var payload: String? {
         guard let test = player.syncTest else { return nil }
-        return SyncCode(fps: test.fps, delayMilliseconds: player.audioDelayMilliseconds).payload
+        let run = player.syncRun
+        return SyncCode(fps: test.fps, delayMilliseconds: player.audioDelayMilliseconds,
+                        step: run?.step ?? 1, steps: run?.steps ?? 1).payload
     }
 
     var body: some View {
@@ -33,13 +36,21 @@ struct SyncCodeOverlay: View {
             HStack {
                 Spacer()
                 if let image {
-                    Image(uiImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: Self.size, height: Self.size)
-                        .padding(14)
-                        .background(Color.white)
-                        .accessibilityIdentifier(TestID.Player.syncCodeImage)
+                    VStack(spacing: 6) {
+                        Image(uiImage: image)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: Self.size, height: Self.size)
+                            .accessibilityIdentifier(TestID.Player.syncCodeImage)
+                        if let run = player.syncRun {
+                            Text("Rate \(run.step) of \(run.steps)")
+                                .font(.system(size: 26, weight: .semibold))
+                                .foregroundStyle(Color.black)
+                                .accessibilityIdentifier(TestID.Player.syncCodeStep)
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.white)
                 }
             }
             Spacer()

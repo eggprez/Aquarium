@@ -637,6 +637,14 @@ final class PlayerModel {
     /// Which of the sync clips is playing, by the rate it sets the delay for.
     var syncTest: DelayRate?
     var isSyncTest: Bool { syncTest != nil }
+    /// Where the clip playing is in Measure every rate, when it is part of
+    /// one: drawn into the code so the phone can tell the rates apart.
+    var syncRun: SyncRunStep?
+    struct SyncRunStep: Equatable {
+        /// From 1.
+        let step: Int
+        let steps: Int
+    }
     /// The opening or the seek being watched for a stalled audio output —
     /// see `watchOpening` and `watchSeek`.
     var seekWatch: Task<Void, Never>?
@@ -953,6 +961,7 @@ final class PlayerModel {
         recentWaits = []
         softwareDecodeHandled = false
         syncTest = nil
+        syncRun = nil
         seekWatch?.cancel(); seekWatch = nil
         #if os(tvOS)
         displayRequested = false

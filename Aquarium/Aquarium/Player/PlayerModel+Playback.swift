@@ -835,7 +835,7 @@ extension PlayerModel {
     /// opened the way a video is. The clip's rate picks the delay the Sync tab
     /// over it sets. The clips ship with the Apple TV build; elsewhere this
     /// only logs that they are missing.
-    func playSyncTest(_ test: DelayRate) async {
+    func playSyncTest(_ test: DelayRate, run: SyncRunStep? = nil) async {
         guard let url = Bundle.main.url(forResource: test.resource, withExtension: "mov") else {
             Self.log.error("\(test.resource, privacy: .public).mov is missing from the bundle")
             return
@@ -868,6 +868,7 @@ extension PlayerModel {
         isLive = false
         isTranscoding = false
         syncTest = test
+        syncRun = run
         autoplayCancelled = true
         tracksApplied = false
         wantedTracks = (nil, nil)
@@ -902,6 +903,35 @@ extension PlayerModel {
         guard generation == mine else { return }
         // Read before the load: `audioDelay` follows the clip's rate.
         engineLoad(url: url, startAt: 0, headers: [:], loop: true)
+    }
+
+    /// Measure every rate: each preset rate's clip in turn, `syncRunSegment`
+    /// apiece, for the iPhone's Measure Apple TV sync to time in one
+    /// sitting. Each clip is opened as its own row's is, display switch and
+    /// all — that blank is the only break — and its code says which step of
+    /// the run it is. After the last, the player closes. Leaving the player
+    /// (Menu) ends the run.
+    func playSyncRun() async {
+        let rates = DelayRate.runOrder
+        for (index, rate) in rates.enumerated() {
+            await playSyncTest(rate, run: SyncRunStep(step: index + 1, steps: rates.count))
+            let mine = generation
+            guard syncTest == rate, isActive else { return }
+            try? await Task.sleep(for: Self.syncRunSegment)
+            guard generation == mine, isActive, syncTest == rate else { return }
+        }
+        stop(reason: "sync run done", ifStill: generation)
+    }
+
+    /// How long each rate plays in Measure every rate, from its first frame
+    /// asked for: the phone wants a second or two to read the code and five
+    /// beats, a second apart; the rest is room for a missed beat.
+    static var syncRunSegment: Duration {
+        #if DEBUG
+        let seconds = UserDefaults.standard.double(forKey: TestLaunch.syncRunSegment)
+        if seconds > 0 { return .milliseconds(Int(seconds * 1000)) }
+        #endif
+        return .seconds(10)
     }
 
     /// mpv wants a drawable before its first file: the player screen is

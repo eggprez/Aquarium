@@ -62,6 +62,27 @@ final class PlaySyncMeasurementTests: XCTestCase {
         XCTAssertEqual(m.pairs().count, 1)
     }
 
+    func testABeepHalfASecondOnIsTheNextBeats() {
+        // The beats are a second apart, so a pairing reach of a second would
+        // match a flash with the beat after it.
+        let m = SyncMeasurement()
+        m.add(flash(10))
+        m.add(beep(10.5))
+        XCTAssertTrue(m.pairs().isEmpty, "half a second out is the next beat's")
+        m.add(beep(10.4))
+        XCTAssertEqual(m.pairs().map(\.beep), [10.4], "400 ms late still pairs")
+    }
+
+    func testSplitKeepsWhatCameBeforeAndHandsOverWhatCameAfter() {
+        let m = SyncMeasurement()
+        for t in [10.0, 11.0, 12.0, 13.0] { m.add(flash(t)); m.add(beep(t + 0.05)) }
+        let later = m.split(at: 11.5)
+        XCTAssertEqual(m.flashes.map(\.onset), [10, 11])
+        XCTAssertEqual(m.beeps.map(\.onset), [10.05, 11.05])
+        XCTAssertEqual(later.flashes.map(\.onset), [12, 13])
+        XCTAssertEqual(later.beeps.map(\.onset), [12.05, 13.05])
+    }
+
     func testTheNearestBeepIsTakenAndEachBeepOnce() {
         let m = SyncMeasurement()
         m.add(flash(10))
@@ -151,6 +172,126 @@ final class PlaySyncMeasurementTests: XCTestCase {
         XCTAssertEqual(SyncAdvice.tabText(0), "In step")
         XCTAssertEqual(SyncAdvice.tabText(35), "+35 ms")
         XCTAssertEqual(SyncAdvice.tabText(-70), "\u{2212}70 ms", "a real minus sign, not a hyphen")
+    }
+}
+
+// MARK: - One rate after another
+
+/// `SyncTally`: what the phone does with beats while the Apple TV's code
+/// changes under it — Measure every rate, or the Sync tab moved mid-run.
+final class PlaySyncTallyTests: XCTestCase {
+    private func beat(_ tally: SyncTally, at time: Double, late: Double = 0.04) {
+        tally.add(SyncFlash(onset: time, bands: [], frames: 2, strength: 100))
+        tally.add(SyncBeep(onset: time + late, amplitude: 0.5, held: 0.042))
+        tally.settle()
+    }
+
+    private func run(_ fps: Int, step: Int, of steps: Int = 5) -> SyncCode {
+        SyncCode(fps: fps, delayMilliseconds: 0, step: step, steps: steps)
+    }
+
+    func testOneClipIsDoneAtFiveBeats() throws {
+        let tally = SyncTally()
+        let code = SyncCode(fps: 24, delayMilliseconds: 0)
+        XCTAssertTrue(tally.saw(code, at: 9.5))
+        for t in 10...13 { beat(tally, at: Double(t)) }
+        XCTAssertTrue(tally.rates.isEmpty, "four beats: not yet")
+        XCTAssertFalse(tally.isComplete)
+        beat(tally, at: 14)
+        XCTAssertTrue(tally.isComplete)
+        let rate = try XCTUnwrap(tally.rates.first)
+        XCTAssertEqual(rate.code, code)
+        XCTAssertEqual(rate.result.count, 5)
+        XCTAssertEqual(rate.result.residual, 0.04, accuracy: 1e-9)
+    }
+
+    func testBeatsTimedBeforeTheCodeIsReadCountForIt() {
+        let tally = SyncTally()
+        for t in 10...14 { beat(tally, at: Double(t)) }
+        XCTAssertTrue(tally.rates.isEmpty, "no code yet: nothing to file under")
+        XCTAssertEqual(tally.pairs, 5)
+        tally.saw(SyncCode(fps: 60, delayMilliseconds: 0), at: 14.2)
+        XCTAssertTrue(tally.isComplete, "the code read late still owns the beats before it")
+    }
+
+    func testANewCodeFilesTheOldAndBeginsAgainFromWhereTheOldWasLastSeen() throws {
+        let tally = SyncTally()
+        tally.saw(run(60, step: 1), at: 9.5)
+        for t in 10...12 { beat(tally, at: Double(t), late: 0.04) }
+        tally.saw(run(60, step: 1), at: 12.6)
+        // The television switched rate; two beats of the 24 fps clip were
+        // timed before the phone read its code.
+        beat(tally, at: 15, late: 0.09)
+        beat(tally, at: 16, late: 0.09)
+        XCTAssertTrue(tally.saw(run(24, step: 2), at: 16.3))
+        let first = try XCTUnwrap(tally.rates.first)
+        XCTAssertEqual(first.code.fps, 60)
+        XCTAssertEqual(first.result.count, 3, "filed with the three it had")
+        XCTAssertEqual(first.result.residual, 0.04, accuracy: 1e-9, "none of the 24 fps beats")
+        XCTAssertEqual(tally.pairs, 2, "the 24 fps beats came along")
+        for t in 17...19 { beat(tally, at: Double(t), late: 0.09) }
+        let second = try XCTUnwrap(tally.rates.last)
+        XCTAssertEqual(second.code.fps, 24)
+        XCTAssertEqual(second.result.count, 5)
+        XCTAssertEqual(second.result.residual, 0.09, accuracy: 1e-9)
+    }
+
+    func testARunIsCompleteOnlyWhenEveryStepHasItsBeats() {
+        let tally = SyncTally()
+        var clock = 10.0
+        for (index, fps) in [60, 24, 50, 25, 30].enumerated() {
+            XCTAssertFalse(tally.isComplete, "before step \(index + 1)")
+            tally.saw(run(fps, step: index + 1), at: clock)
+            for _ in 0..<5 { clock += 1; beat(tally, at: clock) }
+            tally.saw(run(fps, step: index + 1), at: clock + 0.5)
+            clock += 3
+        }
+        XCTAssertTrue(tally.isComplete)
+        XCTAssertEqual(tally.rates.map(\.code.fps), [60, 24, 50, 25, 30], "in the run's order")
+    }
+
+    func testAShortStepLeavesTheRunIncomplete() {
+        let tally = SyncTally()
+        tally.saw(run(60, step: 1, of: 2), at: 9)
+        for t in 10...12 { beat(tally, at: Double(t)) }
+        tally.saw(run(60, step: 1, of: 2), at: 12.5)   // read again, as the scanner does
+        tally.saw(run(24, step: 2, of: 2), at: 14)
+        for t in 15...19 { beat(tally, at: Double(t)) }
+        XCTAssertEqual(tally.rates.count, 2, "three beats still give an answer")
+        XCTAssertFalse(tally.isComplete, "but not five of them")
+    }
+
+    func testMovingTheDelayStartsTheRateAgainAndTheNewTimingStands() throws {
+        let tally = SyncTally()
+        tally.saw(SyncCode(fps: 24, delayMilliseconds: 0), at: 9)
+        for t in 10...13 { beat(tally, at: Double(t), late: 0.08) }
+        tally.saw(SyncCode(fps: 24, delayMilliseconds: 0), at: 13.5)
+        // The Sync tab moved the delay by 50 ms: the sound is now 30 ms late.
+        tally.saw(SyncCode(fps: 24, delayMilliseconds: 50), at: 15)
+        XCTAssertFalse(tally.isComplete)
+        for t in 16...20 { beat(tally, at: Double(t), late: 0.03) }
+        XCTAssertTrue(tally.isComplete)
+        XCTAssertEqual(tally.rates.count, 1, "one rate, timed again")
+        let rate = try XCTUnwrap(tally.rates.first)
+        XCTAssertEqual(rate.code.delayMilliseconds, 50)
+        XCTAssertEqual(rate.result.residual, 0.03, accuracy: 1e-9)
+        XCTAssertEqual(SyncAdvice(code: rate.code, late: rate.result.residual).tabMilliseconds, -20,
+                       "both timings agree on where it should be")
+    }
+
+    func testWrapUpFilesThreeBeatsAndNoCodeFilesNothing() {
+        let withCode = SyncTally()
+        withCode.saw(SyncCode(fps: 25, delayMilliseconds: 0), at: 9)
+        for t in 10...12 { beat(withCode, at: Double(t)) }
+        XCTAssertTrue(withCode.rates.isEmpty)
+        withCode.wrapUp()
+        XCTAssertEqual(withCode.rates.first?.result.count, 3)
+
+        let without = SyncTally()
+        for t in 10...12 { beat(without, at: Double(t)) }
+        without.wrapUp()
+        XCTAssertTrue(without.rates.isEmpty)
+        XCTAssertNotNil(without.measurement.result(), "kept for a code typed in")
     }
 }
 

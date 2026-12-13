@@ -37,7 +37,7 @@ final class TVSettingsTests: TVTestCase {
 
     func testEveryPageOpensAndMenuComesBack() {
         openSettings()
-        for page in ["account", "video", "audio", "subtitles", "liveTV", "libraryCopy", "about"] {
+        for page in ["account", "video", "audio", "audioSync", "subtitles", "liveTV", "libraryCopy", "about"] {
             openPage(page)
             attachScreenshot("settings \(page)")
             back(to: TestID.Settings.root)
@@ -124,12 +124,15 @@ final class TVSettingsTests: TVTestCase {
 
     // MARK: Audio
 
-    func testAudioHasADelayRowPerClipRate() {
+    func testAudioSyncHasADelayRowPerClipRate() {
         openSettings()
-        openPage("audio")
+        openPage("audioSync")
+        XCTAssertTrue(app.element(TestID.TVSettings.syncRun).exists, "no Measure every rate")
         for fps in [24, 25, 30, 50, 60] {
             XCTAssertTrue(app.element(TestID.TVSettings.audioDelay(fps)).exists, "no \(fps) fps row")
         }
+        back(to: TestID.Settings.root)
+        openPage("audio")
         XCTAssertTrue(app.element(TestID.Settings.audioDownmix).exists)
     }
 
@@ -137,14 +140,14 @@ final class TVSettingsTests: TVTestCase {
         // Regression (17206fe): "A 'Flashing images' alert before the audio
         // sync clip, every time."
         openSettings()
-        openPage("audio")
+        openPage("audioSync")
         choose(TestID.TVSettings.audioDelay(24))
         app.element(TestID.TVSettings.syncTestCancel).waitToExist(10)
         XCTAssertTrue(app.element(TestID.TVSettings.syncTestPlay).exists)
         Remote.menu()
         XCTAssertTrue(app.element(TestID.TVSettings.syncTestPlay).waitToVanish(10))
         XCTAssertFalse(app.element(TestID.Player.root).exists, "cancelled, nothing plays")
-        assertFocusPresent("Audio after cancelling the warning")
+        assertFocusPresent("Audio sync after cancelling the warning")
         choose(TestID.TVSettings.audioDelay(24))
         app.element(TestID.TVSettings.syncTestCancel).waitToExist(10)
     }

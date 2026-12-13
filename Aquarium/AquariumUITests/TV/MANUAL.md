@@ -113,11 +113,29 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       2-channel.
 - [ ] Atmos (E-AC-3 JOC / TrueHD Atmos): no QA fixture; use a personal file
       and note what the receiver shows.
-- [ ] Audio sync: Settings → Audio → each frame rate's row → the flashing
+- [ ] Audio sync: Settings → Audio sync → each frame rate's row → the flashing
       warning → the clip. On a soundbar with lag, the iPhone's "Measure Apple
       TV sync" reads the QR code, the flash and the beep; the measured delay
       set in the Sync tab puts the beep on the flash. Check the code is read
       from the sofa at 2–3 m.
+- [ ] Measure every rate (added 2026-12-13): Settings → Audio sync → Measure
+      every rate → Play, the iPhone's Measure started from the seat. The TV
+      plays 60, 24, 50, 25 and 30 fps for about ten seconds each, switching
+      the display between them, then closes; "Rate n of 5" sits under the
+      code. The phone lists all five rates, each with a number, within about
+      a minute, with no rate missing. Entering each number on its rate's Sync
+      tab puts that clip's beep on its flash. Note how long each display
+      switch blanks the screen on this TV: a switch longer than about five
+      seconds leaves too little of the ten for five beats.
+- [ ] Audio sync walkthrough (added 2026-12-13), on a TV that has never
+      opened Audio sync: Settings → Audio sync shows five cards, each with
+      its animation moving smoothly (no stutter at 1080p or 4K). Continue is
+      focused on each card; Menu goes back a card and off the first leaves
+      Settings → Audio sync without marking it seen. The last card warns that
+      the test beeps and flashes once a second; its button opens the sync
+      page. Reopen: straight to the page. How it works shows the cards again.
+      The animations' own flashes are soft and small; say if any looks
+      harsh on a big screen.
 - [ ] After setting a 24 fps delay, a 23.976 film uses it and a 60 fps clip
       doesn't (per-rate delays).
 - [ ] Convert surround to stereo on, a 5.1 or 7.1 film played as it is

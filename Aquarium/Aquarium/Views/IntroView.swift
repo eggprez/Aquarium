@@ -530,11 +530,11 @@ struct IntroView: View {
 
     @ViewBuilder
     private var audioSyncScreen: some View {
-        say("A television or a soundbar often plays sound a moment after the picture. Aquarium on Apple TV can correct that, with a correction of its own for movies and for each kind of television, since each can lag by a different amount.")
+        say("A television or a soundbar often plays sound a moment after the picture. Aquarium on Apple TV can correct that, with a correction of its own for each frame rate, since each can lag by a different amount.")
         #if os(tvOS)
-        say("When lips and voices don't line up, open Settings, then Audio, then Audio delay. There is a test clip there that helps you set it by eye and ear.")
+        say("When lips and voices don't line up, open Settings, then Audio sync. Your iPhone can measure the delay for you from where you sit.")
         #else
-        say("If you use Aquarium on an Apple TV and lips and voices don't line up, open Settings there, then Audio, then Audio delay. Nothing needs setting on this device.")
+        say("If you use Aquarium on an Apple TV and lips and voices don't line up, open Settings there, then Audio sync. This device can measure it: Settings, then Audio, then Measure Apple TV sync.")
         #endif
     }
 
@@ -673,10 +673,32 @@ struct IntroArt: View {
     /// The path being walked: streaming quality and downloads tell a
     /// different story on each.
     var advanced = false
+
+    var body: some View {
+        IntroArtSlot(animation: IntroAnimation.animation(for: step, advanced: advanced),
+                     anchor: TestID.Intro.art(step.rawValue), height: height)
+    }
+
+    private var height: CGFloat {
+        #if os(tvOS)
+        // Shorter on the first screen, so both choices are in view.
+        step == .mode ? 200 : 260
+        #else
+        170
+        #endif
+    }
+}
+
+/// The slot itself, for any of the animations: the first-run intro's
+/// screens and the Apple TV's audio sync cards (Views/AudioSyncIntroView.swift).
+/// Its test anchor's value is "<animation> <running|still>".
+struct IntroArtSlot: View {
+    let animation: IntroAnimation
+    let anchor: String
+    var height: CGFloat = 170
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let animation = IntroAnimation.animation(for: step, advanced: advanced)
         let playback = IntroArtPlayback.now(reduceMotion: reduceMotion)
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         shape
@@ -689,16 +711,7 @@ struct IntroArt: View {
             .frame(maxWidth: .infinity)
             .frame(height: height)
             .accessibilityHidden(true)
-            .introArtAnchor(TestID.Intro.art(step.rawValue), value: "\(animation.rawValue) \(playback.label)")
-    }
-
-    private var height: CGFloat {
-        #if os(tvOS)
-        // Shorter on the first screen, so both choices are in view.
-        step == .mode ? 200 : 260
-        #else
-        170
-        #endif
+            .introArtAnchor(anchor, value: "\(animation.rawValue) \(playback.label)")
     }
 }
 
