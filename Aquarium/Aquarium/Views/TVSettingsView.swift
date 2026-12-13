@@ -506,14 +506,24 @@ private struct AudioSettingsPage: View {
     @Environment(Preferences.self) private var prefs
     @Environment(PlayerModel.self) private var player
 
-    /// The rate whose test is about to play, while the flashing-images
-    /// warning is up over it.
-    @State private var pendingTest: PlayerModel.DelayRate?
+    /// The test about to play, while the flashing-images warning is up over
+    /// it: one rate's clip, or Measure every rate.
+    @State private var pendingTest: PendingTest?
+    private enum PendingTest: Hashable {
+        case rate(PlayerModel.DelayRate)
+        case everyRate
+    }
 
     var body: some View {
         @Bindable var prefs = prefs
         SettingsColumns(title: "Audio", intro: SettingsView.intro(.audio)) {
             SettingGroup("Audio delay", page: .audio) {
+                // Every rate's clip in turn, for the iPhone to time in one
+                // sitting (`PlayerModel.playSyncRun`).
+                SettingButton(Copy.syncRun.name ?? "", notes: [Copy.syncRun], isFirst: true) {
+                    pendingTest = .everyRate
+                }
+                .accessibilityIdentifier(TestID.TVSettings.syncRun)
                 // One row a frame rate: it shows what is set, and pressing
                 // it opens the player on the looped test clip at that rate,
                 // where the Sync tab sets this offset over it. The player
@@ -521,8 +531,8 @@ private struct AudioSettingsPage: View {
                 ForEach(PlayerModel.DelayRate.presets) { rate in
                     let note = Copy.audioDelay(rate)
                     SettingButton(note.name ?? "", value: delayName(prefs.audioDelay(forRate: rate.fps)),
-                                  notes: [note], isFirst: rate == PlayerModel.DelayRate.presets.first) {
-                        pendingTest = rate
+                                  notes: [note]) {
+                        pendingTest = .rate(rate)
                     }
                     .accessibilityIdentifier(TestID.TVSettings.audioDelay(rate.fps))
                 }
@@ -543,15 +553,18 @@ private struct AudioSettingsPage: View {
         // remote may not be whoever read it last.
         .alert("Flashing images", isPresented: Binding(
             get: { pendingTest != nil }, set: { if !$0 { pendingTest = nil } }
-        ), presenting: pendingTest) { rate in
+        ), presenting: pendingTest) { test in
             Button("Play the test") {
-                Task { await player.playSyncTest(rate) }
+                switch test {
+                case .rate(let rate): Task { await player.playSyncTest(rate) }
+                case .everyRate: Task { await player.playSyncRun() }
+                }
             }
             .accessibilityIdentifier(TestID.TVSettings.syncTestPlay)
             Button("Cancel", role: .cancel) {}
                 .accessibilityIdentifier(TestID.TVSettings.syncTestCancel)
         } message: { _ in
-            Text("The sync test flashes the whole screen about once a second. Don't play it if anyone watching is sensitive to flashing light.")
+            Text("The sync test flashes the whole screen once a second. Don't play it if anyone watching is sensitive to flashing light.")
         }
     }
 

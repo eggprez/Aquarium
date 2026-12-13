@@ -270,6 +270,13 @@ command, using `SyncPlayBot`'s pattern for one-simulator testing. Real hardware 
 the whole loop.
 
 ### A3. Measure every rate in one go — **M** (best after A2)
+**Built (13 Dec 2026, this branch, without A2):** Settings → Audio → *Measure every
+rate* plays 60, 24, 50, 25, 30 for 10 s each and closes. The code is version 2
+(`AQSYNC:2:fps:delay:step:steps`) with "Rate n of 5" under it. The phone reads the
+code throughout, files beats under the code on screen (`SyncTally`, cutting at the
+old code's last sighting), and lists every rate's tab number for typing in on the TV.
+Not yet run on a real TV: the display switch's blanking eats into each 10 s.
+
 *What:* a "Measure all" clip run on the TV: 60 → 24 → 50 → 25 → 30 (only the rates
 the TV accepts; skip the rest if Match Frame Rate is off). Each segment is about 8 s
 with a "next: 24 fps" card while the display switches. The phone keeps its camera
@@ -283,6 +290,10 @@ re-settle exposure when the code's rate changes.
 and the code changes rate. Real hardware for the switches.
 
 ### A4. Faster run: shorter beat interval, fewer pairs, earlier stop — **S**
+**Built (13 Dec 2026, this branch):** 1 s beats in all five clips (15 s loops, about
+2.4 MB each), stop at 5 pairs, reach 0.45 s. The ±2 ms agreement test was left out:
+five pairs and the existing spread warning are enough.
+
 *What:* stop as soon as **5** pairs agree within ±2 ms (it is 8 now), and make the
 beat interval 1 s instead of 2 s (still well under 3 flashes a second). Pairing reach
 falls from 0.9 s to 0.45 s, which is still fine for any real offset under ±400 ms.
@@ -346,6 +357,10 @@ permanently, then hardware.
 comparing the 2.0 and 5.1 clips.
 
 ### A9. Measure at the seat; the distance stepper goes — **S, decided**
+**Built (13 Dec 2026, this branch):** the stepper and the "Sound travel" reading
+are gone; the page says to hold the iPhone where you sit. No Details distance field
+was added.
+
 **Decision (Scott, 13 Dec 2026):** the phone is held where the person sits, and
 nothing is subtracted for the sound's trip across the room. The result is sync *at
 the ear*, which is what people want. Sound takes about 0.9 ms a foot, so across the

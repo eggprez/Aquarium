@@ -8,7 +8,9 @@
 //  A ruler of milliseconds, −300 to +300, with a line sweeping across it in
 //  real time: the line crosses 0 on the frame the beep starts on, so where the
 //  line is when the beep is heard is how far out the sound is. Four dots count
-//  in to each beat, and a bar and a disc flash on the beat frame alone.
+//  in to each beat, and a bar and a disc flash on the beat frame alone. A beat
+//  comes once a second: often enough that the phone has five in about five
+//  seconds, rarely enough to stay well under three flashes a second.
 //
 //  On the beat frame the whole picture inverts — white where it was blue,
 //  blue where it was white — for that one frame. That is for the iPhone
@@ -31,7 +33,8 @@
 //  on one, and is often later with it. 24 and 30 are rendered at their NTSC
 //  rates, 23.976 and 29.97, which is what the files at those rates are.
 //  The beat is always on a frame boundary and a whole sample (a 29.97 frame
-//  is 1601.6 samples at 48 kHz, so its beat is every thirtieth frame), so
+//  is 1601.6 samples at 48 kHz, so a beat must fall on every fifth frame,
+//  which the fifteenth of every thirty does), so
 //  picture and sound agree to the sample. The audio
 //  is ALAC, not AAC: AAC's encoder priming would move the beep ~21 ms against
 //  the picture in any player that ignored the edit list, and a sync test
@@ -45,15 +48,15 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-/// Frame duration in 1/120000 s, and frames a cycle (a beat every two
-/// seconds or so, mid-cycle, away from the loop point), per rate. 24 and 30
-/// are their NTSC rates, 24000/1001 and 30000/1001.
+/// Frame duration in 1/120000 s, and frames a cycle (a beat every second
+/// or so, mid-cycle, away from the loop point), per rate. 24 and 30 are
+/// their NTSC rates, 24000/1001 and 30000/1001.
 let rates: [String: (ticks: Int64, framesPerCycle: Int, shown: String)] = [
-    "24": (5005, 48, "23.976"),
-    "25": (4800, 50, "25"),
-    "30": (4004, 60, "29.97"),
-    "50": (2400, 100, "50"),
-    "60": (2000, 120, "60"),
+    "24": (5005, 24, "23.976"),
+    "25": (4800, 25, "25"),
+    "30": (4004, 30, "29.97"),
+    "50": (2400, 50, "50"),
+    "60": (2000, 60, "60"),
 ]
 guard CommandLine.arguments.count == 3, let rate = rates[CommandLine.arguments[1]] else {
     print("usage: make-sync-test.swift <24|25|30|50|60> <output.mov>")
@@ -68,7 +71,7 @@ let timescale: CMTimeScale = 120_000
 let frameTicks = rate.ticks
 let framesPerCycle = rate.framesPerCycle
 let beatFrame = framesPerCycle / 2       // mid-cycle, away from the loop point
-let cycles = 15                          // ~30 s, then mpv loops it
+let cycles = 15                          // ~15 s, then mpv loops it
 let totalFrames = framesPerCycle * cycles
 let sampleRate = 48000
 /// The sample `n` frames in begins on. Exact for every frame at the whole
@@ -157,11 +160,11 @@ func draw(frame n: Int, into ctx: CGContext) {
         ctx.fill(CGRect(x: x - 5, y: y(rulerY) - 70, width: 10, height: 140))
     }
 
-    // Four dots counting in, filled a quarter-second apart, cleared on the beat.
+    // Four dots counting in, filled an eighth of a beat apart, cleared on the beat.
     let dotTop = 800.0
     for k in 0..<4 {
         let rect = CGRect(x: 250 + Double(k) * 110 - 36, y: y(dotTop) - 36, width: 72, height: 72)
-        let filled = f < beatFrame && f >= k * (framesPerCycle / 8)
+        let filled = f < beatFrame && Double(f) >= Double(k * framesPerCycle) / 8
         ctx.setStrokeColor(fore)
         ctx.setLineWidth(10)
         if filled {
@@ -227,7 +230,8 @@ let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
     ],
     AVVideoCompressionPropertiesKey: [
         AVVideoAverageBitRateKey: 1_500_000,
-        AVVideoMaxKeyFrameIntervalKey: framesPerCycle,
+        // A keyframe every other beat: every beat doubled the file.
+        AVVideoMaxKeyFrameIntervalKey: framesPerCycle * 2,
         AVVideoExpectedSourceFrameRateKey: Int(rateName)!,
         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
         AVVideoAllowFrameReorderingKey: false,

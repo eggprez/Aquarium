@@ -203,6 +203,8 @@ the tab strip rather than to Cancel Request.
 | Clip shows a readable code for its rate (24, 60) | `TVSyncCodeUITests.testTheClipCarriesAReadableCodeForItsRate`, `testEachPresetRateHasItsOwnClip` | UI | pass |
 | Swipe down opens Sync; a step redraws the code (bffc9e7) | `TVSyncCodeUITests.testSwipeDownOpensSyncAndAStepRedrawsTheCode` | UI | pass |
 | Menu leaves the clip back to Settings | `TVSyncCodeUITests.testMenuLeavesTheClipBackToSettings` | UI | pass |
+| Measure every rate: each rate's clip in turn with a version 2 code and "Rate n of 5", then the player closes; Menu ends the run (2026-12-13) | `TVSyncCodeUITests.testMeasureEveryRatePlaysEachRateInTurnThenCloses`, `testMenuEndsAMeasureEveryRateRun` | UI | pass (2026-12-13) |
+| Version 2 code (run step), the run's order, every clip beats once a second | `TVSyncCodeTests.testARunsCodeSaysWhichStepItIs`, `testARunPlaysEveryPresetOnceWithFilmsAndSixtyFirst`, `testEveryClipBeatsOnceASecond` | unit | pass (2026-12-13) |
 | Read by an iPhone across a room | `MANUAL.md` §3 | manual | manual |
 
 ## Live TV and the guide

@@ -118,6 +118,15 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       TV sync" reads the QR code, the flash and the beep; the measured delay
       set in the Sync tab puts the beep on the flash. Check the code is read
       from the sofa at 2–3 m.
+- [ ] Measure every rate (added 2026-12-13): Settings → Audio → Measure
+      every rate → Play, the iPhone's Measure started from the seat. The TV
+      plays 60, 24, 50, 25 and 30 fps for about ten seconds each, switching
+      the display between them, then closes; "Rate n of 5" sits under the
+      code. The phone lists all five rates, each with a number, within about
+      a minute, with no rate missing. Entering each number on its rate's Sync
+      tab puts that clip's beep on its flash. Note how long each display
+      switch blanks the screen on this TV: a switch longer than about five
+      seconds leaves too little of the ten for five beats.
 - [ ] After setting a 24 fps delay, a 23.976 film uses it and a 60 fps clip
       doesn't (per-rate delays).
 - [ ] Convert surround to stereo on, a 5.1 or 7.1 film played as it is

@@ -2860,9 +2860,13 @@ enum SettingsCopy {
     )
     static let measureSync = SettingNote(
         name: "Measure Apple TV sync",
-        text: "Times the Apple TV's sync clip with this device's camera and microphone. On the Apple TV, open Settings → Audio and press a frame rate first."
+        text: "Times the Apple TV's sync clips with this device's camera and microphone. On the Apple TV, open Settings → Audio and press Measure every rate, or one rate."
     )
     #if os(tvOS)
+    static let syncRun = SettingNote(
+        name: "Measure every rate",
+        text: "Plays each rate's sync clip in turn, about ten seconds each, for Measure Apple TV sync in the iPhone app. The screen may blank as the TV changes rate."
+    )
     /// The row for one of the preset rates, each with a sync clip of its own.
     static func audioDelay(_ rate: PlayerModel.DelayRate) -> SettingNote {
         let what: String = switch rate.fps {

@@ -6,6 +6,7 @@
 import XCTest
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import AVFoundation
 @testable import Aquarium
 
 @MainActor
@@ -28,6 +29,20 @@ final class TVSyncCodeTests: TVUnitTestCase {
         XCTAssertEqual(SyncCode(payload: "  AQSYNC:1:24:15\n"), SyncCode(fps: 24, delayMilliseconds: 15), "whitespace around a read")
     }
 
+    func testARunsCodeSaysWhichStepItIs() {
+        let code = SyncCode(fps: 24, delayMilliseconds: -35, step: 2, steps: 5)
+        XCTAssertEqual(code.payload, "AQSYNC:2:24:-35:2:5")
+        XCTAssertEqual(SyncCode(payload: code.payload), code)
+        XCTAssertTrue(code.isRun)
+        XCTAssertFalse(code.isLastStep)
+        XCTAssertTrue(SyncCode(fps: 30, delayMilliseconds: 0, step: 5, steps: 5).isLastStep)
+        XCTAssertFalse(SyncCode(fps: 24, delayMilliseconds: 0).isRun, "one clip is version 1, as before")
+        for text in ["AQSYNC:2:24:0:0:5", "AQSYNC:2:24:0:6:5", "AQSYNC:2:24:0:1:0", "AQSYNC:2:24:0:1",
+                     "AQSYNC:2:24:0:1:5:extra", "AQSYNC:3:24:0:1:5", "AQSYNC:1:24:0:1:5"] {
+            XCTAssertNil(SyncCode(payload: text), text)
+        }
+    }
+
     func testOtherTextIsNotACode() {
         for text in ["", "AQSYNC", "AQSYNC:1:24", "AQSYNC:2:24:0", "XQSYNC:1:24:0", "AQSYNC:1:0:0",
                      "AQSYNC:1:-24:0", "AQSYNC:1:24:5001", "AQSYNC:1:24:-5001", "AQSYNC:1:24:0:extra",
@@ -39,7 +54,11 @@ final class TVSyncCodeTests: TVUnitTestCase {
     /// The code drawn the way the overlay draws it, read back the way a
     /// camera would: what the iPhone's Measure screen depends on.
     func testDrawnCodeReadsBack() throws {
-        let payload = SyncCode(fps: 24, delayMilliseconds: -35).payload
+        try readsBack(SyncCode(fps: 24, delayMilliseconds: -35).payload)
+        try readsBack(SyncCode(fps: 24, delayMilliseconds: -135, step: 2, steps: 5).payload)
+    }
+
+    private func readsBack(_ payload: String) throws {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(payload.utf8)
         filter.correctionLevel = "M"
@@ -72,6 +91,61 @@ final class TVSyncCodeTests: TVUnitTestCase {
         XCTAssertEqual(PlayerModel.DelayRate(fps: 30).clipRate, 30000.0 / 1001, accuracy: 1e-9)
         XCTAssertEqual(PlayerModel.DelayRate(fps: 25).clipRate, 25)
         XCTAssertLessThan(PlayerModel.DelayRate(fps: 24), PlayerModel.DelayRate(fps: 25))
+    }
+
+    func testARunPlaysEveryPresetOnceWithFilmsAndSixtyFirst() {
+        let order = PlayerModel.DelayRate.runOrder
+        XCTAssertEqual(Set(order), Set(PlayerModel.DelayRate.presets))
+        XCTAssertEqual(order.count, PlayerModel.DelayRate.presets.count)
+        XCTAssertEqual(order.prefix(2).map(\.fps), [60, 24], "the two nearly everyone needs, first")
+        XCTAssertEqual(PlayerModel.syncRunSegment, .seconds(10))
+    }
+
+    /// The clips beat once a second (a frame-exact, sample-exact second at
+    /// each rate), so the phone has its five beats in about five seconds.
+    func testEveryClipBeatsOnceASecond() async throws {
+        for rate in PlayerModel.DelayRate.presets {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: rate.resource, withExtension: "mov"))
+            let starts = try await beepStarts(url)
+            XCTAssertGreaterThanOrEqual(starts.count, 10, "\(rate.name): \(starts.count) beeps")
+            let beat = Double(rate.fps) / rate.clipRate   // one cycle is `fps` frames
+            for (a, b) in zip(starts, starts.dropFirst()) {
+                XCTAssertEqual(Double(b - a) / 48_000, beat, accuracy: 1.0 / 48_000, "\(rate.name)")
+            }
+        }
+    }
+
+    /// The first sample of every beep in a clip's sound, at 48 kHz.
+    private func beepStarts(_ url: URL) async throws -> [Int] {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracks.first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 1,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [Int16] = []
+        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Int16](repeating: 0, count: length / 2)
+            chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+            samples += chunk
+        }
+        var starts: [Int] = []
+        var i = 0
+        while i < samples.count {
+            if samples[i] != 0 {
+                starts.append(i - 1)
+                i += 2002 + 1
+            } else {
+                i += 1
+            }
+        }
+        return starts
     }
 
     func testEveryPresetClipShipsWithTheTVBuild() {

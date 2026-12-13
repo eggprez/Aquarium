@@ -43,25 +43,48 @@ import Foundation
 /// read: which rate's delay this is and the delay the clip is playing with,
 /// in the stored sign — positive for sound later, as `Preferences.audioDelay`
 /// and mpv have it. The Sync tab shows the negation; see `SyncAdvice`.
-struct SyncCode: Equatable, Sendable {
-    static let version = 1
-
+///
+/// One clip, played from its rate's row, is version 1: `AQSYNC:1:<fps>:<delay>`.
+/// A run through every rate (Measure every rate) adds where in the run this
+/// clip is, version 2: `AQSYNC:2:<fps>:<delay>:<step>:<steps>`, step counted
+/// from 1. A phone that reads a code whose step or rate has changed starts
+/// timing that rate afresh (`SyncTally`).
+struct SyncCode: Hashable, Sendable {
     let fps: Int
     let delayMilliseconds: Int
+    /// Which clip of a run this is, from 1; 1 of 1 for a single clip.
+    let step: Int
+    let steps: Int
 
-    init(fps: Int, delayMilliseconds: Int) {
+    init(fps: Int, delayMilliseconds: Int, step: Int = 1, steps: Int = 1) {
         self.fps = fps
         self.delayMilliseconds = delayMilliseconds
+        self.step = step
+        self.steps = steps
     }
 
-    var payload: String { "AQSYNC:\(Self.version):\(fps):\(delayMilliseconds)" }
+    /// Part of a run through several rates.
+    var isRun: Bool { steps > 1 }
+    var isLastStep: Bool { step >= steps }
+
+    var payload: String {
+        isRun ? "AQSYNC:2:\(fps):\(delayMilliseconds):\(step):\(steps)" : "AQSYNC:1:\(fps):\(delayMilliseconds)"
+    }
 
     init?(payload: String) {
         let parts = payload.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":")
-        guard parts.count == 4, parts[0] == "AQSYNC", Int(parts[1]) == Self.version,
+        guard parts.count >= 4, parts[0] == "AQSYNC", let version = Int(parts[1]),
               let fps = Int(parts[2]), let delay = Int(parts[3]), fps > 0, abs(delay) <= 5000 else { return nil }
-        self.fps = fps
-        self.delayMilliseconds = delay
+        switch version {
+        case 1 where parts.count == 4:
+            self.init(fps: fps, delayMilliseconds: delay)
+        case 2 where parts.count == 6:
+            guard let step = Int(parts[4]), let steps = Int(parts[5]), steps >= 1, steps <= 20,
+                  step >= 1, step <= steps else { return nil }
+            self.init(fps: fps, delayMilliseconds: delay, step: step, steps: steps)
+        default:
+            return nil
+        }
     }
 }
 
@@ -445,12 +468,27 @@ final class SyncMeasurement {
     private(set) var flashes: [SyncFlash] = []
     private(set) var beeps: [SyncBeep] = []
 
-    /// How far apart a flash and its beep may be: the beats are two seconds
-    /// apart, so a beep is never nearer another beat's flash than this.
-    var reach = 0.9
+    /// How far apart a flash and its beep may be: the beats are a second
+    /// apart, so a beep is never nearer another beat's flash than this. No
+    /// television is out by anything near half a second.
+    var reach = 0.45
+
+    init(flashes: [SyncFlash] = [], beeps: [SyncBeep] = []) {
+        self.flashes = flashes
+        self.beeps = beeps
+    }
 
     func add(_ flash: SyncFlash) { flashes.append(flash) }
     func add(_ beep: SyncBeep) { beeps.append(beep) }
+
+    /// What came after `time` on the capture clock, as a measurement of its
+    /// own; this one keeps what came before.
+    func split(at time: Double) -> SyncMeasurement {
+        let later = SyncMeasurement(flashes: flashes.filter { $0.onset > time }, beeps: beeps.filter { $0.onset > time })
+        flashes.removeAll { $0.onset > time }
+        beeps.removeAll { $0.onset > time }
+        return later
+    }
 
     /// The readout slope: each band reads later than the one above it by a
     /// constant, so a band's onset is early by its index times that
@@ -537,13 +575,107 @@ final class SyncMeasurement {
     }
 }
 
+// MARK: - One rate after another
+
+/// Sorts flashes and beeps by the code on screen when they happened, so one
+/// sitting can time several rates: the Apple TV's Measure every rate plays
+/// each rate's clip in turn, and the code says which is playing.
+///
+/// Until a code has been read, timing goes on and is kept for whichever code
+/// turns up first (or is typed in). When the code changes — another rate, or
+/// the delay moved on the Sync tab — what was timed is filed under the old
+/// code and timing starts again for the new one. The cut is made at the last
+/// moment the old code was seen, so beats of the new clip timed while the
+/// phone was still reading its code go to the new one. A rate is done once
+/// `target` beats line up; a run is done when its last step is.
+final class SyncTally {
+    struct Rate: Sendable {
+        let code: SyncCode
+        let result: SyncResult
+    }
+
+    var target = 5
+    private(set) var measurement = SyncMeasurement()
+    private(set) var code: SyncCode?
+    /// Filed results, one a step: a step timed again replaces its last.
+    private(set) var rates: [Rate] = []
+    /// When the code in force was last seen, on the capture clock.
+    private(set) var codeSeenAt: Double?
+
+    var pairs: Int { measurement.pairs().count }
+
+    func add(_ flash: SyncFlash) { measurement.add(flash) }
+    func add(_ beep: SyncBeep) { measurement.add(beep) }
+
+    /// The code on screen at `time`. Returns true when it is a new one, so
+    /// the caller can say so and set the flash length.
+    @discardableResult
+    func saw(_ found: SyncCode, at time: Double?) -> Bool {
+        defer { if let time { codeSeenAt = max(codeSeenAt ?? time, time) } }
+        guard found != code else { return false }
+        if let old = code {
+            let later = codeSeenAt.map(measurement.split(at:)) ?? SyncMeasurement()
+            // What the old code had up to its last sighting stands over
+            // anything filed for it before: beats of the next clip, timed
+            // before its code was read, may have been counted in that.
+            file(old, cut: true)
+            measurement = later
+        }
+        code = found
+        settle()
+        return true
+    }
+
+    /// Files the code in force when it has its beats; call after each pair.
+    func settle() {
+        guard let code, !isDone(code), measurement.pairs().count >= target else { return }
+        file(code)
+    }
+
+    /// Done with the code in force.
+    func isDone(_ code: SyncCode) -> Bool {
+        rates.contains { $0.code == code && $0.result.count >= target }
+    }
+
+    /// Every step there is to time has its beats.
+    var isComplete: Bool {
+        guard let code else { return false }
+        let steps = Set(rates.filter { $0.result.count >= target }.map(\.code.step))
+        return (1...code.steps).allSatisfy(steps.contains)
+            && rates.contains { $0.code == code }
+    }
+
+    /// At the end: files what the code in force has, three beats or more.
+    /// With no code ever read, what was timed is left in `measurement` for a
+    /// code typed in by hand.
+    func wrapUp() {
+        guard let code, !isDone(code) else { return }
+        file(code)
+    }
+
+    private func file(_ code: SyncCode, cut: Bool = false) {
+        guard let result = measurement.result() else { return }
+        if let index = rates.firstIndex(where: { $0.code.step == code.step && $0.code.isRun == code.isRun }) {
+            // The same step again (the delay was moved, or it was played
+            // twice): the newer timing stands, unless it is thinner. The
+            // same code cut at its last sighting always stands.
+            if (cut && rates[index].code == code) || result.count >= min(rates[index].result.count, target) {
+                rates[index] = Rate(code: code, result: result)
+            }
+        } else {
+            rates.append(Rate(code: code, result: result))
+        }
+        rates.sort { $0.code.step < $1.code.step }
+    }
+}
+
 // MARK: - What to set
 
 /// The number to put in, from what was measured and the code on screen.
 struct SyncAdvice: Equatable, Sendable {
     let code: SyncCode
-    /// Beep less flash at the phone, in seconds, after distance and the
-    /// microphone's lag are taken off: how late the sound really is.
+    /// Beep less flash at the phone, held at the seat, in seconds, with the
+    /// microphone's lag taken off: how late the sound is at the ear.
     let late: Double
 
     /// The delay the Apple TV should store, in milliseconds, stored sign:
