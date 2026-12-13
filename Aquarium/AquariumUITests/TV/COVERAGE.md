@@ -201,16 +201,16 @@ the tab strip rather than to Cancel Request.
 | `SyncCode` payload, round trip, rejects junk; QR drawn as the overlay draws it reads back | `TVSyncCodeTests` | unit | pass |
 | Delay rates, NTSC rounding, clips ship in the bundle, per-rate delays kept locally | `TVSyncCodeTests` | unit | pass |
 | Flashing-images warning before the clip (17206fe) | `TVSettingsTests.testTheSyncClipWarnsBeforeFlashing` | UI | pass |
-| Audio sync is its own Settings row; Audio keeps only its output rows (2026-12-13); its rate rows are named by rate alone, no "films" or "European sport" | `TVSyncIntroTests.testAudioKeepsOnlyItsOutputRows`, `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | not yet run |
-| "Start on your iPhone" card on the first open (the five-card walkthrough moved to the iPhone, 2026-12-13): the phone animation, Continue focused, then the sync page; not on the second open or after a relaunch | `TVSyncIntroTests.testTheFirstOpenSendsYouToTheIPhoneThenThePageAndNeverAgain` | UI | not yet run |
-| The card: Menu leaves it unseen; "Start on your iPhone" on the page shows it again | `TVSyncIntroTests.testMenuLeavesTheCardUnseen`, `testStartOnYourIPhoneShowsTheCardAgain` | UI | not yet run |
+| Audio sync is its own Settings row; Audio keeps only its output rows (2026-12-13); its rate rows are named by rate alone, no "films" or "European sport" | `TVSyncIntroTests.testAudioKeepsOnlyItsOutputRows`, `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate`, `testEveryPageOpensAndMenuComesBack` | UI | pass (2026-12-13) |
+| "Start on your iPhone" card on the first open (the five-card walkthrough moved to the iPhone, 2026-12-13): the phone animation, Continue focused, then the sync page; not on the second open or after a relaunch | `TVSyncIntroTests.testTheFirstOpenSendsYouToTheIPhoneThenThePageAndNeverAgain` | UI | pass (2026-12-13) |
+| The card: Menu leaves it unseen; "Start on your iPhone" on the page shows it again | `TVSyncIntroTests.testMenuLeavesTheCardUnseen`, `testStartOnYourIPhoneShowsTheCardAgain` | UI | pass (2026-12-13) |
 | Walkthrough plan: cards and order, warning last, Skip target, seen once per device and never synced | `AudioSyncIntroTests` (shared) | unit | pass 2026-12-13 |
-| Walkthrough animations: one rate's five beats counted, the Sync tab pressed up to the phone's number | `IntroAnimationTests` (shared) | unit | not yet run |
+| Walkthrough animations: one rate's five beats counted, the Sync tab pressed up to the phone's number | `IntroAnimationTests` (shared) | unit | pass (2026-12-13) |
 | The card's animation in motion on a real TV | MANUAL (Start on your iPhone) | manual | not checked on an Apple TV |
 | Clip shows a readable code for its rate (24, 60) | `TVSyncCodeUITests.testTheClipCarriesAReadableCodeForItsRate`, `testEachPresetRateHasItsOwnClip` | UI | pass |
 | Swipe down opens Sync; a step redraws the code (bffc9e7) | `TVSyncCodeUITests.testSwipeDownOpensSyncAndAStepRedrawsTheCode` | UI | pass |
 | Menu leaves the clip back to Settings | `TVSyncCodeUITests.testMenuLeavesTheClipBackToSettings` | UI | pass |
-| Only a single clip's version 1 code is read (Measure every rate taken out 2026-12-13); every clip beats once a second | `TVSyncCodeTests.testOnlyASingleClipsCodeIsRead`, `testEveryClipBeatsOnceASecond` | unit | not yet run |
+| Only a single clip's version 1 code is read (Measure every rate taken out 2026-12-13); every clip beats once a second | `TVSyncCodeTests.testOnlyASingleClipsCodeIsRead`, `testEveryClipBeatsOnceASecond` | unit | pass (2026-12-13) |
 | Read by an iPhone across a room | `MANUAL.md` §3 | manual | manual |
 
 ## Live TV and the guide
@@ -236,6 +236,7 @@ the tab strip rather than to Cancel Request.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Theme on the Apple TV (2026-12-13; it was dark only): Settings → General → Theme, Light/Dark/Match system, the whole app changes at once, kept over a relaunch; the intro's Theme menu changes it on the spot; light-mode screenshots of every tab and a title page | `TVThemeTests` | UI | pass (2026-12-13) |
 | Every page opens and Menu comes back; Up reaches the strip | `TVSettingsTests.testEveryPageOpensAndMenuComesBack` | UI | pass |
 | Side panel describes the focused row | `TVSettingsTests.testThePanelDescribesTheFocusedRow` | UI | pass |
 | Default quality list: Auto, then every rung | `TVSettingsTests.testDefaultQualityListsEveryRungAndKeepsTheChoice` | UI | pass 2026-11-26 |

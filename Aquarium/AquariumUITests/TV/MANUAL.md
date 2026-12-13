@@ -507,3 +507,12 @@ Run Setup Again. These need a person or a real server:
 7. By remote only: every screen's Continue is reached with Down from the
    choices, Skip Setup with Up, and the menus open and close with Select and
    Menu. There is no Downloads screen.
+
+## Theme on the Apple TV (2026-12-13)
+
+- [ ] Settings → General → Theme → Light on a real TV: every tab, a title
+      page, the guide and Settings readable, focus easy to see from the
+      sofa. Then Match system with the Apple TV's own Settings → General →
+      Appearance on Automatic: the app follows it at sunset without a
+      relaunch. The player stays dark.
+

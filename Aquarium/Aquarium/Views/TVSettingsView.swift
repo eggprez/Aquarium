@@ -77,6 +77,11 @@ struct SettingsView: View {
             }
 
             SettingGroup("General", symbol: "gearshape") {
+                // Light, dark or the TV's own (Settings → General →
+                // Appearance on the Apple TV), since 2026-12-13.
+                SettingChoice(Copy.theme, selection: $prefs.theme,
+                              options: ThemePref.allCases.map { ($0, $0.label) })
+                .accessibilityIdentifier(TestID.Settings.theme)
                 if prefs.advancedMode { LibraryCopyLink() }
                 SettingToggle(Copy.hideContinueMovies, isOn: $prefs.hidesContinueWatchingMovies)
                     .accessibilityIdentifier(TestID.Settings.hideContinueMovies)

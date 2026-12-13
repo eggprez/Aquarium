@@ -137,6 +137,37 @@ final class MacDeepWaterUITests: MacUITestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the main window left the title")
     }
 
+    /// The theme turns every window at once, read off the Settings window
+    /// itself, which stays open while it is chosen (2026-12-13: the app's
+    /// appearance, not each window's colour scheme).
+    func testThemeTurnsTheWindowsAtOnce() throws {
+        launchToHome()
+        app.typeKey(",", modifierFlags: .command)
+        settingsWindow.waitToExist(20)
+        settingsWindow.toolbars.buttons["General"].tapWhenReady()
+        func brightness() -> Double {
+            settingsWindow.screenshot().brightness(in: CGRect(x: 0.01, y: 0.9, width: 0.05, height: 0.07))
+        }
+        func pick(_ raw: String, light: Bool) {
+            app.element(TestID.Settings.theme).tapWhenReady()
+            app.element(TestID.Settings.option(TestID.Settings.theme, raw)).tapWhenReady()
+            var last = -1.0
+            let deadline = Date.now.addingTimeInterval(6)
+            repeat {
+                last = brightness()
+                if light ? last > 180 : last < 90 { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            } while Date.now < deadline
+            XCTAssertTrue(light ? last > 180 : last < 90, "after \(raw) the window reads \(Int(last))")
+        }
+        pick("dark", light: false)
+        pick("light", light: true)
+        pick("dark", light: false)
+        app.element(TestID.Settings.theme).tapWhenReady()
+        app.element(TestID.Settings.option(TestID.Settings.theme, "auto")).tapWhenReady()
+        app.typeKey("w", modifierFlags: .command)
+    }
+
     func testScreensInLightAndDark() throws {
         let film = try fixtures().item("film.long_direct")
         launchToHome()

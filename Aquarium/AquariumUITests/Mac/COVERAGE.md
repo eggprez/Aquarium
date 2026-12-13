@@ -181,6 +181,7 @@ in a comment.
 | Account ▸ Sign Out asks; ▸ + opens the sheet in front | `MacSectionsUITests.testSettingsSignOutAsks`, `testBugAddAccountSheetOpensBehindSettings` | UI | built (not run: Aquarium was open on this Mac) |
 | Video ▸ no Night mode row (neither engine on a Mac can compress the sound) | `MacSectionsUITests.testBugNightModeToggleDoesNothing` | UI | pass (fixed c6eae9a) |
 | Theme | `MacDeepWaterUITests.testScreensInLightAndDark` | UI | built (not run: Aquarium was open on this Mac) |
+| Theme turns every window at once, Dark back to Match system included (2026-12-13: the app's appearance, not each window's colour scheme) | `MacDeepWaterUITests.testThemeTurnsTheWindowsAtOnce` | UI | built, not run |
 | Preferences kept apart in test mode | `MacViewOptionsTests.testWritesGoToTheTestSuiteNotTheRealDefaults`, `MacPlaybackCoreTests.testTestModeIsOnAndStateIsApart` | unit | built (not run: Aquarium was open on this Mac) |
 
 ## Requests through Seerr — `Views/Seerr/`
