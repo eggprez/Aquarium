@@ -120,6 +120,8 @@ struct LibraryView: View {
     /// The letter index's jump under way: a drag along the strip lands on
     /// several letters, and only the last one's is wanted.
     @State private var jumpTask: Task<Void, Never>?
+    /// Whether the name field has the keyboard.
+    @FocusState private var isFieldFocused: Bool
     #endif
 
     private static let pageSize = 60
@@ -292,6 +294,12 @@ struct LibraryView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if !Metrics.phoneLayout { padFilterHeader }
         }
+        // A phone's name field is pinned under the bar the way the Music
+        // and Audiobooks tabs pin theirs, with the same field: films and TV
+        // had no search on a phone at all. The filters still scroll with the
+        // grid.
+        .modifier(PhoneLibrarySearch(term: $searchTerm, prompt: "Search \(title)", isFocused: $isFieldFocused))
+        .scrollDismissesKeyboard(.immediately)
         .task(id: searchTerm) {
             // Wait for the typing to pause before asking.
             if !searchTerm.isEmpty {
@@ -766,33 +774,15 @@ struct LibraryView: View {
         .testAnchor(TestID.Library.filters)
     }
 
+    /// The same glass field as everywhere else (`GlassSearchField`), at the
+    /// header's size.
     private var padSearchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textDim)
-            TextField("Search \(title)", text: $searchTerm)
-                .font(.subheadline)
-                .textFieldStyle(.plain)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier(TestID.Library.searchField)
-            if !searchTerm.isEmpty {
-                Button {
-                    searchTerm = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.textDim)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-                .accessibilityIdentifier(TestID.Library.searchClear)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(width: 240, height: 36)
-        .background(Theme.raised, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
+        GlassSearchField(
+            term: $searchTerm, prompt: "Search \(title)", isFocused: $isFieldFocused,
+            fieldID: TestID.Library.searchField, clearID: TestID.Library.searchClear, height: 36
+        )
+        .font(.subheadline)
+        .frame(width: 240)
     }
 
     #endif
@@ -1005,3 +995,35 @@ private struct SeededGenerator: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+
+#if os(iOS)
+/// A phone library's name field: the shared glass field and Cancel, pinned
+/// under an inline title — see `LibraryView`. Nothing on an iPad, whose
+/// field is in the header pinned above the grid.
+private struct PhoneLibrarySearch: ViewModifier {
+    @Binding var term: String
+    let prompt: String
+    @FocusState.Binding var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        if Metrics.phoneLayout {
+            content
+                // Inline, as on the Music tab: with the field fitted under
+                // the bar a large title folds itself away.
+                .navigationBarTitleDisplayMode(.inline)
+                .glassSearchBar {
+                    GlassSearchField(
+                        term: $term, prompt: prompt, isFocused: $isFocused,
+                        fieldID: TestID.Library.searchField, clearID: TestID.Library.searchClear,
+                        cancelID: TestID.Library.searchCancel
+                    )
+                    .padding(.horizontal, Metrics.gutter)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                }
+        } else {
+            content
+        }
+    }
+}
+#endif

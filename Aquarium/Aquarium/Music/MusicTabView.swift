@@ -49,7 +49,7 @@ struct MusicTabView: View {
         // There while songs are downloading, and the way to the queue.
         .safeAreaInset(edge: .top, spacing: 0) { DownloadQueueBanner() }
         // The search, in view under the switch — see `MusicSearchField`.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .glassSearchBar {
             MusicSearchField(
                 term: $term, prompt: client.showsOffline ? "Downloaded music" : "Artists, albums, songs",
                 isFocused: $isFieldFocused

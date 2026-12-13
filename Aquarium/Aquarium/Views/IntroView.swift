@@ -67,6 +67,11 @@ struct IntroView: View {
                 .padding(.horizontal, Layout.side)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
+                // A section of its own across the screen, like the bars: the
+                // menus sit at the right of their rows, off the line "up"
+                // takes from Continue, and the selector went straight past
+                // them to Skip Setup (2026-12-13).
+                .introFocusSection()
                 .testAnchor(TestID.Intro.step(step.rawValue))
             }
             bottomBar
@@ -609,9 +614,10 @@ struct IntroView: View {
 }
 
 private extension View {
-    /// On a television the buttons sit in the corners, off to the side of
-    /// the choices: a focus section lets "down" and "up" find them from
-    /// anywhere across the screen.
+    /// On a television the buttons sit in the corners and the menus at the
+    /// right of their rows, off to the side of each other: a focus section
+    /// each, the bars and the screen's choices, lets "down" and "up" find
+    /// the next from anywhere across the screen.
     @ViewBuilder
     func introFocusSection() -> some View {
         #if os(tvOS)

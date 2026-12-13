@@ -92,6 +92,7 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| The library header's name field is the shared glass field (`GlassSearchField`, 2026-12-13); still filters as before | existing PadLibraryTests (field and clear by id) | UI | restyled 2026-12-13, not re-run on iPad |
 | Grid with the count in the pinned header | PadLibraryTests.testGridAndCountInTheHeader | UI | pass |
 | More columns on its side | PadLibraryTests.testGridHasMoreColumnsInLandscape | UI | pass |
 | iPad name search in the header, Clear | PadLibraryTests.testSearchFieldFiltersByName | UI | pass |
@@ -171,6 +172,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Search with Seerr slower than the library: blank cards hold Seerr's row, "No matches" waits for it (shared `SeerrSearchSection`) | — (PhoneRequestsTests.testSeerrsRowHoldsBlankCardsUntilItAnswers on iPhone) | not run here | new 2026-12-12, built not tested on this platform |
 | Sidebar gains Requests (under You) only while connected; its page beside the sidebar | PadRequestsTests.testTheSidebarGainsRequestsOnlyWhenConnected, PadSidebarGroupTests.testRequestsSitsWithWhatIsYours | UI, unit | pass |
 | Search offers a title, its page requests it, Requests lists it by name | PadRequestsTests.testSearchOffersARequestAndThePageMakesIt | UI | pass |
 | A show partly in the library is not offered as missing | PadRequestsTests.testLibraryResultsStillLeadAndSeerrFollows | UI | pass |
@@ -228,6 +230,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Audiobooks' search is Music's pinned glass field with Cancel, inline title (was the system drawer); Search's bar has no blur (2026-12-13) | — (PhoneAudiobookTests.testSearchFieldIsInViewAndActsLikeMusic on iPhone) | not run here | new 2026-12-13, built not tested on iPad |
 | Music from the sidebar; Discover / Library; library doors | PadMusicTests.testMusicDiscoverAndLibraryPages | UI | pass |
 | Album with two discs | PadMusicTests.testAlbumPageGroupsDiscs | UI | pass |
 | Song plays → sidebar card; no phone mini player | PadMusicTests.testPlayingASongPutsTheNowPlayingCardInTheSidebar | UI | pass |

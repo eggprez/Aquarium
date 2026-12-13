@@ -432,6 +432,12 @@ extension TestID {
         /// The "Downloading 2 audiobooks" strip.
         static let downloadBanner = "books.download.banner"
 
+        /// The tab's search field, its clear button and Cancel — the same
+        /// field as Music's (`GlassSearchField`).
+        static let searchField = "books.search.field"
+        static let searchClear = "books.search.clear"
+        static let searchCancel = "books.search.cancel"
+
         // Other pages
         static let searchRoot = "books.search.root"
         /// "Search your audiobooks", before anything is typed.

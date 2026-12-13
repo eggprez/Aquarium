@@ -175,6 +175,52 @@ final class PhoneLibraryTests: PhoneUITestCase {
         attachScreenshot("films grid (\(device.rawValue))")
     }
 
+    /// A film library has the same pinned search field as Music and
+    /// Audiobooks (2026-12-13; a phone had none): it narrows the grid by
+    /// name, and Cancel puts every film back.
+    func testFilmsLibrarySearchNarrowsByName() throws {
+        let fx = try Fixtures.require()
+        try openFilms()
+        let film = try fx.item("film.aac71_mp4")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "item.card."))
+        XCTAssertTrue(eventually(timeout: 20) { cards.count > 4 }, "the grid filled")
+        let field = app.textFields[TestID.Library.searchField]
+        assertOnScreen(field, "library search field")
+        field.tapNow(10)
+        let cancel = app.button(TestID.Library.searchCancel)
+        cancel.waitToExist(5)
+        field.typeText(film.name)
+        XCTAssertTrue(eventually(timeout: 20) { cards.count < 4 }, "the grid narrowed to \(film.name)")
+        app.buttons.matching(identifier: TestID.Item.card(film.id)).firstMatch.waitToExist(20)
+        attachScreenshot("films searched (\(device.rawValue))")
+        cancel.tapNow(10)
+        XCTAssertTrue(eventually(timeout: 20) { cards.count > 4 }, "Cancel put every film back")
+    }
+
+    /// Search, Music, Audiobooks and a film library draw one field: the same
+    /// glass capsule, the same height, in view without pulling anything down.
+    func testEverySearchFieldIsTheSameField() throws {
+        try standardOnly()
+        try openFilms()
+        let library = app.textFields[TestID.Library.searchField]
+        assertOnScreen(library, "library field")
+        var heights = ["library": library.frame.height]
+        tab("Music")
+        let music = app.textFields[TestID.Music.searchField]
+        music.waitToExist(30)
+        assertOnScreen(music, "music field")
+        heights["music"] = music.frame.height
+        tab("Audiobooks")
+        let books = app.textFields[TestID.Books.searchField]
+        books.waitToExist(30)
+        assertOnScreen(books, "audiobooks field")
+        heights["books"] = books.frame.height
+        let search = self.search("FX")
+        assertOnScreen(app.button(TestID.Search.back), "Search's back button")
+        heights["search"] = search.frame.height
+        XCTAssertEqual(Set(heights.values.map { Int($0.rounded()) }).count, 1, "the fields differ: \(heights)")
+    }
+
     func testSortByNameThenByDateAdded() throws {
         try standardOnly()
         try openFilms()
@@ -430,12 +476,39 @@ final class PhoneSearchTests: PhoneUITestCase {
         }
         app.swipeUp(velocity: .slow)
         attachScreenshot("results scrolled under the bar")
+        // Under the bar the page fades into its colour but nothing shows
+        // through it blurred, the way it did with the system's soft edge.
+        XCTAssertLessThanOrEqual(showThroughAboveField(top: field.frame.minY), 4,
+                                 "results show through the bar blurred")
         app.button(TestID.Search.clear).tapNow(10)
         let clear = app.button(TestID.Search.recentsClear)
         clear.waitToExist(10)
         attachScreenshot("recent searches")
         let heading = app.staticTexts["Recent searches"].firstMatch
         XCTAssertGreaterThan(contrast(of: heading), 0.35, "the recent searches heading is blurred")
+    }
+
+    /// How much the rows just above the field vary, in grey levels from 0 to
+    /// 255, with results scrolled up under it. The bar is the page's own
+    /// colour there, so a few levels at most; the system's soft scroll edge
+    /// let blurred results show through and measured 6 to 27.
+    private func showThroughAboveField(top fieldTop: CGFloat) -> Int {
+        guard let image = XCUIScreen.main.screenshot().image.cgImage else { return 255 }
+        let width = image.width, height = image.height
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        guard let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 255 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let scale = CGFloat(width) / app.frame.width
+        var most = 0
+        // `fieldTop` is the text field's, about 11 points inside the capsule,
+        // so these rows lie between the status bar and the capsule's outline.
+        for point in stride(from: fieldTop - 24, through: fieldTop - 16, by: 2) {
+            let y = Int(point * scale)
+            let row = pixels[(y * width)..<((y + 1) * width)]
+            most = max(most, Int(row.max() ?? 0) - Int(row.min() ?? 0))
+        }
+        return most
     }
 
     /// The darkest-to-lightest range of an element's pixels, 0 to 1.

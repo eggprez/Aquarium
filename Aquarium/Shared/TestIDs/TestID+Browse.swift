@@ -220,6 +220,8 @@ extension TestID {
         /// The iPad's search field in the filter header.
         static let searchField = "library.search.field"
         static let searchClear = "library.search.clear"
+        /// Cancel beside the phone's field while it is in use.
+        static let searchCancel = "library.search.cancel"
 
         // The Mac's view options.
         static let layoutPicker = "library.layout.picker"
@@ -283,6 +285,8 @@ extension TestID {
         /// Keyed by the term itself, made safe by `TestID.key`.
         static func recent(_ term: String) -> String { "search.recent.\(TestID.key(term))" }
         static let loading = "search.loading"
+        /// The blank cards held for Seerr's row while it hasn't answered.
+        static let seerrLoading = "search.seerr.loading"
         static let error = "search.error"
         /// No matches.
         static let empty = "search.empty"

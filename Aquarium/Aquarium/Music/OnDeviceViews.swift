@@ -281,7 +281,7 @@ struct OnDeviceLibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .paletteBar()
             // In view under the title — see `MusicSearchField`.
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .glassSearchBar {
                 MusicSearchField(term: $term, prompt: "Downloaded music", isFocused: $isFieldFocused)
             }
             .scrollDismissesKeyboard(.immediately)

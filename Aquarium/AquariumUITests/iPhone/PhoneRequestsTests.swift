@@ -51,6 +51,27 @@ final class PhoneRequestsTests: PhoneUITestCase {
         XCTAssertFalse(app.button(TestID.Requests.titleRequest).exists, "nothing left to ask for")
     }
 
+    /// Seerr slower than the library: blank cards hold its row, and "No
+    /// matches" waits for it, rather than the page saying nothing was found
+    /// and a row turning up under it later.
+    func testSeerrsRowHoldsBlankCardsUntilItAnswers() throws {
+        launchConnected()
+        SeerrQA.slowSearch(6)
+        defer { SeerrQA.slowSearch(0) }
+        search("Matrix")
+        let loading = app.element(TestID.Search.seerrLoading)
+        loading.waitToExist(20)
+        XCTAssertFalse(app.element(TestID.Search.empty).exists, "no \"No matches\" while Seerr is out")
+        // The blank cards once made the page wider than the screen, and the
+        // bar's back button went off its left edge.
+        assertOnScreen(app.button(TestID.Search.back), "the bar's back button while Seerr is out")
+        attachScreenshot("Seerr's row loading (\(device.rawValue))")
+
+        app.button(TestID.Requests.card("movie-603")).waitToExist(30)
+        app.element(TestID.Search.empty).waitToExist(10)
+        XCTAssertFalse(loading.exists, "the blank cards go when Seerr answers")
+    }
+
     func testARequestCanBeCancelled() throws {
         try standardOnly()
         launchConnected()

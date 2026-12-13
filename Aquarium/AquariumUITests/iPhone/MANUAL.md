@@ -970,3 +970,24 @@ the microphone and a real television are left.
    to switch to is named in a warning instead of left out quietly.
 4. One rate's row (Settings › Audio › 24 fps on the TV) still gives the single
    large number, in about eight seconds.
+
+## One glass search field (2026-12-13)
+
+Search, Music, Downloaded music, Audiobooks and a film or TV library now share
+one glass search field (`Views/GlassSearchField.swift`), pinned with no band or
+blur: the page fades out under it. The UI tests check it is there, works and is
+the same size everywhere; they don't judge the look. By eye:
+
+1. Light and dark mode, and Settings › Appearance › Liquid Glass at Clear and
+   Tinted: the field and Search's back button read as one set of glass, like
+   the tab bar.
+2. Scroll a long list under each field: the page fades into its own colour
+   under it, with no blur, no hard line and no text showing beside or
+   through the field (iOS's own soft edge blurred, so it is turned off; the
+   Search test checks for show-through on the standard iPhone only).
+3. Before iOS 26 (an iOS 17 or 18 device or simulator): the same fade, with
+   the field in material instead of glass; nothing in the suite runs there.
+4. Audiobooks and a film or TV library now have an inline title (as Music
+   always had): check that nobody misses the large title.
+5. The real iPhone Duo, inner screen in each pose: the field clears the status
+   strip and the pill.

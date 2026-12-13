@@ -230,8 +230,9 @@ struct MusicSearchView: View {
 
 // MARK: - The field
 
-/// The search field the music pages keep in view: a capsule under the bar,
-/// with Cancel beside it while a search is up.
+/// The search field the music pages keep in view: the shared glass capsule
+/// (`GlassSearchField`) under the bar, with Cancel beside it while a search
+/// is up. Pinned with `glassSearchBar`.
 ///
 /// The system's `.searchable` drawer was the field before this. Under an
 /// inline title it stays folded until the list is pulled down, and on a
@@ -244,51 +245,15 @@ struct MusicSearchField: View {
     let prompt: String
     @FocusState.Binding var isFocused: Bool
 
-    private var isSearching: Bool { isFocused || !term.isEmpty }
-
     var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Theme.textDim)
-                TextField(prompt, text: $term)
-                    .focused($isFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier(TestID.Music.searchField)
-                if !term.isEmpty {
-                    Button {
-                        term = ""
-                        isFocused = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.textDim)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear")
-                    .accessibilityIdentifier(TestID.Music.searchClear)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 40)
-            .background(Theme.raised, in: Capsule())
-            .contentShape(Capsule())
-            .onTapGesture { isFocused = true }
-            if isSearching {
-                Button("Cancel") {
-                    term = ""
-                    isFocused = false
-                }
-                .foregroundStyle(Theme.accent)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .accessibilityIdentifier(TestID.Music.searchCancel)
-            }
-        }
+        GlassSearchField(
+            term: $term, prompt: prompt, isFocused: $isFocused,
+            fieldID: TestID.Music.searchField, clearID: TestID.Music.searchClear,
+            cancelID: TestID.Music.searchCancel
+        )
         .padding(.horizontal, Metrics.gutter)
         .padding(.top, 4)
         .padding(.bottom, 8)
-        .background(Theme.background)
-        .animation(.easeOut(duration: 0.2), value: isSearching)
         .testAnchor(TestID.Music.searchBar)
     }
 }

@@ -58,6 +58,8 @@ enum SeerrQA {
     /// Every browse row (Trending, Popular…) answers this many seconds late;
     /// `reset` puts it back to 0.
     static func slowRows(_ seconds: Int) { _ = call("POST", "/__test/discover/slow?seconds=\(seconds)") }
+    /// Seerr's search answers this many seconds late; `reset` puts it back to 0.
+    static func slowSearch(_ seconds: Int) { _ = call("POST", "/__test/search/slow?seconds=\(seconds)") }
     static func approve(_ id: Int) { _ = call("POST", "/__test/approve/\(id)") }
     static func decline(_ id: Int) { _ = call("POST", "/__test/decline/\(id)") }
 

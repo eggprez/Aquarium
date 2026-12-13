@@ -10,6 +10,19 @@ final class SeerrModelsTests: XCTestCase {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
+    /// Search holds blank cards for Seerr's row, and "No matches" back,
+    /// while this is true; a term that is never sent must not hold them.
+    func testSearchWaitsOnSeerrOnlyForATermItSent() {
+        XCTAssertTrue(SeerrSearchSection.isWaiting(connected: true, query: "matrix", answered: ""))
+        XCTAssertTrue(SeerrSearchSection.isWaiting(connected: true, query: "matrix", answered: "matri"),
+                      "an answer to the term before is not this one's")
+        XCTAssertFalse(SeerrSearchSection.isWaiting(connected: true, query: "matrix", answered: "matrix"))
+        XCTAssertFalse(SeerrSearchSection.isWaiting(connected: false, query: "matrix", answered: ""),
+                       "no Seerr, nothing to wait for")
+        XCTAssertFalse(SeerrSearchSection.isWaiting(connected: true, query: "m", answered: ""),
+                       "one letter is never sent")
+    }
+
     func testSearchResultsReadFilmsAndShowsAndSkipTheRest() throws {
         let page = try decode(SeerrPage.self, #"""
         {"page":1,"totalPages":1,"totalResults":3,"results":[

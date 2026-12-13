@@ -178,6 +178,7 @@ the other four on the standard phone).
 | Request bodies, my requests, cancel, browse rows, disconnect, Jellyfin sign-out takes the Seerr session | SeerrClientTests | unit | pass |
 | `SeerrStanding`, `requestableSeasons`, permissions, quota and refusal wording, `BaseItem.tmdbId` | SeerrModelsTests | unit | pass |
 | A search with no matches offers the title, above the keyboard; its page requests it; each search reads Cache Images again | PhoneRequestsTests.testASearchWithNoMatchesEndsInARequest | UI, all phones | changed 2026-11-16 |
+| Search with Seerr slower than the library: blank cards hold Seerr's row and "No matches" waits until it answers; a failed Seerr search ends the wait | PhoneRequestsTests.testSeerrsRowHoldsBlankCardsUntilItAnswers; SeerrModelsTests.testSearchWaitsOnSeerrOnlyForATermItSent | UI (standard phone) + unit | new 2026-12-12 |
 | Requests in More: your requests as one carousel of named cards with their standing, Trending under it then the other rows, a card opens its page | PhoneRequestsTests.testRequestsSectionShowsWhatWasAskedAndThingsToAskFor | UI, all phones | changed 2026-11-16 |
 | Seerr's Cache Images off: the Requests page and Settings say why there are no posters | PhoneRequestsTests.testPostersOffIsExplained | UI | new 2026-11-16 |
 | Cache Images turned on: posters refused before are asked for again (not left blank for ten minutes) | SeerrClientTests.testPostersOffFollowsCacheImages | unit | new 2026-11-16 |
@@ -243,6 +244,9 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Search's bar: back button and field in glass, no blur, the page fading under it (option A, 2026-12-13); the first line stays sharp; scrolled results fade into the page colour with nothing showing through blurred (the system's soft edge blurred: the check failed on it) | testTheFirstLineUnderTheBarIsSharp, testEverySearchFieldIsTheSameField | UI | pass 2026-12-13 |
+| A film library's search field on a phone (pinned, narrows by name, Cancel restores the grid) | testFilmsLibrarySearchNarrowsByName | UI | new 2026-12-13 |
+| One search field everywhere: Search, Music, Audiobooks and a film library draw the same glass field, in view | testEverySearchFieldIsTheSameField | UI | new 2026-12-13 |
 | Libraries list | testLibrariesListShowsEveryFixtureLibrary | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Library grid | testFilmsGridListsFixtures | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Sort (every option) | testEverySortOptionLoads, testSortByNameThenByDateAdded | UI | pass (17) |
@@ -340,6 +344,7 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Audiobooks' search is Music's field: in view, a search from the tap, Cancel leaves it (was the system drawer) | PhoneAudiobookTests.testSearchFieldIsInViewAndActsLikeMusic | UI | new 2026-12-13 |
 | Discover shelves, stations shelf, search field visible | testDiscoverShowsTheShelves | UI, layout | pass (17, SE, Pro Max, Duo) (R-b4d8347) |
 | Library doors (artists, albums, songs, genres, playlists, favorites) | testLibraryDoorsOpenEveryList | UI | pass (17) |
 | Artists lists no audiobook authors | testArtistsListHasNoAudiobookAuthors | UI | pass (17) |
