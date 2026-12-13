@@ -643,6 +643,21 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertTrue(policy.noteCheck(30_000_000, currentBitrate: 5_000_000, measured: 30_000_000))
     }
 
+    func testACheckShortOfAClimbsShareIsNoRoomAndWaitsLonger() {
+        // 16 Mbps would open 10 Mbps but is short of what climbing to it
+        // asks: not room held back by a slow spell, so the second wait is
+        // the longer one. Asked every two minutes it climbed on a lucky
+        // reading, on a line that couldn't hold it (2026-12-12).
+        let (policy, advance, position) = runningPolicy(checks: true)
+        playHealthy(policy, advance, position, for: 80)
+        XCTAssertFalse(policy.noteCheck(16_000_000, currentBitrate: 5_000_000, measured: 16_000_000))
+        playHealthy(policy, advance, position, for: 130)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+        XCTAssertFalse(policy.noteCheck(16_000_000, currentBitrate: 5_000_000, measured: 16_000_000))
+        playHealthy(policy, advance, position, for: 130)
+        XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "four minutes after the second")
+    }
+
     func testACheckWithNoRoomWaitsLongerEachTime() {
         let (policy, advance, position) = runningPolicy(checks: true)
         playHealthy(policy, advance, position, for: 80)

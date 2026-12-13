@@ -736,8 +736,9 @@ final class AdaptiveQuality {
         guard !free else { return false }
         // The check itself found room and only an earlier slow spell said
         // no: ask again soon, so the climb comes when that spell is
-        // forgotten and not a long wait after it.
-        if let measured, target(for: measured) < index {
+        // forgotten and not a long wait after it. Room for a climb, with its
+        // share: a reading short of that would be refused every time.
+        if let measured, target(for: measured, climbing: true) < index {
             nextCheckAt = clock().addingTimeInterval(checkBackoff[0])
             return false
         }
