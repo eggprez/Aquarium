@@ -30,6 +30,9 @@ final class PhoneDetailTests: PhoneUITestCase {
             XCTAssertGreaterThanOrEqual(b.frame.minX, row.frame.minX - 1)
             XCTAssertLessThanOrEqual(b.frame.maxX, row.frame.maxX + 1, "\(id) runs off the row")
         }
+        let star = app.button(TestID.Detail.favorite).frame
+        XCTAssertLessThan(star.width, star.height * 1.6, "the star has a word beside it: \(star)")
+        attachScreenshot("title page actions")
     }
 
     func testFavouriteButtonReachesTheServer() throws {

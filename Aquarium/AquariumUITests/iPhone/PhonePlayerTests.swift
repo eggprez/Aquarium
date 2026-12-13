@@ -519,7 +519,7 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         // The row is at the top of Up Next, which a film has no pill for.
         XCTAssertFalse(app.button(TestID.Player.pillUpNext).exists, "Up Next on a film")
         openPlayerMore()
-        XCTAssertFalse(app.button(TestID.Player.stopAfterThis).exists)
+        XCTAssertFalse(app.element(TestID.Player.stopAfterThis).exists)
     }
 
     func testInfoPanelDescribesTheStream() throws {
@@ -618,17 +618,18 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         pause()
         // Moved from the "…" card to the top of Up Next (2026-12-12).
         openPlayerMore()
-        XCTAssertFalse(app.button(TestID.Player.stopAfterThis).exists, "still in the … card")
+        XCTAssertFalse(app.element(TestID.Player.stopAfterThis).exists, "still in the … card")
         app.button(TestID.Player.pillUpNext).tapNow(20)
-        let stop = app.button(TestID.Player.stopAfterThis)
+        let stop = app.element(TestID.Player.stopAfterThis)
         stop.waitToExist(20)
         let next = try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: 4))
         let first = app.element(TestID.Player.upNextItem(next))
         first.waitToExist(20)
         XCTAssertLessThan(stop.frame.minY, first.frame.minY, "not above the episodes")
+        XCTAssertLessThan(stop.frame.height, 56, "its words are on two lines")
         stop.tap()
         if !app.element(TestID.Player.cardUpNext).exists { app.button(TestID.Player.pillUpNext).tapNow(10) }
-        XCTAssertTrue(wait(for: stop, "selected == true", timeout: 10), "Stop after this not marked")
+        XCTAssertTrue(wait(for: stop, "value == 'On'", timeout: 10), "Stop after this not on")
         attachScreenshot("up next card (\(device.rawValue))")
     }
 

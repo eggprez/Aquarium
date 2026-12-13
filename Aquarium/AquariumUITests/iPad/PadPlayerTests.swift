@@ -507,7 +507,7 @@ final class PadPlayerMomentsTests: PadPlayerTestCase {
         play(e3.id)
         waitForPlaying()
         _ = openCard(pill: TestID.Player.pillUpNext, card: TestID.Player.cardUpNext)
-        let stop = app.button(TestID.Player.stopAfterThis)
+        let stop = app.element(TestID.Player.stopAfterThis)
         XCTAssertTrue(stop.waitForExistence(timeout: 20) && stop.isHittable, "Stop after this at the top of Up Next")
         stop.padTap()
         XCTAssertTrue(infoFact("after-this").contains("Stop"))
@@ -518,7 +518,7 @@ final class PadPlayerMomentsTests: PadPlayerTestCase {
         _ = openCard(pill: TestID.Player.more, card: TestID.Player.cardMore)
         // master-fix-list "Stop after this episode on a film" (SE, Pro Max
         // #11, iPad confirmed); main's d5792c6: "only when something follows".
-        XCTAssertFalse(app.button(TestID.Player.stopAfterThis).exists, "nothing follows a film")
+        XCTAssertFalse(app.element(TestID.Player.stopAfterThis).exists, "nothing follows a film")
     }
 }
 

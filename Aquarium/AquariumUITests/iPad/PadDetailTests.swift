@@ -95,6 +95,11 @@ final class PadDetailTests: PadUITestCase {
             XCTAssertLessThan(button.frame.width, button.frame.height * 1.6, "\(name) still has its word: \(button.frame)")
             XCTAssertTrue(button.label.localizedCaseInsensitiveContains(name), button.label)
         }
+        // With a word under some discs and not others, the discs stay level.
+        let top = app.button(TestID.Detail.play).frame.minY
+        for id in [TestID.Detail.favorite, TestID.Detail.watched, TestID.Detail.download, TestID.Detail.quality] {
+            XCTAssertEqual(app.button(id).frame.minY, top, accuracy: 3, "\(id) sits out of line")
+        }
         attachScreenshot("title page actions")
     }
 

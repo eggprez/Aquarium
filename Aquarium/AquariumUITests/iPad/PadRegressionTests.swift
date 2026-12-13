@@ -192,7 +192,7 @@ final class PadRegressionTests: PadUITestCase {
         play(e3.id)
         waitForPlaying()
         _ = openCardFor(TestID.Player.pillUpNext, TestID.Player.cardUpNext)
-        let stop = app.button(TestID.Player.stopAfterThis)
+        let stop = app.element(TestID.Player.stopAfterThis)
         stop.waitToExist(20)
         stop.padTap()
         _ = openCardFor(TestID.Player.pillQuality, TestID.Player.cardQuality)

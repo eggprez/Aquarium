@@ -372,6 +372,9 @@ struct PanelRow<Leading: View>: View {
     var isSelected = false
     /// A word in a small capsule where the tick would be — see `PanelRowBadge`.
     var badge: String? = nil
+    /// Not a choice but a setting, on or off: a switch where the tick would
+    /// be, and the whole row turns it. Not on a television.
+    var isOn: Bool? = nil
     var disabledReason: String? = nil
     /// A television card's width; nil shares the row. Ignored elsewhere.
     var width: CGFloat? = nil
@@ -398,7 +401,7 @@ struct PanelRow<Leading: View>: View {
                                width: width ?? rowWidth, height: height, centered: centered,
                                styledTitle: styledTitle, leading: leading)
             } else {
-                PanelRowLabel(title: title, detail: detail, isSelected: isSelected, badge: badge, disabledReason: disabledReason,
+                PanelRowLabel(title: title, detail: detail, isSelected: isSelected, badge: badge, isOn: isOn, disabledReason: disabledReason,
                               styledTitle: styledTitle, leading: leading)
             }
         }
@@ -406,15 +409,16 @@ struct PanelRow<Leading: View>: View {
         .disabled(disabledReason != nil)
         .opacity(disabledReason != nil ? 0.75 : 1)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-        .accessibilityValue(badge ?? "")
+        .accessibilityAddTraits(isOn != nil ? [.isToggle] : [])
+        .accessibilityValue(isOn.map { $0 ? "On" : "Off" } ?? badge ?? "")
         .accessibilityHint(disabledReason ?? "")
     }
 }
 
 extension PanelRow where Leading == EmptyView {
-    init(title: String, detail: String? = nil, isSelected: Bool = false, badge: String? = nil,
+    init(title: String, detail: String? = nil, isSelected: Bool = false, badge: String? = nil, isOn: Bool? = nil,
          disabledReason: String? = nil, width: CGFloat? = nil, height: CGFloat? = nil, centered: Bool = false, action: @escaping () -> Void) {
-        self.init(title: title, detail: detail, isSelected: isSelected, badge: badge, disabledReason: disabledReason,
+        self.init(title: title, detail: detail, isSelected: isSelected, badge: badge, isOn: isOn, disabledReason: disabledReason,
                   width: width, height: height, centered: centered, action: action) { EmptyView() }
     }
 }
@@ -425,6 +429,7 @@ private struct PanelRowLabel<Leading: View>: View {
     let detail: String?
     let isSelected: Bool
     let badge: String?
+    let isOn: Bool?
     let disabledReason: String?
     var styledTitle: ((Font, TitleTone) -> Text)? = nil
     @ViewBuilder var leading: () -> Leading
@@ -451,6 +456,23 @@ private struct PanelRowLabel<Leading: View>: View {
             }
             Spacer(minLength: 0)
             if let badge { PanelBadge(text: badge, isFocused: isFocused) }
+            #if !os(tvOS)
+            if let isOn {
+                // Drawn, not pressed: the row around it is the button.
+                Toggle("", isOn: .constant(isOn))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(Theme.accent)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    // No taller than the words beside it, and one gap from
+                    // them, not the spacer's two: "Stop after this episode"
+                    // fits a phone's card on one line by four points.
+                    .padding(.vertical, -5)
+                    .padding(.leading, -12)
+                    .animation(.snappy, value: isOn)
+            }
+            #endif
             if isSelected {
                 Image(systemName: "checkmark")
                     .font(.body.weight(.semibold))

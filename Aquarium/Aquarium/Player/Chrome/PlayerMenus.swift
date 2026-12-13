@@ -376,7 +376,7 @@ private struct UpNextMenu: View {
         // Above the list it holds back. Only with something to stop before:
         // a film on its own, or a show's last episode, has nothing after it.
         if !player.isLive, player.hasUpNext {
-            PanelRow(title: player.stopAfterTitle, isSelected: player.autoplayCancelled) {
+            PanelRow(title: player.stopAfterTitle, isOn: player.autoplayCancelled) {
                 onInteract()
                 if player.autoplayCancelled { player.resumeAutoplay() } else { player.cancelAutoplay() }
             }

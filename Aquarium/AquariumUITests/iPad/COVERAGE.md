@@ -117,6 +117,7 @@ xcodebuild test -scheme Aquarium -testPlan Unit -destination 'id=<iPad sim>' \
 | Favourite disc → server | PadDetailTests.testFavoriteDiscReachesTheServer | UI | pass |
 | Watched disc → server | PadDetailTests.testWatchedDiscReachesTheServer | UI | pass |
 | Quality menu (ladder) and play at a rung, held for the sitting | PadDetailTests.testQualityMenuListsTheLadder, testQualityMenuPlaysAtTheRungChosen; PadQualityPinTests (3) | UI + unit | pass (rung fixed 2026-11-13) |
+| Quality and Favorite are symbols alone, still named for VoiceOver, with every disc of the row level (2026-12-12) | PadDetailTests.testSecondaryActionsAreSymbolsOnly | UI | pass 2026-12-12 |
 | Download menu | PadDetailTests.testDownloadMenuOffersQualities | UI | pass |
 | Versions (three media sources), in the quality menu's Version section | PadDetailTests.testVersionsAreOfferedOnATitleWithThreeFiles | UI | pass (claude/fix-tv) |
 | Season switch, episodes two across, switching seasons | PadDetailTests.testSeriesPageHasSeasonSwitchAndEpisodesTwoAcrossInLandscape | UI | pass |
@@ -206,7 +207,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Up Next pill and card, jump to an episode | PadPlayerMomentsTests.testUpNextPillAndCardOnAnEpisode | UI | pass |
 | Up Next card at the end, Play now | PadPlayerMomentsTests.testUpNextCardAtTheEndPlaysTheNextEpisode | UI | pass |
 | Close with the Up Next card up: no crash | PadPlayerMomentsTests.testClosingWithTheUpNextCardUpDoesNotCrash | UI | pass |
-| Stop after this (episode only) | PadPlayerMomentsTests.testStopAfterThisEpisodeIsOfferedOnAnEpisodeNotAFilm; PadRegressionTests.testStopAfterThisSurvivesAQualityChange | UI | pass |
+| Stop after this (episode only), a switch at the top of Up Next (2026-12-12) | PadPlayerMomentsTests.testStopAfterThisEpisodeIsOfferedOnAnEpisodeNotAFilm; PadRegressionTests.testStopAfterThisSurvivesAQualityChange | UI | pass |
 | Picture in Picture from the button | PadPictureInPictureTests.testPictureInPictureStartsAndStops | UI | xfail (system: iPadOS places the PiP window over the player's Leave PiP button; MANUAL.md) |
 | Background → PiP, playback continues, player kept | PadPictureInPictureTests.testBackgroundingStartsPictureInPictureAndPlaybackContinues | UI | pass |
 | Resume point and pause reported to the server | PadPlaybackReportingTests (2) | UI | pass |

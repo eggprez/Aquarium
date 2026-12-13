@@ -106,6 +106,7 @@ the tab strip rather than to Cancel Request.
 |---|---|---|---|
 | Film page: title, overview, facts, Play first, cast reachable and back up (faa8a89) | `TVBrowseTests.testAFilmPageHasEverythingAndFocusStartsOnPlay` | UI | pass |
 | Quality dialog: rungs, Cancel, plays at the rung | `TVBrowseTests.testQualityDialogListsTheRungsAndCancels`, `testQualityDialogPlaysAtTheChosenRung` | UI | pass |
+| Quality and Favorite are symbols alone on a title page, still named for VoiceOver (2026-12-12) | `TVBrowseTests.testAFilmPageHasEverythingAndFocusStartsOnPlay` | UI | pass 2026-12-12 |
 | Favourite and Watched reach the server | `TVBrowseTests.testFavoriteAndWatchedReachTheServer` | UI | pass |
 | Versions (master-fix-list "Multiple versions not selectable") | `TVBrowseTests.testVersionsCanBeChosen` | UI | xfail |
 | Local trailer plays | `TVBrowseTests.testTrailerButtonOnAFilmWithLocalTrailersPlaysOne` | UI | pass |
@@ -143,7 +144,7 @@ the tab strip rather than to Cancel Request.
 | PGS stays DirectPlay on mpv; ASS, WebVTT, VobSub each shown | `TVPlayerTests.testAPictureSubtitleStaysDirectPlayOnMPV`, `testAnASSAndAWebVTTAndAVobSubTrackCanEachBeShown` | UI | pass |
 | Sidecar subtitles | `TVPlayerTests.testSidecarSubtitlesAreListed` | UI | pass |
 | Forced subtitles on by themselves for foreign audio (hls-subtitle-timing.md) | `TVPlayerTests.testForcedSubtitlesComeOnByThemselvesForForeignAudio` | UI | pass |
-| Quality tab: Auto first, a rung transcodes and is kept, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
+| Quality tab: Auto first and ticked, the quality playing badged "Auto" (2026-12-12), a rung transcodes and is kept, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Quality change while paused stays paused (qa-2026-11-11 B2) | `TVPlayerTests.testAQualityChangeWhilePausedStaysPaused` | UI | pass |
 | Reopens don't add plays (master-fix-list "Every stream reopen adds to PlayCount") | `TVPlayerTests.testAReopenDoesNotAddToThePlayCount` | UI | xfail |
 | Speed tab | `TVPlayerTests.testSpeedTabChangesTheRate` | UI | pass |

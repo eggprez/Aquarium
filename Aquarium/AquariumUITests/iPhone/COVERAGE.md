@@ -286,11 +286,12 @@ the other four on the standard phone).
 | Sidecar and image subtitles | testSidecarSubtitlesAreOffered, testImageSubtitlesAreOffered | UI | pass (17) |
 | No phantom CC row | testNoPhantomCaptionRow | UI | pass (17) (R-5a0e2d7-cc) |
 | Quality card, pick a rung, stays paused | testQualityCardOffersAutoOriginalAndEveryRungThatFits (720p film: Original, 720p, 480p; no row bigger than the file), testPickingARungTranscodesAndStaysPaused | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-B2) |
+| On Auto the Auto row is the one ticked, naming no quality, and the quality playing wears an "Auto" badge; no explainer text (2026-12-12) | testOnAutoTheRungPlayingWearsABadgeNotATick | UI | pass 2026-12-12 (17) |
 | A reopen counts no play | testQualityChangeDoesNotCountAPlay | UI | pass (17) (R-013ead9) |
 | Remux plays (FX Long Remux Multitrack on AVFoundation) | testMultitrackRemuxStartsPlaying | UI | pass (17) |
 | Speed | testSpeedChoices | UI | pass (17) |
 | Sleep timer; shown in the title row | testSleepTimerStartsAndCancels, testSleepTimerShownInTitleRow | UI | pass (17) (R-120c435) |
-| After this (stop after) | testStopAfterThisNotOfferedOnAFilm, testStopAfterThisOfferedOnAnEpisode | UI | pass (17) (R-d5792c6) |
+| Stop after this episode, a switch at the top of Up Next and no longer in "…" (2026-12-12) | testStopAfterThisNotOfferedOnAFilm, testStopAfterThisOfferedOnAnEpisode | UI | pass (17) (R-d5792c6) |
 | Info panel | testInfoPanelDescribesTheStream, testInfoNamesTheAudioTrack | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
 | AirPlay button | testAirPlayButtonIsThere | UI | pass (17); the route picker is manual |
 | AirPlay sends the picture: a saved audio offset steps aside while the picker is open or the route is AirPlay and comes back after; the session music leaves is replaced before a video | PhonePlayerAirPlayTests | unit | new 2026-11-27; the route itself is manual (MANUAL, AirPlay 4–6), not yet tried on a television |

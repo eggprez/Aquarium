@@ -2013,6 +2013,9 @@ struct MediaGrid: View {
 struct WrappingRow: Layout {
     var spacing: CGFloat = 10
     var rowSpacing: CGFloat = 10
+    /// The tops of a row level rather than its middles: discs of which only
+    /// some have a word underneath.
+    var levelTops = false
 
     private struct Row {
         var indices: [Int] = []
@@ -2073,7 +2076,7 @@ struct WrappingRow: Layout {
             for index in row.indices {
                 let size = cache.sizes[index]
                 subviews[index].place(
-                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                    at: CGPoint(x: x, y: y + (levelTops ? 0 : (row.height - size.height) / 2)),
                     proposal: ProposedViewSize(size)
                 )
                 x += size.width + spacing

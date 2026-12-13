@@ -1120,7 +1120,7 @@ struct ItemDetailView: View {
     /// discs with their words beneath — see `IconDiscLabelStyle`.
     private func padActions(_ item: BaseItem) -> some View {
         let playable = playable(for: item)
-        return WrappingRow(spacing: 18, rowSpacing: 12) {
+        return WrappingRow(spacing: 18, rowSpacing: 12, levelTops: true) {
             if let playable {
                 VStack(spacing: 6) {
                     Button {
