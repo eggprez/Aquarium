@@ -582,6 +582,11 @@ struct IntroView: View {
         // The control on one line beside its name, or under it when the two
         // don't fit (large text): squeezed, a menu broke its choice over
         // three lines and drew past the panel.
+        //
+        // On a television each row is a focus section across the panel: the
+        // menu sits far to the right, and with a footnote between the panel
+        // and Continue, "up" from Continue went past every row to Skip Setup
+        // (2026-12-13). A row the whole width is always straight above.
         let label = Text(name).foregroundStyle(Theme.text)
         return ViewThatFits(in: .horizontal) {
             HStack {
@@ -594,6 +599,7 @@ struct IntroView: View {
                 control()
             }
         }
+        .introFocusSection()
     }
 
     private enum Layout {
@@ -628,8 +634,18 @@ private extension View {
     }
 
     /// A choice as a menu: no pushed list, so the intro needs no navigation.
+    ///
+    /// On a television in the app's own pill (`TVButtonStyle`), like Back and
+    /// Skip Setup beside it. The system's menu button took the app's purple
+    /// tint for both its fill and its words, so the choice was purple on
+    /// purple, focused or not, in light and in dark (2026-12-13).
+    @ViewBuilder
     func introMenu() -> some View {
+        #if os(tvOS)
+        pickerStyle(.menu).labelsHidden().buttonStyle(TVButtonStyle())
+        #else
         pickerStyle(.menu).labelsHidden()
+        #endif
     }
 
     @ViewBuilder

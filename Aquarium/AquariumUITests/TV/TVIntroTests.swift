@@ -125,5 +125,80 @@ final class TVIntroTests: TVTestCase {
         Remote.select()
         attachScreenshot("tv intro basic language menu open")
     }
+
+    /// Up from Continue goes to the screen's choices, not past them to Skip
+    /// Setup at the top (2026-12-13, seen on a real Apple TV), on both paths.
+    private func hasFocus(_ id: String) -> Bool {
+        let el = app.element(id)
+        return el.hasFocus || el.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists
+    }
+
+    private func upFromContinue(lands id: String, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        reach(TestID.Intro.next, file: file, line: line)
+        attachScreenshot("tv intro \(name), Continue focused")
+        Remote.press(.up)
+        attachScreenshot("tv intro \(name), up from Continue")
+        XCTAssertFalse(hasFocus(TestID.Intro.skip), "\(name): up from Continue skipped to Skip Setup", file: file, line: line)
+        XCTAssertTrue(hasFocus(id), "\(name): up from Continue didn't land on \(id)", file: file, line: line)
+    }
+
+    func testUpFromContinueLandsOnTheChoices() {
+        launchIntro()
+        onStep("mode", art: "fishWelcome")
+        click(TestID.Intro.next)
+        onStep("quality", art: "qualityBuffering")
+        click(TestID.Intro.next)
+        onStep("languages", art: "languages")
+        upFromContinue(lands: TestID.Intro.language, "basic languages")
+    }
+
+    func testUpFromContinueLandsOnTheChoicesWhenAdvanced() {
+        launchIntro()
+        onStep("mode", art: "fishWelcome")
+        click(TestID.Intro.advanced)
+        click(TestID.Intro.next)
+        onStep("quality", art: "qualityHandOver")
+        upFromContinue(lands: TestID.Settings.videoQuality, "advanced quality")
+        click(TestID.Intro.next)
+        onStep("languages", art: "languages")
+        upFromContinue(lands: TestID.Settings.subtitlesLanguage, "advanced languages")
+        click(TestID.Intro.next)
+        onStep("appearance", art: "appearance")
+        upFromContinue(lands: TestID.Settings.theme, "advanced appearance")
+    }
+
+    /// The menus are the app's pill, readable focused and not, in light and
+    /// in dark (2026-12-13): the system's menu button was purple words on a
+    /// purple fill. For a person to look at; checks only that Light took.
+    func testTheMenusReadInLightAndDark() {
+        launchIntro()
+        onStep("mode", art: "fishWelcome")
+        click(TestID.Intro.advanced)
+        click(TestID.Intro.next)
+        onStep("quality", art: "qualityHandOver")
+        click(TestID.Intro.next)
+        onStep("languages", art: "languages")
+        reach(TestID.Settings.audioLanguage)
+        attachScreenshot("tv intro menus dark, Audio focused")
+        click(TestID.Intro.next)
+        onStep("appearance", art: "appearance")
+        click(TestID.Settings.theme)
+        // The menu opens on the current choice, Match system; Light is next.
+        XCTAssertTrue(app.descendants(matching: .any)["Light"].waitForExistence(timeout: 10), "no Light in the Theme menu")
+        Remote.press(.down)
+        Remote.select()
+        let row = app.element(TestID.Settings.theme)
+        let lit = NSPredicate(format: "label CONTAINS 'Light'")
+        let took = row.label.contains("Light") || XCTWaiter.wait(for: [expectation(for: lit, evaluatedWith: row)], timeout: 5) == .completed
+            || app.staticTexts["Light"].waitForExistence(timeout: 3)
+        XCTAssertTrue(took, "the Theme menu doesn't read Light")
+        attachScreenshot("tv intro menus light, appearance")
+        click(TestID.Intro.back)
+        onStep("languages", art: "languages")
+        reach(TestID.Settings.audioLanguage)
+        attachScreenshot("tv intro menus light, Audio focused")
+        reach(TestID.Intro.next)
+        attachScreenshot("tv intro menus light, Continue focused")
+    }
 }
 #endif
