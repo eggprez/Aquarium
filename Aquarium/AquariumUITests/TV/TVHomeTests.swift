@@ -156,28 +156,43 @@ final class TVHomeTests: TVTestCase {
         }
     }
 
-    func testLogoAndWordmarkSitTopLeft() {
+    func testLogoAndWordmarkSitTopLeftOnTheTabStripsLine() {
         launchHome()
         let brand = app.element(TestID.Common.brand)
         brand.waitToExist(30)
-        let refresh = app.element(TestID.Home.refresh)
-        refresh.waitToExist(10)
+        let strip = app.tabBars.firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "no tab strip")
         let screen = app.windows.firstMatch.frame
         XCTAssertEqual(brand.label, "Aquarium")
         XCTAssertGreaterThanOrEqual(brand.frame.minX, 60, "inside the title-safe area")
         XCTAssertLessThan(brand.frame.maxX, screen.midX / 2, "in the leading corner")
-        XCTAssertLessThan(brand.frame.maxY, screen.height / 3, "at the top")
-        XCTAssertEqual(brand.frame.midY, refresh.frame.midY, accuracy: 20, "level with Refresh")
+        XCTAssertEqual(brand.frame.midY, strip.frame.midY, accuracy: 20, "level with the tab strip")
+        // The strip element spans the screen; its first tab is where it starts.
+        let firstTab = strip.buttons.firstMatch
+        XCTAssertTrue(firstTab.exists, "no tabs in the strip")
+        XCTAssertLessThan(brand.frame.maxX, firstTab.frame.minX, "beside the strip, not under it")
+        attachScreenshot("wordmark on the strip's line")
     }
 
-    func testRefreshKeepsFocusAndRows() {
+    func testRefreshIsASpinnerNotAButton() {
+        // Refresh on a TV is a wheel in the top right while Home reloads, and
+        // nothing to focus: Down from the strip goes straight to the bar's Play.
         launchHome()
+        app.element(TestID.Home.hero).waitToExist(30)
+        XCTAssertFalse(app.buttons[TestID.Home.refresh].exists, "a Refresh button on the TV")
         XCTAssertTrue(focusTabStrip())
+        // Down lands on whichever of the bar's buttons lies under the tab
+        // that had focus; either one means nothing stood in the way.
         Remote.press(.down)
-        XCTAssertEqual(focusedID, TestID.Home.refresh, "Down from the strip lands on Refresh (kept as design, fix-status.md)")
-        Remote.select()
-        app.element(TestID.Home.shelf(TestID.Home.rowResume)).waitToExist(30)
-        assertFocusPresent("Home after Refresh")
+        XCTAssertTrue(focusedID.hasPrefix("home.hero.play.") || focusedID.hasPrefix("home.hero.details."),
+                      "Down from the strip didn't reach the media bar (on \(focused?.summary ?? "nothing"))")
+        // Once the page has landed the wheel is gone.
+        waitUntil("the spinner gone once Home has loaded", timeout: 30) { [weak self] in
+            guard let self else { return false }
+            let wheel = self.app.descendants(matching: .any)[TestID.Home.refreshing]
+            return !wheel.exists || !wheel.isHittable
+        }
+        assertFocusPresent("Home after loading")
     }
 }
 #endif

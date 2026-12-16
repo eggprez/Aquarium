@@ -425,61 +425,32 @@ struct HomeView: View {
     #endif
 
     #if os(tvOS)
-    private var refreshControl: some View {
-        RefreshButton(
-            isRefreshing: isRefreshing,
-            overArtwork: !heroItems.isEmpty
-        ) {
-            Task { await reload(fresh: true) }
-        }
-        .accessibilityIdentifier(TestID.Home.refresh)
-    }
-
-    /// The media bar's top row: the app's mark in the leading corner and the
-    /// refresh button in the trailing one. Over the artwork,
-    /// inside the title-safe area, clear of the tab strip the bar reaches up
-    /// behind.
+    /// The top row: the app's mark in the leading corner and, while the page
+    /// is being asked for again, a turning wheel in the trailing one. Both on
+    /// the tab strip's own line (`Metrics.tabStripRowTop`), either side of it,
+    /// so the top of the screen is one row rather than the strip with a row of
+    /// its own under it.
     ///
-    /// Full width and its own focus section, which is what makes it reachable.
-    /// The button alone sits in the top right with the bar's own buttons in the
-    /// bottom left, sharing neither a row nor a column, and the focus engine
-    /// moves by overlap — pressing up from Play would step straight past it to
-    /// the tab strip and nothing else on the page points at it at all. A section
-    /// spanning the width is a target the whole bar can move up into, so the
-    /// order from the bar is Play, up to Refresh, up to the tabs.
+    /// Nothing in it takes focus. Refresh used to be a button here, and it
+    /// needed a focus section of its own to be reachable at all; with no
+    /// button there is nothing to reach, and Down from the strip goes straight
+    /// to the media bar's Play. Home reloads by itself — coming back to it,
+    /// a title finishing, the app coming back to the front — and the wheel is
+    /// how you see that happening.
     ///
-    /// The insets are the larger of what the page was told and what the strip
-    /// actually needs, because `bleed` cannot be trusted for this. It comes from
-    /// a geometry proxy that is itself inside an `ignoresSafeArea` — the trick
-    /// `AppTopBar` already documents as reporting zero as often as not — and on
-    /// this simulator it reports zero on every edge, which put the button off
-    /// the top of the screen and through the tab strip. Everything else on the
-    /// page survived that: the shelves have `Metrics.gutter` of their own, and a
-    /// hero told to bleed by zero is simply a hero that doesn't.
-    private func topRowOverHero(_ bleed: EdgeInsets) -> some View {
+    /// The sides are the larger of what the page was told and the gutter:
+    /// `bleed` comes from a geometry proxy inside an `ignoresSafeArea` and
+    /// reports zero as often as not.
+    private func topRow(_ bleed: EdgeInsets, overArtwork: Bool) -> some View {
         HStack {
-            BrandMark(overArtwork: true)
+            BrandMark(overArtwork: overArtwork)
             Spacer()
-            refreshControl
+            RefreshSpinner(isRefreshing: isRefreshing, overArtwork: overArtwork)
         }
-        // The section is the row the button is on, not the padding above it.
-        // Taken outside the padding it reached the top of the screen, behind
-        // the tab strip, and Down from the strip — which only moves into what
-        // lies below it — went straight past it to the first shelf.
-        .focusSection()
-        .padding(.top, max(bleed.top, Self.tabStripClearance))
+        .frame(height: Metrics.tabStripRowHeight)
+        .padding(.top, Metrics.tabStripRowTop)
         .padding(.horizontal, max(bleed.leading, Metrics.gutter))
     }
-
-    /// How far down the media bar the tab strip reaches, plus a gap. Measured
-    /// rather than published: tvOS gives no way to ask a `TabView` how tall its
-    /// strip is, and the strip is drawn over this page rather than above it.
-    ///
-    /// The gap has to hold a *focused* button, not a resting one. At 124 the
-    /// capsule cleared the strip by about a dozen points, and the focus
-    /// treatment grows it by 8% — so the one moment the button matters was the
-    /// one moment it looked wedged under the navigation above it.
-    private static let tabStripClearance: CGFloat = 150
     #endif
 
     @ViewBuilder
@@ -519,19 +490,12 @@ struct HomeView: View {
                     #elseif os(tvOS)
                     if heroItems.isEmpty {
                         // Nothing to hover over. Rare — the bar falls back to
-                        // the shelves' own titles — but the page still needs
-                        // the button, so it gets a line of its own.
-                        HStack {
-                            BrandMark()
-                            Spacer()
-                            refreshControl
-                        }
-                            .focusSection()
-                            .padding(.top, bleed.top)
-                            .padding(.horizontal, bleed.leading)
+                        // the shelves' own titles — but the mark and the wheel
+                        // still sit on the strip's line, over the page.
+                        topRow(bleed, overArtwork: false)
                     } else {
                         HeroCarousel(items: heroItems, topBleed: bleed.top)
-                            .overlay(alignment: .top) { topRowOverHero(bleed) }
+                            .overlay(alignment: .top) { topRow(bleed, overArtwork: true) }
                     }
                     #else
                     if !heroItems.isEmpty {
@@ -566,7 +530,8 @@ struct HomeView: View {
                 // The hero starts at the bar; without one the first shelf's
                 // heading would sit against it.
                 #if os(tvOS)
-                .padding(.top, heroItems.isEmpty ? bleed.top + 12 : 0)
+                // The top row carries its own place on the strip's line.
+                .padding(.top, 0)
                 #elseif os(iOS)
                 .padding(.top, heroItems.isEmpty ? bleed.top + 12 : 0)
                 #else
@@ -574,7 +539,7 @@ struct HomeView: View {
                 #endif
                 #if os(tvOS)
                 // At least the 60 points of overscan a television may crop:
-                // `bleed` reports zero as often as not (see `topRowOverHero`),
+                // `bleed` reports zero as often as not (see `topRow`),
                 // and the last shelf's captions ended under 50 points from the
                 // bottom of the screen.
                 .padding(.bottom, 24 + max(bleed.bottom, 60))
@@ -1398,12 +1363,8 @@ struct HeroHeader: View {
                 .padding(.bottom, textInset)
                 #if os(tvOS)
                 // A band the width of the screen around the title and the
-                // buttons, so Down from Refresh in the top right corner has
-                // them to land on. The bar's own section can't be that
-                // target: it starts at the top of the screen, around Refresh
-                // and under the tab strip, and the engine only moves into
-                // what lies below where it is — so Down passed the buttons by
-                // and went to the first shelf.
+                // buttons, so Down from anywhere on the tab strip has them to
+                // land on rather than only from the tab straight above them.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
                 #endif

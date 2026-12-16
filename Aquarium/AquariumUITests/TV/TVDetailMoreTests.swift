@@ -57,5 +57,20 @@ final class TVDetailMoreTests: TVTestCase {
         app.element(TestID.Detail.page(film)).waitToExist(15)
         assertFocusPresent("back on the film")
     }
+
+    func testTheTitlesPictureRunsEdgeToEdgeAndItsTextStaysTitleSafe() throws {
+        let film = try Fixtures.require().item("film.long_direct").id
+        launchDetail(film)
+        let hero = app.element(TestID.Detail.hero)
+        XCTAssertTrue(hero.waitForExistence(timeout: 30), "no picture on the film's page")
+        let screen = app.windows.firstMatch.frame
+        XCTAssertEqual(hero.frame.minX, screen.minX, accuracy: 1, "the picture stops short of the left edge")
+        XCTAssertEqual(hero.frame.maxX, screen.maxX, accuracy: 1, "the picture stops short of the right edge")
+        XCTAssertEqual(hero.frame.minY, screen.minY, accuracy: 1, "the picture stops short of the top")
+        let play = app.button(TestID.Detail.play)
+        XCTAssertTrue(play.waitForExistence(timeout: 20))
+        XCTAssertGreaterThanOrEqual(play.frame.minX, 90, "Play outside the title-safe area")
+        attachScreenshot("film page, full-width picture")
+    }
 }
 #endif

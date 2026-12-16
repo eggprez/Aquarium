@@ -39,7 +39,8 @@ final class TVShellFocusTests: TVTestCase {
     func testDownFromTheStripOnHomeReachesThePlayButton() {
         // Regression (f3ea7ed "tvOS Home: … reach it from above"; master-fix-list
         // "[TV] Home: Down from the tabs lands on Refresh; Play takes Down,
-        // Down, Left" — Refresh first is kept as design, fix-status.md).
+        // Down, Left"). Since 2026-12-16 there is no Refresh button on the TV
+        // (a spinner shows while Home reloads), so Down goes to the bar.
         launchHome()
         XCTAssertTrue(focusTabStrip())
         var reached = false

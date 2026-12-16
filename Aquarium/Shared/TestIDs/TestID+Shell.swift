@@ -134,6 +134,8 @@ extension TestID {
         /// Top bar (phone and iPad), Mac toolbar, tvOS corner button.
         static let search = "home.bar.search"
         static let refresh = "home.bar.refresh"
+        /// The TV's refresh spinner, shown only while Home is reloading.
+        static let refreshing = "home.bar.refreshing"
         /// The Mac toolbar's Play Featured.
         static let playFeatured = "home.bar.playFeatured"
 

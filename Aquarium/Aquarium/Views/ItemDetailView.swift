@@ -183,7 +183,18 @@ struct ItemDetailView: View {
         .testAnchor(TestID.Detail.root)
         .testAnchor(TestID.Detail.page(itemId))
         #elseif os(tvOS)
-        scroll()
+        // The artwork runs to the edges of the screen and up to the top, the
+        // way Home's media bar does. A scroll view that honours the window's
+        // title-safe inset insets its content and clips anything reaching back
+        // out, so the scroll view ignores it and everything that isn't the
+        // artwork gets it put back by hand (`titleSafe`).
+        GeometryReader { proxy in
+            scroll()
+                .onChange(of: proxy.safeAreaInsets, initial: true) { _, insets in
+                    titleSafe = Metrics.titleSafe(insets)
+                }
+        }
+        .ignoresSafeArea()
             .screenTitle(navigationTitle)
             .onChange(of: focusTarget) { _, target in
                 guard let target, !placedFocus else { return }
@@ -282,6 +293,10 @@ struct ItemDetailView: View {
     #endif
 
     #if os(tvOS)
+    /// The title-safe area, put back by hand around everything but the
+    /// artwork. See the tvOS `body`.
+    @State private var titleSafe = Metrics.titleSafe(EdgeInsets())
+
     /// Which control is worth landing on, once the page knows enough to have
     /// one. Play where there is something to play — a series the server has
     /// no next episode for has nothing, and the favourite button is then the
@@ -548,10 +563,16 @@ struct ItemDetailView: View {
                 }
                 .padding(.top, skeletonInset)
                 .padding(.bottom, 40)
+                #if os(tvOS)
+                .padding(titleSafe)
+                #endif
                 .testAnchor(TestID.Detail.loading)
             } else if let error, item == nil {
                 ErrorState(error: error, retry: errorIsFinal ? nil : { Task { await load() } })
                     .padding(.top, skeletonInset)
+                    #if os(tvOS)
+                    .padding(titleSafe)
+                    #endif
                     .testAnchor(TestID.Detail.error)
             } else if let item {
                 // Eager on a television, lazy everywhere else.
@@ -691,7 +712,23 @@ struct ItemDetailView: View {
     @ViewBuilder
     private func detailStack(_ item: BaseItem) -> some View {
         #if os(tvOS)
-        VStack(alignment: .leading, spacing: 26) { sections(item) }
+        // The artwork edge to edge and up to the top of the screen; its title
+        // kept inside the title-safe area by `sideInsets`, and everything under
+        // it inset by the same amount — where it sat when the whole page was.
+        VStack(alignment: .leading, spacing: 26) {
+            HeroHeader(item: item, style: .detail, topBleed: titleSafe.top,
+                       sideInsets: EdgeInsets(top: 0, leading: titleSafe.leading,
+                                              bottom: 0, trailing: titleSafe.trailing))
+                .id(Self.topAnchor)
+                .testAnchor(TestID.Detail.hero)
+            VStack(alignment: .leading, spacing: 26) {
+                details(item)
+                bodySections(item)
+            }
+            .padding(.leading, titleSafe.leading)
+            .padding(.trailing, titleSafe.trailing)
+            .padding(.bottom, titleSafe.bottom)
+        }
         #else
         LazyVStack(alignment: .leading, spacing: 26) { sections(item) }
             #if os(iOS)

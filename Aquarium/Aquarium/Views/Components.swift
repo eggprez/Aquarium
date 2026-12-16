@@ -145,6 +145,28 @@ enum Metrics {
         #endif
     }
 
+    #if os(tvOS)
+    /// The part of a television screen that is safe for text and controls,
+    /// for a page that lets its artwork run to the edges and puts the inset
+    /// back by hand on everything else (Home, a title's page).
+    ///
+    /// What the window reports, but never less than the title-safe area a
+    /// television may crop: ninety points down each side and sixty top and
+    /// bottom. The reported number comes from a geometry proxy inside an
+    /// `ignoresSafeArea`, which reports zero as often as not.
+    static func titleSafe(_ reported: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(top: max(reported.top, 60), leading: max(reported.leading, 90),
+                   bottom: max(reported.bottom, 60), trailing: max(reported.trailing, 90))
+    }
+
+    /// Where Home's top row — the app's mark on the left and the refresh
+    /// spinner on the right — sits, so its middle is level with the middle of
+    /// the tab strip. Measured off the simulator: tvOS gives no way to ask a
+    /// `TabView` where its strip is.
+    static let tabStripRowTop: CGFloat = 35
+    static let tabStripRowHeight: CGFloat = 90
+    #endif
+
     /// Extra room the top bar keeps from the sides of the screen, on top of
     /// the gutter. A foldable's inside screen has corners rounder than the
     /// safe area allows for, and the wordmark and the buttons sat in the
@@ -605,6 +627,8 @@ struct PosterCard: View {
 
 // MARK: - Refresh
 
+#if !os(tvOS)
+// A television has no Refresh button: see `RefreshSpinner`.
 /// Ask the server again, now — and say so while it is happening.
 ///
 /// The glyph and the spinner occupy the same fixed square, so the swap is the
@@ -625,9 +649,7 @@ struct RefreshButton: View {
 
     var body: some View {
         Button(action: action) {
-            #if os(tvOS)
-            tvLabel
-            #elseif os(iOS)
+            #if os(iOS)
             if overArtwork {
                 glyph
                     .foregroundStyle(Color.white)
@@ -669,39 +691,6 @@ struct RefreshButton: View {
         .font(glyphFont)
     }
 
-    #if os(tvOS)
-    /// A television gets a button rather than a glyph.
-    ///
-    /// What was here was an arrow in a translucent circle, and it was the one
-    /// control on Home that never looked like something you could press: no
-    /// edge of its own worth the name, no word saying what it did, and the
-    /// focus ring `TVChipStyle` draws sitting on the bare artwork around it
-    /// rather than on a control. A capsule with room inside it, a label, and a
-    /// fill that inverts when the selector arrives — the same shape and the
-    /// same treatment as `SeeAllButton`, so the two buttons on this page are
-    /// one pair rather than two ideas.
-    ///
-    /// The fill is opaque on purpose. This floats over the media bar, whose
-    /// backdrop is a different picture every few seconds; anything translucent
-    /// reads as a dark smudge over one film and vanishes over the next.
-    private var tvLabel: some View {
-        FocusReader { isFocused in
-            HStack(spacing: 12) {
-                glyph
-                    .frame(width: 30, height: 30)
-                Text("Refresh")
-            }
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(isFocused ? Theme.background : Theme.text)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
-            .background(isFocused ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised), in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
-            .contentShape(Capsule())
-            .animation(.easeOut(duration: 0.15), value: isFocused)
-        }
-    }
-    #endif
 
     private var glyphFont: Font {
         #if os(tvOS) || os(iOS)
@@ -721,6 +710,7 @@ struct RefreshButton: View {
     }
     #endif
 }
+#endif
 
 // MARK: - Rows
 
@@ -2568,6 +2558,30 @@ struct BrandMark: View {
     }
 }
 
+#endif
+
+#if os(tvOS)
+/// Home's refresh on a television: not a button, just a wheel in the top
+/// right corner that turns while the page is being asked for again and is
+/// gone once it has landed. Nothing to focus, so the focus engine moves
+/// straight from the tab strip to the media bar's buttons.
+struct RefreshSpinner: View {
+    var isRefreshing: Bool
+    /// White over artwork, the page's text colour over the page.
+    var overArtwork = false
+
+    var body: some View {
+        ProgressView()
+            .tint(overArtwork ? .white : Theme.text)
+            .shadow(color: .black.opacity(overArtwork ? 0.6 : 0), radius: 6)
+            .opacity(isRefreshing ? 1 : 0)
+            .animation(.easeOut(duration: 0.3), value: isRefreshing)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Refreshing")
+            .accessibilityHidden(!isRefreshing)
+            .accessibilityIdentifier(TestID.Home.refreshing)
+    }
+}
 #endif
 
 #if os(iOS)
