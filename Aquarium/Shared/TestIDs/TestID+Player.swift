@@ -366,6 +366,8 @@ extension TestID {
 
         static let syncMeasure = "player.syncMeasure.root"
         static let syncMeasurePreview = "player.syncMeasure.preview"
+        /// What to set on the Apple TV and the television first.
+        static let syncMeasureBefore = "player.syncMeasure.before"
         /// What is happening, written over the camera's picture.
         static let syncMeasureStatus = "player.syncMeasure.status"
         /// A failure or "camera unavailable" message.

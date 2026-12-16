@@ -229,6 +229,9 @@ extension TestID {
         /// The heading over a pushed page's rows.
         static let pageTitle = "tvSettings.page.title"
 
+        /// Audio sync: what to set before measuring.
+        static let syncBefore = "tvSettings.audioSync.before"
+
         /// The list a choice row opens.
         static let choiceList = "tvSettings.choice.root"
         /// One option in that list, by `String(describing:)` of its value:

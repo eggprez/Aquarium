@@ -211,6 +211,8 @@ the tab strip rather than to Cancel Request.
 | Swipe down opens Sync; a step redraws the code (bffc9e7) | `TVSyncCodeUITests.testSwipeDownOpensSyncAndAStepRedrawsTheCode` | UI | pass |
 | Menu leaves the clip back to Settings | `TVSyncCodeUITests.testMenuLeavesTheClipBackToSettings` | UI | pass |
 | Only a single clip's version 1 code is read (Measure every rate taken out 2026-12-13); every clip beats once a second | `TVSyncCodeTests.testOnlyASingleClipsCodeIsRead`, `testEveryClipBeatsOnceASecond` | unit | pass (2026-12-13) |
+| Every clip is 5.1 with the beep in the centre channel alone (2026-12-16) | `TVSyncCodeTests.testEveryClipBeepsInTheCentreOfFivePointOne` | unit | pass (2026-12-16); which speaker it comes from is manual |
+| "Before you measure" on the Audio sync page: Match Frame Rate on, motion clarity off (2026-12-16) | `TVSettingsTests.testAudioSyncHasADelayRowPerClipRate` | UI | pass (2026-12-16) |
 | Read by an iPhone across a room | `MANUAL.md` §3 | manual | manual |
 
 ## Live TV and the guide

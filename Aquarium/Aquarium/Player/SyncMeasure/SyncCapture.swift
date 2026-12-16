@@ -191,17 +191,11 @@ final class SyncCapture {
         try? await Task.sleep(for: .seconds(1.0))
         guard !Task.isCancelled else { return }
         var exposure = Self.lockExposure(device, frameDuration: frameDuration)
-        for _ in 0..<3 {
+        for _ in 0..<5 {
             try? await Task.sleep(for: .seconds(0.35))
             guard !Task.isCancelled else { return }
-            let brightest = await brightestLevel(worker)
-            if brightest >= 248 {
-                exposure = Self.adjustExposure(device, by: 0.6, frameDuration: frameDuration)
-            } else if brightest < 140 {
-                exposure = Self.adjustExposure(device, by: 1.6, frameDuration: frameDuration)
-            } else {
-                break
-            }
+            guard let factor = await exposureCorrection(worker) else { break }
+            exposure = Self.adjustExposure(device, by: factor, frameDuration: frameDuration)
         }
         Self.lockFocus(device)
         microphoneLatency = AVAudioSession.sharedInstance().inputLatency
@@ -312,9 +306,11 @@ final class SyncCapture {
     }
     #endif
 
-    private func brightestLevel(_ worker: Worker) async -> Int {
+    private func exposureCorrection(_ worker: Worker) async -> Float? {
         await withCheckedContinuation { continuation in
-            queue.async { continuation.resume(returning: worker.brightest) }
+            queue.async {
+                continuation.resume(returning: SyncExposure.correction(brightest: worker.brightest, fullRange: worker.fullRange))
+            }
         }
     }
 
@@ -529,6 +525,8 @@ final class SyncCapture {
         /// The brightest luma seen lately, 0–255: the 99.9th percentile of
         /// the last sampled frame, for the exposure check.
         private(set) var brightest = 0
+        /// Whether the camera's luma runs 0–255 rather than 16–235.
+        private(set) var fullRange = false
 
         private let queue: DispatchQueue
         private let onEvent: (Event) -> Void
@@ -598,6 +596,7 @@ final class SyncCapture {
             guard let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             frames += 1
+            fullRange = CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
 
             if !scanning, time - lastScan > 0.4 {
                 scan(pixels, at: time)
@@ -616,7 +615,6 @@ final class SyncCapture {
             guard detecting else { return }
 
             if flashDetector == nil {
-                let fullRange = CVPixelBufferGetPixelFormatType(pixels) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
                 let detector = SyncFlashDetector(width: width, height: height, frameDuration: frameDuration,
                                                  exposure: exposure, fullRange: fullRange)
                 detector.flashDuration = tally.code.map(Self.flashDuration(for:))

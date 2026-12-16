@@ -117,7 +117,13 @@ Match Frame Rate on the Apple TV first, then off, and run both ways.
       warning → the clip. On a soundbar with lag, the iPhone's "Measure Apple
       TV sync" reads the QR code, the flash and the beep; the measured delay
       set in the Sync tab puts the beep on the flash. Check the code is read
-      from the sofa at 2–3 m.
+      from the sofa at 2–3 m. Match Frame Rate on, motion smoothing off, as
+      the page says; a second measurement should agree within 5 ms.
+- [ ] The clips' beep is in the centre channel of 5.1 (2026-12-16): on a 5.1
+      soundbar or receiver it comes from the centre speaker and the display
+      shows multichannel PCM; on the TV's own speakers and on AirPods it is
+      still heard, about as loud as before. Film dialogue looks in step after
+      setting the measured 24 fps delay.
 - [ ] "Start on your iPhone" (2026-12-13; the five-card walkthrough is the
       iPhone's now), on a TV that has never opened Audio sync: Settings →
       Audio sync shows one card sending you to the iPhone, its animation

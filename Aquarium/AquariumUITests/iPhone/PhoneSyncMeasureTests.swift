@@ -23,6 +23,19 @@ final class PhoneSyncMeasureTests: PhoneSettingsDriverCase {
         start.tapNow(10, file: file, line: line)
     }
 
+    /// What to set first is on the page before anything is measured.
+    func testThePageSaysWhatToSetBeforeMeasuring() throws {
+        openMeasure(script: "single")
+        let before = any(TestID.Player.syncMeasureBefore)
+        bring(before)
+        XCTAssertTrue(before.waitForExistence(timeout: 10))
+        XCTAssertTrue(before.label.contains("Match Frame Rate"), before.label)
+        XCTAssertTrue(before.label.contains("motion clarity"), before.label)
+        measure()
+        XCTAssertTrue(any(TestID.Player.syncMeasureResultValue).waitForExistence(timeout: 20))
+        XCTAssertFalse(before.exists, "out of the way of the result")
+    }
+
     /// One rate's clip: the single big number, as before.
     func testOneRateGetsTheNumberToSet() throws {
         openMeasure(script: "single")
@@ -47,6 +60,7 @@ final class PhoneSyncMeasureTests: PhoneSettingsDriverCase {
         let value = any(TestID.Player.syncMeasureResultValue)
         XCTAssertTrue(value.waitForExistence(timeout: 10))
         XCTAssertEqual(value.label, "+65 ms", "24 fps and in step, the fields' defaults")
+        XCTAssertTrue(value.isOnScreen(in: app.windows.firstMatch.frame), "the page goes to the answer")
     }
 }
 #endif

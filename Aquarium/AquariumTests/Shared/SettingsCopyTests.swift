@@ -24,7 +24,7 @@ final class SettingsCopyTests: XCTestCase {
             ("hideContinueMovies", C.hideContinueMovies), ("hideContinueShows", C.hideContinueShows), ("clearAbandoned", C.clearAbandoned),
             ("nextUpDays", C.nextUpDays), ("nextUpInProgress", C.nextUpInProgress),
             ("nextUpRewatching", C.nextUpRewatching), ("autoplayNext", C.autoplayNext), ("downmix", C.downmix),
-            ("audioDelay", C.audioDelay), ("measureSync", C.measureSync), ("audioLanguage", C.audioLanguage),
+            ("audioDelay", C.audioDelay), ("measureSync", C.measureSync), ("beforeMeasuring", C.beforeMeasuring), ("audioLanguage", C.audioLanguage),
             ("subtitleLanguage", C.subtitleLanguage), ("forcedOnly", C.forcedOnly), ("trackMemory", C.trackMemory),
             ("subtitleSize", C.subtitleSize), ("subtitleBackground", C.subtitleBackground),
             ("liveTVSource", C.liveTVSource), ("iptvPlaylist", C.iptvPlaylist), ("iptvGuide", C.iptvGuide),

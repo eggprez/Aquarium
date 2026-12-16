@@ -572,6 +572,21 @@ private struct AudioSyncRows: View {
                 SettingButton(Copy.syncOnPhone.name ?? "", notes: [Copy.syncOnPhone], isFirst: true) { howItWorks() }
                     .accessibilityIdentifier(TestID.SyncIntro.onPhone)
             }
+            SettingGroup(Copy.beforeMeasuring.name, symbol: "exclamationmark.triangle") {
+                // Always in sight, not in the panel, which only speaks for
+                // the row in focus. Match Frame Rate is the system's setting:
+                // an app can ask whether it is on, not turn it on.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(Copy.beforeMeasuring.text)
+                        .accessibilityIdentifier(TestID.TVSettings.syncBefore)
+                    Text("Apple TV Settings › Video and Audio › Match Content")
+                        .foregroundStyle(Theme.textDim)
+                }
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 8)
+            }
             SettingGroup("Audio delay", symbol: "waveform") {
                 // One row a frame rate: it shows what is set, and pressing
                 // it opens the player on the looped test clip at that rate,

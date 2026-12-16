@@ -453,11 +453,16 @@ the beep comes before the flash, press −; if after it, press +.
 > ⚠️ The test clip flashes brightly about once a second. Don't play it if you
 > or anyone watching is sensitive to flashing light.
 
+**Before you measure**, turn on **Match Frame Rate** in the Apple TV's own
+settings (Video and Audio → Match Content), and keep it on while you watch. Turn
+off motion clarity or smoothing on the TV. Each delay is only right for the
+settings it was measured with.
+
 **Let your iPhone measure it.** While the test clip plays:
 
 1. On the iPhone, open **Settings → Audio → Measure Apple TV sync**.
 2. Turn the sound up and hold the phone so the whole TV is in the picture.
-3. Choose **Measure** and keep still for about twenty seconds.
+3. Choose **Measure** and keep still for about eight seconds.
 4. The iPhone tells you what the Sync tab should read. On the Apple TV, swipe
    down on the clip and press + or − until it matches.
 

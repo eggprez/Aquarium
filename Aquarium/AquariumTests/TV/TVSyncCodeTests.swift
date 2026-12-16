@@ -102,26 +102,30 @@ final class TVSyncCodeTests: TVUnitTestCase {
         }
     }
 
-    /// The first sample of every beep in a clip's sound, at 48 kHz.
-    private func beepStarts(_ url: URL) async throws -> [Int] {
-        let asset = AVURLAsset(url: url)
-        let tracks = try await asset.loadTracks(withMediaType: .audio)
-        let track = try XCTUnwrap(tracks.first)
-        let reader = try AVAssetReader(asset: asset)
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: 1,
-        ])
-        reader.add(output)
-        XCTAssertTrue(reader.startReading())
-        var samples: [Int16] = []
-        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
-            let length = CMBlockBufferGetDataLength(block)
-            var chunk = [Int16](repeating: 0, count: length / 2)
-            chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
-            samples += chunk
+    /// The beep is where a film's dialogue is: 5.1, in the centre alone.
+    func testEveryClipBeepsInTheCentreOfFivePointOne() async throws {
+        for rate in PlayerModel.DelayRate.presets {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: rate.resource, withExtension: "mov"))
+            let track = try await AVURLAsset(url: url).loadTracks(withMediaType: .audio).first
+            let formats = try await XCTUnwrap(track).load(.formatDescriptions)
+            let format = try XCTUnwrap(formats.first)
+            XCTAssertEqual(format.audioStreamBasicDescription?.mChannelsPerFrame, 6, rate.name)
+            var size = 0
+            let layout = CMAudioFormatDescriptionGetChannelLayout(format, sizeOut: &size)
+            XCTAssertEqual(layout?.pointee.mChannelLayoutTag, kAudioChannelLayoutTag_AAC_5_1, "\(rate.name): centre first")
+            let samples = try await clipSamples(url)
+            for channel in 0..<6 {
+                let loudest = stride(from: channel, to: samples.count, by: 6).map { abs(Int(samples[$0])) }.max() ?? 0
+                if channel == 0 { XCTAssertGreaterThan(loudest, 20_000, rate.name) }
+                else { XCTAssertEqual(loudest, 0, "\(rate.name), channel \(channel)") }
+            }
         }
+    }
+
+    /// The first sample of every beep in a clip's centre channel, at 48 kHz.
+    private func beepStarts(_ url: URL) async throws -> [Int] {
+        let all = try await clipSamples(url)
+        let samples = stride(from: 0, to: all.count, by: 6).map { all[$0] }
         var starts: [Int] = []
         var i = 0
         while i < samples.count {
@@ -133,6 +137,28 @@ final class TVSyncCodeTests: TVUnitTestCase {
             }
         }
         return starts
+    }
+
+    /// A clip's sound as it is stored: six channels, interleaved.
+    private func clipSamples(_ url: URL) async throws -> [Int16] {
+        let asset = AVURLAsset(url: url)
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(tracks.first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false, AVSampleRateKey: 48_000,
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        var samples: [Int16] = []
+        while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buffer) {
+            let length = CMBlockBufferGetDataLength(block)
+            var chunk = [Int16](repeating: 0, count: length / 2)
+            chunk.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!) }
+            samples += chunk
+        }
+        return samples
     }
 
     func testEveryPresetClipShipsWithTheTVBuild() {

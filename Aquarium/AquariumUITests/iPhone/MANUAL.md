@@ -978,6 +978,12 @@ five rates, was taken out on 2026-12-13.)
    the page gives one large number. Setting the clip's Sync tab to it puts
    the beep on the flash.
 3. Menu out, another rate's row, Measure again: its own number.
+4. The exposure check (fixed 2026-12-16; it could never see a clipped picture):
+   with a bright television in a dark room, "Setting the exposure…" may take up
+   to about a second longer, the picture isn't washed out once it is measuring,
+   and Spread stays under 5 ms.
+5. Calibrating an iPhone model with a light and a buzzer: `Tools/SyncRig/README.md`.
+   Not done for any model yet; Readings › This iPhone says "not calibrated".
 
 ## One glass search field (2026-12-13)
 
