@@ -2862,6 +2862,13 @@ enum SettingsCopy {
         name: "Measure Apple TV sync",
         text: "Times the Apple TV's sync clips with this device's camera and microphone. On the Apple TV, open Settings → Audio sync and press a frame rate's row."
     )
+    /// On the Apple TV's Audio sync page and the iPhone's Measure page: a
+    /// delay is only right for the mode the television was in when it was
+    /// measured.
+    static let beforeMeasuring = SettingNote(
+        name: "Before you measure",
+        text: "For a correct delay at each frame rate, turn on Match Frame Rate on the Apple TV, and keep it on while you watch. Turn off motion clarity or smoothing on the television."
+    )
     #if os(tvOS)
     /// The Apple TV's first-page row for its audio sync page.
     static let audioSync = SettingNote(

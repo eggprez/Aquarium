@@ -21,6 +21,20 @@ struct SyncMeasureView: View {
     var howItWorks: (() -> Void)? = nil
 
     var body: some View {
+        ScrollViewReader { scroll in
+            form
+                // The answer goes in near the top, and the page may have been
+                // scrolled down to Measure or to the fields for a code.
+                .onChange(of: capture.rates.isEmpty) { _, isEmpty in
+                    guard !isEmpty else { return }
+                    Task { withAnimation { scroll.scrollTo(Self.resultID, anchor: .center) } }
+                }
+        }
+    }
+
+    private static let resultID = "result"
+
+    private var form: some View {
         Form {
             Section {
                 preview
@@ -41,6 +55,21 @@ struct SyncMeasureView: View {
             }
             if case .unavailable(let message) = capture.phase {
                 Section { Text(message).font(.callout).accessibilityIdentifier(TestID.Player.syncMeasureMessage) }
+            }
+            // Gone once it runs: below it, the answer would push in out of sight.
+            if !capture.isRunning, capture.rates.isEmpty, capture.unlabelled == nil {
+                Section {
+                    Label {
+                        Text(SettingsCopy.beforeMeasuring.text)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                    .font(.callout)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(TestID.Player.syncMeasureBefore)
+                } header: {
+                    Text(SettingsCopy.beforeMeasuring.name ?? "")
+                }
             }
             Section {
                 Button(capture.isRunning ? "Stop" : "Measure") {
@@ -145,6 +174,7 @@ struct SyncMeasureView: View {
                     .accessibilityIdentifier(TestID.Player.syncMeasureResultAdvice)
             }
             .padding(.vertical, 6)
+            .id(Self.resultID)
             if result.spread > 0.005 {
                 Label("The beats disagreed by ±\(Self.ms(result.spread)). Hold the phone still, keep the television filling the picture, and measure again.", systemImage: "exclamationmark.triangle")
                     .font(.callout)
@@ -158,12 +188,14 @@ struct SyncMeasureView: View {
     }
 
     /// How late the sound really was where the phone was held: what it
-    /// heard, less the microphone's own lag. The sound's trip across the
+    /// heard, less the phone's own error (`SyncCalibration`). The sound's trip across the
     /// room is left in on purpose: the phone is held where the viewer sits,
     /// so the answer is in step at their ears (3–13 ms for 3–15 ft, under
     /// one or two of the tab's steps, and what a viewer's ear expects).
     private func late(_ result: SyncResult) -> Double {
-        result.residual - capture.microphoneLatency
+        result.residual - SyncCalibration.correction(
+            model: SyncCalibration.model, microphoneLatency: capture.microphoneLatency
+        )
     }
 
     private var manualFields: some View {
@@ -202,6 +234,9 @@ struct SyncMeasureView: View {
             }
             LabeledContent("Microphone lag", value: Self.ms(capture.microphoneLatency))
                 .accessibilityIdentifier(TestID.Player.syncMeasureReading("microphoneLag"))
+            LabeledContent("This iPhone", value: SyncCalibration.measured[SyncCalibration.model]
+                .map { "\(SyncCalibration.model), \(Self.signedMs($0))" } ?? "\(SyncCalibration.model), not calibrated")
+                .accessibilityIdentifier(TestID.Player.syncMeasureReading("calibration"))
             if capture.droppedFrames > 0 {
                 LabeledContent("Frames dropped", value: "\(capture.droppedFrames)")
                     .accessibilityIdentifier(TestID.Player.syncMeasureReading("framesDropped"))

@@ -325,6 +325,12 @@ scale. A new unit test that a changed code mid-run updates the advice. Real
 hardware: the read distance on a 43″ and a 65″.
 
 ### A6. Calibrate the phone once, per model — **M (developer-side)**
+**Ready, not measured (16 Dec 2026):** `SyncCalibration` holds one correction per
+iPhone model and takes the place of the reported microphone lag for a model that
+has one; `Tools/SyncRig` is the light and buzzer, with the steps. The table is
+empty until someone runs the rig, so results are unchanged by it so far. The iOS 27
+headers still don't say what instant a frame's time marks.
+
 *What:* settle W1 and W2 with a known-zero rig instead of assumptions. An LED driven
 from the same audio interface as a speaker, or simpler: the Mac playing a sync clip
 to an external display and speaker whose lags are measured once with a photodiode and
@@ -351,6 +357,10 @@ by about one time constant. Decide only after A6's rig has seen a few real panel
 permanently, then hardware.
 
 ### A8. A 5.1 clip with the beep in the centre channel — **S/M**
+**Built (16 Dec 2026):** all five clips are 5.1 with the beep in the centre alone, at
+0.7 of full scale so a stereo fold-down is as loud as before. Not yet compared with
+the stereo clips on a soundbar.
+
 *What:* render the clips (or one extra per rate) as 5.1 PCM/ALAC with the beep in C
 (and L/R quieter), so the soundbar takes the same path film dialogue does (W5).
 *Why:* measures the path that matters for lip sync in films.
@@ -381,6 +391,12 @@ step.
 before. That is within about one step; a release note covers it. Stored delays are
 not migrated.
 *Tests:* update `SyncAdvice` tests and the UI test that reads the distance stepper.
+
+### A11. The exposure check never saw a clipped picture — **S**
+**Fixed (16 Dec 2026):** the check waited for a luma code of 248, and the camera is
+asked for video-range luma, whose white is 235. A clipped flash reads early, by up
+to a camera frame (4 ms at 240 fps). `SyncExposure` now judges the code by its range,
+in up to five passes rather than three.
 
 ### A10. Small reliability fixes — **S each**
 - Ask the person to rest the phone on something. A Steady/Shaky indicator from Core

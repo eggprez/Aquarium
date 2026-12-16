@@ -40,6 +40,12 @@
 //  the picture in any player that ignored the edit list, and a sync test
 //  can't carry an error of its own.
 //
+//  The sound is 5.1 with the beep in the centre channel alone, because that
+//  is where a film's dialogue is: a soundbar or receiver may run stereo
+//  through an upmixer and discrete channels through something else, and the
+//  two can come out tens of milliseconds apart. On a stereo output mpv folds
+//  the centre into both sides, 3 dB down, which the beep's level allows for.
+//
 //  After writing, the clip is read back and every beep's first sample checked
 //  against its beat frame's time.
 
@@ -196,20 +202,24 @@ func draw(frame n: Int, into ctx: CGContext) {
 
 // MARK: - Sound
 
-/// The whole track, stereo Int16: a 1 kHz beep `beepLength` samples long on
-/// every beat, with 2 ms ramps so it clicks on neither edge. The ramp-in
-/// starts on the beat's first sample.
+/// C L R Ls Rs LFE: the order Apple Lossless keeps 5.1 in.
+let channels = 6
+let centre = 0
+let layoutTag = kAudioChannelLayoutTag_AAC_5_1
+
+/// The whole track, 5.1 Int16: a 1 kHz beep `beepLength` samples long in the
+/// centre channel on every beat, with 2 ms ramps so it clicks on neither
+/// edge. The ramp-in starts on the beat's first sample.
 func beepSamples() -> [Int16] {
-    var out = [Int16](repeating: 0, count: sample(atFrame: totalFrames) * 2)
+    var out = [Int16](repeating: 0, count: sample(atFrame: totalFrames) * channels)
     let ramp = sampleRate / 500
     for cycle in 0..<cycles {
         let start = sample(atFrame: cycle * framesPerCycle + beatFrame)
         for i in 0..<beepLength {
             let envelope = min(1, Double(min(i, beepLength - 1 - i)) / Double(ramp))
-            let value = sin(2 * .pi * beepHz * Double(i) / Double(sampleRate)) * envelope * 0.5
+            let value = sin(2 * .pi * beepHz * Double(i) / Double(sampleRate)) * envelope * 0.7
             let sample = Int16(value * Double(Int16.max))
-            out[(start + i) * 2] = sample
-            out[(start + i) * 2 + 1] = sample
+            out[(start + i) * channels + centre] = sample
         }
     }
     return out
@@ -248,11 +258,11 @@ let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput,
 ])
 
 var layout = AudioChannelLayout()
-layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo
+layout.mChannelLayoutTag = layoutTag
 let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
     AVFormatIDKey: kAudioFormatAppleLossless,
     AVSampleRateKey: sampleRate,
-    AVNumberOfChannelsKey: 2,
+    AVNumberOfChannelsKey: channels,
     AVEncoderBitDepthHintKey: 16,
     AVChannelLayoutKey: Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size),
 ])
@@ -297,18 +307,20 @@ let samples = beepSamples()
 var asbd = AudioStreamBasicDescription(
     mSampleRate: Double(sampleRate), mFormatID: kAudioFormatLinearPCM,
     mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
-    mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4, mChannelsPerFrame: 2,
+    mBytesPerPacket: UInt32(channels * 2), mFramesPerPacket: 1, mBytesPerFrame: UInt32(channels * 2),
+    mChannelsPerFrame: UInt32(channels),
     mBitsPerChannel: 16, mReserved: 0
 )
 var pcmFormat: CMAudioFormatDescription?
-CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd, layoutSize: 0, layout: nil,
+CMAudioFormatDescriptionCreate(allocator: nil, asbd: &asbd,
+                               layoutSize: MemoryLayout<AudioChannelLayout>.size, layout: &layout,
                                magicCookieSize: 0, magicCookie: nil, extensions: nil,
                                formatDescriptionOut: &pcmFormat)
 
 group.enter()
 let chunk = 4800
 var nextSample = 0
-let totalSamples = samples.count / 2
+let totalSamples = samples.count / channels
 audioInput.requestMediaDataWhenReady(on: queue) {
     while audioInput.isReadyForMoreMediaData {
         guard nextSample < totalSamples else {
@@ -317,14 +329,14 @@ audioInput.requestMediaDataWhenReady(on: queue) {
             return
         }
         let count = min(chunk, totalSamples - nextSample)
-        let bytes = count * 4
+        let bytes = count * channels * 2
         var block: CMBlockBuffer?
         CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes,
                                            blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
                                            dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag,
                                            blockBufferOut: &block)
         samples.withUnsafeBytes { raw in
-            _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress! + nextSample * 4, blockBuffer: block!,
+            _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress! + nextSample * channels * 2, blockBuffer: block!,
                                               offsetIntoDestination: 0, dataLength: bytes)
         }
         var sampleBuffer: CMSampleBuffer?
@@ -365,9 +377,13 @@ while let buffer = output.copyNextSampleBuffer(), let block = CMSampleBufferGetD
 }
 var worst = 0
 var found = 0
+var strays = 0
 var i = 0
-while i < decoded.count / 2 {
-    if decoded[i * 2] != 0 || decoded[i * 2 + 1] != 0 {
+while i < decoded.count / channels {
+    let frame = decoded[i * channels..<(i + 1) * channels]
+    if frame.contains(where: { $0 != 0 }) {
+        // Nothing but the centre may carry sound.
+        if frame.enumerated().contains(where: { $0.offset != centre && $0.element != 0 }) { strays += 1 }
         // The ramp's first sample is 0 by construction, so the beep starts
         // one sample before the first one that isn't.
         let start = i - 1
@@ -381,4 +397,4 @@ while i < decoded.count / 2 {
 }
 let size = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int) ?? 0
 print("wrote \(outURL.lastPathComponent): \(totalFrames) frames, \(found)/\(cycles) beeps, worst offset \(worst) samples, \(size / 1024) KB")
-if found != cycles || worst > 1 { exit(2) }
+if found != cycles || worst > 1 || strays > 0 { exit(2) }

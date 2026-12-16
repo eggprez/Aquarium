@@ -67,6 +67,56 @@ struct SyncCode: Hashable, Sendable {
     }
 }
 
+// MARK: - Exposure
+
+/// Whether the locked exposure suits the television's white.
+enum SyncExposure {
+    /// What to scale the exposure by, or nil when it is right. `brightest`
+    /// is the brightest luma code in the picture. A clipped flash can't read
+    /// as half bright, so a partly-lit frame would look fully lit and the
+    /// flash early; a dim one is lost in the noise. Video-range luma, which
+    /// the camera is asked for, stops at 235 rather than 255, so the code is
+    /// judged by its place between black and white, not as it stands.
+    static func correction(brightest: Int, fullRange: Bool) -> Float? {
+        let level = fullRange ? Double(brightest) / 255 : Double(brightest - 16) / 219
+        if level >= 0.97 { return 0.6 }
+        if level < 0.55 { return 1.6 }
+        return nil
+    }
+}
+
+// MARK: - Calibration
+
+/// What an iPhone's own camera and microphone add to a reading: beep less
+/// flash, in seconds, when the two really happened together.
+///
+/// Apple says that frames and samples share a clock, not which moment of a
+/// frame its time marks (the start of the exposure, the middle, the end of
+/// the readout), nor whether a microphone sample's time already allows for
+/// `AVAudioSession.inputLatency`. Both are constants of the model, so one
+/// reading of a light and a buzzer switched together settles them at once:
+/// `Tools/SyncRig` is that light and buzzer, and how to add a model here.
+enum SyncCalibration {
+    /// By `hw.machine`, "iPhone18,1". Only models read on the rig belong
+    /// here; a guess is worse than the fallback.
+    static let measured: [String: Double] = [:]
+
+    /// What to take off a reading: the model's measured error, which has the
+    /// microphone's lag in it, or else the lag the system reports.
+    static func correction(model: String, microphoneLatency: Double, table: [String: Double] = measured) -> Double {
+        table[model] ?? microphoneLatency
+    }
+
+    /// This device's `hw.machine`.
+    static let model: String = {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }()
+}
+
 // MARK: - Flash
 
 /// One flash: when it began, in the capture clock's seconds.
@@ -651,7 +701,7 @@ final class SyncTally {
 struct SyncAdvice: Equatable, Sendable {
     let code: SyncCode
     /// Beep less flash at the phone, held at the seat, in seconds, with the
-    /// microphone's lag taken off: how late the sound is at the ear.
+    /// phone's own error (`SyncCalibration`) taken off: how late the sound is at the ear.
     let late: Double
 
     /// The delay the Apple TV should store, in milliseconds, stored sign:

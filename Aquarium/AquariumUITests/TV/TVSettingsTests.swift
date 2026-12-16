@@ -130,6 +130,10 @@ final class TVSettingsTests: TVTestCase {
         // Measure every rate was taken out (2026-12-13): the phone points
         // the way, then one row a rate, named by its rate and nothing more.
         XCTAssertTrue(app.element(TestID.SyncIntro.onPhone).exists, "no Start on your iPhone")
+        let before = app.element(TestID.TVSettings.syncBefore)
+        XCTAssertTrue(before.exists, "nothing about the settings a measurement needs")
+        XCTAssertTrue(before.label.contains("Match Frame Rate"), before.label)
+        XCTAssertTrue(before.label.contains("motion clarity"), before.label)
         for fps in [24, 25, 30, 50, 60] {
             let row = app.element(TestID.TVSettings.audioDelay(fps))
             XCTAssertTrue(row.exists, "no \(fps) fps row")

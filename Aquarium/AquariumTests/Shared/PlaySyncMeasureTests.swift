@@ -175,6 +175,49 @@ final class PlaySyncMeasurementTests: XCTestCase {
     }
 }
 
+// MARK: - Exposure and calibration
+
+final class PlaySyncExposureTests: XCTestCase {
+    /// The camera is asked for video-range luma, whose white is 235: the
+    /// check waited for 248 and so never saw a clipped picture.
+    func testVideoRangeWhiteCountsAsClipped() throws {
+        XCTAssertLessThan(try XCTUnwrap(SyncExposure.correction(brightest: 235, fullRange: false)), 1)
+        XCTAssertLessThan(try XCTUnwrap(SyncExposure.correction(brightest: 230, fullRange: false)), 1)
+        XCTAssertNil(SyncExposure.correction(brightest: 220, fullRange: false))
+    }
+
+    func testFullRangeRunsTo255() throws {
+        XCTAssertNil(SyncExposure.correction(brightest: 235, fullRange: true), "235 of 255 has room to spare")
+        XCTAssertLessThan(try XCTUnwrap(SyncExposure.correction(brightest: 255, fullRange: true)), 1)
+    }
+
+    func testADimPictureIsBroughtUp() throws {
+        XCTAssertGreaterThan(try XCTUnwrap(SyncExposure.correction(brightest: 100, fullRange: false)), 1)
+        XCTAssertGreaterThan(try XCTUnwrap(SyncExposure.correction(brightest: 100, fullRange: true)), 1)
+    }
+}
+
+final class PlaySyncCalibrationTests: XCTestCase {
+    func testAMeasuredModelsOwnErrorReplacesTheReportedLag() {
+        let table = ["iPhone99,1": 0.0042]
+        XCTAssertEqual(SyncCalibration.correction(model: "iPhone99,1", microphoneLatency: 0.002, table: table), 0.0042,
+                       "not both: the reading on the rig has the microphone's lag in it")
+        XCTAssertEqual(SyncCalibration.correction(model: "iPhone99,2", microphoneLatency: 0.002, table: table), 0.002)
+    }
+
+    /// Put in as milliseconds by mistake, a correction would be seconds out.
+    func testEveryMeasuredCorrectionIsAFewMilliseconds() {
+        for (model, seconds) in SyncCalibration.measured {
+            XCTAssertLessThan(abs(seconds), 0.03, model)
+        }
+    }
+
+    func testThisDeviceHasAModel() {
+        XCTAssertFalse(SyncCalibration.model.isEmpty)
+        XCTAssertFalse(SyncCalibration.model.contains("\0"))
+    }
+}
+
 // MARK: - The code in force
 
 /// `SyncTally`: what the phone does with beats while the Apple TV's code
@@ -326,6 +369,18 @@ final class PlaySyncDetectorTests: XCTestCase {
         XCTAssertEqual(beep.onset, 10.7, accuracy: 0.001, "within a millisecond, on the capture clock")
         XCTAssertEqual(beep.amplitude, 0.5, accuracy: 0.05)
         XCTAssertEqual(beep.held, 0.042, accuracy: 0.004, "the clip's beep is 42 ms long")
+    }
+
+    /// `Tools/SyncRig`'s buzzer: a square wave at full height from its first
+    /// sample, started 1 ms after the light to stand for the clip's fade-in.
+    func testTheRigsBuzzerReadsAsTogetherWithItsLight() throws {
+        let rate = 48_000.0, light = 0.7
+        var samples = [Float](repeating: 0, count: Int(1.5 * rate))
+        for i in samples.indices {
+            let t = Double(i) / rate - light - 0.001
+            if t >= 0, t < 0.042 { samples[i] = Int(t / 0.0005) % 2 == 0 ? 0.3 : -0.3 }
+        }
+        XCTAssertEqual(try XCTUnwrap(beeps(in: samples, rate: rate).first).onset, light, accuracy: 0.0005)
     }
 
     func testAnotherSampleRateReadsTheSame() throws {
