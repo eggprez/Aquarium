@@ -99,9 +99,16 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         waitUntilPlaying()
         let s = session(api, film.id)
         XCTAssertEqual(s?.client, "Aquarium")
-        XCTAssertEqual(s?.raw["PlayState"].flatMap { ($0 as? [String: Any])?["PlayMethod"] as? String }, "DirectPlay",
-                       "an MP4 of H.264/AAC is direct play (R-2c520e6-dp)")
+        // Auto plays a transcode, never the original (2026-12-15)...
+        XCTAssertEqual(s?.raw["PlayState"].flatMap { ($0 as? [String: Any])?["PlayMethod"] as? String }, "Transcode",
+                       "Auto opened on the original file")
         attachScreenshot("player (\(device.rawValue))")
+        // ...and the original, picked by hand, is still direct play for an
+        // MP4 of H.264/AAC (R-2c520e6-dp).
+        openPill("quality")
+        app.button(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey)).tapNow(10)
+        XCTAssertTrue(eventually(timeout: 60) { (self.playState(api, film.id)["PlayMethod"] as? String) == "DirectPlay" },
+                      "an MP4 of H.264/AAC is direct play (R-2c520e6-dp)")
     }
 
     /// FX Long Remux Multitrack (H.264 720p, AAC, in MKV) should remux on
@@ -422,6 +429,25 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         XCTAssertFalse(app.button(TestID.Player.qualityAuto).isSelected, "Auto still ticked")
     }
 
+    /// Auto never plays the original file (2026-12-15): a direct-playable
+    /// film opens as a transcode at its own size, and the badge is on that
+    /// rung, not on Original. The climb from a transcode to the file was the
+    /// jarring one.
+    func testAutoOpensOnATranscodeNotTheOriginal() throws {
+        try standardOnly()
+        let (api, film) = try play("film.long_direct", resumeAt: 0)
+        XCTAssertTrue(eventually(timeout: 60) { (self.playState(api, film.id)["PlayMethod"] as? String) == "Transcode" },
+                      "Auto opened on the original file")
+        pause()
+        openPill("quality")
+        let auto = app.button(TestID.Player.qualityAuto)
+        auto.waitToExist(10)
+        XCTAssertTrue(auto.isSelected, "Auto is not the choice")
+        XCTAssertNotEqual(app.button(TestID.Player.qualityOption("original")).value as? String, "Auto",
+                          "Auto is on the original")
+        attachScreenshot("auto on a transcode (\(device.rawValue))")
+    }
+
     /// Picking 720p transcodes, and (regression R-B2, qa-2026-11-11-player
     /// B2) a quality change while paused stays paused.
     func testPickingARungTranscodesAndStaysPaused() throws {
@@ -551,7 +577,8 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         for fact in ["delivery", "container", "video", "audio", "engine"] {
             XCTAssertTrue(app.element(TestID.Player.infoFact(fact)).exists, fact)
         }
-        XCTAssertTrue(app.element(TestID.Player.infoFact("delivery")).label.contains("Direct"),
+        // Auto plays a transcode (2026-12-15), so Delivery says so.
+        XCTAssertTrue(app.element(TestID.Player.infoFact("delivery")).label.contains("transcod"),
                       app.element(TestID.Player.infoFact("delivery")).label)
         attachScreenshot("info (\(device.rawValue))")
     }
@@ -607,6 +634,26 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         XCTAssertTrue(eventually(timeout: 8) { (self.scrubberSeconds() ?? 0) >= 29 },
                       "Skip Intro did not get past 0:30 (at \(String(describing: scrubberSeconds())))")
         _ = api
+    }
+
+    /// Skip Intro stays where it is when the controls hide: it used to drop
+    /// to the bottom edge with them and rise again when they came back
+    /// (2026-12-16).
+    func testSkipIntroStaysPutAsTheControlsHide() throws {
+        try standardOnly()
+        let api = try self.api
+        let id = try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: 3))
+        try api.setResume(id, seconds: 0)
+        _ = try playEpisode("show.long", season: 1, number: 3, name: "Long Episode 1.3")
+        let skip = app.button(TestID.Player.skipIntro)
+        skip.waitToExist(30)
+        showControls()
+        let up = skip.frame
+        XCTAssertTrue(app.element(TestID.Player.controls).waitToVanish(15), "controls never hid while playing")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        XCTAssertTrue(skip.exists, "Skip Intro went with the controls")
+        XCTAssertEqual(skip.frame.minY, up.minY, accuracy: 1, "Skip Intro moved when the controls hid")
+        XCTAssertEqual(skip.frame.minX, up.minX, accuracy: 1, "Skip Intro moved sideways when the controls hid")
     }
 
     /// Regression R-B3: Skip Credits never appeared (the server was asked

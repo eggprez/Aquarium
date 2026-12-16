@@ -26,6 +26,9 @@ which sends ten even steps. A thumb doesn't.
       Settings interval) and shows the running "+30 s" total; clicking the
       centre pauses. Try on both the 2nd-gen (clickpad ring) and 1st-gen
       (glass touch) remotes.
+- [ ] Skip Intro sits at the same height with the bar up or down, and the
+      quality signal meter (top left, 2026-12-16) is clear of overscan and
+      readable from the couch.
 - [ ] Swipe down opens the panel on Info; a swipe up from the tabs puts it
       away; a swipe up from the cards moves focus to the tabs instead.
 - [ ] The 1st-gen remote's touch click and the 2nd-gen's ring "jog" (circular

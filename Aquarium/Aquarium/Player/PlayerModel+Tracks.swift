@@ -117,6 +117,10 @@ extension PlayerModel {
 
 extension PlayerModel {
     func onTracks(_ list: [EngineTrack]) {
+        // A file the server says has no sound has no tracks to offer, though
+        // the transcode Auto plays carries one: AVPlayer lists it as
+        // "Unknown" (2026-12-16).
+        let list = Self.silentFile(source?.mediaSource) ? list.filter { $0.kind != .audio } : list
         setAudioTracks(list.filter { $0.kind == .audio }.map {
             PlayerTrack(id: $0.id, label: $0.title ?? $0.label, language: $0.language, isForced: false)
         })
@@ -132,6 +136,13 @@ extension PlayerModel {
             tracksApplied = true
             applyPreferredTracks()
         }
+    }
+
+    /// Whether the server's record of the file lists streams and none of
+    /// them is sound. Nothing known is not silence.
+    nonisolated static func silentFile(_ source: MediaSource?) -> Bool {
+        guard let streams = source?.MediaStreams, !streams.isEmpty else { return false }
+        return !streams.contains { $0.type == "Audio" }
     }
 
     func onChapters(_ list: [EngineChapter]) {

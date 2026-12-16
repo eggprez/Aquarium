@@ -205,6 +205,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Quality card: rung chosen, transcoding | PadPlayerTracksTests.testQualityCardChoosesARung | UI | pass |
 | Quality change while paused stays paused (B2) | PadPlayerTracksTests.testQualityChangeWhilePausedStaysPaused | UI | pass |
 | Skip intro | PadPlayerMomentsTests.testSkipIntroAppearsInTheIntroAndSkipsIt | UI | pass |
+| Skip button stays put as the controls hide; quality signal meter at the top left (2026-12-16) | QualityMeterTests (shared); the iPhone UI test covers the shared chrome | unit | unit pass; no iPad UI test |
 | Skip credits (B3) | PadPlayerMomentsTests.testSkipCreditsAppearsInTheOutro | UI | pass |
 | Up Next pill and card, jump to an episode | PadPlayerMomentsTests.testUpNextPillAndCardOnAnEpisode | UI | pass |
 | Up Next card at the end, Play now | PadPlayerMomentsTests.testUpNextCardAtTheEndPlaysTheNextEpisode | UI | pass |
@@ -435,6 +436,7 @@ engine-rule duplicates of AquariumTests/Shared went).
 | Server chapters become the player's list when streaming; one chapter is none (`PlayerModel.chapters(fromServer:)`) | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | A quality change under Auto is made between two players on the clock (2026-12-10): opened behind the picture, swapped as it arrives, a few seconds after play when paused (2026-12-11), in the one player for SharePlay/AirPlay/PiP; how far ahead it opens; a draining read-ahead sizes its own step | AVEngineHandOverTests, HandoverLeadTests, AdaptiveQualityTests (shared) | unit | pass 2026-12-10 (iPhone sim; no iPad run); on a real slow line only on the iPhone simulator |
 | A step down's notice goes by where the change is really made, not over missed tries (33 s, 2026-12-12); a change made at once is announced at once | `BitrateNoticeTimingTests.testAChangePutOffIsAnnouncedBeforeWhereItIsMade`, `testAChangeMadeAtOnceIsAnnouncedAtOnce` (shared) | unit | pass 2026-12-12 on the iPhone sim; not run on the iPad |
+| Auto is transcode-only (2026-12-15): its best is the transcode at the file's own size; it never opens at or climbs to the original | `AutoTranscodeOnlyTests` (shared) | unit | see latest report |
 | A read-ahead the player threw away, and one wait reported twice, don't give the original up (demo server, 2026-12-11) | `AdaptiveQualityTests.testAReadAheadThrownAwayIsNotASlowLine`, `testAStallReportedTwiceIsOneStall` (shared) | unit | pass 2026-12-12 on the iPhone sim; not run on the iPad |
 | A title Auto opened is not given the 90 s a picked quality is before it may step down (2026-12-11) | `AdaptiveQualityTests.testAStreamAutoPickedIsNotGivenTheTimeAPickIs` (shared) | unit | pass 2026-12-12 on the iPhone sim; not run on the iPad |
 | An Auto move the server doesn't answer is asked for once more, then left: the picture plays on (was "This didn't play", 2026-12-12) | `AutoQualityChoiceTests.testAnAutoMoveTheServerDoesNotAnswerLeavesThePicturePlaying` (shared) | unit | pass 2026-12-12 on the iPhone sim; not run on the iPad |

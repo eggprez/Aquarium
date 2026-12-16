@@ -36,7 +36,8 @@ describe("playItem", () => {
     await expect(pb.playItem(movie())).rejects.toThrow("Not logged in");
   });
 
-  it("direct-plays by default and hands mpv everything it needs to report playback", async () => {
+  it("direct-plays with Auto off and hands mpv everything it needs to report playback", async () => {
+    localStorage.setItem("aquarium.adaptive", "off");
     const { pb } = await boot();
     mockServer();
     const seen = recordEvents("aquarium-player-started");
@@ -244,12 +245,22 @@ describe("playItem", () => {
   });
 
   describe("the starting-bitrate probe", () => {
-    it("direct-plays when the connection comfortably covers the source's own bitrate", async () => {
+    // Auto is transcode-only (2026-12-15): where it used to open on the file
+    // it opens on the transcode at the file's own rate.
+    it("opens on the transcode at the file's own rate when the connection covers the source", async () => {
       const { pb } = await boot({ probe: 100_000_000 });
       mockServer();
-      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
+      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 8_000_000 }] }));
       expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 8_000_000 });
-      expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 10_000_000 });
+    });
+
+    it("never opens past the top transcode, however fast the line", async () => {
+      // 15 Mbps file on a 100 Mbps line: the 18 Mbps rung, not 35.
+      const { pb } = await boot({ probe: 100_000_000 });
+      mockServer();
+      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 15_000_000 }] }));
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 18_000_000 });
     });
 
     it("plans on 70% of the measurement and takes the best rung that fits it", async () => {
@@ -269,17 +280,24 @@ describe("playItem", () => {
       expect(playbackInfos()[0]!.body.MaxStreamingBitrate).toBe(2_500_000);
     });
 
-    it("direct-plays when the probe fails", async () => {
+    it("opens on the top transcode when the probe fails", async () => {
       const { pb } = await boot({ probe: null });
       mockServer();
       await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 8_000_000 }] }));
-      expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 10_000_000 });
     });
 
-    it("direct-plays an item that carries no bitrate of its own, whatever the probe measures", async () => {
+    it("opens an item that carries no bitrate of its own on the biggest transcode", async () => {
       const { pb } = await boot({ probe: 1_000_000_000 });
       mockServer();
       await pb.playItem(movie("m1"));
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 35_000_000 });
+    });
+
+    it("still plays the original when it is picked by hand", async () => {
+      const { pb } = await boot({ probe: 100_000_000 });
+      mockServer();
+      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 8_000_000 }] }), {}, { stream: true });
       expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
     });
 
@@ -327,7 +345,7 @@ describe("playItem", () => {
         mockServer();
         await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
         expect(invokeCalls("jf_bitrate_test")).toHaveLength(1);
-        expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
+        expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 35_000_000 });
       });
 
       it("leaves a bitrate the caller set, and the one a next episode inherits, alone", async () => {

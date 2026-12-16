@@ -269,6 +269,51 @@ describe("resolvePlayback", () => {
     expect(b.DeviceProfile.MaxStreamingBitrate).toBe(8_000_000);
   });
 
+  // Auto's top asks for the file's own picture (2026-12-16).
+  const unratedRemux = {
+    PlaySessionId: "ps-1",
+    MediaSources: [
+      {
+        Id: "ms-1",
+        Container: "mkv",
+        Bitrate: 40_000_000,
+        SupportsDirectPlay: false,
+        SupportsDirectStream: false,
+        TranscodingUrl: "/videos/item-1/master.m3u8?MediaSourceId=ms-1&VideoBitrate=33000000&TranscodeReasons=ContainerNotSupported",
+        MediaStreams: [{ Index: 0, Type: "Video", Codec: "h264", Width: 1920, Height: 1080 }],
+      },
+    ],
+  };
+
+  it("at Auto's top raises the ceiling to the file and lets its picture be copied", async () => {
+    const api = await signIn();
+    playbackInfo(unratedRemux);
+    const src = await api.resolvePlayback("item-1", { maxBitrate: 35_000_000, forceTranscode: true, copiesUpTo: 41_500_000 });
+    const b = jfCalls()[0]!.body;
+    expect(b.MaxStreamingBitrate).toBe(41_500_000);
+    expect(b.DeviceProfile.MaxStreamingBitrate).toBe(41_500_000);
+    expect(src.url).not.toContain("VideoBitrate");
+    expect(src.url).toContain("MediaSourceId=ms-1");
+  });
+
+  it("under any other rung the cap and the server's video budget stand", async () => {
+    const api = await signIn();
+    playbackInfo(unratedRemux);
+    const src = await api.resolvePlayback("item-1", { maxBitrate: 35_000_000, forceTranscode: true });
+    expect(jfCalls()[0]!.body.MaxStreamingBitrate).toBe(35_000_000);
+    expect(src.url).toContain("VideoBitrate=33000000");
+  });
+
+  it("copyingVideoOfUnknownBitrate leaves an encode, a rated picture and a burn-in alone", async () => {
+    const api = await signIn();
+    const ms = unratedRemux.MediaSources[0];
+    const base = `${SERVER}/videos/item-1/master.m3u8?VideoBitrate=1`;
+    expect(api.copyingVideoOfUnknownBitrate(`${base}&TranscodeReasons=VideoCodecNotSupported`, ms)).toContain("VideoBitrate");
+    expect(api.copyingVideoOfUnknownBitrate(`${base}&TranscodeReasons=ContainerNotSupported&SubtitleMethod=Encode&SubtitleStreamIndex=2`, ms)).toContain("VideoBitrate");
+    const rated = { MediaStreams: [{ Type: "Video", BitRate: 30_000_000 }] };
+    expect(api.copyingVideoOfUnknownBitrate(`${base}&TranscodeReasons=ContainerNotSupported`, rated)).toContain("VideoBitrate");
+  });
+
   it("direct-streams the original with session, source and tag in the URL and no token", async () => {
     const api = await signIn();
     playbackInfo(direct);

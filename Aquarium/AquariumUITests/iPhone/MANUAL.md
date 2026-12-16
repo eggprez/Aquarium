@@ -140,7 +140,9 @@ want a person:
 - Slow link through the throttle proxy (8098 at ~2 Mbps; it hangs below
   ~2.6 Mbps, memory `qa-rproxy-low-rate-hang`): Auto steps down and the
   bitrate badge shows [5095d5e]; a direct-play file that cannot keep up says
-  so [aa2c9b3: open on main].
+  so [aa2c9b3: open on main]. Since 2026-12-16 the badge is a small signal
+  meter at the top left: check its bars go out one by one on a step down,
+  light one by one on a step up, and that it reads at arm's length.
 
 ## Background downloads after swipe-away
 

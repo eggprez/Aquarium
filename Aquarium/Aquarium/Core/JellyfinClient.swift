@@ -2108,10 +2108,16 @@ final class JellyfinClient {
         audioStreamIndex: Int? = nil,
         subtitleStreamIndex: Int? = nil,
         mediaSourceId: String? = nil,
+        copiesUpTo: Int? = nil,
         audio: Bool = false,
         engine: PlaybackEngineKind = .platformDefault
     ) async throws -> PlaybackSource {
         guard let s = prefs.session else { throw APIError.notConfigured }
+        // Auto's top: the file's own picture is welcome, so the ceiling is
+        // raised to carry it (`Quality.autoTopCeiling`) and, below, the copy
+        // goes ahead for a file that states no bitrate for its picture.
+        let rung = maxBitrate
+        let maxBitrate = copiesUpTo.map { max($0, rung ?? 0) } ?? rung
         // A song is asked about with the music profile — a different set of
         // containers, no subtitles, an audio-only transcode — and answered
         // from the audio route. See `DeviceProfile.buildMusic`.
@@ -2211,7 +2217,7 @@ final class JellyfinClient {
                 throw APIError.message("The server returned a stream URL this client couldn't parse")
             }
             var stream = fullEncode ? Self.withoutStreamCopy(url) : url
-            if !fullEncode, !live, maxBitrate == nil {
+            if !fullEncode, !live, rung == nil || copiesUpTo != nil {
                 stream = Self.copyingVideoOfUnknownBitrate(stream, source: ms)
             }
             stream = Self.carrying(
@@ -2263,7 +2269,7 @@ final class JellyfinClient {
         if plan == .escalate {
             if let escalated = try? await resolvePlayback(
                 itemId: itemId,
-                maxBitrate: maxBitrate,
+                maxBitrate: rung,
                 forceTranscode: true,
                 live: live,
                 startTicks: startTicks,
@@ -2271,6 +2277,7 @@ final class JellyfinClient {
                 audioStreamIndex: audioStreamIndex,
                 subtitleStreamIndex: subtitleStreamIndex,
                 mediaSourceId: mediaSourceId,
+                copiesUpTo: copiesUpTo,
                 audio: audio,
                 engine: engine
             ), escalated.isTranscode {
@@ -2356,7 +2363,8 @@ final class JellyfinClient {
     /// outright: the stream never started.
     ///
     /// Files only, and only where nothing about the picture needs work: no rung chosen (that
-    /// cap is the point of a rung), no video reason in `TranscodeReasons`, and
+    /// cap is the point of a rung) or Auto's top, which welcomes the file's
+    /// own picture (2026-12-16), no video reason in `TranscodeReasons`, and
     /// no subtitle burnt in. Then the figure is a cap on a copy, and without
     /// it the copy goes ahead.
     nonisolated static func copyingVideoOfUnknownBitrate(_ url: URL, source: MediaSource) -> URL {

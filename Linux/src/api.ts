@@ -1555,11 +1555,45 @@ function sourceWithoutApiKey(ms: any): any {
   return out;
 }
 
+/**
+ * The server writes `VideoBitrate` (the ceiling less the audio) into every
+ * stream address and, starting the encode, copies the picture only if its own
+ * bitrate is known and under that figure. A Matroska file often states none,
+ * so its H.264 was re-encoded instead. Where nothing about the picture needs
+ * work (no video reason in `TranscodeReasons`, no subtitle burnt in), the
+ * figure is dropped and the copy goes ahead. For Auto's top only: under any
+ * other rung the cap is the point. The Apple app's function of the same name.
+ */
+export function copyingVideoOfUnknownBitrate(url: string, ms: any): string {
+  const video = (ms?.MediaStreams ?? []).find((st: any) => st?.Type === "Video");
+  if (!video || video.BitRate) return url;
+  const q = url.indexOf("?");
+  if (q < 0) return url;
+  const params = new URLSearchParams(url.slice(q + 1));
+  const get = (name: string): string | null => {
+    for (const [k, v] of params) if (k.toLowerCase() === name.toLowerCase()) return v;
+    return null;
+  };
+  const reasons = (get("TranscodeReasons") ?? "").split(",").filter(Boolean);
+  if (!reasons.length) return url;
+  const picture = ["RefFramesNotSupported", "AnamorphicVideoNotSupported", "InterlacedVideoNotSupported"];
+  if (reasons.some((r) => r.startsWith("Video") || picture.includes(r))) return url;
+  if (get("SubtitleMethod")?.toLowerCase() === "encode" && Number(get("SubtitleStreamIndex") ?? -1) >= 0) return url;
+  const kept = url
+    .slice(q + 1)
+    .split("&")
+    .filter((part) => part.split("=")[0].toLowerCase() !== "videobitrate");
+  return `${url.slice(0, q)}?${kept.join("&")}`;
+}
+
 export async function resolvePlayback(
   itemId: string,
   opts: {
     maxBitrate?: number;
     forceTranscode?: boolean;
+    /** Auto's top: the ceiling is raised to carry the file's own picture, and
+     *  a picture with no stated bitrate is copied rather than re-encoded. */
+    copiesUpTo?: number;
     live?: boolean;
     startTicks?: number;
     /** The audio track a transcode carries (it holds only the one). */
@@ -1568,17 +1602,18 @@ export async function resolvePlayback(
 ): Promise<PlaybackSource> {
   const s = session!;
   const force = !!opts.forceTranscode;
+  const ceiling = opts.copiesUpTo ? Math.max(opts.copiesUpTo, opts.maxBitrate ?? 0) : opts.maxBitrate;
   const body: any = {
     UserId: s.userId,
     StartTimeTicks: opts.startTicks ?? 0,
     IsPlayback: true,
     AutoOpenLiveStream: true,
-    DeviceProfile: deviceProfile(force, opts.maxBitrate),
+    DeviceProfile: deviceProfile(force, ceiling),
     EnableDirectPlay: !force,
     EnableDirectStream: !force,
     EnableTranscoding: true,
   };
-  if (opts.maxBitrate) body.MaxStreamingBitrate = opts.maxBitrate;
+  if (ceiling) body.MaxStreamingBitrate = ceiling;
   // Only for a transcode: direct play delivers every track and mpv picks. The
   // server ignores the index without the source it belongs to.
   if (force && opts.audio) {
@@ -1593,8 +1628,9 @@ export async function resolvePlayback(
   const subtitles = externalSubtitles(s.server, ms);
 
   if (ms.TranscodingUrl && (force || (!ms.SupportsDirectPlay && !ms.SupportsDirectStream))) {
+    const transcode = s.server + ms.TranscodingUrl;
     return {
-      url: s.server + ms.TranscodingUrl,
+      url: opts.copiesUpTo && !opts.live ? copyingVideoOfUnknownBitrate(transcode, ms) : transcode,
       playMethod: "Transcode",
       mediaSourceId: ms.Id,
       playSessionId,

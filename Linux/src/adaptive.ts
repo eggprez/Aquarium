@@ -27,6 +27,9 @@ import * as api from "./api";
 import { ThroughputEstimator } from "./throughput";
 import {
   getQualityState,
+  autoTopBitrate,
+  autoTopCeiling,
+  COPY_MARGIN,
   isAdaptiveEnabled,
   QUALITY_CHOICES,
   speedCheckEnabled,
@@ -126,6 +129,13 @@ let ceiling = 0;
  *  or above the source's own bitrate): every rung from Direct Play down to it
  *  is the same stream, so it is read as this rung. */
 let untouched = 0;
+/** The best rung Auto may be at: the transcode at the file's own size
+ *  (`autoTopBitrate`). Nothing climbs past it to the original. */
+let top = 0;
+/** What the top stream takes off the line where that is more than its rung —
+ *  a heavy file whose own picture is copied (`autoTopCeiling`). Nothing climbs
+ *  to the top on a line that can't carry it. */
+let topNeed: number | null = null;
 /** Whether this stream may time the line before a climb. */
 let checks = false;
 let failedChecks = 0;
@@ -239,7 +249,7 @@ function fittingIndex(bps: number): number {
 
 /** The best rung the line may climb to: the ceiling, or a held-off rung. */
 function bestAllowed(): number {
-  let best = ceiling;
+  let best = Math.max(ceiling, top);
   if (hold && now() < hold.until) best = Math.max(best, hold.index);
   return best;
 }
@@ -248,7 +258,15 @@ function bestAllowed(): number {
  *  the file untouched is read as the best allowed. */
 function target(bps: number): number {
   const fit = Math.max(fittingIndex(bps), bestAllowed());
-  return fit <= untouched ? bestAllowed() : fit;
+  const goal = fit <= untouched ? bestAllowed() : fit;
+  return carries(goal, bps) ? goal : Math.min(goal + 1, LOWEST);
+}
+
+/** Whether a line of `bps` carries the stream at `idx`: only ever in doubt at
+ *  a top that takes more than its rung. No reading is no doubt. */
+function carries(idx: number, bps: number | null): boolean {
+  if (idx !== top || topNeed == null || bps == null) return true;
+  return bps * HEADROOM >= topNeed;
 }
 
 /** What the line is known to carry, for sizing a step down. */
@@ -466,6 +484,7 @@ async function stepUp(idx: number): Promise<void> {
   // Every rung from here up is the original, so climb straight to the best of
   // them the line allows rather than one at a time.
   if (next <= untouched) next = bestAllowed();
+  if (checked == null && !carries(next, measured())) next += 1;
   if (next >= effectiveIndex(idx) || next < bestAllowed() || next < 0) return;
   if (checked == null && settling()) return;
 
@@ -648,6 +667,8 @@ function onStatus(st: any): void {
     resetChecks();
     ceiling = 0;
     untouched = 0;
+    top = 0;
+    topNeed = null;
     lastUpshiftAt = 0;
     lastSwitchWasClimb = false;
     manualUntil = 0;
@@ -752,7 +773,11 @@ function onStarted(ev: Event): void {
   const idx = q ? rungIndex(q.current) : 0;
   generation++;
   resetStream();
-  untouched = untouchedRung(q?.sourceBitrate);
+  // With room for the sound, as the server reckons a copy (`COPY_MARGIN`).
+  untouched = untouchedRung(q?.sourceBitrate ? q.sourceBitrate + COPY_MARGIN : undefined);
+  top = isAdaptiveEnabled() ? rungIndex(autoTopBitrate(q?.sourceBitrate)) : 0;
+  const ceilingBps = autoTopCeiling(q?.sourceBitrate);
+  topNeed = isAdaptiveEnabled() && ceilingBps > autoTopBitrate(q?.sourceBitrate) ? ceilingBps : null;
   checks = speedCheckEnabled();
   streamStartedAt = now();
   // A rung somebody chose starts the checks over; our own switches keep what

@@ -316,7 +316,8 @@ extension PlayerModel {
     }
 
     /// What the speed check opens a fresh stream at: nil to leave the opening
-    /// as it was, or the rung (nil inside, the original) that fits. Only for a
+    /// as it was, or the rung that fits — a transcode, at best the one at the
+    /// file's own size (`Quality.autoFitting`). Only for a
     /// title nobody chose a quality for, under Auto, with the setting on.
     /// Autoplay's next episode inherits the rung the last one ended on and
     /// carries its memory forward; the next episode started by hand reuses
@@ -331,12 +332,12 @@ extension PlayerModel {
             }
             return nil
         }
-        guard opts.maxBitrate == nil, !opts.bitrateIsChosen else { return nil }
-        let source = item.MediaSources?.first
+        let source = Self.version(of: item, opts.mediaSourceId) ?? item.MediaSources?.first
+        guard !opts.bitrateIsChosen, opts.maxBitrate == nil || opts.maxBitrate == Quality.autoTop(for: source) else { return nil }
         if let memory = speedMemory, memory.isFollowed(by: item, interface: interface) {
             speedMemory = memory.carried(to: item)
             Self.log.info("speed check: next episode, reusing \(Int(memory.bitsPerSecond / 1000)) kbps")
-            return .some(Quality.fitting(memory.bitsPerSecond, source: source))
+            return .some(Quality.autoFitting(memory.bitsPerSecond, source: source))
         }
         guard await !SpeedCheck.serverIsHome(prefs.session?.server, interface: interface) else {
             Self.log.info("speed check: server is on the home network, skipped")
@@ -349,7 +350,7 @@ extension PlayerModel {
             return nil
         }
         speedMemory = SpeedMemory(item: item, bitsPerSecond: measured, interface: interface)
-        let fit = Quality.fitting(measured, source: source)
+        let fit = Quality.autoFitting(measured, source: source)
         Self.log.info("speed check: \(Int(measured / 1000)) kbps, opening at \(Quality.label(for: fit), privacy: .public)")
         return .some(fit)
     }

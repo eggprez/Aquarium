@@ -173,6 +173,10 @@ extension PlayerModel {
         if opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, let opening = prefs.openingBitrate,
            !meta.inherited {
             opts.maxBitrate = opening
+        } else if adaptsQuality, opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, !meta.inherited {
+            // Auto opens on a transcode, never the file: the top one, at the
+            // file's own size, until the speed check says otherwise.
+            opts.maxBitrate = Quality.autoTop(for: Self.version(of: item, opts.mediaSourceId))
         }
         let requestedBitrate = opts.maxBitrate
         if !opts.live, let cap = powerCapBitrate, Quality.rungIndex(opts.maxBitrate) < Quality.rungIndex(cap) {
@@ -371,6 +375,7 @@ extension PlayerModel {
                         subtitleStreamIndex: subtitleForStream(
                             asked.subtitleStreamIndex, item: item, sourceId: asked.mediaSourceId, engine: kind, live: asked.live),
                         mediaSourceId: trackSourceId,
+                        copiesUpTo: autoTopCeiling(for: item, options: asked),
                         engine: kind
                     )
                 }
@@ -445,7 +450,9 @@ extension PlayerModel {
                     await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                        untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
+                        untouched: Quality.untouchedRung(for: src.mediaSource),
+                        top: Quality.autoTop(for: src.mediaSource), topNeed: Quality.autoTopNeed(for: src.mediaSource),
+                        checks: checksSpeed,
                         chosen: qualityPinned)
                     watchProgress()
                     return
@@ -532,7 +539,9 @@ extension PlayerModel {
             await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
-                untouched: Quality.untouchedRung(for: src.mediaSource), checks: checksSpeed,
+                untouched: Quality.untouchedRung(for: src.mediaSource),
+                top: Quality.autoTop(for: src.mediaSource), topNeed: Quality.autoTopNeed(for: src.mediaSource),
+                checks: checksSpeed,
                 chosen: qualityPinned)
             watchProgress()
         } catch {
@@ -1072,28 +1081,24 @@ extension PlayerModel {
             return
         }
         openingAfterAutoDrop = decision.isDrop
-        let bitrate = decision.isDrop
-            ? decision.bitrate
-            : Self.climbTarget(decision.bitrate, sourceBitrate: source?.mediaSource.Bitrate)
+        // Never the original: Auto stays on transcodes (see `Quality.autoTop`).
+        let bitrate: Int? = decision.bitrate ?? Quality.autoTop(for: source?.mediaSource)
         let notice = BitrateNotice(
             isUp: !decision.isDrop,
-            headline: bitrate == nil ? "Original quality" : Quality.label(for: bitrate),
+            headline: bitrate == nil ? "Original" : Quality.shortLabel(for: bitrate),
             detail: decision.reason)
         // In turn with any change the viewer is making — see
         // `PlayerModel+ChangeQueue`.
         Task { await changeQuality(to: bitrate, meta: StartMeta(inherited: true, quiet: true, notice: notice)) }
     }
 
-    /// Where a climb to `rung` goes: to the original when the rung is no
-    /// smaller than the file itself. A climb without a speed check goes up
-    /// one rung, and from 480p under a 4.4 Mbps film that rung is 5 Mbps —
-    /// a transcode asked to spend more than the file it is made from, and
-    /// the server's encoder kept working when sending the file costs it
-    /// nothing (2026-12-11; a checked climb already goes by the file's
-    /// size).
-    nonisolated static func climbTarget(_ rung: Int?, sourceBitrate: Int?) -> Int? {
-        guard let rung, let sourceBitrate, sourceBitrate > 0, rung >= sourceBitrate else { return rung }
-        return nil
+    /// What the server may send at Auto's top: the file's own picture, up to
+    /// `Quality.autoTopCeiling`. Nil anywhere else — a rung picked, or any
+    /// rung under the top, is a cap that means what it says.
+    func autoTopCeiling(for item: BaseItem, options opts: StreamOptions) -> Int? {
+        guard adaptsQuality, !opts.live, !opts.forceFullEncode, let bitrate = opts.maxBitrate else { return nil }
+        let source = Self.version(of: item, opts.mediaSourceId) ?? item.MediaSources?.first
+        return bitrate == Quality.autoTop(for: source) ? Quality.autoTopCeiling(for: source) : nil
     }
 
     // MARK: - Choosing a quality
@@ -1102,9 +1107,10 @@ extension PlayerModel {
     /// set to. The choice lives there and nowhere else: Settings has no
     /// quality of its own.
     enum QualitySelection: Hashable {
-        /// The Linux app's Auto: the downloaded copy first, then Direct (the
-        /// original file, no transcode), then each transcode below it,
-        /// highest bitrate first — `Quality.choices` in order. A stream opens
+        /// The Linux app's Auto: the downloaded copy first, then the
+        /// transcode at the file's own size (`Quality.autoTop`; never the
+        /// original file itself), then each transcode below it, highest
+        /// bitrate first — `Quality.choices` in order. A stream opens
         /// at the best of those there is, steps down the list when the
         /// connection struggles (`AdaptiveQuality`) and back up once it is
         /// steady.

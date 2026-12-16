@@ -34,7 +34,7 @@ import OSLog
 enum DebugLinkHook {
     private static var registered = false
     private static let names = ["openurl", "stop", "browse", "watchrelay", "channel", "channel.next", "channel.prev", "subs.next", "subs.off", "subs.state", "audio.next", "audio.state",
-        "quality.720", "quality.auto", "pause", "play", "slept",
+        "quality.720", "quality.auto", "notice.up", "notice.down", "pause", "play", "slept",
     ]
 
     static func start() {
@@ -110,6 +110,11 @@ enum DebugLinkHook {
             Task { await PlayerModel.shared.chooseQuality(.stream(4_000_000)) }
         case "aquarium.debug.quality.auto":
             Task { await PlayerModel.shared.chooseQuality(.auto) }
+        // The quality-change meter on its own, to film it (2026-12-16).
+        case "aquarium.debug.notice.up":
+            PlayerModel.shared.showBitrateNotice(.init(isUp: true, headline: "1080p·16", detail: "debug"))
+        case "aquarium.debug.notice.down":
+            PlayerModel.shared.showBitrateNotice(.init(isUp: false, headline: "720p", detail: "debug"))
         case "aquarium.debug.subs.next":
             let player = PlayerModel.shared
             let options = player.subtitleOptions

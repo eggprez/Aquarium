@@ -203,6 +203,14 @@ final class AdaptiveQuality {
     /// `Quality.untouchedRung`. Anything from direct play down to it is the
     /// same stream, so it is read as this rung.
     private var untouched = 0
+    /// The best rung Auto may be at: the transcode at the file's own size
+    /// (`Quality.autoTop`). Nothing climbs past it to the original.
+    private var top = 0
+    /// What the top stream takes off the line where that is more than its
+    /// rung says — a heavy file whose own picture is copied
+    /// (`Quality.autoTopNeed`). Nothing climbs to the top on a line that
+    /// can't carry it.
+    private var topNeed: Int?
     private var streamStartedAt = Date.distantPast
     private var lastSwitchAt = Date.distantPast
     /// The last switch was the policy's own climb: a stall in its cooldown
@@ -272,11 +280,15 @@ final class AdaptiveQuality {
     /// what it measured is not owed the time a pick is given: a line that
     /// fell in the first minute and a half left the picture standing until
     /// that ran out (35 s, 2026-12-11).
+    ///
+    /// `top` is the bitrate of the best rung Auto may be at — see `top`.
     func begin(inherited: Bool, ceiling requested: Int?, powerCap capBitrate: Int?, untouched: Int = 0,
-               checks: Bool = false, chosen: Bool = true) {
+               top topBitrate: Int? = nil, topNeed: Int? = nil, checks: Bool = false, chosen: Bool = true) {
         let index = rungIndex(requested)
         powerCap = capBitrate.map(rungIndex)
         self.untouched = untouched
+        top = topBitrate.map(rungIndex) ?? 0
+        self.topNeed = topNeed
         self.checks = checks
         resetStream()
         // A title, or a rung, somebody chose starts the checks over; our own
@@ -317,6 +329,8 @@ final class AdaptiveQuality {
         resetChecks()
         ceiling = 0
         untouched = 0
+        top = 0
+        topNeed = nil
         lastUpshiftAt = nil
         manualUntil = .distantPast
     }
@@ -694,7 +708,7 @@ final class AdaptiveQuality {
     /// The best rung the line may climb to: the ceiling, or the device's
     /// cap or a held-off rung where either is lower.
     private var bestAllowed: Int {
-        var best = max(ceiling, powerCap ?? 0)
+        var best = max(ceiling, top, powerCap ?? 0)
         if let hold, clock() < hold.until { best = max(best, hold.index) }
         return best
     }
@@ -704,7 +718,16 @@ final class AdaptiveQuality {
     private func target(for bitsPerSecond: Double, climbing: Bool = false) -> Int {
         let bitsPerSecond = climbing ? bitsPerSecond * Self.climbShare : bitsPerSecond
         let fit = max(rungIndex(Quality.fitting(bitsPerSecond, source: nil)), bestAllowed)
-        return fit <= untouched ? bestAllowed : fit
+        let goal = fit <= untouched ? bestAllowed : fit
+        return carries(goal, bitsPerSecond) ? goal : min(goal + 1, lowest)
+    }
+
+    /// Whether a line of `bitsPerSecond` carries the stream at `index`: only
+    /// ever in doubt at a top that takes more than its rung. No reading is
+    /// no doubt — a blind climb is blind.
+    private func carries(_ index: Int, _ bitsPerSecond: Double?) -> Bool {
+        guard index == top, let need = topNeed, let bitsPerSecond else { return true }
+        return bitsPerSecond * SpeedCheck.headroom >= Double(need)
     }
 
     /// What a speed check found. Queues a climb when there is room for one
@@ -936,6 +959,7 @@ final class AdaptiveQuality {
             // Every rung from here up is the original, so climb straight to
             // the best of them the line allows rather than one at a time.
             if next <= untouched { next = bestAllowed }
+            if checked == nil, !carries(next, measured()) { next += 1 }
             guard next < index, next >= bestAllowed, next >= 0,
                   checked != nil || !settling else { return nil }
             lastUpshiftAt = clock()

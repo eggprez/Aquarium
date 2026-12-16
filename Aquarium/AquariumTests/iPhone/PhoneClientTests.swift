@@ -188,6 +188,39 @@ final class PhoneClientStubTests: PhoneUnitTestCase {
         XCTAssertEqual(sent?["MediaSourceId"] as? String, "f6f6e804b2ee239f33a1131a01e91ab9")
     }
 
+    /// Auto's top asks for the file's own picture (2026-12-16): the ceiling
+    /// is raised to carry it, and a picture with no stated bitrate is copied
+    /// rather than re-encoded at the rung.
+    private func stubUnratedRemux(_ path: String) {
+        StubURLProtocol.stub(path, json: """
+        {"MediaSources":[{"Id":"m1","Container":"mkv","Bitrate":40000000,"SupportsDirectPlay":false,
+          "SupportsTranscoding":true,"TranscodingUrl":"/videos/m1/master.m3u8?MediaSourceId=m1&VideoBitrate=15000000&TranscodeReasons=ContainerNotSupported",
+          "MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}],
+         "PlaySessionId":"ps1"}
+        """)
+    }
+
+    func testAutosTopRaisesTheCeilingAndCopiesThePicture() async throws {
+        let path = "/Items/m1/PlaybackInfo"
+        stubUnratedRemux(path)
+        let src = try await JellyfinClient.shared.resolvePlayback(
+            itemId: "m1", maxBitrate: 16_000_000, forceTranscode: true,
+            copiesUpTo: 41_500_000, engine: .apple)
+        let sent = requests(to: path).last.flatMap(StubURLProtocol.jsonBody(of:))
+        XCTAssertEqual(sent?["MaxStreamingBitrate"] as? Int, 41_500_000)
+        XCTAssertFalse(src.url.absoluteString.contains("VideoBitrate"), "the copy is capped: \(src.url)")
+    }
+
+    func testARungIsACapThatMeansWhatItSays() async throws {
+        let path = "/Items/m1/PlaybackInfo"
+        stubUnratedRemux(path)
+        let src = try await JellyfinClient.shared.resolvePlayback(
+            itemId: "m1", maxBitrate: 16_000_000, forceTranscode: true, engine: .apple)
+        let sent = requests(to: path).last.flatMap(StubURLProtocol.jsonBody(of:))
+        XCTAssertEqual(sent?["MaxStreamingBitrate"] as? Int, 16_000_000)
+        XCTAssertTrue(src.url.absoluteString.contains("VideoBitrate"))
+    }
+
     func testEmptyMediaSourceIdIsNotSent() async throws {
         let path = "/Items/abc/PlaybackInfo"
         StubURLProtocol.stub(path, json: #"{"MediaSources":[]}"#)

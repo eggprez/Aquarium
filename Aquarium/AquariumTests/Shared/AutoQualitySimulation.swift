@@ -8,7 +8,8 @@
 //  What it models, and how roughly:
 //  - The line: a bits-per-second figure each second from a seeded trace.
 //  - The stream: a 1080p file of 15.6 Mbps (QA Show E04), so every rung
-//    from 16 Mbps up is the original. A transcode lands at 80% of its
+//    from 16 Mbps up sends it untouched, and Auto's best is 16 Mbps: it never
+//    goes to the original itself. A transcode lands at 80% of its
 //    rung's ceiling, as VideoToolbox does on the QA server.
 //  - The read-ahead: filled at the line's rate up to the engine's target,
 //    drained a second a second while playing. Empty is a stall; it plays
@@ -66,6 +67,8 @@ final class AutoQualitySimulation {
     // The stream.
     let fileBitrate = 15_600_000.0
     let untouched = Quality.choices.firstIndex { $0.maxBitrate == 16_000_000 }!
+    /// Auto's best for it: the 1080p transcode, never the file itself.
+    let top = 16_000_000
     var transcodeFill = 0.8
     // The engines.
     let engine: Engine
@@ -132,9 +135,10 @@ final class AutoQualitySimulation {
         report = Report(name: name)
         var source = MediaSource()
         source.Bitrate = Int(fileBitrate)
-        let opening: Int? = start ?? (checks ? Quality.fitting(line(0), source: source) : nil)
+        let fit = checks ? Quality.fitting(line(0), source: source) : nil
+        let opening: Int? = start ?? fit.map { Quality.rungIndex($0) > Quality.rungIndex(top) ? $0 : top } ?? top
         bitrate = opening
-        policy.begin(inherited: false, ceiling: nil, powerCap: nil, untouched: untouched, checks: checks)
+        policy.begin(inherited: false, ceiling: top, powerCap: nil, untouched: untouched, top: top, checks: checks)
         open(opening, handOver: false, at: 0)
 
         var lineTotal = 0.0
@@ -195,7 +199,7 @@ final class AutoQualitySimulation {
                     // opening began at the start.
                     if !next.first {
                         policy.begin(inherited: true, ceiling: next.rung, powerCap: nil, untouched: untouched,
-                                     checks: checks)
+                                     top: top, checks: checks)
                     }
                     policy.noteOpened()
                 } else {

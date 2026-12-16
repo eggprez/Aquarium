@@ -362,6 +362,11 @@ struct PlayerChrome: View {
                                 panelWidth: panelWidth,
                                 part: belowFold ? .aboveFold : .whole,
                                 onInteract: interact, onDismiss: onDismiss)
+                    // Named for the tests only while it can be pressed: kept
+                    // in the tree at opacity 0 since 2026-12-13, it was still
+                    // found while hidden, and a test's tap on a pill nobody
+                    // could see went to the picture (2026-12-16).
+                    .testAnchor(transportLive ? TestID.Player.controls : TestID.Player.controlsFaded)
                     // Once the fade is over, gone for touches and for
                     // VoiceOver too: an opacity of 0 is both, where
                     // `accessibilityHidden` left every control still found.
@@ -541,6 +546,11 @@ struct PlayerChrome: View {
         return !chrome.menuOpen
     }
 
+    /// The Up Next card is the prompt on screen (it wins over Skip Credits).
+    private var upNextShowing: Bool {
+        player.shouldShowUpNext && player.upNextTitle != nil && player.errorMessage == nil && promptsMayShow
+    }
+
     @ViewBuilder
     private var momentOverlays: some View {
         let edge = PlayerMetrics.edge(compact: compact)
@@ -581,7 +591,7 @@ struct PlayerChrome: View {
         if !belowFold {
             VStack(alignment: PlayerMetrics.television ? .trailing : .leading, spacing: 12) {
                 Spacer()
-                if player.shouldShowUpNext, let next = player.upNextTitle, player.errorMessage == nil, promptsMayShow {
+                if upNextShowing, let next = player.upNextTitle {
                     PlayerUpNextCard(title: next, next: player.upNextItem, compact: compact)
                 } else if player.activeSegment != nil, player.errorMessage == nil, promptsMayShow {
                     PlayerSkipSegmentButton(isOutro: player.activeSegment?.isOutro == true) {
@@ -592,7 +602,11 @@ struct PlayerChrome: View {
             }
             .frame(maxWidth: .infinity, alignment: PlayerMetrics.television ? .trailing : .leading)
             .padding(.horizontal, edge)
-            .padding(.bottom, PlayerMetrics.overlayLift(controlsUp: showsControls, live: player.isLive))
+            // Skip Intro and Skip Credits stay put whether the controls are
+            // up or not, at the height that clears them (2026-12-16); the
+            // Up Next card still rides above the controls.
+            .padding(.bottom, PlayerMetrics.overlayLift(controlsUp: showsControls || !upNextShowing,
+                                                         live: player.isLive))
             .animation(.easeOut(duration: 0.2), value: player.activeSegment)
             .animation(.easeOut(duration: 0.2), value: player.shouldShowUpNext)
             .animation(.easeOut(duration: 0.25), value: showsControls)
@@ -601,6 +615,7 @@ struct PlayerChrome: View {
         PlayerBitrateBadge()
             .frame(maxHeight: .infinity, alignment: .top)
             .padding(.top, showsControls ? 60 : 12)
+            .padding(.leading, edge)
             .allowsHitTesting(false)
     }
 

@@ -42,10 +42,12 @@ final class TVQualityEngineTests: TVUnitTestCase {
         XCTAssertEqual(UserDefaults.standard.object(forKey: "adaptive") as? Bool, false, "kept on this device")
     }
 
-    func testOpeningQualityIsOriginalUnderAutoAndTheRungOtherwise() {
+    func testOpeningQualityIsLeftToAutoUnderAutoAndTheRungOtherwise() {
         prefs.adaptiveQuality = true
         prefs.defaultBitrate = 10_000_000
-        XCTAssertNil(prefs.openingBitrate, "Auto opens at the best there is and steps from there")
+        // Nil here is "the player decides": Auto opens each title at its own
+        // top transcode (`Quality.autoTop`), never the original file.
+        XCTAssertNil(prefs.openingBitrate, "Auto opens at the best transcode there is and steps from there")
         prefs.adaptiveQuality = false
         XCTAssertEqual(prefs.openingBitrate, 10_000_000)
         prefs.defaultBitrate = nil

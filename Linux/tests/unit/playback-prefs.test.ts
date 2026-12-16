@@ -481,3 +481,40 @@ describe("syncOfflineProgress", () => {
     expect(seen).toHaveLength(2);
   });
 });
+
+// Auto is transcode-only (2026-12-15).
+describe("autoTopBitrate / autoRung", () => {
+  it("is the smallest rung carrying the file's rate and its sound, else the biggest", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.autoTopBitrate(8_000_000)).toBe(10_000_000);
+    expect(pb.autoTopBitrate(8_500_000)).toBe(10_000_000);
+    expect(pb.autoTopBitrate(9_000_000)).toBe(18_000_000);
+    expect(pb.autoTopBitrate(1_000_000)).toBe(2_500_000);
+    expect(pb.autoTopBitrate(80_000_000)).toBe(35_000_000);
+    expect(pb.autoTopBitrate(undefined)).toBe(35_000_000);
+  });
+
+  it("reads the original as the top, and holds anything bigger to it", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.autoRung(undefined, 8_000_000)).toBe(10_000_000);
+    expect(pb.autoRung(35_000_000, 8_000_000)).toBe(10_000_000);
+    expect(pb.autoRung(5_000_000, 8_000_000)).toBe(5_000_000);
+  });
+});
+
+// The file's own picture at the top (2026-12-16).
+describe("autoTopCeiling", () => {
+  it("is the rung, or the file and its sound where that is more", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.autoTopCeiling(8_000_000)).toBe(10_000_000);
+    expect(pb.autoTopCeiling(40_000_000)).toBe(41_500_000);
+    expect(pb.autoTopCeiling(300_000_000)).toBe(pb.COPY_LIMIT);
+    expect(pb.autoTopCeiling(undefined)).toBe(35_000_000);
+  });
+
+  it("a measured rung at the top of a file the line can't carry as it is goes one below", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.autoRung(35_000_000, 40_000_000)).toBe(18_000_000);
+    expect(pb.autoRung(undefined, 40_000_000)).toBe(35_000_000);
+  });
+});

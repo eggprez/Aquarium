@@ -291,6 +291,7 @@ async function maybePrefetch(st: any): Promise<void> {
     const src = await api.resolvePlayback(next.Id, {
       maxBitrate,
       forceTranscode: maxBitrate !== undefined,
+      copiesUpTo: copiesUpTo(next, maxBitrate),
       startTicks,
       audio: maxBitrate !== undefined ? transcodeAudio(next) : undefined,
     });
@@ -706,7 +707,8 @@ const BITRATE_PROBE_BYTES = 8_000_000;
 const BITRATE_PROBE_SAFETY = 0.7;
 
 /**
- * Pick a starting rung from a fresh bandwidth measurement: Direct Play when
+ * Pick a starting rung from a fresh bandwidth measurement (under Auto,
+ * `autoRung` then turns "Direct Play" into the top transcode): Direct Play when
  * the connection comfortably covers what the source is actually encoded at
  * (the one number Direct Play can't be capped by), else the best transcode
  * the measurement can plausibly hold. Undefined — Direct Play, unconditionally
@@ -732,6 +734,63 @@ async function pickStartingBitrate(item: any): Promise<number | undefined> {
   // rung whose cap fits the budget is the best one that does.
   const rung = QUALITY_CHOICES.slice(1).find((q) => (q.maxBitrate ?? 0) <= budget);
   return (rung ?? QUALITY_CHOICES[QUALITY_CHOICES.length - 1]).maxBitrate;
+}
+
+/** The sound and the container on top of the file's stated bitrate, so the
+ *  server's video budget (the ceiling less the audio) still covers a picture
+ *  it is copying. */
+export const COPY_MARGIN = 1_500_000;
+/** Past this an encode (a codec that can't be copied) asks too much. */
+export const COPY_LIMIT = 120_000_000;
+
+const rungBitrates = (): number[] =>
+  QUALITY_CHOICES.map((q) => q.maxBitrate).filter((b): b is number => typeof b === "number");
+
+/**
+ * Where Auto's ladder starts for a file: the transcode that carries the file's
+ * own rate, so its own picture size — the smallest rung at or above the file's
+ * bitrate and room for the sound (Jellyfin sizes the picture from the cap, and
+ * copies an H.264 picture under it untouched). The top rung when the file is
+ * bigger than every cap or says nothing of its size. Auto never plays the
+ * original itself: a climb from a transcode to the file swapped the whole
+ * delivery under the picture, and was the most jarring move it made
+ * (2026-12-15). Direct is still there to pick by hand.
+ */
+export function autoTopBitrate(sourceBitrate?: number): number {
+  const rungs = rungBitrates();
+  if (!sourceBitrate || sourceBitrate <= 0) return rungs[0];
+  const fits = rungs.filter((b) => b >= sourceBitrate + COPY_MARGIN);
+  return fits.length ? Math.min(...fits) : rungs[0];
+}
+
+/** What Auto's top asks the server for: its rung, or the file's own bitrate
+ *  and room for the sound where that is more (a file heavier than every rung),
+ *  so its picture is copied rather than re-encoded (2026-12-16). */
+export function autoTopCeiling(sourceBitrate?: number): number {
+  const top = autoTopBitrate(sourceBitrate);
+  if (!sourceBitrate || sourceBitrate <= 0) return top;
+  return Math.max(top, Math.min(sourceBitrate + COPY_MARGIN, COPY_LIMIT));
+}
+
+/** A rung Auto would open at, as Auto may have it: the original (undefined)
+ *  is the top transcode, nothing goes past the top, and a measured rung at the
+ *  top of a file the top can't carry as it is (the probe said the line can't
+ *  carry the file) is the rung below. */
+export function autoRung(maxBitrate: number | undefined, sourceBitrate?: number): number {
+  const top = autoTopBitrate(sourceBitrate);
+  if (maxBitrate === undefined) return top;
+  if (maxBitrate < top) return maxBitrate;
+  if (autoTopCeiling(sourceBitrate) <= top) return top;
+  const rungs = rungBitrates();
+  return rungs[Math.min(rungs.indexOf(top) + 1, rungs.length - 1)];
+}
+
+/** The ceiling a stream at `maxBitrate` is asked for with: Auto's top welcomes
+ *  the file's own picture; anything else is a cap that means what it says. */
+function copiesUpTo(item: any, maxBitrate: number | undefined, live?: boolean): number | undefined {
+  if (!isAdaptiveEnabled() || live || maxBitrate === undefined) return undefined;
+  const source = item?.MediaSources?.[0]?.Bitrate;
+  return maxBitrate === autoTopBitrate(source) ? autoTopCeiling(source) : undefined;
 }
 
 export async function playItem(
@@ -792,11 +851,16 @@ export async function playItem(
   // every stream opens (Settings → Video → Streaming quality, or the last one
   // picked in the player's Quality card), and nothing is measured.
   const fresh = opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live;
-  const maxBitrate = !fresh
+  const picked = !fresh
     ? opts.maxBitrate
     : isAdaptiveEnabled() || opts.audio
       ? await pickStartingBitrate(item)
       : defaultBitrate();
+  // Auto opens on a transcode, never the file: at best the one at the file's
+  // own size (`autoTopBitrate`).
+  const maxBitrate = fresh && isAdaptiveEnabled()
+    ? autoRung(picked, item?.MediaSources?.[0]?.Bitrate)
+    : picked;
   // Set on the same object, not a copy: the identity checks below (recording
   // the source, the "This didn't play" card) compare against startedPlaying.
   // A transcode holds one soundtrack, so it is asked for the one the player
@@ -810,6 +874,7 @@ export async function playItem(
       (await api.resolvePlayback(item.Id, {
         maxBitrate,
         forceTranscode: maxBitrate !== undefined,
+        copiesUpTo: copiesUpTo(item, maxBitrate, opts.live),
         live: opts.live,
         startTicks,
         audio,

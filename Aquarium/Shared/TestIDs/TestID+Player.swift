@@ -34,6 +34,9 @@ extension TestID {
         /// cluster and bottom band on iPhone, iPad and Mac; the band along
         /// the bottom on an Apple TV. Absent while the controls are hidden.
         static let controls = "player.controls.root"
+        /// The same controls on iOS while faded out: they stay in the tree at
+        /// opacity 0 and take no touches. Not something to tap through.
+        static let controlsFaded = "player.controls.faded"
 
         // MARK: Title row
 

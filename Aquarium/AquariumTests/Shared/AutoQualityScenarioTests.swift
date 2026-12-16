@@ -106,13 +106,14 @@ final class AutoQualityScenarioTests: XCTestCase {
 
     func testShortHolesInAGoodLineAreRiddenOut() {
         // Eight seconds at 1.5 Mbps every minute is a tunnel, not a slow
-        // line: the read-ahead covers it and the original plays on.
+        // line: the read-ahead covers it and Auto's top plays on (the 1080p
+        // transcode, which sends this file's own picture; 2026-12-15).
         for engine in engines {
             let line = Lines.holes(base: 25 * mbps, hole: 1.5 * mbps, lasting: 8, every: 60)
             let report = run("25 Mbps with 8 s holes", line, engine: engine)
             XCTAssertEqual(report.switches, 0, report.description)
             XCTAssertEqual(report.stalls, 0, report.description)
-            XCTAssertEqual(report.timeAt["Original"], halfHour, report.description)
+            XCTAssertEqual(report.timeAt["1080p·16"], halfHour, report.description)
         }
     }
 

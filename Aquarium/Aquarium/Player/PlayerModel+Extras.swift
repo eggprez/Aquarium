@@ -547,6 +547,7 @@ extension PlayerModel {
             subtitleStreamIndex: subtitleForStream(
                 opts.subtitleStreamIndex, item: next, sourceId: nil, engine: kind, live: false),
             mediaSourceId: next.MediaSources?.first?.Id,
+            copiesUpTo: autoTopCeiling(for: next, options: opts),
             engine: kind
         ) else { return }
         guard generation == mine, item?.Id == current.Id, prefetched == nil, isActive else {

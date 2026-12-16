@@ -477,13 +477,58 @@ describe("climbing back", () => {
   }
 
   it("after five clean minutes with a healthy read-ahead it goes back up one rung", async () => {
-    await droppedOnce();
-    await playFor(290);
-    expect(switches).toEqual([35_000_000]);
+    await wire();
+    await start(1);
     await playFor(20);
-    expect(switches).toEqual([35_000_000, undefined]);
+    stall();
+    stall();
+    await wait(0);
+    expect(switches).toEqual([18_000_000]);
+    pos = 0;
+    await playFor(290);
+    expect(switches).toEqual([18_000_000]);
+    await playFor(20);
+    expect(switches).toEqual([18_000_000, 35_000_000]);
     expect(metas[1]).toEqual({ inherited: true, quiet: true });
-    expect(toastTexts()).toContain("Connection looks steady — back to Direct Play (original)");
+    expect(toastTexts()).toContain("Connection looks steady — back to 35 Mbps · 4K");
+  });
+
+  // Auto is transcode-only (2026-12-15): the climb from a transcode to the
+  // file was the jarring one.
+  it("under Auto it never climbs to the original, only to the top transcode", async () => {
+    await droppedOnce();
+    await playFor(640);
+    expect(switches).toEqual([35_000_000]);
+  });
+
+  // A heavy file's top carries its own picture (2026-12-16): the climb to it
+  // waits for a line that carries the file.
+  it("a blind climb to a heavy file's top waits for a line that carries the file", async () => {
+    await wire();
+    m.q = { ...m.q, sourceBitrate: 40_000_000 };
+    await start(2, true);
+    await playFor(320, { link_bps: 30_000_000 });
+    expect(switches).toEqual([]);
+  });
+
+  it("and makes it once the line does", async () => {
+    await wire();
+    m.q = { ...m.q, sourceBitrate: 40_000_000 };
+    await start(2, true);
+    await playFor(320, { link_bps: 80_000_000 });
+    expect(switches).toEqual([35_000_000]);
+  });
+
+  it("the top is the transcode at the file's own rate", async () => {
+    await wire();
+    m.q = { ...m.q, sourceBitrate: 8_000_000 };
+    // On 720p by Auto's own step (a rung picked by hand is a ceiling).
+    await start(4, true);
+    await playFor(320);
+    expect(switches).toEqual([10_000_000]);
+    pos = 0;
+    await playFor(640);
+    expect(switches).toEqual([10_000_000]);
   });
 
   it("never climbs above the rung the user picked", async () => {
@@ -617,20 +662,20 @@ describe("when it stays out of the way", () => {
     await start(3);
     emitEvent("player-status", { active: false });
     // An inherited start after the reset may climb to the top again.
-    await start(1, true);
+    await start(2, true);
     await wait(50_000);
     pos = 0;
     await playFor(320);
-    expect(switches).toEqual([undefined]);
+    expect(switches).toEqual([35_000_000]);
   });
 
-  it("a start with no quality state counts as the top rung", async () => {
+  it("a start with no quality state counts as the top rung, and Auto's top is a transcode", async () => {
     await wire();
     m.q = null;
     started(false);
     m.q = { current: 35_000_000, isLocal: false, live: false };
     await playFor(320);
-    expect(switches).toEqual([undefined]);
+    expect(switches).toEqual([]);
   });
 });
 

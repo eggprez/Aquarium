@@ -351,50 +351,77 @@ struct PlayerSkipSegmentButton: View {
 
 // MARK: - Bitrate
 
-/// The stream changing bitrate on its own, said where it can't be missed and
-/// gone again in a few seconds. Never takes a touch: something to read.
+/// The stream changing bitrate on its own: a small signal meter in the top
+/// leading corner whose bars light (up) or go out (down) one by one, and the
+/// new quality beside it, gone again in a few seconds. Never takes a touch.
+/// Replaced the centred two-line capsule with its reason on 2026-12-16:
+/// Scott wanted it smaller and out of the way.
 struct PlayerBitrateBadge: View {
     @Environment(PlayerModel.self) private var player
 
     var body: some View {
         HStack {
-            Spacer(minLength: 0)
             if let notice = player.bitrateNotice, player.isActive {
                 BitrateBadge(notice: notice)
                     .id(notice.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.opacity.combined(with: .offset(y: -4)))
             }
             Spacer(minLength: 0)
         }
-        .animation(.easeOut(duration: 0.3), value: player.bitrateNotice?.id)
+        .animation(.easeOut(duration: 0.25), value: player.bitrateNotice?.id)
     }
 }
 
 struct BitrateBadge: View {
     let notice: PlayerModel.BitrateNotice
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bars lit now. A step up arrives with two and climbs to four; a step
+    /// down arrives with four and falls to two.
+    @State private var lit: Int?
+
+    private static let bars = 4
+    private var scale: CGFloat { PlayerMetrics.television ? 2 : 1 }
+    private var colour: Color { notice.isUp ? .green : .orange }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: notice.isUp ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                .font(.title3)
-                .foregroundStyle(notice.isUp ? Color.green : Color.orange)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(notice.isUp ? "Quality up · \(notice.headline)" : "Quality down · \(notice.headline)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                Text(notice.detail)
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
+        HStack(spacing: 6 * scale) {
+            HStack(alignment: .bottom, spacing: 2 * scale) {
+                ForEach(0..<Self.bars, id: \.self) { bar in
+                    RoundedRectangle(cornerRadius: 1 * scale)
+                        .fill(colour)
+                        .frame(width: 3 * scale, height: CGFloat(4 + bar * 3) * scale)
+                        .opacity(bar < (lit ?? Self.lit(at: 0, up: notice.isUp)) ? 1 : 0.25)
+                }
             }
-            .lineLimit(1)
+            .frame(height: 13 * scale, alignment: .bottom)
+            Text(notice.headline)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .overlayBackdrop(Capsule(), opacity: 0.62)
-        .overlay(Capsule().strokeBorder(.white.opacity(0.15)))
+        .padding(.horizontal, 9 * scale)
+        .padding(.vertical, 5 * scale)
+        .overlayBackdrop(Capsule(), opacity: 0.58)
         .playerOverlayScheme()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(notice.isUp ? "Quality up, \(notice.headline)" : "Quality down, \(notice.headline)")
         .accessibilityIdentifier(TestID.Player.bitrateBadge)
+        .task(id: notice.id) {
+            guard !reduceMotion else { lit = Self.lit(at: 2, up: notice.isUp); return }
+            lit = Self.lit(at: 0, up: notice.isUp)
+            for step in 1...2 {
+                try? await Task.sleep(for: .milliseconds(step == 1 ? 350 : 300))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.18)) { lit = Self.lit(at: step, up: notice.isUp) }
+            }
+        }
+    }
+
+    /// Bars lit at each step of the meter's move: 2, 3, 4 going up; 4, 3, 2
+    /// going down.
+    static func lit(at step: Int, up: Bool) -> Int {
+        up ? 2 + step : bars - step
     }
 }
 

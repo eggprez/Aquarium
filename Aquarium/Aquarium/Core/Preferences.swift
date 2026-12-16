@@ -76,6 +76,60 @@ enum Quality {
         }
     }
 
+    /// Where Auto's ladder starts for a file: the best transcode at the
+    /// file's own picture size — the top rung `choices(for:)` offers past
+    /// Direct (the 4K rung when the size isn't known). Auto never plays the
+    /// original itself: a climb from a transcode to the file swapped the
+    /// whole delivery under the picture, and was the most jarring move it
+    /// made (2026-12-15). Direct is still there to pick by hand.
+    static func autoTop(for source: MediaSource?) -> Int {
+        choices(for: source).lazy.compactMap(\.maxBitrate).first ?? choices[1].maxBitrate!
+    }
+
+    /// What Auto's top asks the server for: the rung, or the file's own
+    /// bitrate and room for the sound where that is more. Under it the
+    /// server copies an H.264 or HEVC picture into the stream untouched — the
+    /// original bitrate and resolution, through the same HLS path as every
+    /// other rung — where a 40 Mbps file under a 16 Mbps rung was re-encoded.
+    /// Held under `copyCeilingLimit`, past which an encode (a codec that
+    /// can't be copied) is refused by VideoToolbox.
+    static func autoTopCeiling(for source: MediaSource?) -> Int {
+        let top = autoTop(for: source)
+        guard let bitrate = source?.Bitrate, bitrate > 0 else { return top }
+        return max(top, min(bitrate + copyMargin, copyCeilingLimit))
+    }
+
+    /// The sound and the container on top of the file's stated bitrate, so
+    /// the server's video budget (the ceiling less the audio) still covers
+    /// the picture it is copying.
+    static let copyMargin = 1_500_000
+    static let copyCeilingLimit = 120_000_000
+
+    /// What Auto's top takes off the line where that is more than its rung —
+    /// a heavy file whose picture is copied — else nil.
+    static func autoTopNeed(for source: MediaSource?) -> Int? {
+        let ceiling = autoTopCeiling(for: source)
+        return ceiling > autoTop(for: source) ? ceiling : nil
+    }
+
+    /// The rung Auto opens at on a line of `bitsPerSecond`: what `fitting`
+    /// says, as Auto may have it, and the rung below the top where the top
+    /// takes more than the line carries.
+    static func autoFitting(_ bitsPerSecond: Double, source: MediaSource?) -> Int {
+        let rung = autoRung(fitting(bitsPerSecond, source: source), source: source)
+        guard rung == autoTop(for: source), let need = autoTopNeed(for: source),
+              bitsPerSecond * SpeedCheck.headroom < Double(need) else { return rung }
+        return choices[min(rungIndex(rung) + 1, choices.count - 1)].maxBitrate!
+    }
+
+    /// A rung Auto would open at or climb to, as Auto may have it: the
+    /// original (nil) is the top transcode, and nothing goes past the top.
+    static func autoRung(_ bitrate: Int?, source: MediaSource?) -> Int {
+        let top = autoTop(for: source)
+        guard let bitrate, rungIndex(bitrate) > rungIndex(top) else { return top }
+        return bitrate
+    }
+
     static func shortLabel(for bitrate: Int?) -> String {
         choices.first { $0.maxBitrate == bitrate }?.short ?? "Custom"
     }
