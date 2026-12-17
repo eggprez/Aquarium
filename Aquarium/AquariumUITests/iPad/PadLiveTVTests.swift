@@ -59,7 +59,7 @@ final class PadLiveTVTests: PadUITestCase {
         XCTAssertTrue(app.button(TestID.Player.channelPrevious).exists)
         XCTAssertFalse(app.button(TestID.Player.skipForward).exists, "no skips on a channel")
         XCTAssertTrue(app.button(TestID.Player.pillChannels).exists, "a Channels pill")
-        app.button(TestID.Player.pillChannels).padTap()
+        tapControl(TestID.Player.pillChannels)      // brings the faded controls back first
         let row = app.element(TestID.Player.channelRow(channels[1].id))
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the line-up lists \(channels[1].name)")
         let panel = app.element(TestID.Player.panel)
@@ -83,7 +83,12 @@ final class PadLiveTVTests: PadUITestCase {
         waitForPlaying(60)
         showControls()
         XCTAssertTrue(app.button(TestID.Player.pillUpNext).exists, "an Up Next pill on a channel")
-        app.button(TestID.Player.pillUpNext).padTap()
+        tapControl(TestID.Player.pillUpNext)      // brings the faded controls back first
+        // A tap as the controls begin to fade can be taken by the picture:
+        // no popover after a moment, ask again.
+        if !app.element(TestID.Player.panel).waitForExistence(timeout: 5) {
+            tapControl(TestID.Player.pillUpNext)
+        }
         let rows = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'player.programmes.row.'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20), "no programmes on the Up Next page")

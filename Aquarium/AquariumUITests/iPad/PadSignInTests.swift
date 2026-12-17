@@ -76,6 +76,7 @@ final class PadSignInTests: PadUITestCase {
         XCTAssertTrue(waitUntil(5, "the password field to take focus") { password.hasFocus || (password.value as? String) != nil })
         password.typeText(account.password + "\n")     // Return signs in
         app.element(TestID.Home.root).waitToExist(60)
+        revealSidebar()                     // the shell starts with the sidebar put away (2026-11-29)
         XCTAssertTrue(sidebar.waitForExistence(timeout: 10), "an iPad signs in to the sidebar shell")
     }
 

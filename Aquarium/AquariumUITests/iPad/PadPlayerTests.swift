@@ -247,7 +247,13 @@ final class PadPlayerInfoTests: PadPlayerTestCase {
         closePanel()
         _ = openCard(pill: TestID.Player.more, card: TestID.Player.cardMore)
         let sleep = app.button(TestID.Player.sleepOption(15))
-        XCTAssertTrue(reveal(sleep, in: app.element(TestID.Player.cardMore)), "sleep timer choices")
+        let card = app.element(TestID.Player.cardMore)
+        // The card now fits without scrolling and its last row sits level
+        // with the scrubber, which XCUITest's hit test reports as in the
+        // way. Where the chip is drawn inside the card is what a person
+        // taps; Info below proves the tap reached it.
+        _ = reveal(sleep, in: card)
+        XCTAssertTrue(sleep.waitForExistence(timeout: 5) && card.frame.contains(sleep.frame), "sleep timer choices in the card")
         sleep.padTap()
         XCTAssertTrue(infoFact("sleep-timer").contains("min left"), "Info: \(infoFact("sleep-timer"))")
         closePanel()
@@ -375,8 +381,9 @@ final class PadPlayerTracksTests: PadPlayerTestCase {
         XCTAssertTrue(auto.exists, "Auto at the top")
         XCTAssertTrue(auto.isSelected, "Auto is the choice")
         XCTAssertEqual(auto.label, "Auto")
-        XCTAssertEqual(app.button(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey)).value as? String, "Auto",
-                       "what Auto is playing wears the badge")
+        // Auto is transcode-only (8ec2633): the original file never wears its badge.
+        XCTAssertNotEqual(app.button(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey)).value as? String, "Auto",
+                          "Auto is playing the original file")
         let rungs = app.elements(prefix: "player.quality.option.").allElementsBoundByIndex
             .filter { !$0.identifier.hasSuffix(".auto") && !$0.identifier.hasSuffix(".original") }
         guard let low = rungs.last else { return XCTFail("no rungs") }

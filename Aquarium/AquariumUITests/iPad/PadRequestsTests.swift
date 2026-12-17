@@ -14,10 +14,13 @@ final class PadRequestsTests: PadUITestCase {
     private func launchConnected() {
         launch(environment: SeerrQA.environment)
         app.element(TestID.Home.root).waitToExist(60)
+        revealSidebar()                     // the iPad starts with it put away (2026-11-29)
     }
 
     private func search(_ term: String) {
-        app.button(TestID.Sidebar.searchRow).padTap()
+        let row = app.button(TestID.Sidebar.searchRow)
+        if !row.exists || !row.isHittable { revealSidebar() }
+        row.padTap()
         app.element(TestID.Search.root).waitToExist(20)
         let field = app.textFields[TestID.Search.field].exists
             ? app.textFields[TestID.Search.field] : app.searchFields[TestID.Search.field]
