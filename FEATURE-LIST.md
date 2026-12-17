@@ -374,6 +374,62 @@ or the launcher menu, which need the `.deb` installed; Continue Watching,
 Shuffle Music and Resume Audiobook were not run (they start playback).
 Episodes, music and audiobooks are not in the index.
 
+### Where it stands (2026-12-17)
+
+Every "Not done" above re-checked against the Linux code, plus the Apple
+work since 2026-11-21. Read from source only; neither app was run.
+
+**Closed since the phases above:** Auto quality's 90 s grace after a manual
+pick (`src/adaptive.ts` `MANUAL_GRACE`, 1.4.3); downloaded episodes in Up
+Next offline (`findNextLocalEpisode`); a Refresh key (Ctrl+R, F5);
+romanized names (`src/romanize.ts`); a default download quality
+(`api.ts` `defaultDownloadQuality`). Also on Linux now: Delete from Server,
+release years, downloading again or stopping while a download runs.
+
+**Partly there:**
+
+- Server-side tracks: audio reopens the transcode (`switchStreamAudio`);
+  subtitles have no equivalent.
+- Track memory: audio is chosen before the stream is asked for
+  (`savedSeriesAudio`); subtitles only after mpv's first track list
+  (`applyFirstTracks`).
+- Item page Download button: always says "Download"; only its menu follows
+  the state.
+- "Downloading N songs": a toast, not a banner.
+- Power-aware quality: battery and power-saver change the picture chain
+  (`power.rs`) but not the stream's quality cap.
+- Collapsible sidebar: folds to an icon rail by itself under 760 px; no
+  toggle.
+
+**Still missing, by phase:**
+
+- Player: controls over the picture and the centre cluster; the 36/20/16
+  ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
+  preview with chapter; the error card and no-picture diagnosis (a "Playback
+  failed" toast only); a Stop key.
+- Browsing: Recently Played and New Music on Home; abandoned-episode
+  clearing; library multi-select, thumbnail size, sticky header, list view,
+  A–Z index; search ranking and Return opening an exact match; Trailer; the
+  blurred-wash header; compact episode rows.
+- Music: one-column Now Playing; station learning, "leading in the mix",
+  Surprise Me's mood memory; more station kinds and station cards; the
+  library landing page; A–Z index; lyrics kept with downloads; the floating
+  mini player; offline genre and playlist pages, saved playlists and
+  favourites queued for sync.
+- Downloads: one page instead of three tabs; multi-selection; picture
+  subtitles burned into a transcode (`download_extras.rs` leaves them out).
+- Shell: the Library Copy; separate windows; sidebar row menus; a
+  now-playing strip in the sidebar; thumbnail-size keys.
+
+**Apple work since 2026-11-21 with no Linux counterpart:** the server
+dashboard (all five phases; planned that way), SyncPlay, the Library Copy
+above, and the launch splash (not on the Mac either, so likely not wanted).
+
+**To check:** asked for a transcode, Linux names no subtitle
+(`api.ts` `PlaybackInfo` body), so the server may burn in the account's
+remembered subtitle unasked, the case Apple fixed on 2026-11-29
+(`PlaybackSource.burnedInSubtitle`). Not reproduced on Linux.
+
 ## Requests
 
 ### Asking for films and shows through Seerr
