@@ -1135,6 +1135,15 @@ final class JellyfinClient {
             return false
         }
         if dryRun { return true }
+        #if os(tvOS)
+        // Chosen on "Who's watching?": the token so far is only in the
+        // household's keychain. This Apple TV user gets a copy of their own,
+        // which is what says, at the next launch, that they chose it — see
+        // `Preferences.isBorrowed`.
+        if !TestRuntime.isUITest, !Keychain.hasOwnToken(server: account.server, userId: account.userId) {
+            Keychain.relocate(server: account.server, userId: account.userId)
+        }
+        #endif
         tokenCache = nil
         clockReadAt = .distantPast
         // The copy is one account's view of one server. `prepare` would

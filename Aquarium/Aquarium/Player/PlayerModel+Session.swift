@@ -117,6 +117,11 @@ extension PlayerModel {
                 // AirPlay chosen from Control Center, or ended: the offset
                 // goes or comes back with it.
                 if self.refreshAirPlayHold() { return }
+                #if os(tvOS)
+                // A HomePod chosen or gone: the next output opened is the
+                // right kind even where this change doesn't reopen one.
+                (self.engine as? MPVEngine)?.matchAudioOutputToRoute()
+                #endif
                 switch raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:)) {
                 case .newDeviceAvailable, .routeConfigurationChange, .override, .categoryChange:
                     // `oldDeviceUnavailable` is deliberately not here: it fires

@@ -150,6 +150,18 @@ enum Keychain {
     }
 
     #if os(tvOS)
+    /// Whether this Apple TV user has the account's token in a keychain of
+    /// their own, rather than only in the household's (`Household`).
+    static func hasOwnToken(server: String, userId: String) -> Bool {
+        let acct = account(server: server, userId: userId)
+        return token(acct, synchronizable: kCFBooleanFalse as Any) != nil
+            || token(acct, synchronizable: kCFBooleanTrue as Any) != nil
+    }
+
+    static func hasHouseholdToken(server: String, userId: String) -> Bool {
+        Household.read(account(server: server, userId: userId)) != nil
+    }
+
     /// Copy this user's token to where the Apple TV's other users can read
     /// it, if it isn't there already.
     static func shareToken(server: String, userId: String) {

@@ -534,3 +534,33 @@ shows one id for both; install an update and check it stays. Then play a
 title, seek, pause, change tracks and quality, press Menu out: one "is
 playing" and one "has finished playing" in Dashboard › Activity. See the
 iPhone MANUAL's section of the same date for the rest.
+
+## Profiles, Skip Intro's place, AirPlay speakers (2026-12-16)
+
+Scott, on his Apple TV: switching profile left Aquarium on the same Jellyfin
+user; Skip Intro jumped when the bar came up; to a HomePod the picture started
+a couple of seconds before the sound, and the sound ran on after a pause.
+
+- [ ] Profiles. Scott's case: profile B, which had not opened Aquarium since
+      each profile got storage of its own, relaunched (as it should) but came
+      up as profile A's account, through the intro, and stayed so after a
+      force quit. With this build, B opens on "Who's watching?" (A offered,
+      B's own account if its token is still in B's keychain) and A is still
+      signed in on A afterwards. Choose B's account (or sign in): it sticks
+      through a force quit and a profile switch. Choose A's account on B on
+      purpose: it sticks too. Never Sign Out on B while it shows A's account
+      on an older build — that revokes A's token for A as well.
+- [ ] A new profile on a shared iCloud is not signed in as another
+      profile's account; a new Apple TV on the same iCloud still signs in.
+- [ ] Skip Intro / Skip Credits stay in one place with the bar up and down
+      (also `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes`).
+- [ ] HomePod (or a pair) as the Apple TV's audio output: a title starts with
+      picture and sound together, a pause stops both at once, play resumes
+      both together. Lip sync looks right on a face. Then choose the HomePod
+      from Control Center mid-film, and go back to the TV speakers: sound
+      follows within a second or so, still in step. The log line
+      `audio route … latency … ms → ao=…` (mpv category) says which output
+      each open used and what latency the route reported; send it if the
+      sound is still late.
+- [ ] HDMI/eARC soundbar: unchanged (`ao=audiounit`, the per-rate offsets
+      still right).

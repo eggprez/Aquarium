@@ -1291,6 +1291,29 @@ final class Preferences {
         session = savedSession
         var savedAccounts = (d.data(forKey: "accounts").flatMap { try? JSONDecoder().decode([SavedSession].self, from: $0) } ?? [])
             .map { var a = $0; a.deviceId = deviceId; return a }
+        #if os(tvOS)
+        // Another Apple TV user's account, found in this user's defaults with
+        // no token of this user's behind it: never signed in or chosen here.
+        // Scott, 2026-12-16: a profile that hadn't opened the app since each
+        // profile got storage of its own opened as someone else, and stayed
+        // so. Left off this profile — not signed out, so its owner keeps it —
+        // and offered on "Who's watching?" like any of the household's.
+        if useKeychain {
+            func borrowed(_ a: SavedSession) -> Bool {
+                Self.isBorrowed(ownToken: Keychain.hasOwnToken(server: a.server, userId: a.userId),
+                                householdToken: Keychain.hasHouseholdToken(server: a.server, userId: a.userId))
+            }
+            if let s = savedSession, borrowed(s) {
+                savedSession = nil
+                d.removeObject(forKey: "session")
+            }
+            let kept = savedAccounts.filter { !borrowed($0) }
+            if kept.count != savedAccounts.count {
+                savedAccounts = kept
+                if let data = try? JSONEncoder().encode(kept) { d.set(data, forKey: "accounts") }
+            }
+        }
+        #endif
         // A build from before there was a list: the one account is the list.
         if let savedSession, !savedAccounts.contains(where: { $0.accountKey == savedSession.accountKey }) {
             savedAccounts.append(savedSession)
@@ -1663,6 +1686,15 @@ final class Preferences {
               let shared = try? JSONDecoder().decode(SharedSession.self, from: data),
               !shared.server.isEmpty, !shared.userId.isEmpty
         else { return }
+        #if os(tvOS)
+        let household = Keychain.Household.accounts.map(\.accountKey)
+        #else
+        let household: [String] = []
+        #endif
+        let key = SavedSession(server: shared.server, userId: shared.userId, userName: shared.userName,
+                               deviceId: deviceId, serverId: shared.serverId).accountKey
+        guard Self.adoptsCloudSession(account: key, ownAccounts: accounts.map(\.accountKey),
+                                      householdAccounts: household) else { return }
         // Without the token there is nothing to sign in *with*, and a session
         // with no credential behind it is a shell that fails its first request
         // and drops you at the sign-in screen anyway. iCloud Keychain is
@@ -1676,6 +1708,28 @@ final class Preferences {
             deviceId: deviceId,
             serverId: shared.serverId
         )
+    }
+
+    /// Whether an account in this Apple TV user's defaults belongs to someone
+    /// else: its token is in the household's keychain and not in this user's
+    /// own. Signing in, or choosing it on "Who's watching?", gives this user a
+    /// copy (`Keychain.store`, `JellyfinClient.switchAccount`). No token
+    /// anywhere is not this — that account is simply signed out.
+    nonisolated static func isBorrowed(ownToken: Bool, householdToken: Bool) -> Bool {
+        !ownToken && householdToken
+    }
+
+    /// Whether the account another device signed in to (with nothing signed
+    /// in here) is taken up.
+    ///
+    /// Not when it is an account another of this Apple TV's users is signed
+    /// in to and this one never was: a shared iCloud would otherwise sign a
+    /// new profile straight in as that person, the household keychain
+    /// supplying the token. That profile gets "Who's watching?", which offers
+    /// the account anyway. An account of this person's own (from their phone,
+    /// or a new Apple TV) is taken up as before.
+    nonisolated static func adoptsCloudSession(account: String, ownAccounts: [String], householdAccounts: [String]) -> Bool {
+        ownAccounts.contains(account) || !householdAccounts.contains(account)
     }
 
     // ---- Per-series track memory ----

@@ -505,6 +505,45 @@ final class TVPlayerTests: TVPlayerTestCase {
         XCTAssertTrue(skip.waitToVanish(15))
     }
 
+    func testSkipIntroStaysPutWhenTheBarComesUpAndGoes() throws {
+        // Scott, 2026-12-16: Skip Intro and Skip Credits keep their place
+        // whether the controls are up or not.
+        try play(film, from: 26)
+        let skip = app.element(TestID.Player.skipIntro)
+        skip.waitToExist(30)
+        let controls = app.element(TestID.Player.controls)
+        if controls.exists {
+            Remote.menu()
+            XCTAssertTrue(controls.waitToVanish(10), "Menu didn't hide the bar")
+        }
+        sleep(1)  // the 0.25 s move, had there been one
+        let down = skip.frame
+        TVHook.remote("up")
+        controls.waitToExist(10)
+        sleep(1)
+        XCTAssertTrue(skip.exists, "Skip Intro went away with the bar up")
+        XCTAssertEqual(skip.frame.minY, down.minY, accuracy: 2, "Skip Intro moved when the bar came up")
+        XCTAssertEqual(skip.frame.minX, down.minX, accuracy: 2, "Skip Intro moved sideways when the bar came up")
+    }
+
+    // MARK: AirPlay speakers
+
+    func testPlaysThroughTheAirPlayAudioOutput() throws {
+        // The output a HomePod gets (`ao=avfoundation`), forced: the simulator
+        // has no AirPlay speaker. mpv times the picture by its clock, so a
+        // picture that advances is a clock that runs.
+        try api().setResume(film, seconds: 120)
+        launchPlaying(film, arguments: ["-AquariumMPVAudioOutput", "avfoundation"])
+        waitForServerPlayback(of: film, pastSeconds: 119)
+        waitUntil("playback to move on through avfoundation", timeout: 40) { [weak self] in
+            (self?.reportedPosition(self?.film ?? "") ?? 0) >= 130
+        }
+        Remote.playPause()
+        waitUntil("the server to hear it paused", timeout: 20) { [weak self] in self?.session(self?.film)?.isPaused == true }
+        Remote.playPause()
+        waitUntil("playing again", timeout: 20) { [weak self] in self?.session(self?.film)?.isPaused == false }
+    }
+
     func testSkipCreditsAppearsAtTheOutro() throws {
         // Regression: qa-2026-11-11-player B3 / master-fix-list "Skip Credits
         // never appears" (includeSegmentTypes sent once with a comma).

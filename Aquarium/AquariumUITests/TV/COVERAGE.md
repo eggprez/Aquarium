@@ -429,3 +429,15 @@ validation and warnings are unit-tested here too. tvOS still builds with them.
 | Intro menus are the app's pill (TVButtonStyle), readable focused and not, in dark and light (were the system menu button: purple words on purple) | TVIntroTests.testTheMenusReadInLightAndDark (screenshots for a person) | UI | pass 2026-12-13 |
 | Intro animations: logic and drawing at every beat (appearance has no icon reel on Apple TV) | IntroAnimationTests (shared) | unit | pass 2026-12-12 |
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked on an Apple TV |
+
+## Profiles, Skip Intro's place, AirPlay speakers (2026-12-16)
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| A new profile is not signed in from a shared iCloud as another profile's account (shows "Who's watching?"); a new box, or the person's own account, still is | `TVProfileAndAirPlayTests.testANewProfileIsNotSignedInAsAnotherProfilesAccount`, `testANewAppleTVTakesUpTheAccountFromICloud`, `testAnAccountOfThisPersonsOwnIsTakenUp` | unit | see the run |
+| Another profile's account in this profile's storage (token only in the household keychain) is left off it at launch, not signed out; choosing a household account gives this profile its own token | `TVProfileAndAirPlayTests.testAnAccountOnlyInTheHouseholdKeychainIsBorrowed`, `testAnAccountSignedInOrChosenHereIsNotBorrowed`, `testAnAccountWithNoTokenAnywhereIsLeftToTheSignedOutPath` | unit | see the run |
+| Profile switching on real hardware | MANUAL (Profiles, 2026-12-16) | manual | not checked |
+| Skip Intro keeps its place when the bar comes up | `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes` | UI | see the run |
+| AirPlay route plays through mpv's `avfoundation` output, wired keeps `audiounit`; debug override | `TVProfileAndAirPlayTests.testAirPlayRoutePlaysThroughAVFoundation`, `testWiredRouteKeepsAudioUnit`, `testForcedOutputWinsOnlyWhenItIsOneOfTheTwo` | unit | see the run |
+| Playback, pause and resume work through `ao=avfoundation` | `TVPlayerTests.testPlaysThroughTheAirPlayAudioOutput` | UI | see the run |
+| Picture and sound in step to a HomePod at start, pause, resume, route change | MANUAL (AirPlay speakers, 2026-12-16) | manual | not checked |
