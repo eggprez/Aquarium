@@ -10,6 +10,7 @@
 
 #if os(macOS)
 import XCTest
+import AppKit
 
 extension MacUITestCase {
     // MARK: Windows
@@ -31,6 +32,42 @@ extension MacUITestCase {
 
     var settingsWindow: XCUIElement {
         app.windows.containing(.any, identifier: TestID.Settings.window).firstMatch
+    }
+
+    /// How bright `region` of `window` is (region in the window's own
+    /// unit square), read off a screenshot of the display the window is on.
+    /// A window's own screenshot fails outright once it is on a second
+    /// display ("Failed to create screenshot. Image creation failed").
+    func brightness(of window: XCUIElement, in region: CGRect) -> Double {
+        let f = window.frame
+        guard let mainHeight = NSScreen.screens.first?.frame.height else { return -1 }
+        for screen in NSScreen.screens {
+            // AppKit counts up from the bottom of the main display;
+            // XCUITest down from its top.
+            let s = CGRect(x: screen.frame.minX, y: mainHeight - screen.frame.maxY,
+                           width: screen.frame.width, height: screen.frame.height)
+            guard s.contains(CGPoint(x: f.midX, y: f.midY)) else { continue }
+            let pixels = Int(screen.frame.width * screen.backingScaleFactor)
+            let shots = XCUIScreen.screens.map { $0.screenshot() }
+            guard let shot = shots.first(where: {
+                $0.image.cgImage(forProposedRect: nil, context: nil, hints: nil)?.width == pixels
+            }) ?? shots.first else { return -1 }
+            let r = CGRect(x: (f.minX - s.minX + region.minX * f.width) / s.width,
+                           y: (f.minY - s.minY + region.minY * f.height) / s.height,
+                           width: region.width * f.width / s.width,
+                           height: region.height * f.height / s.height)
+            return shot.brightness(in: r)
+        }
+        return -1
+    }
+
+    /// Settings in front. A dashboard page opens in a window of its own,
+    /// remembered where it overlaps Settings, so a row the test wants next
+    /// can sit under the page it just opened (2026-12-17). ⌘, raises the
+    /// Settings window, open or not, and keeps the pane it was on.
+    func raiseSettings(file: StaticString = #filePath, line: UInt = #line) {
+        app.typeKey(",", modifierFlags: .command)
+        app.element(TestID.Settings.window).waitToExist(20, file: file, line: line)
     }
 
     // MARK: Launching

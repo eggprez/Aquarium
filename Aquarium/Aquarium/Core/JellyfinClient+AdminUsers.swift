@@ -63,6 +63,7 @@ extension JellyfinClient {
     func adminRename(_ user: AdminUser, to name: String, among users: [AdminUser]) async throws {
         if let refusal = AdminUserGuard.nameRefusal(name, in: users, except: user.Id) { throw refusal }
         try await adminRequest("/Users?\(Self.query(["userId": user.Id]))", method: "POST", body: user.renamed(name))
+        NotificationCenter.default.post(name: .adminUsersChanged, object: nil)
         if user.Id == ownUserId, var own = prefs.session, own.userId == user.Id {
             own.userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
             prefs.session = own
@@ -116,6 +117,7 @@ extension JellyfinClient {
     func adminDeleteUser(_ user: AdminUser, among users: [AdminUser]) async throws {
         if let refusal = AdminUserGuard.deleteRefusal(user, in: users, selfId: ownUserId) { throw refusal }
         try await adminRequest("/Users/\(Self.pathId(user.Id))", method: "DELETE")
+        NotificationCenter.default.post(name: .adminUsersChanged, object: nil)
     }
 
     /// A user's picture, or nil when they have none.
@@ -123,4 +125,11 @@ extension JellyfinClient {
         guard let server = session?.server, let tag = user.PrimaryImageTag, !tag.isEmpty else { return nil }
         return URL(string: "\(server)/UserImage?\(Self.query(["userId": user.Id, "tag": tag, "maxWidth": String(width), "quality": "90"]))")
     }
+}
+
+extension Notification.Name {
+    /// A user deleted or renamed: the Users list reloads. Coming back to it
+    /// isn't enough on a Mac, where the page doesn't appear again when the
+    /// user's page above it closes (the deleted row stayed, 2026-12-17).
+    static let adminUsersChanged = Notification.Name("AquariumAdminUsersChanged")
 }

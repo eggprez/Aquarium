@@ -72,6 +72,7 @@ final class MacAdminServerTests: MacUITestCase {
             let account = any(TestID.Settings.pageLink("account"))
             if account.waitForExistence(timeout: 5) { account.click() } else { app.toolbars.buttons["Account"].firstMatch.click() }
         }
+        raiseSettings(file: file, line: line)       // over any page window left open
         let link = any(TestID.Admin.pageLink(page))
         link.waitToExist(20, file: file, line: line)
         // The Account pane scrolls inside a fixed height; phase 4 is the last group.

@@ -240,7 +240,6 @@
       "id": "mac",
       "group": "Apple devices",
       "title": "Mac",
-      "off": "Turned off for now. These checks click around the real desktop, and the widgets on this Mac's desktop get in their way, so they report problems that aren't real. They will be switched back on once that is sorted out. The Mac app's behind-the-scenes checks still run as part of App logic.",
       "detail": "Opens the Mac app on this Mac and uses it: windows, the sidebar, menus, browsing and the player.",
       "note": "This one takes over your screen, mouse and keyboard while it runs, so leave the Mac alone until it finishes. Quit Aquarium first; it will not start while Aquarium is open.",
       "kind": "xcode",

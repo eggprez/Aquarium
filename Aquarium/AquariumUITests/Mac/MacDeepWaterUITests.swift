@@ -146,7 +146,7 @@ final class MacDeepWaterUITests: MacUITestCase {
         settingsWindow.waitToExist(20)
         settingsWindow.toolbars.buttons["General"].tapWhenReady()
         func brightness() -> Double {
-            settingsWindow.screenshot().brightness(in: CGRect(x: 0.01, y: 0.9, width: 0.05, height: 0.07))
+            self.brightness(of: settingsWindow, in: CGRect(x: 0.01, y: 0.9, width: 0.05, height: 0.07))
         }
         func pick(_ raw: String, light: Bool) {
             app.element(TestID.Settings.theme).tapWhenReady()

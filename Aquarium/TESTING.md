@@ -63,8 +63,9 @@ It runs `Tools/run-tests.sh` and the Linux app's commands, nothing of its own.
 - **Switching a suite off.** An `"off": "why, in a sentence"` on a suite in
   `suites.json` keeps it in the list, greyed out, unable to be ticked or run
   (by the buttons, the quick picks or `--run`), with the sentence on its page.
-  Delete the line to switch it back on. The Mac screen tests are off this way
-  while the desktop widgets on the test Mac get in their way.
+  Delete the line to switch it back on. (The Mac screen tests were off this
+  way from 2026-11-15 to 2026-12-17 while desktop widgets got in their way;
+  keep "Show widgets on Desktop" off on the test Mac.)
 - **The walk-through.** Five pages on what the window does, shown the first
   time it opens and again from the ? button or the Help menu
   (`Sources/Intro.swift`). The Start Testing button also starts the QA server

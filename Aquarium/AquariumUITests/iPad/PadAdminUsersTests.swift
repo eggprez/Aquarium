@@ -137,6 +137,9 @@ final class PadAdminUsersTests: PadUITestCase {
         attachScreenshot("new user")
         app.buttons[TestID.Admin.newUserCreate].padTap()
         XCTAssertTrue(eventually(20) { AdminTestUser.user(named: name, self.adminAPI) != nil }, "the user was never made")
+        // The libraries go in a second call after the user is made: wait for it.
+        XCTAssertTrue(eventually(20) { AdminTestUser.policy(named: name, self.adminAPI)?["EnableAllFolders"] as? Bool == false },
+                      "the library choice never reached the server")
         let policy = try XCTUnwrap(AdminTestUser.policy(named: name, adminAPI))
         XCTAssertEqual(policy["EnableAllFolders"] as? Bool, false)
         XCTAssertEqual(policy["EnabledFolders"] as? [String], [movies])

@@ -54,6 +54,7 @@ final class MacAdminRestrictedTests: MacUITestCase {
     /// answers whether it can be clicked.
     @discardableResult
     private func reachRow(_ page: String) -> XCUIElement {
+        raiseSettings()                             // over any page window left open
         let link = any(TestID.Admin.pageLink(page))
         _ = link.waitForExistence(timeout: 20)
         let pane = settingsWindow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))

@@ -71,7 +71,9 @@ struct AdminConfigEditor<Extra: View>: View {
     var body: some View {
         AdminStateView(state: state, retry: { state = .loading; attempt += 1 }) { context in
             Form {
-                status
+                #if !os(macOS)
+                status       // on a Mac, inside the changes row (see there)
+                #endif
                 if let draft {
                     changesSection(context.original, draft)
                     AdminRestartNeededSection(needed: restartNeeded, message: AdminCopy.configRestartNeeded)
@@ -134,6 +136,44 @@ struct AdminConfigEditor<Extra: View>: View {
     @ViewBuilder
     private func changesSection(_ original: AdminConfigSet, _ draft: AdminConfigSet) -> some View {
         let changes = AdminConfigDiff.changes(fields, from: original, to: draft)
+        #if os(macOS)
+        // On a Mac the form is a table: a section put in above the field
+        // being typed in took the typing away after the first character
+        // ("70000" went in as "7", 2026-12-17). So the section stays, one
+        // row whose contents change, and the fields below never move.
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                if let error {
+                    Text(error).foregroundStyle(Theme.danger)
+                        .accessibilityIdentifier(TestID.Admin.configError)
+                }
+                if changes.isEmpty {
+                    if saved {
+                        Label(AdminCopy.saved, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.ok)
+                    } else {
+                        Text(AdminCopy.configNoChanges)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    ForEach(changes) { change in
+                        Label(change.sentence, systemImage: change.restart ? "arrow.counterclockwise.circle" : "pencil.circle")
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier(TestID.Admin.configChange(change.id))
+                    }
+                    Button("Undo Changes", role: .destructive) {
+                        self.draft = original
+                        revision += 1
+                    }
+                    .accessibilityIdentifier(TestID.Admin.configUndo)
+                }
+            }
+        } header: {
+            Text("Changes").accessibilityIdentifier(TestID.Admin.configChanges)
+        } footer: {
+            Text(AdminCopy.configChangesFooter)
+        }
+        #else
         if !changes.isEmpty {
             Section {
                 ForEach(changes) { change in
@@ -152,6 +192,7 @@ struct AdminConfigEditor<Extra: View>: View {
                 Text(AdminCopy.configChangesFooter)
             }
         }
+        #endif
     }
 
     @ViewBuilder

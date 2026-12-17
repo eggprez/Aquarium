@@ -317,16 +317,31 @@ final class MacPlayerUITests: MacUITestCase {
         play(film)
         _ = try api.macWaitForPlayback(of: film.id)
         focusPlayerWindow()
-        chooseMenu("Playback", id: TestID.Player.menuAudio, title: "Audio")
-        let french = app.menuItems.matching(identifier: TestID.Player.menuAudioOption("3")).firstMatch
-        if french.waitForExistence(timeout: 5) { french.click() } else {
-            app.menuItems.matching(NSPredicate(format: "title CONTAINS[c] 'fra' OR title CONTAINS[c] 'Fran'")).firstMatch.click()
+        // The server remembers a person's last track per title, so an
+        // earlier run's French comes back as the stream's own and choosing
+        // it again is no change (nothing reopens, nothing new is reported).
+        // English first makes the French pick a real one either way.
+        func choose(_ key: String, _ title: String) {
+            chooseMenu("Playback", id: TestID.Player.menuAudio, title: "Audio")
+            let byId = app.menuItems.matching(identifier: TestID.Player.menuAudioOption(key)).firstMatch
+            if byId.waitForExistence(timeout: 5) { byId.click() } else {
+                app.menuItems.matching(NSPredicate(format: "title BEGINSWITH[c] %@", title)).firstMatch.click()
+            }
         }
-        XCTAssertTrue(try eventually(45) {
+        choose("1", "English Stereo")
+        _ = try? eventually(30) {
+            let s = try api.macSessions().first { $0.nowPlayingId == film.id }
+            return ((s?.raw["PlayState"] as? [String: Any])?["AudioStreamIndex"] as? Int) == 1
+        }
+        focusPlayerWindow()
+        choose("3", "Fran")
+        var seen: [String: Any] = [:]
+        XCTAssertTrue(try eventually(60) {
             let s = try api.macSessions().first { $0.nowPlayingId == film.id }
             let state = s?.raw["PlayState"] as? [String: Any]
+            seen = state ?? [:]
             return (state?["AudioStreamIndex"] as? Int) == 3
-        }, "the server reports audio track 3")
+        }, "the server reports audio track 3; it has \(String(describing: seen["AudioStreamIndex"])), \(String(describing: seen["PlayMethod"]))")
     }
 
     /// F:film.forced_foreign — Japanese audio, an English forced track that
@@ -388,11 +403,14 @@ final class MacPlayerUITests: MacUITestCase {
         app.typeKey(" ", modifierFlags: [])
         XCTAssertTrue(try eventually(20) { try api.macSessions().first { $0.nowPlayingId == film.id }?.isPaused == true })
         chooseMenu("Playback", id: TestID.Player.menuQuality, title: "Quality")
-        let rung = app.menuItems.matching(NSPredicate(format: "title ENDSWITH '720p'")).firstMatch
-        guard rung.waitForExistence(timeout: 5) else {
+        // Rungs read "5 Mbps · 720p" since 2026-12-12, the one Auto is on
+        // marked "(Auto)": take the lowest other one, a real change.
+        let rungs = app.menuItems.matching(NSPredicate(format: "title CONTAINS 'Mbps' AND NOT (title CONTAINS '(Auto)')"))
+        _ = rungs.firstMatch.waitForExistence(timeout: 5)
+        guard let rung = rungs.allElementsBoundByIndex.last else {
             let titles = app.menuBars.firstMatch.menuBarItems["Playback"].menuItems["Quality"].menuItems.allElementsBoundByIndex.map(\.title)
             dismissMenus()
-            throw XCTSkip("no 720p rung; Quality offers \(titles)")
+            throw XCTSkip("no rung to change to; Quality offers \(titles)")
         }
         rung.click()
         Thread.sleep(forTimeInterval: 8)
@@ -457,7 +475,11 @@ final class MacPlayerUITests: MacUITestCase {
         chooseMenu("Playback", id: TestID.Player.menuUpNext, title: "Up Next")
         XCTAssertTrue(app.menuItems.matching(NSPredicate(format: "identifier BEGINSWITH 'player.menu.upNext.'")).firstMatch.waitForExistence(timeout: 10)
                       || !app.menuItems["Nothing Queued"].exists)
-        XCTAssertTrue(app.menuItems.matching(identifier: TestID.Player.menuStopAfterThis).firstMatch.exists, "Stop After is not in Up Next")
+        // The menu item can lose its identifier (it reads "menuAction:" on
+        // macOS 27), so its title stands in, as for the other menus.
+        XCTAssertTrue(app.menuItems.matching(identifier: TestID.Player.menuStopAfterThis).firstMatch.exists
+                      || app.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Stop After'")).firstMatch.exists,
+                      "Stop After is not in Up Next")
         dismissMenus()
     }
 

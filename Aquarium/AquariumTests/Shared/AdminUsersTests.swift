@@ -453,6 +453,25 @@ final class AdminUsersTests: XCTestCase {
         XCTAssertNotNil(last("DELETE", "/Users/u2"))
     }
 
+    /// The Users list hears of a delete: on a Mac it doesn't appear again
+    /// when the user's page closes, and kept the deleted row (2026-12-17).
+    func testDeleteUserTellsTheUsersList() async throws {
+        let all = try server()
+        StubURLProtocol.stub("/Users/u2", method: "DELETE", status: 204)
+        let heard = expectation(forNotification: .adminUsersChanged, object: nil)
+        try await client.adminDeleteUser(all[2], among: all)
+        await fulfillment(of: [heard], timeout: 2)
+    }
+
+    func testRefusedDeleteTellsNoOne() async throws {
+        let all = try server()
+        StubURLProtocol.stub("/Users/u2", method: "DELETE", status: 500)
+        let heard = expectation(forNotification: .adminUsersChanged, object: nil)
+        heard.isInverted = true
+        _ = try? await client.adminDeleteUser(all[2], among: all)
+        await fulfillment(of: [heard], timeout: 0.5)
+    }
+
     func testRefusedUsersListDropsTheFlag() async throws {
         let key = try XCTUnwrap(client.session?.accountKey)
         client.setAdministrator(true, for: key)

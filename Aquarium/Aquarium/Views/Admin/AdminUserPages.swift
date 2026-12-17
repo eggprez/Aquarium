@@ -55,6 +55,9 @@ struct AdminUsersPage: View {
             if appeared { Task { await load() } }
             appeared = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .adminUsersChanged)) { _ in
+            Task { await load() }
+        }
         .sheet(isPresented: $adding) {
             AdminNewUserSheet(users: state.value ?? []) {
                 Task { await load() }

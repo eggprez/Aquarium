@@ -173,6 +173,7 @@ enum AdminCopy {
 
     // Phase 5.
     static let configChangesFooter = "Only these values are sent. Everything else stays as the server has it."
+    static let configNoChanges = "No changes yet."
     static let configRestartNeeded = "The server needs a restart before some of these changes take effect."
     static let configSaved = "Saved"
     static let configAdvancedNote = "Values most servers never need to change."
