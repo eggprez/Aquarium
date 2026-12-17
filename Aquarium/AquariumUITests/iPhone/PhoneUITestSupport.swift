@@ -159,6 +159,10 @@ extension PhoneUITestCase {
         }
         let system = app.navigationBars.buttons.element(boundBy: 0)
         if system.exists { system.tap(); return }
+        // On a foldable the system stands its Back in the trailing status
+        // column, outside the navigation bar (Duo, 2026-12-17).
+        let column = app.buttons["BackButton"]
+        if column.exists { column.tap(); return }
         XCTFail("no back button", file: file, line: line)
     }
 
