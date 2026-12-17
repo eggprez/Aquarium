@@ -287,6 +287,14 @@ final class PhoneContextMenuTests: PhoneUITestCase {
     private func holdCard(_ id: String) {
         let card = app.buttons.matching(identifier: TestID.Item.card(id)).firstMatch
         app.reveal(card)
+        // Home can be drawn before the server lists the resume point just
+        // set (Pro Max, 2026-12-17): ask it once more, as a person would.
+        if !card.waitForExistence(timeout: 10) {
+            let refresh = app.button(TestID.Home.refresh)
+            if !refresh.exists { app.swipeDown() }
+            if refresh.exists { refresh.tap() }
+            app.reveal(card)
+        }
         card.waitToExist(30)
         // Clear of Home's top bar and the floating tab bar: a card under
         // either takes the press to the bar (Search, or a tab) instead.

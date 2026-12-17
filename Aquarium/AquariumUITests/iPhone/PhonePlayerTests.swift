@@ -229,16 +229,23 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         _ = try play("film.long_direct", resumeAt: 0)
         waitUntilPlaying()
         let more = app.button(TestID.Player.more)
-        let deadline = Date().addingTimeInterval(12)
-        // Poll until "…" is about to go (the controls are still there but
-        // the hide clock has run): tap it on the last poll it exists.
-        // Since c529f19 "…" stays in the tree after the fade, so its being
-        // there says nothing: the controls' anchor is named only while they
-        // take touches (8ec2633), and that is the window to tap in.
-        let live = app.element(TestID.Player.controls)
-        while Date() < deadline, live.exists { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) ; if !app.element(TestID.Player.pillRow).isHittable && live.exists { break } }
-        guard live.exists, more.exists else { throw XCTSkip("controls hid before a tap could be timed") }
-        more.tap()
+        let spot = more.frame
+        let video = app.element(TestID.Player.video)
+        let quiet = video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let target = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: spot.midX, dy: spot.midY))
+        // Timed, not polled: one query takes longer than the fade window
+        // (0.25 s fade + 0.35 s linger after the 4 s clock), so a poll
+        // missed it. A tap on the picture brings the controls back after
+        // the ~0.37 s double-tap wait and starts the clock. Each tap costs
+        // XCUITest ~0.4 s before it lands, so a 4.1 s pause puts the tap
+        // about 4.5 s after the first: ~0.15 s into the fade (2026-12-17;
+        // 4.45 s landed after the linger had ended).
+        XCTAssertTrue(app.element(TestID.Player.controls).waitToVanish(15), "controls never hid while playing")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        quiet.tap()
+        Thread.sleep(forTimeInterval: 4.1)
+        target.tap()
         XCTAssertTrue(app.element(TestID.Player.cardMore).waitForExistence(timeout: 5), "a tap on … during the fade did not open its card")
     }
 
