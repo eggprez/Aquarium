@@ -554,13 +554,9 @@ a couple of seconds before the sound, and the sound ran on after a pause.
       profile's account; a new Apple TV on the same iCloud still signs in.
 - [ ] Skip Intro / Skip Credits stay in one place with the bar up and down
       (also `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes`).
-- [ ] HomePod (or a pair) as the Apple TV's audio output: a title starts with
-      picture and sound together, a pause stops both at once, play resumes
-      both together. Lip sync looks right on a face. Then choose the HomePod
-      from Control Center mid-film, and go back to the TV speakers: sound
-      follows within a second or so, still in step. The log line
-      `audio route … latency … ms → ao=…` (mpv category) says which output
-      each open used and what latency the route reported; send it if the
-      sound is still late.
-- [ ] HDMI/eARC soundbar: unchanged (`ao=audiounit`, the per-rate offsets
-      still right).
+- [ ] HomePod (or a pair) as the Apple TV's audio output: picture starts a
+      couple of seconds before the sound, and the sound runs on after a
+      pause. Known, not fixed. Moving mpv to its `avfoundation` output for
+      AirPlay routes (1bf71cc) broke all playback on Scott's Apple TV (the
+      player sat stalled with the slow-connection notice) and was reverted
+      the same night.

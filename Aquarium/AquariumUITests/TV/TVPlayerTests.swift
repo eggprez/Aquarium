@@ -526,24 +526,6 @@ final class TVPlayerTests: TVPlayerTestCase {
         XCTAssertEqual(skip.frame.minX, down.minX, accuracy: 2, "Skip Intro moved sideways when the bar came up")
     }
 
-    // MARK: AirPlay speakers
-
-    func testPlaysThroughTheAirPlayAudioOutput() throws {
-        // The output a HomePod gets (`ao=avfoundation`), forced: the simulator
-        // has no AirPlay speaker. mpv times the picture by its clock, so a
-        // picture that advances is a clock that runs.
-        try api().setResume(film, seconds: 120)
-        launchPlaying(film, arguments: ["-AquariumMPVAudioOutput", "avfoundation"])
-        waitForServerPlayback(of: film, pastSeconds: 119)
-        waitUntil("playback to move on through avfoundation", timeout: 40) { [weak self] in
-            (self?.reportedPosition(self?.film ?? "") ?? 0) >= 130
-        }
-        Remote.playPause()
-        waitUntil("the server to hear it paused", timeout: 20) { [weak self] in self?.session(self?.film)?.isPaused == true }
-        Remote.playPause()
-        waitUntil("playing again", timeout: 20) { [weak self] in self?.session(self?.film)?.isPaused == false }
-    }
-
     func testSkipCreditsAppearsAtTheOutro() throws {
         // Regression: qa-2026-11-11-player B3 / master-fix-list "Skip Credits
         // never appears" (includeSegmentTypes sent once with a comma).

@@ -55,8 +55,6 @@ import QuartzCore
 #if os(iOS)
 import AVFoundation
 import CoreMedia
-#elseif os(tvOS)
-import AVFoundation
 #endif
 
 #if canImport(UIKit)
@@ -448,12 +446,6 @@ final class MPVEngine: @unchecked Sendable {
         // Mac the same option would hog the output device, so it stays off
         // there.
         mpv_set_option_string(h, "audio-exclusive", "yes")
-        #endif
-        #if os(tvOS)
-        // Which of mpv's two Apple outputs, for where the sound is going now —
-        // see `audioOutput(routeIsAirPlay:)`. `extra` can still override it
-        // (the standby hand-over plays to `null`).
-        mpv_set_option_string(h, "ao", Self.audioOutputForCurrentRoute())
         #endif
         #if os(iOS)
         // Subtitles drawn into each frame rather than on a layer of their
@@ -1115,63 +1107,8 @@ final class MPVEngine: @unchecked Sendable {
 
     /// Open the audio output afresh against the route that exists now.
     func rebuildAudio() async {
-        #if os(tvOS)
-        matchAudioOutputToRoute()
-        #endif
         command(["ao-reload"])
     }
-
-    // MARK: - AirPlay speakers (Apple TV)
-
-    /// The mpv audio output for a route.
-    ///
-    /// `audiounit` is what the Apple TV has always played through, and what
-    /// every per-frame-rate offset was measured on. It reads the route's
-    /// latency once, as the sound starts, and pauses by no longer feeding
-    /// the unit — so to a HomePod or other AirPlay speaker, which holds a
-    /// second or two of sound of its own, the picture started that much
-    /// ahead of the sound and the sound played on that long after a pause
-    /// (Scott, 2026-12-16). `avfoundation` plays through an
-    /// `AVSampleBufferAudioRenderer` on an `AVSampleBufferRenderSynchronizer`,
-    /// the pair Apple names for AirPlay 2: mpv times the picture by the
-    /// synchronizer's clock, which follows what the speaker is playing, and
-    /// a pause stops that clock rather than leaving the speaker's buffer to
-    /// run out. Anything wired (HDMI, eARC) keeps `audiounit`.
-    nonisolated static func audioOutput(routeIsAirPlay: Bool, forced: String? = nil) -> String {
-        if let forced, ["audiounit", "avfoundation"].contains(forced) { return forced }
-        return routeIsAirPlay ? "avfoundation" : "audiounit"
-    }
-
-    #if os(tvOS)
-    static var routeIsAirPlay: Bool {
-        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
-    }
-
-    static func audioOutputForCurrentRoute() -> String {
-        #if DEBUG
-        // `-AquariumMPVAudioOutput avfoundation` plays through it without an
-        // AirPlay speaker, which the simulator has none of.
-        let forced = UserDefaults.standard.string(forKey: "AquariumMPVAudioOutput")
-        #else
-        let forced: String? = nil
-        #endif
-        let session = AVAudioSession.sharedInstance()
-        let output = audioOutput(routeIsAirPlay: routeIsAirPlay, forced: forced)
-        log.notice("""
-            audio route \(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","), privacy: .public) \
-            latency \(Int(session.outputLatency * 1000), privacy: .public) ms → ao=\(output, privacy: .public)
-            """)
-        return output
-    }
-
-    /// Put the output the route wants in place. Takes effect at the next
-    /// `ao-reload` or the next file (each file opens its own output).
-    func matchAudioOutputToRoute() {
-        let wanted = Self.audioOutputForCurrentRoute()
-        guard (getString("ao") ?? "") != wanted else { return }
-        setString("ao", wanted)
-    }
-    #endif
 
     // MARK: - Tracks
 

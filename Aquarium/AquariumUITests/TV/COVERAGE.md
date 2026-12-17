@@ -432,12 +432,11 @@ validation and warnings are unit-tested here too. tvOS still builds with them.
 
 ## Profiles, Skip Intro's place, AirPlay speakers (2026-12-16)
 
+The AirPlay speaker change (mpv `ao=avfoundation`) was reverted: it broke playback on a real Apple TV. HomePod sync stays a known problem (MANUAL).
+
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | A new profile is not signed in from a shared iCloud as another profile's account (shows "Who's watching?"); a new box, or the person's own account, still is | `TVProfileAndAirPlayTests.testANewProfileIsNotSignedInAsAnotherProfilesAccount`, `testANewAppleTVTakesUpTheAccountFromICloud`, `testAnAccountOfThisPersonsOwnIsTakenUp` | unit | see the run |
 | Another profile's account in this profile's storage (token only in the household keychain) is left off it at launch, not signed out; choosing a household account gives this profile its own token | `TVProfileAndAirPlayTests.testAnAccountOnlyInTheHouseholdKeychainIsBorrowed`, `testAnAccountSignedInOrChosenHereIsNotBorrowed`, `testAnAccountWithNoTokenAnywhereIsLeftToTheSignedOutPath` | unit | see the run |
 | Profile switching on real hardware | MANUAL (Profiles, 2026-12-16) | manual | not checked |
 | Skip Intro keeps its place when the bar comes up | `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes` | UI | see the run |
-| AirPlay route plays through mpv's `avfoundation` output, wired keeps `audiounit`; debug override | `TVProfileAndAirPlayTests.testAirPlayRoutePlaysThroughAVFoundation`, `testWiredRouteKeepsAudioUnit`, `testForcedOutputWinsOnlyWhenItIsOneOfTheTwo` | unit | see the run |
-| Playback, pause and resume work through `ao=avfoundation` | `TVPlayerTests.testPlaysThroughTheAirPlayAudioOutput` | UI | see the run |
-| Picture and sound in step to a HomePod at start, pause, resume, route change | MANUAL (AirPlay speakers, 2026-12-16) | manual | not checked |
