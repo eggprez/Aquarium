@@ -405,9 +405,8 @@ release years, downloading again or stopping while a download runs.
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
   failed" toast only).
-- Browsing: Recently Played and New Music on Home; abandoned-episode
-  clearing; library multi-select, thumbnail size, sticky header, list view,
-  A–Z index; Trailer; the blurred-wash header; compact episode rows.
+- Browsing: library multi-select, thumbnail size, sticky header, list view,
+  A–Z index; the blurred-wash header; compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -441,6 +440,21 @@ manual item 32):
   a port of `SearchView.ranked`, within each page), and Return opens the one
   title called exactly the term, now or once the results land
   (`openExactMatch`).
+
+**Parity batch 2, built 2026-12-17** (`Linux/TESTING.md` manual item 33):
+
+- Home ends with Recently Played and New Music where there is a music
+  library (`views/home.ts` `fetchMusicRows`). On the Apple app these rows
+  are the iPhone's and iPad's (`#if os(iOS)`); Linux has them because its
+  Music section is there to open them into.
+- Settings → Home → "Clear old unfinished episodes" (`home_clear_abandoned`,
+  off by default): `continueWatching.ts` `abandonedEpisodes` is
+  `HomeRows.abandoned` ported, and each Home load has the server forget
+  those positions (`api.clearProgress`) and says how many went.
+- A Trailer button on a film's and a show's page: a trailer file on the
+  server plays in the player (`api.localTrailers`); otherwise the web one
+  opens in the browser through `open_web_link` (`lib.rs`), which takes
+  only http(s) and passes it to `xdg-open` as one argument.
 
 Left out on purpose: the 36/20/16 ladder. The comment over Linux's
 `QUALITY_CHOICES` gives its reason (rungs about 2× apart, so a step-down

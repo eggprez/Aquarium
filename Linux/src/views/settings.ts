@@ -22,7 +22,7 @@ import {
 } from "../playback";
 import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
-import { continueWatchingHides } from "../continueWatching";
+import { clearsAbandoned, continueWatchingHides } from "../continueWatching";
 import { seerrSettingsBlock } from "./seerrSettings";
 
 // ---------- Panes ----------
@@ -570,6 +570,11 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Hide TV shows in Continue Watching",
         "Leaves episodes off the row. Next Up still has your shows.",
         toggle({ hide_continue_shows: continueWatchingHides("shows", cfg) }, "hide_continue_shows")
+      ),
+      row(
+        "Clear old unfinished episodes",
+        "Forgets where you stopped in an episode once you're more than one episode past it and haven't touched it for a month. It stays unwatched.",
+        toggle({ home_clear_abandoned: clearsAbandoned(cfg) }, "home_clear_abandoned")
       ),
     ]),
     // Next Up: what the server's Next Up offers, and for how long. Sent with

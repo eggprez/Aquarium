@@ -901,6 +901,30 @@ async fn download_update_details(
     download_extras::update_details(&item_id, &patch, poster_url, series_poster_url).await
 }
 
+/// An address the browser may be handed: http or https with a host, nothing
+/// else (no `file:`, no `javascript:`, nothing xdg-open would take as a local
+/// path or a flag). Returned in its parsed, normalised spelling.
+fn web_link(raw: &str) -> Result<String, String> {
+    let url = reqwest::Url::parse(raw.trim()).map_err(|_| "That isn't a web address".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().map_or(true, str::is_empty) {
+        return Err("That isn't a web address".into());
+    }
+    Ok(url.to_string())
+}
+
+/// Open a web address in the desktop's browser: a trailer on YouTube, which
+/// is what the Apple app hands to the system. Only http(s), as one argument
+/// to xdg-open, never through a shell.
+#[tauri::command]
+async fn open_web_link(url: String) -> Result<(), String> {
+    let url = web_link(&url)?;
+    std::process::Command::new("xdg-open")
+        .arg(&url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Couldn't open a browser: {e}"))
+}
+
 /// Show downloads in the file manager (Files on GNOME), selected.
 #[tauri::command]
 async fn downloads_reveal(item_ids: Vec<String>) -> Result<(), String> {
@@ -1287,6 +1311,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ui_log,
+            open_web_link,
             config_load,
             config_save,
             fetch_source,
@@ -1382,6 +1407,15 @@ mod tests {
 
     fn size(w: u32, h: u32) -> tauri::PhysicalSize<u32> {
         tauri::PhysicalSize { width: w, height: h }
+    }
+
+    #[test]
+    fn only_http_and_https_addresses_are_handed_to_the_browser() {
+        assert_eq!(web_link(" https://www.youtube.com/watch?v=abc ").unwrap(), "https://www.youtube.com/watch?v=abc");
+        assert_eq!(web_link("http://example.com").unwrap(), "http://example.com/");
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "--help", "/home/me/x.mkv", "", "ftp://h/x", "https://", "smb://h/s"] {
+            assert!(web_link(bad).is_err(), "{bad} should be refused");
+        }
     }
 
     #[test]

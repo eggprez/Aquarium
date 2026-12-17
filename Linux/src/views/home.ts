@@ -14,12 +14,15 @@ import {
   heroTitle,
   ambientTint,
   scrollRow,
+  toast,
 } from "../ui";
 import { favoritesRow } from "./favorites";
 import { onNow, onNowCard } from "./livetv";
 import * as iptv from "../iptv";
 import { getCached, setCached, itemSignature } from "../cache";
-import { continueWatchingHides, shownContinueWatching } from "../continueWatching";
+import { clearAbandoned, clearsAbandoned, continueWatchingHides, shownContinueWatching } from "../continueWatching";
+import * as m from "../musicApi";
+import { musicCard, shelf } from "./musicCommon";
 
 const CACHE_KEY = "home";
 
@@ -40,6 +43,10 @@ interface HomeData {
    *  signature on purpose: a new draw alone isn't a reason to repaint a page
    *  someone is looking at. */
   featured?: any[];
+  /** Albums of the songs played last, newest first, where there is music. */
+  musicRecent?: any[];
+  /** Albums added last, where there is music. */
+  musicNew?: any[];
 }
 
 function homeSignature(d: HomeData): string {
@@ -54,6 +61,8 @@ function homeSignature(d: HomeData): string {
     (d.sections ?? []).join(","),
     (d.onNow ?? []).map((o) => `${o.channel.Id}:${o.program.Id ?? o.program.Name}:${o.program.StartDate}`).join(","),
     (d.libraries ?? []).map((v) => `${v.Id}:${v.Name}`).join(","),
+    itemSignature(d.musicRecent ?? []),
+    itemSignature(d.musicNew ?? []),
   ].join("#");
 }
 
@@ -68,19 +77,34 @@ async function fetchHomeData(): Promise<HomeData> {
   ]);
   const mediaViews = views.filter((v: any) => api.VIDEO_COLLECTION_TYPES.includes(v.CollectionType));
   const hasLiveTv = iptv.isCustom() || views.some((v: any) => v.CollectionType === "livetv");
-  const [pairs, airing] = await Promise.all([
+  const hasMusic = views.some((v: any) => v.CollectionType === "music");
+  const [pairs, airing, music] = await Promise.all([
     Promise.all(
       mediaViews.map(
         async (v: any) => [v.Id, await api.getLatest(v.Id).catch(() => [])] as [string, any[]]
       )
     ),
     sections.includes("liveTv") && hasLiveTv ? onNow().catch(() => []) : Promise.resolve([]),
+    hasMusic ? fetchMusicRows() : Promise.resolve({ recent: [], added: [] }),
   ]);
   const latest = new Map(pairs.filter(([, items]) => items.length));
   const libraries = views.filter(
     (v: any) => api.VIDEO_COLLECTION_TYPES.includes(v.CollectionType) || v.CollectionType === "livetv"
   );
-  return { resume, nextUp, favorites, mediaViews, latest, sections, onNow: airing, libraries, featured };
+  return {
+    resume, nextUp, favorites, mediaViews, latest, sections, onNow: airing, libraries, featured,
+    musicRecent: music.recent, musicNew: music.added,
+  };
+}
+
+/** The music rows, as the Apple app's Home has them under the server's own:
+ *  best effort, each on its own, so a failure leaves the row off. */
+async function fetchMusicRows(): Promise<{ recent: any[]; added: any[] }> {
+  const [songs, added] = await Promise.all([
+    m.recentlyPlayedSongs(30).catch(() => [] as any[]),
+    m.music({ types: "MusicAlbum", sort: "added", limit: 16 }).then((r) => r.Items ?? []).catch(() => [] as any[]),
+  ]);
+  return { recent: m.albumsInOrder(songs), added };
 }
 
 /** The library chips: one per library, straight to its page. */
@@ -428,7 +452,17 @@ function paintHome(page: HTMLElement, data: HomeData): void {
   }
   placeFavorites();
 
-  if (!resume.length && !nextUp.length && !favorites.length && !latest.size) {
+  // Music after the server's rows, as on the Apple app.
+  const recentShelf = shelf("Recently Played", (data.musicRecent ?? []).map((a) => musicCard(a)), () => {
+    location.hash = "#/music/songs/recent";
+  });
+  const newShelf = shelf("New Music", (data.musicNew ?? []).map((a) => musicCard(a)), () => {
+    location.hash = "#/music/library/albums?sort=added";
+  });
+  if (recentShelf) page.append(recentShelf);
+  if (newShelf) page.append(newShelf);
+
+  if (!resume.length && !nextUp.length && !favorites.length && !latest.size && !recentShelf && !newShelf) {
     page.append(
       emptyState({
         icon: "library",
@@ -469,4 +503,23 @@ export async function renderHome(root: HTMLElement): Promise<void> {
     paintHome(page, data);
   }
   setCached(CACHE_KEY, data);
+  // Both lists fresh is the moment to tidy the episodes Next Up has left
+  // behind. Not awaited by the paint: a write per episode is housekeeping.
+  if (clearsAbandoned()) void tidyAbandoned(page, data);
+}
+
+/** Clear old unfinished episodes (Settings → Home) and take the ones the
+ *  server forgot off the page. */
+async function tidyAbandoned(page: HTMLElement, data: HomeData): Promise<void> {
+  const cleared = await clearAbandoned(data.resume, data.nextUp);
+  if (!cleared.size) return;
+  const next: HomeData = { ...data, resume: data.resume.filter((i) => !cleared.has(i.Id)) };
+  setCached(CACHE_KEY, next);
+  if (document.contains(page)) paintHome(page, next);
+  toast(
+    cleared.size === 1
+      ? "Cleared an abandoned episode from Continue Watching"
+      : `Cleared ${cleared.size} abandoned episodes from Continue Watching`,
+    "ok"
+  );
 }

@@ -148,6 +148,11 @@ describe("series page: what plays next", () => {
     expect($(".btn.primary", actions)).toBeNull();
   });
 
+  it("offers a show's trailer after Favorite, and none when it has none", async () => {
+    const { root } = await open({ item: series({ RemoteTrailers: [{ Url: "https://youtu.be/xyz" }] }), seasons: [] });
+    expect($$("button", $(".detail-actions", root)!).map((b) => b.textContent)).toEqual(["Add to Next Up…", "Favorite", "Trailer"]);
+  });
+
   it("does not get the film's quality, download and watched bar", async () => {
     const { root } = await open(show());
     const actions = $(".detail-actions", root)!;

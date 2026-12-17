@@ -352,6 +352,18 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     (also when Return comes before the results have drawn); a name two titles share, or one no
     title has, leaves the results up.
 
+33. **Parity batch 2 (2026-12-17).** With a music library and a few songs played: Home ends with
+    "Recently Played" (the albums of the last songs played, newest first) and "New Music"; each
+    card opens its album in Music, and See all goes to the recent songs and to albums by date
+    added. Without a music library neither row is there. Turn on Settings → Home → "Clear old
+    unfinished episodes" with an episode left half-watched more than a month ago and Next Up two
+    or more episodes past it: on the next Home load it leaves Continue Watching, a toast says
+    "Cleared an abandoned episode from Continue Watching", and in Jellyfin's web client the
+    episode is unwatched with no resume point. The episode just before Next Up stays. A film
+    with a trailer file on the server shows Trailer, which plays it in the player; a film or
+    show with only a YouTube trailer opens it in the default browser; one with neither has no
+    Trailer button.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2178,3 +2190,16 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | paintDownloadButton, watchDownloadButton | src/views/item.ts | tests/dom/views-item.test.ts | DOM | tested via renderItem (queue event, download-progress) |
 | rankSearch, exactMatch | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested |
 | openExactMatch (now, and once the results land) | src/views/library.ts | tests/dom/views-library.test.ts; tests/dom/main-shell.test.ts (Return asks) | DOM | tested |
+
+
+### Parity batch 2 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| clearProgress, localTrailers | src/api.ts | tests/unit/api-browse.test.ts | unit | tested |
+| abandonedEpisodes, standsIn, clearsAbandoned | src/continueWatching.ts | tests/unit/continueWatching.test.ts | unit | tested |
+| clearAbandoned | src/continueWatching.ts | tests/dom/views-home.test.ts | DOM | tested via renderHome |
+| fetchMusicRows, the Recently Played and New Music shelves, tidyAbandoned | src/views/home.ts | tests/dom/views-home.test.ts | DOM | tested |
+| "Clear old unfinished episodes" switch | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| remoteTrailer, hasTrailer, playTrailer, trailerButton | src/views/item.ts | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | DOM | tested |
+| web_link, `open_web_link` (Tauri command) | src-tauri/src/lib.rs | src-tauri/src/lib.rs (mod tests) | Rust unit | web_link tested; the xdg-open spawn is manual item 33 |

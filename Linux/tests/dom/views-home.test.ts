@@ -35,6 +35,11 @@ interface Srv {
   channels?: any[];
   programs?: any[];
   fail?: boolean;
+  /** Played songs and new albums, for the music rows. */
+  songs?: any[];
+  albums?: any[];
+  /** Episodes whose position the server refuses to clear. */
+  refuseClear?: string[];
 }
 let srv: Srv;
 
@@ -59,6 +64,10 @@ function route(): void {
     [/^\/Items\/Latest\?/, (a: JfArgs) => (fail() ? { __status: 500 } : srv.latest?.[/parentId=([^&]+)/.exec(a.path)![1]!] ?? [])],
     [/^\/LiveTv\/Channels\?/, () => list(srv.channels)],
     [/^\/LiveTv\/Programs\?/, () => list(srv.programs)],
+    [/^\/Items\?.*IncludeItemTypes=Audio\b/, () => list(srv.songs)],
+    [/^\/Items\?.*IncludeItemTypes=MusicAlbum\b/, () => list(srv.albums)],
+    [/^\/UserItems\/[^/]+\/UserData\?/, (a: JfArgs) =>
+      srv.refuseClear?.some((id) => a.path.startsWith(`/UserItems/${id}/`)) ? { __status: 500 } : {}],
   ]);
 }
 
@@ -446,6 +455,94 @@ describe("the rows", () => {
     await boot();
     await home.renderHome(root);
     expect(texts(root, ".home-chip")).toEqual(["Library"]);
+  });
+});
+
+describe("music on Home (the Apple app's Recently Played and New Music)", () => {
+  const song = (id: string, album: string) => ({ Id: id, Type: "Audio", Name: `Song ${id}`, AlbumId: album, Album: `Album ${album}`, AlbumPrimaryImageTag: "t" });
+  const shelfTitles = () => texts(root, ".mu-shelf .section-head h2");
+
+  it("follows the server's rows with the albums of the songs played last, then the albums added last, each opening Music", async () => {
+    srv = {
+      resume: [film("r1")],
+      views: [movies, music],
+      songs: [song("s1", "a1"), song("s2", "a1"), song("s3", "a2")],
+      albums: [{ Id: "n1", Type: "MusicAlbum", Name: "Fresh", ImageTags: {} }],
+    };
+    await boot();
+    await home.renderHome(root);
+    expect(shelfTitles()).toEqual(["Recently Played", "New Music"]);
+    // One card per album, in the order its songs were last played.
+    const recent = [...root.querySelectorAll(".mu-shelf")][0]!;
+    expect(recent.querySelectorAll(".mu-shelf-row > *")).toHaveLength(2);
+    // After every row of the server's own.
+    const all = [...root.querySelectorAll(".section, .mu-shelf")];
+    expect(all.indexOf(recent)).toBeGreaterThan(all.indexOf(byText(root, ".section", "Continue Watching")!));
+    const paths = jfPaths().filter((p) => p.startsWith("/Items?"));
+    expect(paths.some((p) => /IncludeItemTypes=Audio\b/.test(p) && /Filters=IsPlayed/.test(p))).toBe(true);
+    expect(paths.some((p) => /IncludeItemTypes=MusicAlbum\b/.test(p))).toBe(true);
+    click(byText(recent, ".see-all", "See all"));
+    expect(location.hash).toBe("#/music/songs/recent");
+    click(byText([...root.querySelectorAll(".mu-shelf")][1]!, ".see-all", "See all"));
+    expect(location.hash).toBe("#/music/library/albums?sort=added");
+  });
+
+  it("asks nothing of music, and shows no music rows, without a music library", async () => {
+    srv = { resume: [film("r1")], views: [movies], songs: [song("s1", "a1")] };
+    await boot();
+    await home.renderHome(root);
+    expect(shelfTitles()).toEqual([]);
+    expect(jfPaths().some((p) => /IncludeItemTypes=(Audio|MusicAlbum)\b/.test(p))).toBe(false);
+  });
+
+  it("leaves a row off when its answer is empty or fails, and counts music as something to show", async () => {
+    srv = { views: [music], albums: [{ Id: "n1", Type: "MusicAlbum", Name: "Fresh", ImageTags: {} }] };
+    await boot();
+    await home.renderHome(root);
+    expect(shelfTitles()).toEqual(["New Music"]);
+    expect(root.querySelector(".state")).toBeNull();
+  });
+});
+
+describe("clearing old unfinished episodes (Settings → Home)", () => {
+  const DAY = 24 * 3600_000;
+  const stale = (id: string, e: number) => ep(id, { IndexNumber: e, UserData: { PlaybackPositionTicks: 100 * T, LastPlayedDate: new Date(Date.now() - 60 * DAY).toISOString() } });
+  const cw = (): string[] =>
+    [...(byText(root, ".section", "Continue Watching")?.querySelectorAll<HTMLElement>(".card") ?? [])].map((c) => c.getAttribute("data-item-id")!);
+  const clears = () => invokeCalls("jf_request").filter((c) => c.args.method === "POST" && /^\/UserItems\/[^/]+\/UserData/.test(c.args.path));
+
+  it("does nothing with the switch off (the default)", async () => {
+    srv = { resume: [stale("old", 2), film("f")], nextUp: [ep("nu", { IndexNumber: 7 })] };
+    await boot();
+    await home.renderHome(root);
+    await settle();
+    expect(clears()).toHaveLength(0);
+    expect(cw()).toEqual(["old", "f"]);
+  });
+
+  it("has the server forget each abandoned episode's position, takes it off the row and says so", async () => {
+    srv = { resume: [stale("old", 2), stale("old2", 3), stale("prev", 6), film("f")], nextUp: [ep("nu", { IndexNumber: 7 })] };
+    await boot({ home_clear_abandoned: true });
+    await home.renderHome(root);
+    await settle();
+    expect(clears().map((c) => [c.args.path.split("?")[0], c.args.body])).toEqual([
+      ["/UserItems/old/UserData", { PlaybackPositionTicks: 0 }],
+      ["/UserItems/old2/UserData", { PlaybackPositionTicks: 0 }],
+    ]);
+    expect(clears()[0]!.args.path).toContain("userId=user-1");
+    expect(cw()).toEqual(["prev", "f"]);
+    expect(texts(document, "#toasts .toast-msg, #toasts .toast").some((t) => t.includes("Cleared 2 abandoned episodes from Continue Watching"))).toBe(true);
+    // And the page is remembered without them.
+    expect(cache.getCached<any>("home").resume.map((i: any) => i.Id)).toEqual(["prev", "f"]);
+  });
+
+  it("keeps an episode the server would not clear, for the next load to try", async () => {
+    srv = { resume: [stale("old", 2), stale("stuck", 3)], nextUp: [ep("nu", { IndexNumber: 7 })], refuseClear: ["stuck"] };
+    await boot({ home_clear_abandoned: true });
+    await home.renderHome(root);
+    await settle();
+    expect(cw()).toEqual(["stuck"]);
+    expect(texts(document, "#toasts .toast-msg, #toasts .toast").some((t) => t.includes("Cleared an abandoned episode from Continue Watching"))).toBe(true);
   });
 });
 

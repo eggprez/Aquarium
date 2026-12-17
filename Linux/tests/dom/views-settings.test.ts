@@ -678,6 +678,18 @@ describe("appearance and Next Up", () => {
     expect(saved().at(-1)).toEqual({ hide_continue_shows: true });
   });
 
+  it("has Clear old unfinished episodes under Home, off until switched on, saved as home_clear_abandoned", async () => {
+    await mount({ config: {} });
+    const sw = switchIn("Clear old unfinished episodes");
+    expect(sw.checked).toBe(false);
+    expect(rowNamed("Clear old unfinished episodes").querySelector(".sub")!.textContent).toContain("haven't touched it for a month");
+    flip(sw, true);
+    await settle();
+    expect(saved().at(-1)).toEqual({ home_clear_abandoned: true });
+    await mount({ config: { home_clear_abandoned: true } });
+    expect(switchIn("Clear old unfinished episodes").checked).toBe(true);
+  });
+
   it("starts both Continue Watching switches on for someone who had hidden the whole row (regression: split into movies and TV shows)", async () => {
     await mount({ config: { hide_continue_watching: true } });
     expect(switchIn("Hide movies in Continue Watching").checked).toBe(true);

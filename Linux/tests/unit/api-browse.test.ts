@@ -460,6 +460,33 @@ describe("getNextUp", () => {
   });
 });
 
+describe("clearProgress and localTrailers", () => {
+  it("clearProgress posts a zero position to the user-data route, leaving the rest alone", async () => {
+    const api = await signIn();
+    answer(null);
+    await api.clearProgress("ep-9");
+    const c = only();
+    expect(c.method).toBe("POST");
+    expect(c.path).toBe("/UserItems/ep-9/UserData?userId=user-1");
+    expect(c.body).toEqual({ PlaybackPositionTicks: 0 });
+  });
+
+  it("clearProgress throws when the server refuses, so the caller can leave the item", async () => {
+    const api = await signIn();
+    onInvoke("jf_request", { status: 500, body: null });
+    await expect(api.clearProgress("ep-9")).rejects.toThrow("Server error 500");
+  });
+
+  it("localTrailers reads the trailer files, as a bare list or an Items wrapper", async () => {
+    const api = await signIn();
+    answer([{ Id: "t1" }]);
+    expect(await api.localTrailers("m1")).toEqual([{ Id: "t1" }]);
+    expect(only().path).toBe("/Items/m1/LocalTrailers?userId=user-1");
+    answer({ Items: [{ Id: "t2" }] });
+    expect(await api.localTrailers("m1")).toEqual([{ Id: "t2" }]);
+  });
+});
+
 describe("removeFromNextUp", () => {
   it("reads the show's episodes with their user data and clears only the dated ones", async () => {
     const api = await signIn();

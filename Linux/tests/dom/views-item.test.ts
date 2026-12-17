@@ -459,6 +459,61 @@ describe("film page: download", () => {
   });
 });
 
+describe("film page: trailer", () => {
+  const yt = "https://www.youtube.com/watch?v=abc";
+
+  it("has no Trailer button for a film with none", async () => {
+    const { view, root } = await mount({ item: movie({ RemoteTrailers: [{ Url: "javascript:alert(1)" }], LocalTrailerCount: 0 }) });
+    await view.renderItem(root, "m1");
+    expect(hasButton("Trailer", $(".detail-actions", root)!)).toBe(false);
+  });
+
+  it("plays a trailer file the server has, from the start, as a stream", async () => {
+    const trailer = { Id: "t1", Type: "Trailer", Name: "Teaser" };
+    const { view, root, playback } = await mount({ item: movie({ LocalTrailerCount: 1, RemoteTrailers: [{ Url: yt }] }), localTrailers: [trailer] });
+    await view.renderItem(root, "m1");
+    const b = button("Trailer", $(".detail-actions", root)!);
+    expect(b.title).toBe("Play the trailer");
+    b.click();
+    await waitFor(() => (playback.playItem as Mock).mock.calls.length > 0);
+    expect(playback.playItem).toHaveBeenCalledWith(trailer, { resume: false }, { stream: true });
+    expect(jfPaths().some((p) => p.startsWith("/Items/m1/LocalTrailers?userId=user-1"))).toBe(true);
+    expect(invokeCalls("open_web_link")).toHaveLength(0);
+  });
+
+  it("opens a web trailer in the browser, skipping addresses that aren't http(s)", async () => {
+    const { view, root, playback } = await mount({ item: movie({ RemoteTrailers: [{ Url: "ftp://x/y" }, { Name: "no url" }, { Url: yt }] }) });
+    await view.renderItem(root, "m1");
+    const b = button("Trailer", $(".detail-actions", root)!);
+    expect(b.title).toBe("Open the trailer in your browser");
+    b.click();
+    await waitFor(() => invokeCalls("open_web_link").length > 0);
+    expect(invokeCalls("open_web_link")[0]!.args).toEqual({ url: yt });
+    expect(playback.playItem).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the web trailer when the file can't be had, and says when nothing opens", async () => {
+    const { view, root } = await mount({ item: movie({ LocalTrailerCount: 1, RemoteTrailers: [{ Url: yt }] }), localTrailers: { __status: 500 } });
+    onInvoke("open_web_link", () => {
+      throw new Error("Couldn't open a browser: no xdg-open");
+    });
+    await view.renderItem(root, "m1");
+    button("Trailer", $(".detail-actions", root)!).click();
+    await waitFor(() => toasts().length > 0);
+    expect(invokeCalls("open_web_link")[0]!.args).toEqual({ url: yt });
+    expect(toasts()).toEqual(["Couldn't open a browser: no xdg-open"]);
+  });
+
+  it("hasTrailer and remoteTrailer: films and shows only", async () => {
+    const { view } = await mount({ item: movie() });
+    expect(view.hasTrailer({ Type: "Episode", LocalTrailerCount: 2 })).toBe(false);
+    expect(view.hasTrailer({ Type: "Series", RemoteTrailers: [{ Url: yt }] })).toBe(true);
+    expect(view.hasTrailer({ Type: "Movie", LocalTrailerCount: 1 })).toBe(true);
+    expect(view.remoteTrailer({ RemoteTrailers: [{ Url: " http://h/x " }] })).toBe("http://h/x");
+    expect(view.remoteTrailer({})).toBeNull();
+  });
+});
+
 describe("film page: watched and favourite", () => {
   const userDataCalls = (): string[] =>
     invokeCalls("jf_request")

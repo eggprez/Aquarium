@@ -580,6 +580,26 @@ async function nextUpQuery(limit: number, cutoff: Date | null, light = false): P
 export const NOT_PLAYED_DATE = "0001-01-01T00:00:00Z";
 
 /** Whether the server has a real last-played date for an item. */
+/** The trailer files that sit beside a film or show on the server. */
+export async function localTrailers(itemId: string): Promise<any[]> {
+  const s = session!;
+  const r = await api(`/Items/${itemId}/LocalTrailers?userId=${s.userId}`);
+  return Array.isArray(r) ? r : r?.Items ?? [];
+}
+
+/**
+ * Have the server forget where an item was stopped, leaving it unwatched: what
+ * takes it out of Continue Watching. The Apple app's `clearProgress`; the
+ * `/UserItems` route is there on every server this app supports (10.9 on).
+ */
+export async function clearProgress(itemId: string): Promise<void> {
+  const s = session!;
+  await api(`/UserItems/${itemId}/UserData?userId=${s.userId}`, {
+    method: "POST",
+    body: { PlaybackPositionTicks: 0 },
+  });
+}
+
 export function hasPlayedDate(item: any): boolean {
   const raw = item?.UserData?.LastPlayedDate;
   if (!raw) return false;

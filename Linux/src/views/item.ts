@@ -205,6 +205,54 @@ function detailExtras(root: HTMLElement, item: any): void {
   if (likeThis) root.append(likeThis);
 }
 
+/** The first of a title's web trailers with an address a browser can open
+ *  (nearly always YouTube), or null. The Apple app's `Trailers.remote`. */
+export function remoteTrailer(item: any): string | null {
+  for (const t of item?.RemoteTrailers ?? []) {
+    const raw = typeof t?.Url === "string" ? t.Url.trim() : "";
+    if (/^https?:\/\/[^/\s]+/i.test(raw)) return raw;
+  }
+  return null;
+}
+
+/** Whether a film or show has a trailer to offer: a file on the server, or
+ *  one on the web. */
+export function hasTrailer(item: any): boolean {
+  if (item?.Type !== "Movie" && item?.Type !== "Series") return false;
+  return (item.LocalTrailerCount ?? 0) > 0 || remoteTrailer(item) != null;
+}
+
+/** A trailer file on the server plays in the app; otherwise the web one opens
+ *  in the browser, as the Apple app hands it to the system. */
+export async function playTrailer(item: any): Promise<void> {
+  if ((item.LocalTrailerCount ?? 0) > 0) {
+    const local = (await api.localTrailers(item.Id).catch(() => []))[0];
+    if (local) {
+      await playItem(local, { resume: false }, { stream: true });
+      return;
+    }
+  }
+  const url = remoteTrailer(item);
+  if (!url) {
+    toast("That trailer couldn't be found", "error");
+    return;
+  }
+  try {
+    await invoke("open_web_link", { url });
+  } catch (e: any) {
+    toast(String(e?.message ?? e), "error");
+  }
+}
+
+function trailerButton(item: any): HTMLElement | null {
+  if (!hasTrailer(item)) return null;
+  return el("button", {
+    class: "btn",
+    title: (item.LocalTrailerCount ?? 0) > 0 ? "Play the trailer" : "Open the trailer in your browser",
+    onClick: () => void playTrailer(item),
+  }, [icon("play"), "Trailer"]);
+}
+
 /** The star on a title's page: in or out of Favorites, said either way. */
 function favoriteButton(item: any): HTMLElement {
   const btn = el("button", {
@@ -339,6 +387,8 @@ function playButtons(item: any): HTMLElement {
   };
   syncWatchBtn();
   actions.append(watchBtn, favoriteButton(item));
+  const trailer = trailerButton(item);
+  if (trailer) actions.append(trailer);
   // Right-clicking the hero reaches everything else (favorites, go to series…).
   (actions as any).__syncWatchLabel = syncWatchBtn;
 
@@ -788,6 +838,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       el("button", { class: "btn", title: "Put this show on Next Up, here and in Jellyfin's other apps", onClick: () => askAddToNextUp(item) }, [icon("episodes"), "Add to Next Up…"]),
       favoriteButton(item)
     );
+    const trailer = trailerButton(item);
+    if (trailer) bar?.append(trailer);
   }
 
   // The backdrop moves, so it gets its own clipping frame. Putting the clip on
