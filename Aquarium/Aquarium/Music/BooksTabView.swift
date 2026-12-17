@@ -159,13 +159,23 @@ struct BooksTabView: View {
                 .padding(.bottom, 24)
             }
         }
-        .refreshable { await load() }
+        // Off the refresh's own task: SwiftUI cancels that one when the page
+        // redraws mid-pull, which emptied the shelves and showed the
+        // cancellation as an error (2026-12-16).
+        .refreshable { await Task { await load() }.value }
         .task(id: sort.rawValue) { await load() }
         .reloadWhenItemsChange { await load() }
     }
 
     private func open(_ book: BaseItem) {
         app.push(.music(.audiobook(book.Id)))
+    }
+
+    /// Whether a failure is only a stopped request, not a real error.
+    static func isCancellation(_ error: (any Error)?) -> Bool {
+        guard let error else { return false }
+        if error is CancellationError { return true }
+        return (error as? URLError)?.code == .cancelled
     }
 
     /// "42% · 5h 12m left", for a book that has been started.
@@ -201,6 +211,9 @@ struct BooksTabView: View {
         do { foundRecent = try await recentTask.items } catch { failure = failure ?? error }
         let foundAuthors = (try? await authorsTask.items) ?? []
         await pageTask
+        // A load that was stopped (the tab left, the sort changed, a newer
+        // load started) keeps what is on screen and says nothing.
+        if Task.isCancelled || Self.isCancellation(failure) { return }
         // All of it at once. The grid went up the moment its first page
         // landed and the shelves above it arrived after, pushing All Books
         // down the screen under your thumb; until now the skeleton holds the

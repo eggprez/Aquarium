@@ -119,7 +119,20 @@ final class TVPlayerTests: TVPlayerTestCase {
         let summary = app.element(TestID.Player.infoSummary)
         summary.waitToExist(15)
         waitUntil("the stream line to name mpv", timeout: 15) { summary.label.localizedCaseInsensitiveContains("mpv") }
-        XCTAssertEqual(playState(film)["PlayMethod"] as? String, "DirectPlay", "an MP4 plays as the file on mpv")
+        // Auto plays a transcode, never the file (2026-12-15)...
+        waitUntil("Auto to play a transcode", timeout: 30) { [weak self] in
+            (self?.playState(self?.film)["PlayMethod"] as? String) == "Transcode"
+        }
+        // ...and the original, picked by hand, plays as the file on mpv.
+        openPanel("quality")
+        pick(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey))
+        waitUntil("the original to direct play", timeout: 60) { [weak self] in
+            (self?.playState(self?.film)["PlayMethod"] as? String) == "DirectPlay"
+        }
+        openPanel("info")
+        waitUntil("the stream line to still name mpv", timeout: 15) {
+            self.app.element(TestID.Player.infoSummary).label.localizedCaseInsensitiveContains("mpv")
+        }
     }
 
     // MARK: Transport
@@ -338,6 +351,13 @@ final class TVPlayerTests: TVPlayerTestCase {
         let fx = try Fixtures.require()
         let multi = try fx.item("film.long_multitrack").id
         try play(multi, from: 60)
+        // Auto plays a transcode (2026-12-15); the claim is about the file,
+        // so pick Original first.
+        openPanel("quality")
+        pick(TestID.Player.qualityOption(TestID.Player.qualityOriginalKey))
+        waitUntil("the original to direct play", timeout: 60) { [weak self] in
+            (self?.playState(multi)["PlayMethod"] as? String) == "DirectPlay"
+        }
         openPanel("subtitles")
         pick(TestID.Player.subtitleOption("14"))  // PGS deu
         waitUntil("PGS selected", timeout: 20) { [weak self] in self?.app.element(TestID.Player.subtitleOption("14")).isSelected ?? false }
@@ -408,7 +428,9 @@ final class TVPlayerTests: TVPlayerTestCase {
         original.waitToExist(10)
         XCTAssertTrue(auto.isSelected, "Auto is not the choice on a new Apple TV")
         XCTAssertFalse(auto.label.contains("Original"), "Auto names a quality: \(auto.label)")
-        XCTAssertEqual(original.value as? String, "Auto", "what Auto is playing has no badge")
+        // Auto plays a transcode at the file's own size, never the file
+        // (2026-12-15), so Original wears no badge.
+        XCTAssertNotEqual(original.value as? String, "Auto", "Auto is playing the original file")
         XCTAssertFalse(original.isSelected, "a rung ticked beside Auto")
         XCTAssertLessThan(auto.frame.minX, original.frame.minX, "Auto is not the first card")
         attachScreenshot("quality tab on Auto")

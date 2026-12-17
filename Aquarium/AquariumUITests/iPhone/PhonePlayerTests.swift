@@ -232,10 +232,35 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         let deadline = Date().addingTimeInterval(12)
         // Poll until "…" is about to go (the controls are still there but
         // the hide clock has run): tap it on the last poll it exists.
-        while Date() < deadline, more.exists { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) ; if !app.element(TestID.Player.pillRow).isHittable && more.exists { break } }
-        guard more.exists else { throw XCTSkip("controls hid before a tap could be timed") }
+        // Since c529f19 "…" stays in the tree after the fade, so its being
+        // there says nothing: the controls' anchor is named only while they
+        // take touches (8ec2633), and that is the window to tap in.
+        let live = app.element(TestID.Player.controls)
+        while Date() < deadline, live.exists { RunLoop.current.run(until: Date().addingTimeInterval(0.25)) ; if !app.element(TestID.Player.pillRow).isHittable && live.exists { break } }
+        guard live.exists, more.exists else { throw XCTSkip("controls hid before a tap could be timed") }
         more.tap()
         XCTAssertTrue(app.element(TestID.Player.cardMore).waitForExistence(timeout: 5), "a tap on … during the fade did not open its card")
+    }
+
+    /// Since c529f19 the transport stays in the tree on iOS and fades out
+    /// (rebuilt on each show, its first frame came late and the fade in
+    /// stuttered on the Duo). Once the fade is over it must take no touches:
+    /// a tap where Play/Pause was brings the controls back and does not pause.
+    func testFadedControlsTakeNoTouches() throws {
+        try standardOnly()
+        _ = try play("film.long_direct", resumeAt: 0)
+        waitUntilPlaying()
+        let playPause = app.button(TestID.Player.playPause)
+        let spot = playPause.frame
+        XCTAssertTrue(app.element(TestID.Player.controls).waitToVanish(15), "controls never hid while playing")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))  // past the linger
+        XCTAssertFalse(playPause.exists && playPause.isHittable, "Play/Pause still takes touches after the fade")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: spot.midX, dy: spot.midY)).tap()
+        XCTAssertTrue(app.element(TestID.Player.controls).waitForExistence(timeout: 5),
+                      "a tap on the faded controls did not bring them back")
+        XCTAssertTrue(wait(for: playPause, "label == 'Pause'", timeout: 5),
+                      "the tap reached the faded Play/Pause: \(playPause.label)")
     }
 
     // MARK: Cards

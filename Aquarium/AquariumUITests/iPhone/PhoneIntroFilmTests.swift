@@ -16,7 +16,7 @@ final class PhoneIntroFilmTests: PhoneSettingsDriverCase {
                           "only when filming the intro's animations")
         launch(arguments: ["-\(TestLaunch.intro)", "YES", "-\(TestLaunch.introArt)", "run"])
         app.element(TestID.Intro.root).waitToExist(90)
-        if advanced { app.button(TestID.Intro.advanced).tapNow(15) }
+        if advanced { chooseIntroAdvanced() }
         Thread.sleep(forTimeInterval: 10)
         for step in steps {
             app.button(TestID.Intro.next).tapNow(15)

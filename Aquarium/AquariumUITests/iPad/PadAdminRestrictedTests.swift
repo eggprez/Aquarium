@@ -93,6 +93,9 @@ final class PadAdminRestrictedTests: PadUITestCase {
     }
 
     func testEveryPageKeepsTheDashboardForARestrictedAdministrator() throws {
+        // Sixteen pages, each opened from Settings and back: about 40 s a
+        // page, past the plan's 10-minute allowance (2026-12-16).
+        executionTimeAllowance = 25 * 60
         let account = try XCTUnwrap(account)
         openAccount()
         for page in AdminRestrictedAdmin.pages {

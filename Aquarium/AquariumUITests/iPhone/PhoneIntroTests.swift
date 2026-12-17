@@ -97,7 +97,7 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
     func testTheAdvancedPathHasEveryScreenAndItsControls() {
         launchIntro()
         onStep("mode", art: "fishWelcome")
-        app.button(TestID.Intro.advanced).tapNow(15)
+        chooseIntroAdvanced()
         XCTAssertTrue(eventually(timeout: 5) { self.selected(TestID.Intro.advanced) })
         next()
 
@@ -176,7 +176,7 @@ final class PhoneIntroTests: PhoneSettingsDriverCase {
         launch(arguments: Self.intro + ["-\(TestLaunch.introArt)", "run"])
         app.element(TestID.Intro.root).waitToExist(90)
         XCTAssertEqual(app.element(TestID.Intro.art("mode")).value as? String, "fishWelcome running")
-        app.button(TestID.Intro.advanced).tapNow(15)
+        chooseIntroAdvanced()
         XCTAssertTrue(eventually(timeout: 5) { self.selected(TestID.Intro.advanced) })
         next()
         XCTAssertTrue(app.element(TestID.Intro.step("quality")).waitForExistence(timeout: 15))

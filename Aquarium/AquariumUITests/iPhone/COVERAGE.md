@@ -312,6 +312,7 @@ the other four on the standard phone).
 | Skip ±10, scrub, remaining/total, fill | testSkipForwardAndBack, testScrubMovesThePosition, testRemainingTimeFlipsToTotal, testFillPillToggles | UI | pass (17) |
 | Controls hide and come back | testControlsHideByThemselvesAndComeBackOnATap | UI | pass (17) |
 | Controls take touches while fading | testControlsTakeTouchesWhileFading | UI | skip (R-58f77cf) |
+| Faded controls stay in the tree but take no touches (c529f19) | testFadedControlsTakeNoTouches | UI | new 2026-12-16 |
 | Audio card, choice reaches the server | testAudioCardListsEveryTrack, testChosenAudioTrackReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) (R-ca154f3) |
 | Subtitles: every kind, choice reaches the server, Off | testSubtitlesCardListsEveryKind, testChosenSubtitleReachesTheServer | UI, layout | pass (17) / pass (17, SE, Pro Max, Duo) |
 | Forced subtitles | testForcedSubtitleOnForeignAudio | UI | pass (17) |
@@ -357,6 +358,7 @@ the other four on the standard phone).
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Audiobooks' search is Music's field: in view, a search from the tap, Cancel leaves it (was the system drawer) | PhoneAudiobookTests.testSearchFieldIsInViewAndActsLikeMusic | UI | new 2026-12-13 |
+| Pull to refresh on Audiobooks keeps the shelves, no error (stopped load is not a failure) | PhoneAudiobookTests.testPullToRefreshKeepsTheShelvesAndShowsNoError, PhoneFormattingTests.testAStoppedBooksLoadIsNotAnError | UI, unit | new 2026-12-16 |
 | Discover shelves, stations shelf, search field visible | testDiscoverShowsTheShelves | UI, layout | pass (17, SE, Pro Max, Duo) (R-b4d8347) |
 | Library doors (artists, albums, songs, genres, playlists, favorites) | testLibraryDoorsOpenEveryList | UI | pass (17) |
 | Artists lists no audiobook authors | testArtistsListHasNoAudiobookAuthors | UI | pass (17) |
@@ -389,12 +391,12 @@ the other four on the standard phone).
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | Empty page | testEmptyDownloadsPage | UI, layout | pass (17, SE, Pro Max, Duo) |
-| Download menu with sizes | testDownloadMenuOffersEveryQualityWithSizes | UI, layout | pass (17, SE, Pro Max, Duo) |
+| Download menu with sizes: Original and the rungs at or below the file (720p, 480p for the 720p fixture), no upscale rungs | testDownloadMenuOffersEveryQualityWithSizes | UI, layout | pass (17, SE, Pro Max, Duo) |
 | File download, play it (Downloaded quality), delete | testFileDownloadPlaysAndIsRemoved | UI | pass (17) (R-89c1c6c) |
 | Leaving a download for a stream: the picture moves with the sound (MP4, MKV, DTS, HDR10, HLG; a slow original; two films in one launch). The freeze reported 2026-12-12 was never reproduced, so these passed before the changes too | PhoneLeaveDownloadTests (7) | UI | pass 2026-12-12 (17); hardware: `MANUAL.md` "Leaving a download for a stream" |
 | mpv's picture clock starts again with each file; AVPlayer is told the speed when it takes over from mpv | PhoneEngineChangeTests (2) | unit | pass 2026-12-12 (17) |
 | Stream (transcoded) download | testStreamDownloadCompletes | UI | pass (17) |
-| Queue, cancel, clear queue | testQueueAndCancel | UI | pass (17) |
+| Queue (720p transcode), cancel, clear queue | testQueueAndCancel | UI | pass (17) |
 | Pause/resume all | testPauseAndResumeAllDownloads | UI | skip |
 | No-download account | testDownloadRefusedForAccountWithoutPermission | UI | pass (17) |
 | Music door | testMusicAndAudiobookDoors | UI | skip |

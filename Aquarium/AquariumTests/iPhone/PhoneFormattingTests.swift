@@ -9,6 +9,17 @@ import XCTest
 
 @MainActor
 final class PhoneFormattingTests: PhoneUnitTestCase {
+    // MARK: Audiobooks refresh
+
+    /// Reported 2026-12-16: a stopped request on Audiobooks (pull to refresh)
+    /// was shown as an error. Only real failures count.
+    func testAStoppedBooksLoadIsNotAnError() {
+        XCTAssertTrue(BooksTabView.isCancellation(CancellationError()))
+        XCTAssertTrue(BooksTabView.isCancellation(URLError(.cancelled)))
+        XCTAssertFalse(BooksTabView.isCancellation(URLError(.timedOut)))
+        XCTAssertFalse(BooksTabView.isCancellation(nil))
+    }
+
     // MARK: Format
 
     func testTicksReadAsHoursAndMinutes() {

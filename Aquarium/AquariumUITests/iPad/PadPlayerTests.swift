@@ -202,7 +202,8 @@ final class PadPlayerInfoTests: PadPlayerTestCase {
         let window = app.frame
         XCTAssertLessThan(panel.frame.width, window.width * 0.8, "a popover, not a full-width sheet: \(panel.frame)")
         XCTAssertFalse(infoFact("position").isEmpty)
-        XCTAssertTrue(infoFact("delivery").contains("Direct"), "FX Long Direct Play direct-plays: \(infoFact("delivery"))")
+        // Auto plays a transcode, never the file (2026-12-15).
+        XCTAssertTrue(infoFact("delivery").localizedCaseInsensitiveContains("transcod"), "Auto plays a transcode: \(infoFact("delivery"))")
         attachScreenshot("info popover")
         closePanel()
     }

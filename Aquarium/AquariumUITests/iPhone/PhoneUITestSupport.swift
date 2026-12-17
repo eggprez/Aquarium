@@ -35,6 +35,22 @@ enum PhoneDevice: String {
 extension PhoneUITestCase {
     var device: PhoneDevice { PhoneDevice.current }
 
+    /// Picks Advanced on the intro's first screen. On an iPhone SE the card
+    /// sits half under the Continue bar, and a tap at its middle landed on
+    /// the bar (2026-12-16): scroll it clear first.
+    func chooseIntroAdvanced(file: StaticString = #filePath, line: UInt = #line) {
+        let card = app.button(TestID.Intro.advanced)
+        card.waitToExist(15, file: file, line: line)
+        let next = app.button(TestID.Intro.next)
+        let window = app.windows.firstMatch
+        for _ in 0..<4 where next.exists && card.frame.maxY > next.frame.minY - 8 {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        }
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     /// Functional tests whose layout does not depend on the screen run once,
     /// on the standard phone; the others report a skip. Set
     /// `AQUARIUM_PHONE_ALL_DEVICES=1` to run them everywhere.

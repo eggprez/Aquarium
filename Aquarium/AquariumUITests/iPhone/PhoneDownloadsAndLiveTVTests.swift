@@ -46,9 +46,14 @@ final class PhoneDownloadsTests: PhoneUITestCase {
         launchHome()
         _ = try openFixture("film.long_direct")
         app.button(TestID.Detail.download).tapNow()
-        for q in DownloadLabels.all {
+        // FX Long Direct Play is 720p: Original and the rungs that fit it,
+        // never an upscale (473988e, 2026-11-28).
+        for q in DownloadLabels.upTo720p {
             let row = any(TestID.Detail.downloadQuality(q))
             XCTAssertTrue(row.waitForExistence(timeout: 5), q)
+        }
+        for q in DownloadLabels.above720p {
+            XCTAssertFalse(any(TestID.Detail.downloadQuality(q)).exists, "an upscale is offered: \(q)")
         }
         let original = any(TestID.Detail.downloadQuality("Original quality"))
         XCTAssertTrue(original.label.contains("MB") || original.label.contains("GB") || original.label.contains("MiB"), "no size: \(original.label)")
@@ -94,7 +99,8 @@ final class PhoneDownloadsTests: PhoneUITestCase {
             let item = try Fixtures.require().item(key)
             openTitle(item.id, searching: item.name)
             app.button(TestID.Detail.download).tapNow()
-            any(TestID.Detail.downloadQuality("1080p · 9 Mbps (transcoded)")).tapNow(10)
+            // Both films are 720p; nothing bigger is offered (no upscales).
+            any(TestID.Detail.downloadQuality("720p · 4.5 Mbps (transcoded)")).tapNow(10)
             let anyway = any(TestID.Downloads.spacePromptAnyway)
             if anyway.waitForExistence(timeout: 3) { anyway.tap() }
             goBack(); goBack()
@@ -174,6 +180,9 @@ final class PhoneDownloadsTests: PhoneUITestCase {
 enum DownloadLabels {
     static let all = ["Original quality", "4K · 34 Mbps (transcoded)", "1440p · 18 Mbps (transcoded)",
                       "1080p · 9 Mbps (transcoded)", "720p · 4.5 Mbps (transcoded)", "480p · 2 Mbps (transcoded)"]
+    /// What a 720p file offers: no rung above its own size.
+    static let upTo720p = ["Original quality", "720p · 4.5 Mbps (transcoded)", "480p · 2 Mbps (transcoded)"]
+    static let above720p = ["4K · 34 Mbps (transcoded)", "1440p · 18 Mbps (transcoded)", "1080p · 9 Mbps (transcoded)"]
 }
 
 final class PhoneLiveTVTests: PhoneUITestCase {

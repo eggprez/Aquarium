@@ -281,13 +281,15 @@ final class PlaySyncTallyTests: XCTestCase {
 
     func testCompleteIsAboutTheClipPlayingNow() {
         let tally = SyncTally()
+        // The code stays on screen through its clip and is read again with
+        // each beat: beats after its last sighting go to the next code.
         tally.saw(clip(60), at: 9)
-        for t in 10...14 { beat(tally, at: Double(t)) }
+        for t in 10...14 { tally.saw(clip(60), at: Double(t)); beat(tally, at: Double(t)) }
         XCTAssertTrue(tally.isComplete)
         // Another rate's clip: not done until it has its own beats.
         tally.saw(clip(24), at: 16)
         XCTAssertFalse(tally.isComplete)
-        for t in 17...21 { beat(tally, at: Double(t)) }
+        for t in 17...21 { tally.saw(clip(24), at: Double(t)); beat(tally, at: Double(t)) }
         XCTAssertTrue(tally.isComplete)
         XCTAssertEqual(tally.rates.map(\.code.fps), [60, 24])
     }

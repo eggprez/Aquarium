@@ -42,7 +42,7 @@ final class PhoneThemeTests: PhoneSettingsDriverCase {
         launch(arguments: ["-\(TestLaunch.intro)", "YES", "-theme", "light"])
         app.element(TestID.Intro.root).waitToExist(90)
         // The appearance screen is on the advanced path.
-        app.button(TestID.Intro.advanced).tapNow(15)
+        chooseIntroAdvanced()
         for _ in 0..<8 where !app.element(TestID.Intro.step("appearance")).exists {
             app.button(TestID.Intro.next).tapNow(15)
             RunLoop.current.run(until: Date().addingTimeInterval(0.6))

@@ -299,6 +299,16 @@ final class PhoneContextMenuTests: PhoneUITestCase {
             let middle = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
             middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: mid < high ? 160 : -160)))
         }
+        // Let the scroll come to rest: pressed while still gliding, the press
+        // landed on whatever card slid under it and opened that one instead
+        // (Pro Max, 2026-12-16: Long Episode 1.2 opened, no menu).
+        var last = card.frame
+        for _ in 0..<10 {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            let now = card.frame
+            if abs(now.minY - last.minY) < 0.5, abs(now.minX - last.minX) < 0.5 { break }
+            last = now
+        }
         // By its frame: a SwiftUI card can report itself not hittable while
         // it is plainly on screen (see PhoneUITestSupport).
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
@@ -355,7 +365,8 @@ final class PhoneContextMenuTests: PhoneUITestCase {
         holdCard(film.id)
         any(TestID.Item.menuDownload).tapNow(10)
         // Submenu rows lose their identifiers; their labels start with the rung.
-        for (key, start) in [("original-quality", "Original"), ("1080p-9-mbps-transcoded", "1080p"), ("480p-2-mbps-transcoded", "480p")] {
+        // A 720p film: no rung above its size (no upscales, 473988e).
+        for (key, start) in [("original-quality", "Original"), ("720p-4-5-mbps-transcoded", "720p"), ("480p-2-mbps-transcoded", "480p")] {
             let byId = any(TestID.Item.menuDownloadQuality(key))
             let byLabel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", start)).firstMatch
             XCTAssertTrue(byId.waitForExistence(timeout: 3) || byLabel.waitForExistence(timeout: 3), key)

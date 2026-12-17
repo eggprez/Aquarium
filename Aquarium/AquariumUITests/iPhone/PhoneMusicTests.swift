@@ -378,6 +378,28 @@ final class PhoneAudiobookTests: PhoneMusicTestCase {
         attachScreenshot("audiobooks (\(device.rawValue))")
     }
 
+    /// Reported 2026-12-16: pull to refresh on Audiobooks showed an error.
+    /// SwiftUI cancelled the refresh's task as the page redrew, the load
+    /// took the cancellation for a failure and emptied the shelves.
+    func testPullToRefreshKeepsTheShelvesAndShowsNoError() throws {
+        try standardOnly()
+        launchHome()
+        tab("Audiobooks")
+        app.element(TestID.Books.root).waitToExist(30)
+        let book = try XCTUnwrap(PhoneFixtures.book("FX Chaptered Audiobook"))
+        any(TestID.Books.card(book)).waitToExist(20)
+        for _ in 0..<3 {
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+                .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+            RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+            XCTAssertFalse(app.element(TestID.Books.error).exists, "a refresh showed the error page")
+        }
+        XCTAssertTrue(eventually(timeout: 20) { !self.app.element(TestID.Books.error).exists && self.any(TestID.Books.card(book)).exists },
+                      "the shelves did not come back after a refresh")
+        any(TestID.Books.shelf("continueListening")).waitToExist(10)
+    }
+
     /// Seen in the Duo screenshots 2026-11-13: Authors listed every band on
     /// the server (Abel Korzeniowski, Air, Boards of Canada) beside the two
     /// authors. With two books libraries there is no one parent to scope by.

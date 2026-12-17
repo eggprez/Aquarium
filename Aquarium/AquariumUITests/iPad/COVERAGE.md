@@ -193,7 +193,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Fill pill | PadPlayerChromeTests.testFillPillTurnsOnAndOff | UI | pass |
 | Controls hide while playing, tap brings them back | PadPlayerChromeTests.testControlsHideWhilePlayingAndComeBackWithATap | UI | pass |
 | Back closes to the title page | PadPlayerChromeTests.testBackClosesThePlayerToTheTitlePage | UI | pass |
-| Info as a popover: engine, position, delivery | PadPlayerInfoTests.testInfoIsAPopoverWithEngineAndPosition | UI | pass |
+| Info as a popover: engine, position, delivery (a transcode on Auto, 2026-12-16) | PadPlayerInfoTests.testInfoIsAPopoverWithEngineAndPosition | UI | pass |
 | Engine pinned to AVFoundation on iPad | PadPlayerInfoTests.testMpvPreferenceIsPinnedToTheAppleEngineOnIPad | UI | pass |
 | Chapters (Info's chapter row follows the position) | PadPlayerInfoTests.testChapterNameFollowsThePosition | UI | pass |
 | Speed and sleep timer (More card) | PadPlayerInfoTests.testSpeedAndSleepFromTheMoreCardShowInInfo | UI | pass |

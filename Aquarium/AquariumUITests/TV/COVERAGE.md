@@ -127,7 +127,7 @@ the tab strip rather than to Cancel Request.
 |---|---|---|---|
 | Remote press → event mapping (`RemoteInputView`); Menu passed up | `TVRemoteInputTests` (22 tests) | unit | pass |
 | Driver decisions: Menu's steps, centre click, Down, swipes, scrub rate and clamp, return point, Sync tab over the clip (`RemoteRules`) | `TVRemoteInputTests` | unit | pass |
-| Engine is mpv whatever is asked; DirectPlay of an MP4 | `TVPlayerTests.testTheTVPlaysThroughMPVEvenWhenAppleIsAsked`, `TVQualityEngineTests.testEverythingIsMPVWhateverIsAsked`, `testTheModelChoosesMPVForAFilmEvenWithTheAppleSetting`, `testThisBuildIsTheAppleTVAndHasMPV`, `testFullQualityRenderingOnMains` | UI, unit | pass |
+| Engine is mpv whatever is asked; Auto transcodes, Original direct plays an MP4 (2026-12-16) | `TVPlayerTests.testTheTVPlaysThroughMPVEvenWhenAppleIsAsked`, `TVQualityEngineTests.testEverythingIsMPVWhateverIsAsked`, `testTheModelChoosesMPVForAFilmEvenWithTheAppleSetting`, `testThisBuildIsTheAppleTVAndHasMPV`, `testFullQualityRenderingOnMains` | UI, unit | pass |
 | mpv device profile (direct play everything, rung caps, surround, keyframe segments) | `TVQualityEngineTests.testMPVProfile*` | unit | pass |
 | Play/pause button and centre click | `TVPlayerTests.testPlayPauseButtonAndCentreClick` | UI | pass |
 | Edge clicks skip, running total | `TVPlayerTests.testEdgeClicksSkipAndCountUp` | UI | pass |
@@ -143,10 +143,10 @@ the tab strip rather than to Cancel Request.
 | Info tab: Autoplay switch only on an episode with a next one; Off stops the next starting | `TVPlayerInfoTabTests.testAFilmHasNoAutoplaySwitch`, `testAutoplayOffInInfoStopsTheNextEpisodeStarting` | UI | pass 2026-11-22 |
 | Audio tracks: every one listed, choosing one reaches the server (jellyfin-track-index-needs-source-id.md) | `TVPlayerTests.testEveryAudioTrackIsListedAndOneCanBeChosen` | UI | pass |
 | Every subtitle kind listed; no row claims a server burn-in or a reopen, the reopen note at most once (master-fix-list; fixed 2026-11-28) | `TVPlayerTests.testEverySubtitleKindIsListedAndNoneClaimsTheServerDrawsIt` | UI | pass 2026-11-28 |
-| PGS stays DirectPlay on mpv; ASS, WebVTT, VobSub each shown | `TVPlayerTests.testAPictureSubtitleStaysDirectPlayOnMPV`, `testAnASSAndAWebVTTAndAVobSubTrackCanEachBeShown` | UI | pass |
+| PGS stays DirectPlay on mpv once Original is picked; ASS, WebVTT, VobSub each shown | `TVPlayerTests.testAPictureSubtitleStaysDirectPlayOnMPV`, `testAnASSAndAWebVTTAndAVobSubTrackCanEachBeShown` | UI | pass |
 | Sidecar subtitles | `TVPlayerTests.testSidecarSubtitlesAreListed` | UI | pass |
 | Forced subtitles on by themselves for foreign audio (hls-subtitle-timing.md) | `TVPlayerTests.testForcedSubtitlesComeOnByThemselvesForForeignAudio` | UI | pass |
-| Quality tab: Auto first and ticked, the quality playing badged "Auto" (2026-12-12), a rung transcodes and is kept, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
+| Quality tab: Auto first and ticked, the quality playing badged "Auto" and never Original (2026-12-16), a rung transcodes and is kept, same place kept (f6b43c9) | `TVPlayerTests.testQualityTabOpensOnAutoAndPickingARungTranscodesAndKeepsIt` | UI | pass 2026-11-26 |
 | Quality change while paused stays paused (qa-2026-11-11 B2) | `TVPlayerTests.testAQualityChangeWhilePausedStaysPaused` | UI | pass |
 | Reopens don't add plays (master-fix-list "Every stream reopen adds to PlayCount") | `TVPlayerTests.testAReopenDoesNotAddToThePlayCount` | UI | xfail |
 | Speed tab | `TVPlayerTests.testSpeedTabChangesTheRate` | UI | pass |
