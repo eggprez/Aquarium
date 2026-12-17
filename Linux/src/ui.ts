@@ -1237,7 +1237,7 @@ export function itemActions(
 
 // ---------- Cards ----------
 
-function progressPct(item: any): number | null {
+export function progressPct(item: any): number | null {
   const ud = item.UserData;
   if (!ud?.PlaybackPositionTicks || !item.RunTimeTicks) return null;
   return Math.min(100, (ud.PlaybackPositionTicks / item.RunTimeTicks) * 100);

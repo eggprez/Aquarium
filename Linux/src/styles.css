@@ -866,6 +866,64 @@ button {
 .thumb-size .btn.icon { color: var(--text-dim); }
 .thumb-size .btn.icon[disabled] { opacity: 0.4; }
 
+/* Grid / List, and "3 Selected" before it while something is. */
+.lib-selected { margin-left: auto; }
+/* Their display would otherwise win over the hidden attribute. */
+.lib-selected[hidden], .thumb-size[hidden] { display: none; }
+.lib-layout { display: inline-flex; gap: 2px; margin-left: auto; }
+.lib-selected:not([hidden]) + .lib-layout { margin-left: 0; }
+.lib-layout + .thumb-size { margin-left: 0; }
+.lib-layout .btn.icon { color: var(--text-dim); }
+.lib-layout .btn.icon[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+
+/* A library as a list (libraryList.ts): one grid template shared by the
+   heading row and every row, so the columns line up. */
+.lib-list, .lib-list-head {
+  --lib-cols: minmax(220px, 1fr) 64px 84px 72px 64px 72px;
+}
+.lib-list { display: flex; flex-direction: column; }
+.lib-list-head {
+  display: grid;
+  grid-template-columns: var(--lib-cols);
+  gap: 12px;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-eyebrow, 12px);
+  color: var(--text-dim);
+}
+.lib-col { text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; }
+button.lib-col { cursor: pointer; }
+button.lib-col:hover, .lib-col.sorted { color: var(--text); }
+.lib-sort-arrow { margin-left: 4px; font-size: 9px; }
+.lib-row {
+  display: grid;
+  grid-template-columns: var(--lib-cols);
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.lib-row:nth-child(even) { background: color-mix(in srgb, var(--bg-raised) 60%, transparent); }
+.lib-row:hover { background: var(--bg-hover); }
+.lib-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-row.skeleton { background: var(--bg-raised); margin-bottom: 2px; }
+.lib-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lib-cell.c-title { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.lib-thumb { flex: none; width: 26px; height: 39px; border-radius: 3px; overflow: hidden; background: var(--bg-raised); }
+.lib-thumb img, .lib-thumb .art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lib-fav { flex: none; color: var(--warn); display: inline-flex; }
+.lib-watched { color: var(--ok-mark); display: inline-flex; }
+.lib-progress { display: inline-block; width: 40px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; vertical-align: middle; }
+.lib-progress > span { display: block; height: 100%; background: var(--accent); }
+
+/* Selected titles: the Mac's ring round the tile, a tint on a row. */
+.card.selected .card-poster { outline: 3px solid var(--accent); outline-offset: 2px; }
+.lib-row.selected, .lib-row.selected:nth-child(even) { background: var(--accent-soft); color: var(--text); }
+
 /* ---------- Library filter bar ---------- */
 .lib-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 /* A page title sharing its line with a count or a control group carries its

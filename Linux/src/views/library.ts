@@ -8,6 +8,7 @@ import {
   itemCard,
   skeletonCards,
   skeletonGrid,
+  openActionMenu,
   type IconName,
 } from "../ui";
 import { getCached, setCached, itemSignature } from "../cache";
@@ -15,6 +16,8 @@ import * as m from "../musicApi";
 import { shelf, musicCard, songList } from "./musicCommon";
 import { seerrItemHooks, seerrSearchSection } from "./requests";
 import * as thumbs from "../thumbSize";
+import { Selection, selectionActions } from "../selection";
+import * as listView from "../libraryList";
 
 const PAGE = 60;
 /** Placeholder cards to show while the first page of results is in flight. */
@@ -190,22 +193,24 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
   const sortSel = el("select", { class: "control", title: "Sort order" }) as HTMLSelectElement;
   for (const [value, label] of SORTS) sortSel.append(el("option", { value }, [label]));
   sortSel.value = prefs.sort;
-  sortSel.addEventListener("change", () => {
-    prefs.sort = sortSel.value;
-    [sortBy, sortOrder] = sortSel.value.split("|");
-    savePrefs(libId, prefs);
-    void loadPage(true);
-  });
+  sortSel.addEventListener("change", () => setSort(sortSel.value, prefs.reverse));
   bar.append(sortSel);
 
   // The sort the other way round, for any of them.
-  bar.append(
-    toggleChip("Reverse", prefs.reverse, (on) => {
-      prefs.reverse = on;
-      savePrefs(libId, prefs);
-      void loadPage(true);
-    })
-  );
+  const reverseChip = toggleChip("Reverse", prefs.reverse, (on) => setSort(prefs.sort, on));
+  bar.append(reverseChip);
+
+  /** One place for the sort to change, from the menu, Reverse or a list heading. */
+  function setSort(sort: string, reverse: boolean): void {
+    prefs.sort = sort;
+    prefs.reverse = reverse;
+    [sortBy, sortOrder] = sort.split("|");
+    sortSel.value = sort;
+    reverseChip.classList.toggle("active", reverse);
+    savePrefs(libId, prefs);
+    paintListHead();
+    void loadPage(true);
+  }
 
   // Narrow the library by name, as the Apple app's filter field does.
   const filter = el("input", {
@@ -249,8 +254,52 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
     savePrefs(libId, prefs);
     void loadPage(true);
   });
-  bar.append(genreSel, filter, thumbSizeControl());
-  sticky.append(bar);
+  // Grid or list, the Mac's View ▸ as Icons / as List. Poster size only
+  // means something in the grid.
+  let layout = listView.libraryLayout();
+  const sizeCtl = thumbSizeControl();
+  const layoutBtn = (which: listView.Layout, label: string, glyph: IconName): HTMLButtonElement =>
+    el("button", {
+      class: "btn icon small",
+      title: label,
+      "aria-label": label,
+      "aria-pressed": String(layout === which),
+      "data-layout": which,
+      onClick: () => setLayout(which),
+    }, [icon(glyph, 16)]) as HTMLButtonElement;
+  const layoutSwitch = el("div", { class: "lib-layout", role: "group", "aria-label": "View as" }, [
+    layoutBtn("grid", "View as grid", "grid"),
+    layoutBtn("list", "View as list", "list"),
+  ]);
+  // "3 Selected", the Mac's toolbar menu: only there while something is.
+  const selBtn = el("button", { class: "btn small lib-selected", hidden: "" }, [""]) as HTMLButtonElement;
+  bar.append(genreSel, filter, selBtn, layoutSwitch, sizeCtl);
+  const listHead = el("div", { class: "lib-list-head-wrap" });
+  sticky.append(bar, listHead);
+
+  function paintListHead(): void {
+    clear(listHead);
+    if (layout === "list") {
+      listHead.append(listView.listHeader({ sort: prefs.sort, reverse: prefs.reverse }, (n) => setSort(n.sort, n.reverse)));
+    }
+  }
+
+  function setLayout(next: listView.Layout): void {
+    if (next === layout) return;
+    layout = next;
+    listView.setLibraryLayout(next);
+    for (const b of layoutSwitch.querySelectorAll<HTMLElement>("button")) {
+      b.setAttribute("aria-pressed", String(b.dataset.layout === next));
+    }
+    applyLayout();
+    redraw();
+  }
+
+  function applyLayout(): void {
+    grid.className = layout === "list" ? "lib-list" : "card-grid";
+    sizeCtl.hidden = layout === "list";
+    paintListHead();
+  }
 
   // Genres are a nice-to-have: the control only appears once (and if) the
   // server answers, so a failure costs nothing.
@@ -285,10 +334,67 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
   }
 
   const grid = el("div", { class: "card-grid" });
+
+  /** A title as the layout draws it. A row or card redrawn after a menu
+   *  action keeps its selection mark. */
+  const draw = (item: any): HTMLElement =>
+    (layout === "list"
+      ? listView.listRow(item, () => selection.paint())
+      : itemCard(item, { onChanged: () => selection.paint() })) as HTMLElement;
+
+  /** Every loaded title drawn again, in place: a layout switch, or after a
+   *  change to several at once. */
+  function redraw(): void {
+    if (!loadedItems.length) return;
+    clear(grid);
+    for (const item of loadedItems) grid.append(draw(item));
+    selection.paint();
+  }
+
+  // Ctrl-click, Shift-click, Ctrl+A, Esc: several at once.
+  const selection = new Selection(grid, () => loadedItems.map((i) => i.Id), () => {
+    const n = selection.size;
+    selBtn.hidden = n === 0;
+    selBtn.textContent = `${n} Selected`;
+    selBtn.title = `Act on the ${n} selected item${n === 1 ? "" : "s"}`;
+  });
+  const chosen = (): any[] => loadedItems.filter((i) => selection.ids.has(i.Id));
+  const selectionMenu = (): ReturnType<typeof selectionActions> =>
+    selectionActions(chosen(), () => {
+      setCached(cacheKey(), { items: loadedItems, total });
+      redraw();
+    }, () => selection.clear());
+  selBtn.addEventListener("click", () => openActionMenu(selBtn, `${selection.size} Selected`, selectionMenu(), { fixed: true }));
+  // A right-click on one of several selected acts on all of them, as the
+  // Mac's table does; on anything else it is that title's own menu.
+  grid.addEventListener("contextmenu", (ev) => {
+    const target = (ev.target as Element).closest<HTMLElement>("[data-item-id]");
+    if (!target || selection.size < 2 || !selection.ids.has(target.dataset.itemId!)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openActionMenu({ x: ev.clientX, y: ev.clientY }, `${selection.size} Selected`, selectionMenu());
+  }, true);
+  const onKey = (ev: KeyboardEvent): void => {
+    if (!grid.isConnected) {
+      document.removeEventListener("keydown", onKey);
+      return;
+    }
+    const t = ev.target as HTMLElement | null;
+    if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.closest(".dialog, .menu"))) return;
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "a" && loadedItems.length) {
+      ev.preventDefault();
+      selection.selectAll();
+    } else if (ev.key === "Escape" && selection.size) {
+      ev.preventDefault();
+      selection.clear();
+    }
+  };
+  document.addEventListener("keydown", onKey);
   const moreWrap = el("div", { class: "load-more" });
   const moreBtn = el("button", { class: "btn" }, ["Load more"]) as HTMLButtonElement;
   moreWrap.append(moreBtn);
   root.append(grid, moreWrap);
+  applyLayout();
   // A collection opens here rather than on a detail page, so this is where
   // Seerr's "Missing From This Collection" row goes, under what is here.
   if (lib?.Type === "BoxSet") {
@@ -310,9 +416,10 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
       // grid, so the page keeps its height. Match however many cards are on
       // screen — a fixed count would make a small library visibly grow and
       // then shrink again. Nothing to match on the first load.
-      const onScreen = grid.querySelectorAll(".card").length;
+      const onScreen = grid.querySelectorAll(".card, .lib-row").length;
       clear(grid);
-      grid.append(...skeletonCards(onScreen || SKELETONS));
+      grid.append(...(layout === "list" ? listView.skeletonRows(onScreen || SKELETONS) : skeletonCards(onScreen || SKELETONS)));
+      selection.clear();
     }
     moreBtn.disabled = true;
     moreBtn.textContent = "Loading…";
@@ -334,7 +441,8 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
       total = r.TotalRecordCount ?? 0;
       const items = r.Items ?? [];
       loadedItems.push(...items);
-      for (const item of items) grid.append(itemCard(item));
+      for (const item of items) grid.append(draw(item));
+      if (selection.size) selection.paint();
       startIndex += PAGE;
       count.textContent = countText(total);
       moreWrap.style.display = startIndex < total ? "" : "none";
@@ -437,7 +545,7 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
     loadedItems = cachedPage.items.slice();
     total = cachedPage.total;
     startIndex = loadedItems.length;
-    for (const item of loadedItems) grid.append(itemCard(item));
+    for (const item of loadedItems) grid.append(draw(item));
     count.textContent = countText(total);
     moreWrap.style.display = startIndex < total ? "" : "none";
     void revalidateFirstPage(loadedItems, total);

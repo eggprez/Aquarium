@@ -3265,6 +3265,7 @@ const SHORTCUTS: { group: string; rows: [string[], string][] }[] = [
       [["Ctrl", ","], "Settings"],
       [["Ctrl", "R"], "Refresh the page (also F5)"],
       [["Ctrl", "=", "−"], "Bigger / smaller posters in grids (Ctrl+0 resets; not while playing)"],
+      [["Ctrl", "A"], "Select every title in a library (Ctrl-click or Shift-click for some; Esc lets go)"],
     ],
   },
   {

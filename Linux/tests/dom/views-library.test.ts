@@ -23,6 +23,8 @@ interface Srv {
   items?: (q: URLSearchParams) => any;
   genres?: any;
   search?: (q: URLSearchParams) => any;
+  /** Watched and favourite changes asked for, as "POST /UserPlayedItems/f1". */
+  writes?: string[];
 }
 let srv: Srv;
 
@@ -49,6 +51,7 @@ afterEach(() => {
 
 function route(): void {
   mockJellyfin([
+    [/^\/User(Played|Favorite)Items\//, (a: JfArgs) => ((srv.writes ??= []).push(`${a.method} ${a.path.split("?")[0]}`), {})],
     [/^\/Items\/Filters\?/, () => srv.genres ?? { Genres: [] }],
     [/^\/Items\/lib1\?/, () => srv.meta ?? { Id: "lib1", Name: "Films", CollectionType: "movies" }],
     [
@@ -264,6 +267,142 @@ describe("the header and the poster size (the Apple app's sticky header, the Mac
     // Detached: a later change reaches nothing and throws nothing.
     expect(() => thumbs.setThumbSize(1.2)).not.toThrow();
     expect(slider.value).toBe("0.9");
+  });
+});
+
+describe("as a list (the Mac's LibraryTable) and several at once (its selection menu)", () => {
+  const rows = () => texts(root, ".lib-list .lib-row .lib-name");
+  const heading = (label: string) => byText<HTMLButtonElement>(root, ".lib-list-head .lib-col", label)!;
+  const layoutBtn = (which: string) => root.querySelector<HTMLButtonElement>(`.lib-layout [data-layout="${which}"]`)!;
+  const ctrlClick = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
+    n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const keyDown = (key: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    document.body.dispatchEvent(ev);
+    return ev;
+  };
+  const selBtn = () => root.querySelector<HTMLButtonElement>(".lib-selected")!;
+  const menuLabels = () => texts(document, ".menu .menu-item, .menu button").filter(Boolean);
+
+  beforeEach(() => localStorage.removeItem("aquarium.lib-layout"));
+
+  it("View as list draws a row a title with its year, runtime, rating, score and watched state, and is kept", async () => {
+    srv.items = () => ({
+      Items: [
+        film("f1", { ProductionYear: 1999, RunTimeTicks: 81_000_000_000, OfficialRating: "R", CommunityRating: 8.71, UserData: { Played: true, IsFavorite: true } }),
+        film("f2", { RunTimeTicks: 60_000_000_000, UserData: { PlaybackPositionTicks: 30_000_000_000 } }),
+      ],
+      TotalRecordCount: 2,
+    });
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(layoutBtn("grid").getAttribute("aria-pressed")).toBe("true");
+    click(layoutBtn("list"));
+    expect(localStorage.getItem("aquarium.lib-layout")).toBe("list");
+    expect(root.querySelector(".card-grid")).toBeNull();
+    expect(rows()).toEqual(["Film f1", "Film f2"]);
+    // The poster size means nothing in a list.
+    expect(root.querySelector<HTMLElement>(".thumb-size")!.hidden).toBe(true);
+    const first = root.querySelector(".lib-row")!;
+    expect(texts(first, ".lib-cell").slice(1)).toEqual(["1999", "2h 15m", "R", "8.7", ""]);
+    expect(first.querySelector(".lib-fav")).not.toBeNull();
+    expect(first.querySelector(".lib-watched")).not.toBeNull();
+    const second = root.querySelectorAll(".lib-row")[1]!;
+    expect(texts(second, ".lib-cell").slice(1, 5)).toEqual(["—", "1h 40m", "", "—"]);
+    expect(second.querySelector<HTMLElement>(".lib-progress span")!.style.width).toBe("50%");
+    // The headings sit in the sticky header, Title sorting A–Z.
+    expect(root.querySelector(".lib-sticky .lib-list-head")).not.toBeNull();
+    expect(heading("Title").getAttribute("aria-sort")).toBe("ascending");
+    click(root.querySelector<HTMLElement>(".lib-row")!);
+    expect(location.hash).toBe("#/item/f1");
+
+    // Back again, and a new visit opens as a list.
+    location.hash = "";
+    await lib.renderLibrary(root, "lib1");
+    expect(rows()).toEqual(["Film f1", "Film f2"]);
+    click(layoutBtn("grid"));
+    expect(cards()).toEqual(["Film f1", "Film f2"]);
+    expect(root.querySelector(".lib-list-head")).toBeNull();
+  });
+
+  it("a heading sorts by asking the server again; the same heading turns it round", async () => {
+    const seen: URLSearchParams[] = [];
+    srv.items = paged(3, seen);
+    localStorage.setItem("aquarium.lib-layout", "list");
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    click(heading("Year"));
+    await settle();
+    expect(seen.at(-1)!.get("SortBy")).toBe("PremiereDate");
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Descending");
+    expect(selects()[0]!.value).toBe("PremiereDate|Descending");
+    expect(heading("Year").getAttribute("aria-sort")).toBe("descending");
+    click(heading("Year"));
+    await settle();
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Ascending");
+    expect(chip("Reverse").classList.contains("active")).toBe(true);
+    expect(heading("Year").getAttribute("aria-sort")).toBe("ascending");
+    // Rated isn't a sort.
+    expect(root.querySelector(".lib-list-head button.c-rated")).toBeNull();
+  });
+
+  it("Ctrl-click selects without opening, and the menu marks them all watched, one call each", async () => {
+    srv.items = () => ({ Items: [film("f1"), film("f2", { UserData: { Played: true } }), film("f3")], TotalRecordCount: 3 });
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(selBtn().hidden).toBe(true);
+    const all = root.querySelectorAll(".card-grid .card");
+    ctrlClick(all[0]!);
+    ctrlClick(all[2]!, { shiftKey: true });
+    expect(location.hash).toBe("");
+    expect(root.querySelectorAll(".card.selected").length).toBe(3);
+    expect(selBtn().hidden).toBe(false);
+    expect(selBtn().textContent).toBe("3 Selected");
+    click(selBtn());
+    expect(menuLabels()).toEqual(expect.arrayContaining(["Mark as Watched", "Mark as Unwatched", "Add to Favorites", "Clear Selection"]));
+    click(byText<HTMLElement>(document, ".menu .menu-item, .menu button", "Mark as Watched")!);
+    await settle();
+    expect(srv.writes).toEqual(["POST /UserPlayedItems/f1", "POST /UserPlayedItems/f3"]);
+    // Drawn again with the tick, still selected.
+    expect(root.querySelectorAll(".card .badge.played").length).toBe(3);
+    expect(root.querySelectorAll(".card.selected").length).toBe(3);
+  });
+
+  it("Ctrl+A takes everything, Esc lets go; a right-click on one of several acts on them all", async () => {
+    srv.items = () => ({ Items: [film("f1"), film("f2"), film("f3", { UserData: { IsFavorite: true } })], TotalRecordCount: 3 });
+    localStorage.setItem("aquarium.lib-layout", "list");
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(keyDown("a", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(root.querySelectorAll(".lib-row.selected").length).toBe(3);
+    root.querySelector(".lib-row")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    expect(menuLabels()).toEqual(expect.arrayContaining(["Add to Favorites", "Remove from Favorites"]));
+    expect(menuLabels()).not.toContain("Play");
+    click(byText<HTMLElement>(document, ".menu .menu-item, .menu button", "Add to Favorites")!);
+    await settle();
+    expect(srv.writes).toEqual(["POST /UserFavoriteItems/f1", "POST /UserFavoriteItems/f2"]);
+    expect(root.querySelectorAll(".lib-row .lib-fav").length).toBe(3);
+    expect(keyDown("Escape").defaultPrevented).toBe(true);
+    expect(root.querySelectorAll(".lib-row.selected").length).toBe(0);
+    expect(selBtn().hidden).toBe(true);
+    // Nothing selected: Esc is someone else's, and Ctrl+A in the filter field selects its text.
+    expect(keyDown("Escape").defaultPrevented).toBe(false);
+    const field = root.querySelector<HTMLInputElement>(".lib-filter")!;
+    const ev = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("a sort or filter change lets go of the selection", async () => {
+    srv.items = paged(4);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    ctrlClick(root.querySelector(".card-grid .card")!);
+    expect(selBtn().hidden).toBe(false);
+    click(chip("Unwatched"));
+    await settle();
+    expect(selBtn().hidden).toBe(true);
+    expect(root.querySelectorAll(".card.selected").length).toBe(0);
   });
 });
 

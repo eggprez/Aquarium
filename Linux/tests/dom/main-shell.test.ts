@@ -795,6 +795,7 @@ describe("the grids' poster size on the keyboard (the Mac's ⌘= / ⌘− / ⌘0
     key("?");
     const rows = [...document.querySelectorAll(".dialog .shortcut-row")].map((r) => r.textContent ?? "");
     expect(rows.some((r) => r.includes("Bigger / smaller posters in grids"))).toBe(true);
+    expect(rows.some((r) => r.includes("Select every title in a library"))).toBe(true);
   });
 
   it("puts the saved size on the page at start", async () => {

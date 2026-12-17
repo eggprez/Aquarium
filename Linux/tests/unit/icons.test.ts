@@ -5,7 +5,7 @@ import { icon, iconSvg, type IconName } from "../../src/icons";
 const ALL: IconName[] = [
   "play", "download", "check", "star", "star-outline", "close", "trash", "pause", "folder", "shuffle",
   "chevron-left", "chevron-right", "chevron-down", "arrow-left",
-  "search", "library", "tv", "episodes", "people", "error", "disk", "photo",
+  "search", "library", "tv", "episodes", "people", "error", "disk", "photo", "grid", "list",
 ];
 
 describe("iconSvg", () => {

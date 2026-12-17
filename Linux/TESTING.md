@@ -372,6 +372,16 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     With nothing playing, Ctrl+= / Ctrl+− / Ctrl+0 do the same and move the slider; while a film
     plays they stay the audio delay. Quit and start again: the size is kept.
 
+35. **Parity batch 4 (2026-12-17).** In a library, the list button beside the poster size turns
+    the grid into rows (small poster, title, star for a favourite, year, runtime, rating, score,
+    a tick or a progress bar); the column headings stay under the top bar and line up with the
+    rows. Click Year: the list re-sorts by release, newest first, and the sort menu follows; click
+    it again and it turns round (Reverse lights). Quit and start again: still a list. In either
+    view, Ctrl-click two titles and Shift-click a third: none opens, they are ringed (grid) or
+    tinted (list), and "3 Selected" appears in the filter bar. Its menu marks them watched and the
+    ticks appear; a right-click on one of them shows the same menu, on an unselected title its own.
+    Ctrl+A takes the lot, Esc lets go, and in the filter field Ctrl+A still selects its text.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2221,3 +2231,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | thumbSizeControl, the `.lib-sticky` header | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (the sticky offset itself: manual item 34; checked in a static mock at 1150 px) |
 | Ctrl+= / Ctrl+− / Ctrl+0 in shellShortcut, applyThumbSize at boot | src/main.ts | tests/dom/main-shell.test.ts; tests/dom/main-controls.test.ts (not while playing) | DOM | tested |
 | `photo` icon | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
+
+
+### Parity batch 4 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| selectionOffers, applyToSelection, selectionActions, Selection (Ctrl/Shift-click, selectAll, clear, paint) | src/selection.ts | tests/unit/selection.test.ts | unit | tested |
+| libraryLayout, setLibraryLayout, COLUMNS, headingClick, openHashFor | src/libraryList.ts | tests/unit/libraryList.test.ts | unit | tested |
+| listHeader, listRow, skeletonRows | src/libraryList.ts | tests/dom/views-library.test.ts | DOM | tested |
+| the Grid / List switch, "N Selected" menu, right-click over a selection, Ctrl+A / Esc on a library page | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (looks: manual item 35; columns and sticky headings checked in a static mock at 1150 px) |
+| `grid` and `list` icons | src/icons.ts | tests/unit/icons.test.ts | unit | tested |

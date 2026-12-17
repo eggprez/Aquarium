@@ -405,8 +405,8 @@ release years, downloading again or stopping while a download runs.
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
   failed" toast only).
-- Browsing: library multi-select, list view; the blurred-wash header;
-  compact episode rows.
+- Browsing: the list layout and selection on Favourites (the library has
+  both); the blurred-wash header; compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -465,6 +465,19 @@ manual item 32):
   delay). Kept on this machine.
 - A library's name, count and filter bar stay under the top bar while the
   grid scrolls (`.lib-sticky`).
+
+**Parity batch 4, built 2026-12-17** (`Linux/TESTING.md` manual item 35):
+
+- A library as a list, the Mac's `LibraryTable` (`src/libraryList.ts`):
+  poster, title, favourite star, year, runtime, rating, score, watched.
+  Title, Year, Runtime and Score headings sort through the server, the same
+  sorts as the menu; Grid / List is kept for every library.
+- Several titles at once, the Mac's selection and `LibrarySelectionMenu`
+  (`src/selection.ts`): Ctrl-click and Shift-click (a plain click still
+  opens, as everywhere in the Linux app), Ctrl+A, Esc; "N Selected" in the
+  filter bar and a right-click on a selected title offer Mark as Watched /
+  Unwatched and Add to / Remove from Favourites, whichever would change
+  something, one server call per title.
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux
