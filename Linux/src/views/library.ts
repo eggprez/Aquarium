@@ -419,8 +419,70 @@ const GROUPS: { type: string; label: string; wide?: boolean }[] = [
   { type: "Episode", label: "Episodes", wide: true },
 ];
 
+/**
+ * The server's order, made to read like a search, as the Apple app's
+ * `SearchView.ranked`. Jellyfin answers `searchTerm` in no order worth
+ * keeping ("star" put South Park's "Starvin' Marvin" ahead of Star Wars), so:
+ * the title itself, then a title that starts with the term as a word, then
+ * the term as a word inside the title, then the start of a word, then inside
+ * a word, then anything the server matched some other way (a show's name on
+ * one of its episodes). Films and shows go ahead of episodes within a tier,
+ * and the server's order breaks ties.
+ */
+export function rankSearch(items: any[], query: string): any[] {
+  const term = query.trim().toLowerCase();
+  if (!term) return items.slice();
+  const isLetter = (c: string | undefined): boolean => !!c && /\p{L}/u.test(c);
+  const tier = (item: any): number => {
+    const name = String(item?.Name ?? "").toLowerCase();
+    if (name === term) return 0;
+    let best = 5;
+    for (let at = name.indexOf(term); at >= 0; at = name.indexOf(term, at + 1)) {
+      const start = at === 0 || !isLetter(name[at - 1]);
+      const end = at + term.length === name.length || !isLetter(name[at + term.length]);
+      const rank = at === 0 && start && end ? 1 : start && end ? 2 : start ? 3 : 4;
+      best = Math.min(best, rank);
+    }
+    return best;
+  };
+  return items
+    .map((item, offset) => ({ item, offset, t: tier(item), ep: item?.Type === "Episode" ? 1 : 0 }))
+    .sort((a, b) => a.t - b.t || a.ep - b.ep || a.offset - b.offset)
+    .map((x) => x.item);
+}
+
+/** The one title called exactly `term`, or null when none is or two are (a
+ *  film and its remake are a choice to make, not one to have made). */
+export function exactMatch(items: any[], term: string): any | null {
+  const want = term.trim().toLowerCase();
+  if (!want) return null;
+  const hits = items.filter((i) => String(i?.Name ?? "").toLowerCase() === want);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// Return in the search field: open the title that is exactly the term. The
+// results for it may be on screen already or still on their way.
+let lastSearch: { term: string; items: any[] } | null = null;
+let exactWanted: string | null = null;
+
+/** Return in the search field. Opens the exact match now if this term's
+ *  results are on screen, else once they land. */
+export function openExactMatch(term: string): void {
+  const t = term.trim();
+  if (lastSearch && lastSearch.term === t) {
+    exactWanted = null;
+    const hit = exactMatch(lastSearch.items, t);
+    if (hit) location.hash = `#/item/${hit.Id}`;
+    return;
+  }
+  exactWanted = t;
+}
+
 export async function renderSearch(root: HTMLElement, term: string): Promise<void> {
   clear(root);
+  lastSearch = null;
+  // A Return for some other term, left over from a search never finished.
+  if (exactWanted !== term.trim()) exactWanted = null;
   // Landing here from a link, a recent search or the Back button leaves the
   // box empty otherwise — the results would claim a query the UI doesn't show.
   const input = document.getElementById("search-input") as HTMLInputElement | null;
@@ -521,7 +583,10 @@ export async function renderSearch(root: HTMLElement, term: string): Promise<voi
     moreBtn.textContent = "Loading…";
     try {
       const r = await api.search(term, { startIndex, limit: SEARCH_PAGE });
-      found.push(...r.Items);
+      // Ranked within the page only: re-sorting everything would move the
+      // cards already on screen out from under the pointer.
+      const known = new Set(found.map((i) => i.Id));
+      found.push(...rankSearch(r.Items.filter((i: any) => !known.has(i.Id)), term));
       total = r.TotalRecordCount;
       startIndex += SEARCH_PAGE;
       failure = null;
@@ -541,6 +606,15 @@ export async function renderSearch(root: HTMLElement, term: string): Promise<voi
   // A newer keystroke already owns the page.
   if (!document.contains(placeholder)) return;
   placeholder.remove();
+  lastSearch = { term: term.trim(), items: found };
+  if (exactWanted === term.trim()) {
+    exactWanted = null;
+    const hit = exactMatch(found, term);
+    if (hit) {
+      location.hash = `#/item/${hit.Id}`;
+      return;
+    }
+  }
 
   if (!found.length && failure) {
     root.append(errorState("Search didn't go through", failure, () => void renderSearch(root, term)));

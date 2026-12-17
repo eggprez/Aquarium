@@ -357,6 +357,15 @@ describe("playback keys", () => {
     expect(document.querySelector("#player-cards .pb-card[data-card=info]")).not.toBeNull();
   });
 
+  it("Ctrl+. stops playback, as ⌘. does on the Mac; a bare . does not", async () => {
+    await startPlaying();
+    expect(key(".").defaultPrevented).toBe(false);
+    expect(invokeCalls("player_stop")).toHaveLength(0);
+    expect(key(".", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(invokeCalls("player_stop")).toHaveLength(1);
+    expect($("pb-stop").getAttribute("title")).toBe("Stop (Ctrl+.)");
+  });
+
   it("c turns subtitles off, then back on with the same track", async () => {
     const shell = await startPlaying();
     sendTracks(TRACKS);

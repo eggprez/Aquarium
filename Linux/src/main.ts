@@ -74,7 +74,7 @@ import { wirePrefetch } from "./prefetch";
 import { clearCache, hydrateCache, getCached, setCached } from "./cache";
 import { renderLogin } from "./views/login";
 import { renderHome } from "./views/home";
-import { renderLibrary, renderSearch } from "./views/library";
+import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
 import { renderPerson } from "./views/person";
 import { startDesktopIntegration } from "./desktop";
 import { renderFavorites } from "./views/favorites";
@@ -2488,7 +2488,7 @@ function buildPlayerBar(): void {
         pbButton("pb-back", skipIcon(false, skipInterval()), `Back ${skipInterval()}s (←)`, () => playerCtl.seek(-skipInterval(), false)),
         pbButton("pb-playpause", PB_ICONS.pause, "Play/Pause (Space)", () => playerCtl.pauseToggle()),
         pbButton("pb-fwd", skipIcon(true, skipInterval()), `Forward ${skipInterval()}s (→)`, () => playerCtl.seek(skipInterval(), false)),
-        pbButton("pb-stop", PB_ICONS.stop, "Stop", () => playerCtl.stop()),
+        pbButton("pb-stop", PB_ICONS.stop, "Stop (Ctrl+.)", () => playerCtl.stop()),
       ]),
       skip,
       el("div", { class: "pb-pills" }, [
@@ -3096,6 +3096,8 @@ function wireSearch(): void {
       // Only a committed search joins the recent list.
       rememberSearch(term);
       hidePanel();
+      // A title called exactly this opens, now or once the results land.
+      openExactMatch(term);
       gotoSearch(term);
     } else if (ev.key === "Escape") {
       hidePanel();
@@ -3252,6 +3254,7 @@ const SHORTCUTS: { group: string; rows: [string[], string][] }[] = [
     group: "Playback",
     rows: [
       [["Space"], "Play / pause"],
+      [["Ctrl", "."], "Stop"],
       [["Enter"], "Play the next episode (while Up next is showing)"],
       [["←", "→"], "Skip back / forward (the interval in Settings)"],
       [["↑", "↓"], "Volume"],
@@ -3758,7 +3761,8 @@ async function boot(): Promise<void> {
     if (!playerActive) return;
     const t = ev.target as HTMLElement;
     if (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
-    // Audio delay on mpv's own Ctrl++ / Ctrl+−, and Ctrl+I for stream info.
+    // Audio delay on mpv's own Ctrl++ / Ctrl+−, Ctrl+I for stream info, and
+    // Ctrl+. to stop.
     if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
       switch (ev.key) {
         case "=":
@@ -3778,6 +3782,11 @@ async function boot(): Promise<void> {
         case "I":
           ev.preventDefault();
           openInfo();
+          break;
+        // Stop, the Mac's ⌘. on Ctrl.
+        case ".":
+          ev.preventDefault();
+          playerCtl.stop();
           break;
       }
       return;

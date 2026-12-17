@@ -134,6 +134,8 @@ export interface ViewStubs {
   home: ReturnType<typeof vi.fn>;
   library: ReturnType<typeof vi.fn>;
   search: ReturnType<typeof vi.fn>;
+  /** Return's ask for the title called exactly the term. */
+  exactMatch: ReturnType<typeof vi.fn>;
   favorites: ReturnType<typeof vi.fn>;
   item: ReturnType<typeof vi.fn>;
   livetv: ReturnType<typeof vi.fn>;
@@ -161,6 +163,7 @@ function stubViews(): ViewStubs {
     home: page("home"),
     library: page("library"),
     search: page("search"),
+    exactMatch: vi.fn(),
     favorites: page("favorites"),
     item: page("item"),
     livetv: page("livetv"),
@@ -174,7 +177,7 @@ function stubViews(): ViewStubs {
     musicPlayer: vi.fn(async () => {}),
   };
   vi.doMock("../../src/views/home", () => ({ renderHome: stubs.home }));
-  vi.doMock("../../src/views/library", () => ({ renderLibrary: stubs.library, renderSearch: stubs.search }));
+  vi.doMock("../../src/views/library", () => ({ renderLibrary: stubs.library, renderSearch: stubs.search, openExactMatch: stubs.exactMatch }));
   vi.doMock("../../src/views/favorites", () => ({ renderFavorites: stubs.favorites }));
   vi.doMock("../../src/views/item", () => ({ renderItem: stubs.item, fetchItemData: vi.fn(async () => null) }));
   vi.doMock("../../src/views/livetv", () => ({ renderLiveTv: stubs.livetv }));

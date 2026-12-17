@@ -393,8 +393,6 @@ release years, downloading again or stopping while a download runs.
 - Track memory: audio is chosen before the stream is asked for
   (`savedSeriesAudio`); subtitles only after mpv's first track list
   (`applyFirstTracks`).
-- Item page Download button: always says "Download"; only its menu follows
-  the state.
 - "Downloading N songs": a toast, not a banner.
 - Power-aware quality: battery and power-saver change the picture chain
   (`power.rs`) but not the stream's quality cap.
@@ -406,11 +404,10 @@ release years, downloading again or stopping while a download runs.
 - Player: controls over the picture and the centre cluster; the 36/20/16
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
-  failed" toast only); a Stop key.
+  failed" toast only).
 - Browsing: Recently Played and New Music on Home; abandoned-episode
   clearing; library multi-select, thumbnail size, sticky header, list view,
-  A–Z index; search ranking and Return opening an exact match; Trailer; the
-  blurred-wash header; compact episode rows.
+  A–Z index; Trailer; the blurred-wash header; compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -424,6 +421,32 @@ release years, downloading again or stopping while a download runs.
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
 dashboard (all five phases; planned that way), SyncPlay, the Library Copy
 above, and the launch splash (not on the Mac either, so likely not wanted).
+
+**Apple work that landed after this was written** (pulled 2026-12-17), none
+on Linux: the first-run intro (basic or advanced, then the few settings
+worth making), Settings' basic and advanced modes with the picture controls
+gone, the audio-sync calibration (centre-channel beep, measured at the
+seat), and Auto as transcode-only with a quality change shown as a small
+signal meter.
+
+**Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
+manual item 32):
+
+- Ctrl+. stops playback (the Mac's ⌘.), in the `?` sheet and on the Stop
+  button's tooltip.
+- A title page's Download button says Download, Downloading…, Downloaded or
+  Download Failed, and follows the queue and the backend while the page is
+  up (`views/item.ts` `downloadButtonState`, `watchDownloadButton`).
+- Search ranked as the Apple app ranks it (`views/library.ts` `rankSearch`,
+  a port of `SearchView.ranked`, within each page), and Return opens the one
+  title called exactly the term, now or once the results land
+  (`openExactMatch`).
+
+Left out on purpose: the 36/20/16 ladder. The comment over Linux's
+`QUALITY_CHOICES` gives its reason (rungs about 2× apart, so a step-down
+gets somewhere), and a new ladder would turn a saved 35 or 18 Mbps default
+into Direct (`defaultBitrate` accepts only listed rungs). Needs a decision,
+and a migration of saved choices if it goes ahead.
 
 **To check:** asked for a transcode, Linux names no subtitle
 (`api.ts` `PlaybackInfo` body), so the server may burn in the account's

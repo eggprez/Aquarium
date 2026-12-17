@@ -558,6 +558,78 @@ describe("search", () => {
     expect(texts(root, ".card-title")).toEqual(["Movie 1"]);
   });
 
+  it("ranks each page like a search: the title itself, then a whole word at the start, then inside, films before episodes (Apple SearchView.ranked)", async () => {
+    const named = (id: string, Type: string, Name: string) => ({ ...item(id, Type), Name });
+    srv.search = () => ({
+      Items: [
+        named("e", "Episode", "Starvin' Marvin"),
+        named("c", "Movie", "Lone Star"),
+        named("w", "Episode", "Star"),
+        named("s", "Movie", "Starship Troopers"),
+        named("b", "Movie", "Star Wars"),
+        named("x", "Series", "Firefly"),
+        named("a", "Movie", "Star"),
+      ],
+      TotalRecordCount: 7,
+    });
+    await boot();
+    await lib.renderSearch(root, "star");
+    const order = lib.rankSearch(
+      ["Starvin' Marvin", "Lone Star", "Star", "Starship Troopers", "Star Wars", "Firefly", "Star"].map((Name, i) => ({ Id: String(i), Type: i === 2 || i === 0 ? "Episode" : "Movie", Name })),
+      "Star"
+    ).map((i) => i.Name);
+    // Exact (film, then episode), start as a word, word inside, start of a
+    // word (film then episode), then whatever the server matched otherwise.
+    expect(order).toEqual(["Star", "Star", "Star Wars", "Lone Star", "Starship Troopers", "Starvin' Marvin", "Firefly"]);
+    expect(texts(byText(root, ".section", "Movies")!, ".card-title")).toEqual(["Star", "Star Wars", "Lone Star", "Starship Troopers"]);
+  });
+
+  it("exactMatch: one title called the term, in any case; none when two are", async () => {
+    await boot();
+    const a = { Id: "a", Name: "Dune" }, b = { Id: "b", Name: "dune" }, c = { Id: "c", Name: "Dune: Part Two" };
+    expect(lib.exactMatch([c, a], " DUNE ")).toBe(a);
+    expect(lib.exactMatch([a, b, c], "dune")).toBeNull();
+    expect(lib.exactMatch([c], "dune")).toBeNull();
+    expect(lib.exactMatch([a], "")).toBeNull();
+  });
+
+  it("Return opens the one exact match once the results land, and at once when they are already up", async () => {
+    srv.search = () => ({ Items: [{ ...item("2", "Movie"), Name: "Dune: Part Two" }, { ...item("1", "Movie"), Name: "Dune" }], TotalRecordCount: 2 });
+    await boot();
+    location.hash = "#/search/dune";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/item/1");
+    location.hash = "#/search/dune";
+    await lib.renderSearch(root, "dune");
+    // Rendered without a Return: stays on the results.
+    expect(location.hash).toBe("#/search/dune");
+    lib.openExactMatch("dune");
+    expect(location.hash).toBe("#/item/1");
+  });
+
+  it("Return leaves the results up when nothing, or more than one thing, is called the term", async () => {
+    srv.search = () => ({ Items: [{ ...item("1", "Movie"), Name: "Dune" }, { ...item("2", "Movie"), Name: "Dune" }], TotalRecordCount: 2 });
+    await boot();
+    location.hash = "#/search/dune";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/search/dune");
+    lib.openExactMatch("dun");
+    await lib.renderSearch(root, "dun");
+    expect(location.hash).toBe("#/search/dune");
+  });
+
+  it("a Return for an old term does not open a match on a later search", async () => {
+    srv.search = () => ({ Items: [{ ...item("1", "Movie"), Name: "Dune" }], TotalRecordCount: 1 });
+    await boot();
+    location.hash = "#/search/x";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "something else");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/search/x");
+  });
+
   it("draws nothing when a newer search has taken the page", async () => {
     let release!: (v: any) => void;
     srv.search = () => new Promise((r) => (release = r));

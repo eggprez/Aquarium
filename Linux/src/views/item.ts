@@ -1,4 +1,6 @@
 import * as api from "../api";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   playItem,
   startDownload,
@@ -287,7 +289,8 @@ function playButtons(item: any): HTMLElement {
 
   // Download menu
   const dWrap = el("div", { class: "menu-wrap" });
-  const dBtn = el("button", { class: "btn" }, [icon("download"), "Download", icon("chevron-down")]);
+  const dBtn = el("button", { class: "btn", id: "item-download" }, [icon("download"), "Download", icon("chevron-down")]);
+  watchDownloadButton(dBtn, item.Id);
   dBtn.addEventListener("click", () =>
     openMenu(dBtn, (menu) => {
       if (isDownloadArriving(item.Id)) {
@@ -368,6 +371,75 @@ function attachParallax(hero: HTMLElement, layer: HTMLElement | null): void {
   };
   content.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
+}
+
+export type DownloadButtonState = "done" | "busy" | "failed" | null;
+
+/**
+ * Where a title's file is, for its Download button, as the Apple app's says:
+ * on its way (queued, running or paused) wins over an older copy, then a
+ * finished file, then a failed one. Null is nothing here: plain "Download".
+ */
+export function downloadButtonState(id: string, records: any[], arriving: boolean): DownloadButtonState {
+  if (arriving) return "busy";
+  const mine = records.filter((d) => d?.item_id === id);
+  if (mine.some((d) => d.status === "complete" && d.path)) return "done";
+  if (mine.some((d) => d.status === "downloading" || d.status === "paused")) return "busy";
+  if (mine.some((d) => d.status === "error")) return "failed";
+  return null;
+}
+
+const DOWNLOAD_BUTTON: Record<Exclude<DownloadButtonState, null> | "none", { label: string; icon: "download" | "check" | "error" }> = {
+  none: { label: "Download", icon: "download" },
+  done: { label: "Downloaded", icon: "check" },
+  busy: { label: "Downloading…", icon: "download" },
+  failed: { label: "Download Failed", icon: "error" },
+};
+
+function paintDownloadButton(btn: HTMLElement, st: DownloadButtonState): void {
+  const key = st ?? "none";
+  if (btn.dataset.state === key) return;
+  btn.dataset.state = key;
+  const look = DOWNLOAD_BUTTON[key];
+  btn.replaceChildren(icon(look.icon), look.label, icon("chevron-down"));
+}
+
+/**
+ * Keep a title page's Download button saying what is here, from the
+ * backend's list and the queue, until the button leaves the page. The
+ * listeners retire themselves then, the way the parallax one does.
+ */
+function watchDownloadButton(btn: HTMLElement, id: string): void {
+  let unlisten: (() => void) | null = null;
+  let gone = false;
+  let t = 0;
+  const refresh = async (): Promise<void> => {
+    if (gone) return;
+    // Built off the page and painted once before it lands; gone only after that.
+    if (btn.isConnected === false && btn.dataset.state !== undefined) {
+      gone = true;
+      document.removeEventListener("aquarium-download-queue", soon);
+      unlisten?.();
+      return;
+    }
+    const records = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
+    paintDownloadButton(btn, downloadButtonState(id, records ?? [], isDownloadArriving(id)));
+  };
+  const soon = (): void => {
+    clearTimeout(t);
+    t = window.setTimeout(() => void refresh(), 300);
+  };
+  document.addEventListener("aquarium-download-queue", soon);
+  void listen("download-progress", (ev) => {
+    const state = (ev.payload as any)?.state;
+    if ((ev.payload as any)?.item_id === id && ["complete", "error", "canceled", "paused"].includes(state)) soon();
+  })
+    .then((u) => {
+      if (gone) u();
+      else unlisten = u;
+    })
+    .catch(() => {});
+  void refresh();
 }
 
 /** "S2E4", or "" when the episode carries no numbering. */

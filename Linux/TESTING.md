@@ -341,6 +341,17 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     and its partial file. The same on an episode row, the season bar (warning counts the episodes)
     and the series bar; a song or album on its way has Stop Downloading in its menu.
 
+32. **Parity batch 1 (2026-12-17).** While a film plays, Ctrl+. stops it and the bar goes; a bare
+    `.` does nothing; the Stop button's tooltip says "Stop (Ctrl+.)" and the `?` sheet lists
+    Ctrl+. under Playback. On a film's page the Download button reads "Download", then
+    "Downloading…" as soon as a quality is picked, "Downloaded" with a tick when it finishes, and
+    "Download Failed" if the transfer gives up (pull the network mid-download and wait out the
+    retries); it changes without leaving the page. Search "star" in a library with Star Wars:
+    the films read the title itself, then "Star …", then "… Star", then "Star…" words, with
+    episodes after films in each. Type the exact name of a film and press Return: its page opens
+    (also when Return comes before the results have drawn); a name two titles share, or one no
+    title has, leaves the results up.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2156,3 +2167,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | mightDeleteFromServer, askDeleteFromServer, the menu entry in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
 | `aquarium-item-deleted` listener (redraws the page) | src/main.ts | none | DOM | untested: one line calling route(); manual checklist item 30 |
 | allowed: `/service/radarr`, `/service/sonarr`, `DELETE /media/{id}/file`, `DELETE /media/{id}` | src-tauri/src/seerr.rs | seerr.rs tests | Rust unit | written 2026-11-26, not yet run: the Mac it was written on has no Cargo |
+
+
+### Parity batch 1 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| Ctrl+. in the player's keydown handler, the Stop tooltip and the `?` sheet row | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| downloadButtonState | src/views/item.ts | tests/dom/views-item.test.ts | DOM | tested |
+| paintDownloadButton, watchDownloadButton | src/views/item.ts | tests/dom/views-item.test.ts | DOM | tested via renderItem (queue event, download-progress) |
+| rankSearch, exactMatch | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested |
+| openExactMatch (now, and once the results land) | src/views/library.ts | tests/dom/views-library.test.ts; tests/dom/main-shell.test.ts (Return asks) | DOM | tested |

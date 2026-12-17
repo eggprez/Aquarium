@@ -3,7 +3,7 @@
 // against painting a page the user has already left. Series pages are in
 // views-item-series.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { flush, jfPaths, invokeCalls, waitFor } from "../helpers/tauri";
+import { emitEvent, flush, invokeCalls, jfPaths, onInvoke, waitFor } from "../helpers/tauri";
 import {
   $,
   $$,
@@ -379,6 +379,50 @@ describe("film page: download", () => {
     expect(playback.redownload).toHaveBeenCalledWith([m], q);
     expect(playback.startDownload).not.toHaveBeenCalled();
     expect(toasts()).toEqual([`Downloading again · ${q.label}`]);
+  });
+
+  it("the button says Download, Downloaded, Downloading… or Download Failed, as the Apple app's does", async () => {
+    const { view, root } = await mount({ item: movie() });
+    const records: any[] = [];
+    onInvoke("downloads_list", () => records);
+    await view.renderItem(root, "m1");
+    const btn = (): HTMLElement => $("#item-download", root)!;
+    await waitFor(() => btn().dataset.state === "none");
+    expect(btn().textContent).toBe("Download");
+    // Another title's file is not this one's.
+    records.push({ item_id: "other", status: "complete", path: "/x" });
+    document.dispatchEvent(new CustomEvent("aquarium-download-queue"));
+    await new Promise((r) => setTimeout(r, 350));
+    expect(btn().textContent).toBe("Download");
+    records.push({ item_id: "m1", status: "error" });
+    emitEvent("download-progress", { item_id: "m1", state: "error" });
+    await waitFor(() => btn().dataset.state === "failed");
+    expect(btn().textContent).toBe("Download Failed");
+    records[1] = { item_id: "m1", status: "complete", path: "/m1.mkv" };
+    emitEvent("download-progress", { item_id: "m1", state: "complete" });
+    await waitFor(() => btn().dataset.state === "done");
+    expect(btn().textContent).toBe("Downloaded");
+  });
+
+  it("the button says Downloading… while the title is queued, whatever is on disk", async () => {
+    const { view, root, playback } = await mount({ item: movie() });
+    onInvoke("downloads_list", () => [{ item_id: "m1", status: "complete", path: "/m1.mkv" }]);
+    (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "m1");
+    await view.renderItem(root, "m1");
+    await waitFor(() => $("#item-download", root)!.dataset.state === "busy");
+    expect($("#item-download", root)!.textContent).toBe("Downloading…");
+  });
+
+  it("downloadButtonState: queued beats a file, a file beats a failure, paused is still on its way", async () => {
+    const { view } = await mount({ item: movie() });
+    const done = { item_id: "a", status: "complete", path: "/a" };
+    expect(view.downloadButtonState("a", [], false)).toBeNull();
+    expect(view.downloadButtonState("a", [done], true)).toBe("busy");
+    expect(view.downloadButtonState("a", [done, { item_id: "a", status: "error" }], false)).toBe("done");
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "paused" }], false)).toBe("busy");
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "error" }], false)).toBe("failed");
+    // Complete with no file left is not a download.
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "complete" }], false)).toBeNull();
   });
 
   it("Stop Downloading stops it and says so", async () => {

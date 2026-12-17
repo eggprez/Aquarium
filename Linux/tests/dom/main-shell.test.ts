@@ -668,12 +668,14 @@ describe("search", () => {
   });
 
   it("Enter searches now and remembers the term; an empty Enter does nothing", async () => {
-    await bootShell();
+    const shell = await bootShell();
     const input = type("  heat ");
     key("Enter", {}, input);
     await settle();
     expect(location.hash).toBe("#/search/heat");
     expect(JSON.parse(localStorage.getItem("aquarium.recent-searches")!)).toEqual(["heat"]);
+    // Return also asks for the title called exactly that (views/library.ts).
+    expect(shell.views.exactMatch).toHaveBeenCalledWith("heat");
     // The same search again is not a navigation.
     key("Enter", {}, input);
     await settle();
