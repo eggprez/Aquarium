@@ -775,6 +775,36 @@ describe("search", () => {
   });
 });
 
+describe("the grids' poster size on the keyboard (the Mac's ⌘= / ⌘− / ⌘0)", () => {
+  it("Ctrl+= and Ctrl+− step it, Ctrl+0 puts it back, and the sheet lists them", async () => {
+    localStorage.removeItem("aquarium.thumb-size");
+    await bootShell();
+    const size = (): string => document.documentElement.style.getPropertyValue("--thumb-scale");
+    expect(key("=", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(size()).toBe("1.15");
+    key("+", { ctrlKey: true });
+    expect(size()).toBe("1.3");
+    key("-", { ctrlKey: true });
+    expect(size()).toBe("1.15");
+    key("0", { ctrlKey: true });
+    expect(size()).toBe("1");
+    // Not while typing in a field.
+    const input = $("search-input") as HTMLInputElement;
+    expect(key("=", { ctrlKey: true }, input).defaultPrevented).toBe(false);
+    expect(size()).toBe("1");
+    key("?");
+    const rows = [...document.querySelectorAll(".dialog .shortcut-row")].map((r) => r.textContent ?? "");
+    expect(rows.some((r) => r.includes("Bigger / smaller posters in grids"))).toBe(true);
+  });
+
+  it("puts the saved size on the page at start", async () => {
+    localStorage.setItem("aquarium.thumb-size", "0.75");
+    await bootShell();
+    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).toBe("0.75");
+    localStorage.removeItem("aquarium.thumb-size");
+  });
+});
+
 describe("the shortcut sheet", () => {
   it("? opens and closes it, and Escape dismisses it", async () => {
     await bootShell();

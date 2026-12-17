@@ -210,6 +210,63 @@ describe("a library", () => {
   });
 });
 
+describe("the header and the poster size (the Apple app's sticky header, the Mac's Bigger / Smaller)", () => {
+  const sizeOf = (): string => document.documentElement.style.getPropertyValue("--thumb-scale");
+
+  it("keeps the name, the count and the filter bar together in the sticky header, the grid after it", async () => {
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const sticky = root.querySelector(".lib-sticky")!;
+    expect(sticky.querySelector("h1.page-title")).not.toBeNull();
+    expect(sticky.querySelector(".lib-count")).not.toBeNull();
+    expect(sticky.querySelector(".filter-bar")).not.toBeNull();
+    expect(sticky.nextElementSibling!.classList.contains("card-grid")).toBe(true);
+    expect(root.querySelector(".card-grid .card")).not.toBeNull();
+  });
+
+  it("Smaller, the slider and Bigger set the size, saved, and stop at the ends", async () => {
+    localStorage.removeItem("aquarium.thumb-size");
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const ctl = root.querySelector(".filter-bar .thumb-size")!;
+    const [smaller, slider, bigger] = [...ctl.children] as [HTMLButtonElement, HTMLInputElement, HTMLButtonElement];
+    expect(smaller.getAttribute("aria-label")).toBe("Smaller");
+    expect(bigger.getAttribute("aria-label")).toBe("Bigger");
+    expect(slider.getAttribute("aria-label")).toBe("Thumbnail size");
+    expect(slider.value).toBe("1");
+    click(bigger);
+    expect(slider.value).toBe("1.15");
+    expect(sizeOf()).toBe("1.15");
+    expect(localStorage.getItem("aquarium.thumb-size")).toBe("1.15");
+    slider.value = "0.6";
+    slider.dispatchEvent(new Event("input"));
+    expect(sizeOf()).toBe("0.6");
+    expect(smaller.disabled).toBe(true);
+    expect(bigger.disabled).toBe(false);
+    slider.value = "1.6";
+    slider.dispatchEvent(new Event("input"));
+    expect(bigger.disabled).toBe(true);
+    click(smaller);
+    expect(slider.value).toBe("1.45");
+  });
+
+  it("follows a size set elsewhere (the keys), and lets go of the page once it is gone", async () => {
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const slider = root.querySelector<HTMLInputElement>(".thumb-size input")!;
+    const thumbs = await import("../../src/thumbSize");
+    thumbs.setThumbSize(0.9);
+    expect(slider.value).toBe("0.9");
+    root.textContent = "";
+    // Detached: a later change reaches nothing and throws nothing.
+    expect(() => thumbs.setThumbSize(1.2)).not.toThrow();
+    expect(slider.value).toBe("0.9");
+  });
+});
+
 describe("the filter bar", () => {
   it("sorts, and remembers the sort and filters for the library", async () => {
     const seen: URLSearchParams[] = [];

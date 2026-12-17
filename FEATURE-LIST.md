@@ -405,8 +405,8 @@ release years, downloading again or stopping while a download runs.
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
   failed" toast only).
-- Browsing: library multi-select, thumbnail size, sticky header, list view,
-  A–Z index; the blurred-wash header; compact episode rows.
+- Browsing: library multi-select, list view; the blurred-wash header;
+  compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -415,7 +415,7 @@ release years, downloading again or stopping while a download runs.
 - Downloads: one page instead of three tabs; multi-selection; picture
   subtitles burned into a transcode (`download_extras.rs` leaves them out).
 - Shell: the Library Copy; separate windows; sidebar row menus; a
-  now-playing strip in the sidebar; thumbnail-size keys.
+  now-playing strip in the sidebar.
 
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
 dashboard (all five phases; planned that way), SyncPlay, the Library Copy
@@ -455,6 +455,20 @@ manual item 32):
   server plays in the player (`api.localTrailers`); otherwise the web one
   opens in the browser through `open_web_link` (`lib.rs`), which takes
   only http(s) and passes it to `xdg-open` as one argument.
+
+**Parity batch 3, built 2026-12-17** (`Linux/TESTING.md` manual item 34):
+
+- Poster size for every grid, the Mac's View ▸ Bigger / Smaller / Actual
+  Size (`src/thumbSize.ts`, same 0.6–1.6 range and 0.15 steps), with
+  Smaller, a slider and Bigger at the end of a library's filter bar and
+  Ctrl+= / Ctrl+− / Ctrl+0 (not while playing, when those are the audio
+  delay). Kept on this machine.
+- A library's name, count and filter bar stay under the top bar while the
+  grid scrolls (`.lib-sticky`).
+
+Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
+only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux
+app follows the Mac's layout.
 
 Left out on purpose: the 36/20/16 ladder. The comment over Linux's
 `QUALITY_CHOICES` gives its reason (rungs about 2× apart, so a step-down

@@ -75,6 +75,7 @@ import { clearCache, hydrateCache, getCached, setCached } from "./cache";
 import { renderLogin } from "./views/login";
 import { renderHome } from "./views/home";
 import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
+import * as thumbs from "./thumbSize";
 import { renderPerson } from "./views/person";
 import { startDesktopIntegration } from "./desktop";
 import { renderFavorites } from "./views/favorites";
@@ -3192,6 +3193,21 @@ function shellShortcut(ev: KeyboardEvent): boolean {
     }
     case ",":
       return go("#/settings");
+    // The grids' poster size, the Mac's ⌘= / ⌘− / ⌘0. While something plays
+    // these are the player's audio delay, which its own handler takes.
+    case "=":
+    case "+":
+      if (playerActive) return false;
+      thumbs.bigger();
+      return true;
+    case "-":
+      if (playerActive) return false;
+      thumbs.smaller();
+      return true;
+    case "0":
+      if (playerActive) return false;
+      thumbs.actualSize();
+      return true;
   }
   return false;
 }
@@ -3248,6 +3264,7 @@ const SHORTCUTS: { group: string; rows: [string[], string][] }[] = [
       [["Ctrl", "Alt", "J"], "Downloads"],
       [["Ctrl", ","], "Settings"],
       [["Ctrl", "R"], "Refresh the page (also F5)"],
+      [["Ctrl", "=", "−"], "Bigger / smaller posters in grids (Ctrl+0 resets; not while playing)"],
     ],
   },
   {
@@ -3426,6 +3443,8 @@ async function boot(): Promise<void> {
     console.error("config load failed:", e);
   }
   await initTheme();
+  // The grids' poster size, as left last time.
+  thumbs.applyThumbSize();
   buildPlayerBar();
   try {
     await registerPlayerBridge();

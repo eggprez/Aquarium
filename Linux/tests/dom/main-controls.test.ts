@@ -340,6 +340,9 @@ describe("playback keys", () => {
     expect(text("pb-state")).toBe("Audio delay -50 ms");
     // Any other Ctrl key is not the player's.
     expect(key("s", { ctrlKey: true }).defaultPrevented).toBe(false);
+    // And while something plays they are not the grids' poster size.
+    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).not.toBe("1.15");
+    expect(localStorage.getItem("aquarium.thumb-size")).toBeNull();
     expect(shell.api.getConfig().audio_delay).toBe(-0.05);
   });
 

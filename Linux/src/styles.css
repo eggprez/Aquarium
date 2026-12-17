@@ -840,11 +840,31 @@ button {
 .row-wrap.can-prev:focus-within .row-nav.prev,
 .row-wrap.can-next:focus-within .row-nav.next,
 .row-nav:focus-visible { opacity: 1; }
+/* --thumb-scale is the grids' Bigger / Smaller (src/thumbSize.ts). */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(158px * var(--thumb-scale, 1)), 1fr));
   gap: 18px 14px;
 }
+/* The library's name, count and controls stay under the top bar while the
+   grid scrolls, as the Apple app's header does. The page's own colour behind
+   them, so posters don't show through. A sticky offset counts from inside
+   #content's padding (top bar + 26px), so -26px rests it on the bar. */
+.lib-sticky {
+  position: sticky;
+  top: -26px;
+  z-index: 5;
+  background: var(--bg);
+  margin: 0 -28px;
+  padding: 6px 28px 0;
+}
+.lib-sticky .filter-bar { margin-bottom: 0; padding-bottom: 14px; }
+.lib-sticky + .card-grid { margin-top: 4px; }
+/* Smaller, the size slider and Bigger, at the end of the filter bar. */
+.thumb-size { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.thumb-size input[type="range"] { width: 100px; accent-color: var(--accent); }
+.thumb-size .btn.icon { color: var(--text-dim); }
+.thumb-size .btn.icon[disabled] { opacity: 0.4; }
 
 /* ---------- Library filter bar ---------- */
 .lib-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }

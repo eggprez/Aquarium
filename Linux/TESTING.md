@@ -364,6 +364,14 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     show with only a YouTube trailer opens it in the default browser; one with neither has no
     Trailer button.
 
+34. **Parity batch 3 (2026-12-17).** In a library with a few screens of films, scroll down: the
+    name, count and filter bar stay just under the top bar with nothing showing through, and the
+    first row of posters is not hidden under them at the top. Smaller / the slider / Bigger at the
+    end of the filter bar resize the posters in every grid (also search, favourites, a person's
+    page, downloads), down to about ten across and up to about four at 1150 px; the ends grey out.
+    With nothing playing, Ctrl+= / Ctrl+− / Ctrl+0 do the same and move the slider; while a film
+    plays they stay the audio delay. Quit and start again: the size is kept.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2203,3 +2211,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | "Clear old unfinished episodes" switch | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
 | remoteTrailer, hasTrailer, playTrailer, trailerButton | src/views/item.ts | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | DOM | tested |
 | web_link, `open_web_link` (Tauri command) | src-tauri/src/lib.rs | src-tauri/src/lib.rs (mod tests) | Rust unit | web_link tested; the xdg-open spawn is manual item 33 |
+
+
+### Parity batch 3 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| thumbSize, setThumbSize, applyThumbSize, bigger, smaller, actualSize, canGrow, canShrink | src/thumbSize.ts | tests/unit/thumbSize.test.ts | unit | tested |
+| thumbSizeControl, the `.lib-sticky` header | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (the sticky offset itself: manual item 34; checked in a static mock at 1150 px) |
+| Ctrl+= / Ctrl+− / Ctrl+0 in shellShortcut, applyThumbSize at boot | src/main.ts | tests/dom/main-shell.test.ts; tests/dom/main-controls.test.ts (not while playing) | DOM | tested |
+| `photo` icon | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
