@@ -2479,4 +2479,5 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | syncCode, playSyncTest | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
 | openSyncTestCard | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
 | Test audio sync row | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| check_play_target lets the sync clips through (is_sync_clip) | src-tauri/src/player.rs | cargo test (player play_target_tests) | Rust unit | tested |
 | clips in the .deb | src-tauri/tauri.conf.json | — | packaging | manual (item 50) |

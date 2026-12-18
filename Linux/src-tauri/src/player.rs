@@ -197,13 +197,24 @@ const STREAM_SCHEMES: [&str; 8] = ["http", "https", "rtsp", "rtsps", "rtmp", "rt
 /// `loadfile` is the most trusted way into mpv, so it opens `av://lavfi`,
 /// `edl://` and any local path without complaint, and on Linux nothing sandboxes
 /// what those reach. The address comes from a third-party playlist or a download
-/// record, so it is checked here, where the webview can't skip it.
+/// record, so it is checked here, where the webview can't skip it. The one
+/// other file allowed is an audio sync clip, as `mpv::sync_test_clip` finds it.
 pub fn check_play_target(target: &str) -> Result<(), String> {
-    if play_target_allowed(target, &crate::config::downloads_dir()) {
+    if play_target_allowed(target, &crate::config::downloads_dir()) || is_sync_clip(target, crate::mpv::sync_test_clip) {
         Ok(())
     } else {
         Err("This isn't an address Aquarium can play.".into())
     }
+}
+
+/// Whether `target` is, once resolved, exactly the sync clip of one of the
+/// rates: the path the webview got from `sync_test_clip`, nothing near it.
+fn is_sync_clip(target: &str, clip: impl Fn(u32) -> Option<std::path::PathBuf>) -> bool {
+    if !target.starts_with('/') || target != target.trim() || target.chars().any(char::is_control) {
+        return false;
+    }
+    let Ok(file) = std::fs::canonicalize(target) else { return false };
+    crate::mpv::SYNC_TEST_RATES.iter().any(|&fps| clip(fps).is_some_and(|c| c == file))
 }
 
 fn play_target_allowed(target: &str, downloads: &std::path::Path) -> bool {
@@ -1250,6 +1261,28 @@ mod play_target_tests {
         assert!(!allowed(&root.join("item/../../secret.mkv")));
         assert!(!allowed(&root.join("item")));
         assert!(!allowed(&root.join("item/missing.mkv")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// The audio sync test plays a clip from outside the downloads folder:
+    /// that file is let through, and nothing beside it.
+    #[test]
+    fn the_sync_clips_and_only_they_are_allowed_outside_downloads() {
+        let base = std::env::temp_dir().join(format!("aquarium-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).unwrap();
+        let clip = base.join("SyncTest-24.mov");
+        let other = base.join("other.mov");
+        std::fs::write(&clip, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        let canon = clip.canonicalize().unwrap();
+        let find = |fps: u32| (fps == 24).then(|| canon.clone());
+        assert!(is_sync_clip(&clip.to_string_lossy(), find));
+        assert!(!is_sync_clip(&other.to_string_lossy(), find));
+        assert!(!is_sync_clip(&format!("{}/./../{}/SyncTest-24.mov ", base.display(), base.file_name().unwrap().to_string_lossy()), find));
+        assert!(!is_sync_clip("av://lavfi:testsrc", find));
+        // The real lookup finds the repository's clips in a build from it.
+        let real = crate::mpv::sync_test_clip(60).expect("clip in the repository");
+        assert!(check_play_target(&real.to_string_lossy()).is_ok());
         std::fs::remove_dir_all(&base).unwrap();
     }
 }
