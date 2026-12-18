@@ -2508,3 +2508,4 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | closing browse windows on sign-out and account change | src/main.ts | tests/dom/main-browse.test.ts | DOM | tested |
 | browse_route_ok, browse_window_title, is_browse_window | src-tauri/src/lib.rs | cargo test (tests::browse_windows_*) | Rust unit | tested |
 | open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
+| is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |
