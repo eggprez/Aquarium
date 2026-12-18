@@ -2653,9 +2653,57 @@ function barNoteShowing(): boolean {
   return barNote.showing;
 }
 
-function showBarNote(text: string): void {
+/** The move Auto just made, while its note is up: the signal meter. */
+let barMeter: { text: string; up: boolean; short: string } | null = null;
+/** Steps of the meter still to light. One-shot timers, never a loop. */
+let meterTimers: number[] = [];
+
+/**
+ * Write the state badge. Every write goes through here, so the signal meter
+ * stays put (and doesn't restart) while the move it shows is the note up.
+ * Four bars filling 2 → 3 → 4 going up, emptying 4 → 3 → 2 going down, then
+ * the quality's short name: the Apple app's notice, in the bar.
+ */
+function paintState(text: string): void {
   const state = document.getElementById("pb-state");
-  if (state) state.textContent = text;
+  if (!state) return;
+  const m = barMeter && barNoteShowing() && barNote.text === barMeter.text ? barMeter : null;
+  if (m) {
+    const key = `${m.up}:${m.short}:${m.text}`;
+    if (state.dataset.meter === key) return;
+    state.dataset.meter = key;
+    meterTimers.forEach((t) => clearTimeout(t));
+    clear(state);
+    state.classList.add("meter");
+    state.classList.toggle("down", !m.up);
+    state.title = m.text;
+    state.setAttribute("aria-label", `Quality ${m.up ? "up" : "down"}, ${m.short}`);
+    const bars = [0, 1, 2, 3].map(() => el("i"));
+    state.append(el("span", { class: "pb-meter", "aria-hidden": "true" }, bars), el("span", {}, [m.short]));
+    const light = (n: number): void => bars.forEach((b, i) => b.classList.toggle("lit", i < n));
+    const [first, second, last] = m.up ? [2, 3, 4] : [4, 3, 2];
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      light(last);
+    } else {
+      light(first);
+      meterTimers = [window.setTimeout(() => light(second), 350), window.setTimeout(() => light(last), 650)];
+    }
+    return;
+  }
+  if (state.dataset.meter) {
+    delete state.dataset.meter;
+    meterTimers.forEach((t) => clearTimeout(t));
+    meterTimers = [];
+    state.classList.remove("meter", "down");
+    state.removeAttribute("title");
+    state.removeAttribute("aria-label");
+    state.textContent = "";
+  }
+  if (state.textContent !== text) state.textContent = text;
+}
+
+function showBarNote(text: string): void {
+  paintState(text);
   if (videoFullscreen) fsPokeControls();
 }
 
@@ -2672,6 +2720,7 @@ document.addEventListener("aquarium-player-note", (e) => {
   const detail = (e as CustomEvent).detail;
   if (detail && typeof detail === "object" && detail.hold === "move") {
     barNote.holdForMove(String(detail.text ?? ""));
+    barMeter = typeof detail.short === "string" ? { text: barNote.text, up: !!detail.up, short: detail.short } : null;
     showBarNote(barNote.text);
   } else {
     flashBarNote(String(detail ?? ""));
@@ -2945,7 +2994,7 @@ function updatePlayerBar(st: any): void {
   if (!st.active) {
     if (isAutoplayPending()) {
       // The next episode is being fetched — keep the bar (and fullscreen) up.
-      ($("pb-state") as HTMLElement).textContent = "Loading next episode…";
+      paintState("Loading next episode…");
       return;
     }
     resetMediaExtras(null);
@@ -3016,13 +3065,13 @@ function updatePlayerBar(st: any): void {
   // Only the states worth interrupting for get the badge — the play/pause
   // button already says "Playing", so repeating it here under a title that's
   // otherwise silent is exactly the noise "Buffering…" needs to cut through.
-  ($("pb-state") as HTMLElement).textContent = barNoteShowing()
+  paintState(barNoteShowing()
     ? barNote.text
     : st.paused
       ? "Paused"
       : st.buffering
         ? "Buffering…"
-        : "";
+        : "");
   ($("pb-playpause") as HTMLElement).innerHTML = st.paused ? PB_ICONS.play : PB_ICONS.pause;
   const range = $("pb-range") as HTMLInputElement;
   // A channel has no position of its own, but the programme on it does: how
@@ -3109,7 +3158,7 @@ function syncAudioState(st: any): void {
   // A speed other than 1× is easy to forget you set; say so next to the title.
   const state = document.getElementById("pb-state");
   if (state && Math.abs(pbState.speed - 1) > 0.001 && !st.paused && !barNoteShowing()) {
-    state.textContent = `${pbState.speed}× speed`;
+    paintState(`${pbState.speed}× speed`);
   }
   ($("player-bar").querySelector(".pb-panel") as BarPanel | null)?.sync?.(pbState);
   openCard?.sync?.(pbState);

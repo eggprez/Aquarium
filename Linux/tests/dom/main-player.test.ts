@@ -486,6 +486,42 @@ describe("an Auto quality move's note in the bar", () => {
     spy.mockRestore();
   });
 
+  it("shows Auto's signal meter: bars filling going up, emptying going down, then the short name; steady across ticks", async () => {
+    const shell = await playing();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const meter = (text: string, up: boolean, short: string) =>
+        document.dispatchEvent(new CustomEvent("aquarium-player-note", { detail: { text, hold: "move", up, short } }));
+      const badge = document.getElementById("pb-state")!;
+      const lit = () => badge.querySelectorAll(".pb-meter i.lit").length;
+      meter("Connection looks steady — back to 10 Mbps · 1080p", true, "1080p");
+      expect(badge.classList.contains("meter")).toBe(true);
+      expect(badge.classList.contains("down")).toBe(false);
+      expect(badge.textContent).toBe("1080p");
+      expect(badge.getAttribute("aria-label")).toBe("Quality up, 1080p");
+      expect(badge.title).toBe("Connection looks steady — back to 10 Mbps · 1080p");
+      expect(lit()).toBe(2);
+      vi.advanceTimersByTime(350);
+      expect(lit()).toBe(3);
+      // A tick doesn't redraw it (or restart the steps).
+      shell.status({ position: 301 });
+      vi.advanceTimersByTime(300);
+      expect(lit()).toBe(4);
+      meter("Buffering — switching to 5 Mbps · 720p", false, "720p");
+      expect(badge.classList.contains("down")).toBe(true);
+      expect(badge.getAttribute("aria-label")).toBe("Quality down, 720p");
+      expect(lit()).toBe(4);
+      vi.advanceTimersByTime(650);
+      expect(lit()).toBe(2);
+      // A plain note after it is text again.
+      document.dispatchEvent(new CustomEvent("aquarium-player-note", { detail: "Subtitles off" }));
+      expect(badge.classList.contains("meter")).toBe(false);
+      expect(badge.textContent).toBe("Subtitles off");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a plain note is still only flashed", async () => {
     const shell = await playing();
     const spy = vi.spyOn(Date, "now");

@@ -2268,6 +2268,17 @@ body.video-fs #shell { visibility: hidden; }
   pointer-events: none;
 }
 #pb-state:empty { display: none; }
+/* Auto's signal meter (main.ts paintState): four bars, green going up, orange
+   going down, the unlit ones faint. Transitions only; nothing loops. */
+#pb-state.meter { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+#pb-state .pb-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+#pb-state .pb-meter i { width: 3px; border-radius: 1px; background: var(--ok-mark); opacity: .25; transition: opacity .2s ease; }
+#pb-state.down .pb-meter i { background: var(--warn-mark); }
+#pb-state .pb-meter i.lit { opacity: 1; }
+#pb-state .pb-meter i:nth-child(1) { height: 4px; }
+#pb-state .pb-meter i:nth-child(2) { height: 7px; }
+#pb-state .pb-meter i:nth-child(3) { height: 10px; }
+#pb-state .pb-meter i:nth-child(4) { height: 13px; }
 #player-bar .pb-controls { display: flex; align-items: center; gap: 2px; }
 /* The transport buttons are round, sized by their own padding — the shared
    min-height would stretch them into ellipses. */

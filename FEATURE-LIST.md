@@ -415,12 +415,12 @@ release years, downloading again or stopping while a download runs.
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
 dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
 
-**Apple work that landed after this was written** (pulled 2026-12-17), none
-on Linux: the first-run intro (basic or advanced, then the few settings
-worth making), Settings' basic and advanced modes with the picture controls
-gone, the audio-sync calibration (centre-channel beep, measured at the
-seat), and Auto as transcode-only with a quality change shown as a small
-signal meter.
+**Apple work that landed after this was written** (pulled 2026-12-17): the
+first-run intro (basic or advanced, then the few settings worth making),
+Settings' basic and advanced modes, and the audio-sync calibration
+(centre-channel beep, measured at the seat) are not on Linux. The picture
+controls' removal (184d6e9) and Auto as transcode-only (8ec2633) already
+reached both apps; the signal meter is parity batch 12.
 
 **Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
 manual item 32):
@@ -532,6 +532,13 @@ from Apple: the cursor uses this computer's clock wound back ten minutes
 (the Apple app reads the server's); artwork isn't saved alongside (WebKit's
 own image cache is all there is); the copy answers only when the server
 can't, since Linux's screens already paint at once from their own cache.
+
+**Parity batch 12, built 2026-12-17** (`Linux/TESTING.md` manual item 43):
+Auto's quality change as a signal meter in the bar's state badge: four bars
+filling 2 → 3 → 4 going up (green) or emptying 4 → 3 → 2 going down
+(orange), then the quality's short name ("1080p", "Original",
+"Downloaded"); the long sentence stays in the tooltip and the toast. One-shot
+steps at 350 and 300 ms, none under reduced motion.
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

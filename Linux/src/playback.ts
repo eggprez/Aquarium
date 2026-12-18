@@ -2205,6 +2205,8 @@ export async function restoreDownloadQueue(): Promise<void> {
 export interface QualityChoice {
   label: string;
   maxBitrate?: number;
+  /** The word the bar's signal meter shows ("1080p", "Original"). */
+  short: string;
 }
 
 /**
@@ -2224,12 +2226,12 @@ export interface QualityChoice {
  * reach a bitrate it can actually hold.
  */
 export const QUALITY_CHOICES: QualityChoice[] = [
-  { label: "Direct Play (original)" },
-  { label: "35 Mbps · 4K", maxBitrate: 35_000_000 },
-  { label: "18 Mbps · 1440p", maxBitrate: 18_000_000 },
-  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000 },
-  { label: "5 Mbps · 720p", maxBitrate: 5_000_000 },
-  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000 },
+  { label: "Direct Play (original)", short: "Original" },
+  { label: "35 Mbps · 4K", maxBitrate: 35_000_000, short: "4K" },
+  { label: "18 Mbps · 1440p", maxBitrate: 18_000_000, short: "1440p" },
+  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000, short: "1080p" },
+  { label: "5 Mbps · 720p", maxBitrate: 5_000_000, short: "720p" },
+  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000, short: "480p" },
 ];
 
 /** Quality of the current stream, for menus. Null when nothing is playing. */

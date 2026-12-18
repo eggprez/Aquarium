@@ -436,6 +436,11 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     come back after 30 min: one quick sync (MinDateLastSaved) runs. Delete Copy… asks, then
     the line says "Not synced yet."; turning the switch off deletes it too.
 
+43. **Parity batch 12 (2026-12-17).** With Auto on, throttle the network until Auto steps
+    down: the bar's badge shows four orange bars emptying to two and "720p" (or the rung it
+    took), the full sentence on hover; when it climbs back, green bars fill to four. With
+    reduced motion on in GNOME, the bars land at once.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2360,3 +2365,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | syncLibraryCopy, setLibraryCopy | src/api.ts | tests/dom/views-settings.test.ts | DOM | tested |
 | offline sidebar and library route from the copy; sync after the sidebar loads, on return to the window, on Refresh Library | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested (window return: manual) |
 | libraryCopyBlock, libraryCopyLine | src/views/settings.ts | tests/dom/views-settings.test.ts, tests/unit/libraryCopy.test.ts | DOM, unit | tested |
+
+### Parity batch 12 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| paintState (the signal meter) and the move note's up/short | src/main.ts, src/adaptive.ts | tests/dom/main-player.test.ts, tests/unit/adaptive.test.ts | DOM, unit | tested |
+| QualityChoice.short | src/playback.ts | tests/dom/main-player.test.ts | DOM | tested |
