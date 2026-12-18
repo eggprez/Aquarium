@@ -92,10 +92,19 @@ final class DeviceIdentityTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "device_id"), id)
     }
 
-    /// The real keychain: what the app is running with is what it reads back.
+    /// What the app is running with is what is kept. In test mode that is the
+    /// test defaults, and the real keychain is left alone: on a Mac it holds the
+    /// installed copy's id, and asking for it can wait on a permission prompt
+    /// nobody answers (hung for 10 minutes, 2026-12-17).
     func testTheAppsIdIsTheKeptOne() {
         let id = Preferences.shared.deviceId
         XCTAssertFalse(id.isEmpty)
+        #if DEBUG
+        if TestRuntime.isUITest {
+            XCTAssertEqual(UserDefaults.standard.string(forKey: "device_id"), id)
+            return
+        }
+        #endif
         if let kept = DeviceIdentity.read() { XCTAssertEqual(kept, id) }
     }
 }

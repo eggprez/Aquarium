@@ -351,6 +351,17 @@ struct PlayerMenuItems: View {
             .accessibilityIdentifier(TestID.Player.menuSharePlayStart)
         }
 
+        // With people on the same Jellyfin server, no call needed — see
+        // Core/SyncPlay.swift. As in the player's Watch Together rows, each of
+        // the two steps aside while the other is on.
+        if let group = SyncPlayCoordinator.shared.group {
+            Button("Leave SyncPlay (\(group.summary))") { Task { await SyncPlayCoordinator.shared.leave() } }
+                .accessibilityIdentifier(TestID.Player.menuSyncPlayLeave)
+        } else if player.canSyncPlay, !SharePlayCoordinator.shared.isActive {
+            Button("Watch Together with SyncPlay…") { Task { await SyncPlayCoordinator.shared.choose() } }
+                .accessibilityIdentifier(TestID.Player.menuSyncPlayStart)
+        }
+
         Menu("Sleep") {
             if let left = player.sleepMinutesRemaining {
                 Button("Cancel Sleep Timer (\(left) min left)") { player.cancelSleepTimer() }

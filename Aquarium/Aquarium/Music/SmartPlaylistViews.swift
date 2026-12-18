@@ -2,7 +2,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 struct SmartPlaylistEditor: View {
     @State var playlist: SmartPlaylist
@@ -90,9 +90,9 @@ struct SmartPlaylistEditor: View {
 
                 Section("Years") {
                     HStack {
-                        TextField("From", text: $yearFromText).keyboardType(.numberPad).accessibilityIdentifier(TestID.SmartPlaylists.editorYearFrom)
+                        TextField("From", text: $yearFromText).numberPadKeyboard().accessibilityIdentifier(TestID.SmartPlaylists.editorYearFrom)
                         Text("–").foregroundStyle(Theme.textDim)
-                        TextField("To", text: $yearToText).keyboardType(.numberPad).accessibilityIdentifier(TestID.SmartPlaylists.editorYearTo)
+                        TextField("To", text: $yearToText).numberPadKeyboard().accessibilityIdentifier(TestID.SmartPlaylists.editorYearTo)
                     }
                 }
 
@@ -132,7 +132,7 @@ struct SmartPlaylistEditor: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Smart Playlist")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.accessibilityIdentifier(TestID.SmartPlaylists.editorCancel) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -237,7 +237,7 @@ struct GenrePicker: View {
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle("Genres")
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter genres")
+        .drawerSearchable(text: $filter, always: true, prompt: "Filter genres")
         .testAnchor(TestID.SmartPlaylists.genres)
     }
 }
@@ -318,7 +318,7 @@ struct SmartPlaylistDetailView: View {
             }
         }
         .navigationTitle(playlist?.name ?? "Smart Playlist")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let playlist {

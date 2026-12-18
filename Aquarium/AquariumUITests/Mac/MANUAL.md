@@ -22,6 +22,7 @@ Before starting: `python3 -I suite-reset.py suite-mac` in the QA folder.
 | D8 | "Deep Water": compare Home, a title page, a library and the guide against the design canvas (memory note ipad-design-scheme.md) in light and dark. | Radius 14 cards, no hairline, grouped sidebar (Libraries / Live / You), hero eyebrow + heavy title + white Play capsule, thumbnails at ≥ 900 pt window width, poster beside the facts, glass filter header with a count. The UI suite attaches these screenshots (`MacDeepWaterUITests.testScreensInLightAndDark`). |
 | D9 | Hero Details button over a light backdrop in light mode. | White label on glass, readable (commit 9c6fb8c). |
 | D10 | With Settings in front (main window not key), look at the hero. | Play is still a white capsule (commit b723cea). |
+| D11 | Home, light and dark, on a bright and a dark backdrop; then scroll the page under the toolbar. | The icon and "aquarium" (purple bubble for the dot) sit at the leading end of the toolbar beside the sidebar button, no glass capsule behind them; white with a shadow over the artwork, the page's text colour once scrolled under the blur. |
 
 ## Sleep, wake, power
 
@@ -43,6 +44,7 @@ Before starting: `python3 -I suite-reset.py suite-mac` in the QA folder.
 | N4 | AirPlay to an Apple TV from the player. | Picture moves; the Mac's window shows the AirPlay placeholder. |
 | N5 | SharePlay: "Watch Together with SharePlay" in a FaceTime call. | The session starts; the other side follows play/pause. |
 | N5b | SharePlay with the other person part-way through the same film on their own account. | They join at your spot; you are asked "Start from whose progress?"; Playback › Start From Someone's Progress… asks again. |
+| N5b2 | SharePlay with no call (added 2026-12-17): Playback ▸ Watch Together with SharePlay with no FaceTime call on. | The share picker opens from the top of the player window with SharePlay in it; picking people starts a FaceTime call with the title offered, and the session starts when they join. Closing the picker without choosing says "SharePlay didn't start". |
 | N5c | SyncPlay: "…" → Watch Together with SyncPlay → Start a New Group, with a second device joining from its Settings. | Both start together; pause, play and jumps on either move both; Leave SyncPlay leaves. |
 | N6 | Handoff: start a film on the Mac, look at an iPhone's app switcher. | The Aquarium Handoff banner; opening it resumes at the Mac's position. |
 | N7 | Spotlight: search for a title Home has shown. | It is listed; choosing it opens the title page. (Test mode does not write Spotlight, so only a normal launch shows this.) |
@@ -542,3 +544,23 @@ Dashboard › Devices after an update and after Migration Assistant to another
 Mac (the new Mac gets its own id), and that one play with seeks, pauses and a
 quality change logs one start and one stop. See the iPhone MANUAL's section
 of the same date.
+
+## Music and Audiobooks (2026-12-17)
+
+| # | Do | Expect |
+|---|---|---|
+| M1 | Play an album, then switch output to AirPods and to a HomePod with the AirPlay button in Now Playing. | Sound moves with no gap longer than a second; the button shows the chosen speaker. |
+| M2 | Play a song, put Aquarium in the background, and press the keyboard's play/pause, next and previous keys. | The music player answers; the menu bar's Now Playing shows the song and artwork. |
+| M3 | Home on a server with music: Recently Played and New Music rows; click an album. | The rows are there under the video rows; the album opens in the Music section. |
+| M4 | Download an album (song menu ▸ Download), open Downloads. | A "Music & Audiobooks" section with a Music row and a song count; it opens the downloaded music pages. Quit the server (or use the private-proxy recipe) and the album still plays. |
+| M5 | Play an audiobook for a minute, quit Aquarium, open it again and play the book. | It resumes where it stopped, at the speed last chosen. |
+| M6 | Volume slider in Now Playing. | Moves the music player's own volume, not the Mac's; the keyboard's volume keys still move the Mac's. |
+
+## Dock icon (2026-12-17)
+
+| # | Do | Expect |
+|---|---|---|
+| D1 | Settings ▸ General ▸ Dock Icon ▸ Choose…, pick an icon, Done. | The Dock icon changes at once, the size of its neighbours (not edge to edge); the row says the icon's name. |
+| D2 | Quit Aquarium and open it again. | The Dock shows the original while it opens, then the picked icon once it has launched. Finder and Launchpad keep the original (a running app can't change its bundle's icon). |
+| D3 | Switch the Mac between light and dark with a picked icon. | Note whether the Dock icon follows (it is drawn once at the pick and at launch; it may keep the look it had then). |
+| D4 | Pick a holiday icon in season, then set the Mac's date past its window and relaunch. | The Dock goes back to the original and the row says Aquarium. |

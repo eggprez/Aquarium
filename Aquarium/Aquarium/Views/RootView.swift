@@ -579,6 +579,7 @@ struct RootView: View {
                             .navigationDestination(for: Route.self) { route in
                                 destination(route)
                                     .clearsBottomChrome()
+                                    .macPageMiniPlayer()
                                     #if os(iOS)
                                     // Handed to each pushed page itself: the
                                     // value set on the column below never
@@ -587,6 +588,9 @@ struct RootView: View {
                                     .environment(\.sidebarToggle, sidebarToggle)
                                     #endif
                             }
+                            // After the destinations, not between them and
+                            // the page — see `macPageMiniPlayer`.
+                            .macPageMiniPlayer()
                     }
                     // A stack per section, not one stack handed each
                     // section's path in turn — see `stackPath`.
@@ -872,7 +876,7 @@ struct RouteDestination: View {
         case .section(let section):
             SectionView(section: section)
         case .music(let route):
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             MusicDestination(route: route)
             #else
             EmptyView()
@@ -957,13 +961,13 @@ struct SectionView: View {
         case .home:
             HomeView()
         case .music:
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             MusicTabView()
             #else
             EmptyView()
             #endif
         case .books:
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             BooksTabView()
             #else
             EmptyView()

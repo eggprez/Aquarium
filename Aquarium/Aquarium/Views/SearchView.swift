@@ -16,7 +16,7 @@ struct SearchView: View {
     /// What the music libraries had to say about the same term. Drawn above
     /// the video grid; empty on a server with no music.
     @State private var music = JellyfinClient.MusicSearchResults()
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     /// The music came from the downloads — the server was out of reach, or
     /// went while the search was out — so it opens the on-device pages.
     @State private var musicFromDevice = false
@@ -270,7 +270,7 @@ struct SearchView: View {
             // matches" come under this chain (see `body`).
             EmptyView()
         } else {
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             musicResults
             #endif
             // On a Mac the count is the window's subtitle, not a line
@@ -334,7 +334,7 @@ struct SearchView: View {
 
     /// Nothing found, said for where the search looked.
     private var noMatchesMessage: String {
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         if musicFromDevice || client.showsOffline {
             return MusicSearch.noMatchesMessage(for: term, fromDevice: true, scope: .library)
         }
@@ -529,7 +529,7 @@ struct SearchView: View {
     }
     #endif
 
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     /// Artists, albums and a few songs, ahead of the films and shows. Each
     /// opens into the Music tab, which is where the rest of it lives. The
     /// same view the Music tab's own search draws — see `MusicSearch`.
@@ -592,7 +592,7 @@ struct SearchView: View {
             results = []
             total = 0
             music = .init()
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             musicFromDevice = false
             #endif
             error = nil
@@ -624,7 +624,7 @@ struct SearchView: View {
         error = nil
         // A search overtaken by the next one leaves the flag to that one.
         defer { if !Task.isCancelled { isSearching = false } }
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         // No server to ask: the downloaded music answers, and nothing else
         // can. The same answer the Music tab's search gives offline.
         if client.showsOffline {
@@ -637,7 +637,7 @@ struct SearchView: View {
             // the phone's Music tab. Asked for elsewhere it came back and was
             // counted as a match, and a term that matched nothing but an
             // album drew a page with nothing on it.
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             let wantsMusic = app.hasAudio
             #else
             let wantsMusic = false
@@ -661,7 +661,7 @@ struct SearchView: View {
             results = Self.ranked(response.items, for: query)
             total = response.total
             music = found ?? .init()
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             musicFromDevice = false
             #endif
             searchedTerm = query
@@ -675,7 +675,7 @@ struct SearchView: View {
             // Overtaken by the next keystroke; that search will answer.
         } catch {
             guard !Task.isCancelled else { return }
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             // The server went away mid-search: what is downloaded still
             // counts, and beats an error page when it has anything to say.
             if !MusicSearch.onDevice(query, limit: 12).results.isEmpty {
@@ -689,7 +689,7 @@ struct SearchView: View {
         }
     }
 
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     /// The downloads' answer, in place of the server's: music only, since
     /// nothing else is searchable without a server.
     private func answerFromDevice(_ query: String) {

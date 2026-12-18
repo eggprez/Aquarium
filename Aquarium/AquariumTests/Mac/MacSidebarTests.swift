@@ -175,8 +175,18 @@ final class MacSidebarTests: MacUnitTestCase {
         XCTAssertFalse(sections.contains(.settings), "a Mac keeps Settings in its own window")
         XCTAssertFalse(sections.contains(.search), "a Mac's search is the sidebar field")
         XCTAssertFalse(sections.contains(.more))
-        XCTAssertFalse(sections.contains(.music), "no Music section on the Mac yet")
-        XCTAssertFalse(sections.contains(.books))
+    }
+
+    /// Music and Audiobooks are sections on the Mac since 2026-12-17, in
+    /// the Libraries group as on the iPad — not with Home, Live or You.
+    func testMusicAndAudiobooksGroupWithTheLibraries() {
+        let groups = MacSidebarGroup.grouped([.home, .music, .books, films, .liveTV, .favorites, .downloads])
+        let libraries = groups.first { $0.title == "Libraries" }
+        XCTAssertEqual(libraries?.sections, [.music, .books, films])
+        for group in groups where group.title != "Libraries" {
+            XCTAssertFalse(group.sections.contains(.music), "Music in \(group.title ?? "top")")
+            XCTAssertFalse(group.sections.contains(.books), "Audiobooks in \(group.title ?? "top")")
+        }
     }
 }
 #endif

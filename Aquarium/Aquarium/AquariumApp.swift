@@ -151,6 +151,7 @@ struct AquariumApp: App {
             // The Mac expects its transport on the keyboard, not only in the
             // player's own controls.
             PlaybackCommands(player: player)
+            MusicCommands(music: MusicPlayer.shared)
             MacCommands(app: app)
         }
         #endif

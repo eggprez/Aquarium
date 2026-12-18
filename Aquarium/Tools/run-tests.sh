@@ -160,7 +160,11 @@ SIM_SIGN=(CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-)
 # ~/Library/{Application Support,Caches}/AquariumUITest, away from the real
 # app's container.
 MAC_SIGN=(CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
-          CODE_SIGN_ENTITLEMENTS= ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO)
+          CODE_SIGN_ENTITLEMENTS= ENABLE_APP_SANDBOX=NO ENABLE_HARDENED_RUNTIME=NO
+          # An app id of its own. Under the real one, macOS ties the test build
+          # to the container of the installed copy, which only that copy may
+          # use, and its background downloads never start (2026-12-17).
+          AQUARIUM_TEST_ID_SUFFIX=.testbuild)
 
 do_unit() {
   local phone tv watch

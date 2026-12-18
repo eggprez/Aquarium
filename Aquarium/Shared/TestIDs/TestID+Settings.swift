@@ -99,6 +99,8 @@ extension TestID {
         // Appearance (General on a Mac and an Apple TV)
         static let theme = "settings.appearance.theme"
         static let appIcon = "settings.appearance.appIcon"
+        /// The icon in use, under the Mac's Dock Icon row.
+        static let appIconValue = "settings.appearance.appIconValue"
         static let tabBar = "settings.appearance.tabBar"
         static let hideContinueMovies = "settings.appearance.hideContinueMovies"
         static let hideContinueShows = "settings.appearance.hideContinueShows"
@@ -341,6 +343,8 @@ extension TestID {
         /// An icon's tile, by `AppIconChoice.id` (the icon's name; "AppIcon"
         /// for the original). Selected when it is the one in use.
         static func icon(_ name: String) -> String { "appIconSettings.icon.\(name)" }
+        /// The Mac sheet's Done button.
+        static let done = "appIconSettings.done"
     }
 
     // MARK: - Login
@@ -479,6 +483,8 @@ extension TestID {
         static let earlier = "guide.toolbar.earlier"
         static let now = "guide.toolbar.now"
         static let later = "guide.toolbar.later"
+        /// The date-and-time picker the toolbar used to carry (removed
+        /// 2026-12-17); kept so a test can say it is gone.
         static let datePicker = "guide.toolbar.date"
         /// "More Hours" at the end of the ruler.
         static let moreHours = "guide.ruler.moreHours"

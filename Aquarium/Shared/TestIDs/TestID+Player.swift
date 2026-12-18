@@ -333,6 +333,8 @@ extension TestID {
         static let menuUpNextClear = menu("upNextClear")
         static let menuSharePlayStart = menu("sharePlay")
         static let menuSharePlayLeave = menu("sharePlayLeave")
+        static let menuSyncPlayStart = menu("syncPlay")
+        static let menuSyncPlayLeave = menu("syncPlayLeave")
         static let menuSleep = menu("sleep")
         static func menuSleepOption(_ minutes: Int) -> String { "player.menu.sleep.\(minutes)" }
         static let menuSleepCancel = menu("sleepCancel")

@@ -9,7 +9,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 /// "Downloading 1,204 songs" across the top of the tab, for as long as that
 /// is true. Tapping it goes to Downloads, where the queue itself is.

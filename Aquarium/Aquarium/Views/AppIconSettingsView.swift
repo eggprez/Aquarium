@@ -16,10 +16,18 @@
 //
 //  iOS says so itself, with an alert, whenever the icon changes; there is no
 //  sanctioned way round that and nothing here tries.
+//
+//  On a Mac the same shelves pick the Dock icon. A Mac app can only change
+//  its icon while it runs (`NSApplication.applicationIconImage`), so the
+//  choice is kept here and put back at every launch; Finder, Launchpad and the
+//  Dock with the app closed keep showing the original (MANUAL).
 
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 struct AppIconChoice: Identifiable, Hashable {
     /// The alternate icon's name, or nil for the primary.
     let iconName: String?
@@ -56,17 +64,86 @@ struct AppIconChoice: Identifiable, Hashable {
     /// A seasonal icon left on the Home Screen after its window closes goes
     /// back to the original.
     @MainActor static func retireOutOfSeason() {
-        guard UIApplication.shared.supportsAlternateIcons,
+        guard supportsAlternates,
               let holiday = current.holiday, holiday.window() == nil else { return }
-        Task { try? await UIApplication.shared.setAlternateIconName(nil) }
+        Task { try? await apply(nil) }
     }
 
-    /// The icon the Home Screen shows now.
+    /// The icon the Home Screen (or, on a Mac, the Dock) shows now.
     @MainActor static var current: AppIconChoice {
-        let name = UIApplication.shared.alternateIconName
-        return all.first { $0.iconName == name } ?? classic
+        named(currentName)
+    }
+
+    /// The choice with this alternate name; the original for nil or a name
+    /// no longer in the catalog.
+    static func named(_ name: String?) -> AppIconChoice {
+        all.first { $0.iconName == name } ?? classic
+    }
+
+    #if os(iOS)
+    @MainActor static var supportsAlternates: Bool { UIApplication.shared.supportsAlternateIcons }
+    @MainActor private static var currentName: String? { UIApplication.shared.alternateIconName }
+
+    @MainActor static func apply(_ name: String?) async throws {
+        try await UIApplication.shared.setAlternateIconName(name)
+    }
+    #else
+    @MainActor static var supportsAlternates: Bool { true }
+    @MainActor private static var currentName: String? { MacDockIcon.saved() }
+
+    /// Kept, then shown in the Dock at once.
+    @MainActor static func apply(_ name: String?) async throws {
+        MacDockIcon.save(name)
+        MacDockIcon.show(name)
+    }
+    #endif
+}
+
+#if os(macOS)
+/// The Dock icon a Mac person picked: kept in defaults, drawn from the
+/// shelf's preview into a Mac icon's canvas, and put up again at launch.
+enum MacDockIcon {
+    static let key = "mac_dock_icon"
+
+    static func saved(_ defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: key)
+    }
+
+    /// The original is kept as no value, so a later default is followed.
+    static func save(_ name: String?, _ defaults: UserDefaults = .standard) {
+        if let name { defaults.set(name, forKey: key) } else { defaults.removeObject(forKey: key) }
+    }
+
+    /// At launch: the kept icon back in the Dock, and a seasonal one whose
+    /// season has ended retired.
+    @MainActor static func restore() {
+        show(saved())
+        AppIconChoice.retireOutOfSeason()
+    }
+
+    /// Puts the icon in the Dock; nil (or a name no longer in the catalog)
+    /// gives the bundle's own icon back.
+    @MainActor static func show(_ name: String?) {
+        let choice = AppIconChoice.named(name)
+        NSApp.applicationIconImage = choice.iconName == nil ? nil : image(for: choice)
+    }
+
+    /// The share of a Mac icon's canvas its rounded square fills (824 of
+    /// 1024 in Apple's template); the rest is the margin every Dock icon has.
+    static let shapeShare: CGFloat = 824.0 / 1024.0
+
+    /// The preview drawn centred in a 512-point canvas with a Mac icon's
+    /// margin, so it sits in the Dock the size of its neighbours.
+    static func image(for choice: AppIconChoice, side: CGFloat = 512) -> NSImage? {
+        guard let preview = NSImage(named: choice.preview) else { return nil }
+        let inset = side * (1 - shapeShare) / 2
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            preview.draw(in: rect.insetBy(dx: inset, dy: inset))
+            return true
+        }
     }
 }
+#endif
 
 struct AppIconSettingsView: View {
     @State private var current = AppIconChoice.current
@@ -154,12 +231,12 @@ struct AppIconSettingsView: View {
     }
 
     private func choose(_ icon: AppIconChoice) {
-        guard icon != current, UIApplication.shared.supportsAlternateIcons else { return }
+        guard icon != current, AppIconChoice.supportsAlternates else { return }
         let previous = current
         current = icon
         Task {
             do {
-                try await UIApplication.shared.setAlternateIconName(icon.iconName)
+                try await AppIconChoice.apply(icon.iconName)
             } catch {
                 current = previous
                 failure = error.localizedDescription
@@ -167,4 +244,24 @@ struct AppIconSettingsView: View {
         }
     }
 }
+
+#if os(macOS)
+/// The shelves in a sheet over Settings, with a way out.
+struct MacDockIconSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            AppIconSettingsView()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier(TestID.AppIconSettings.done)
+                    }
+                }
+        }
+        .frame(minWidth: 620, idealWidth: 680, minHeight: 520, idealHeight: 640)
+    }
+}
+#endif
 #endif

@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "midsummer.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "midsummer-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "midsummer-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

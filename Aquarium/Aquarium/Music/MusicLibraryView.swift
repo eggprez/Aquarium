@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 struct MusicLibraryView: View {
     @Environment(AppModel.self) private var app
@@ -210,7 +210,7 @@ struct ArtistsView: View {
         }
         .navigationTitle("Artists")
         .paletteBar()
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter artists")
+        .drawerSearchable(text: $filter, always: false, prompt: "Filter artists")
         .toolbar { SortMenu(sort: $sort, choices: [.name, .recentlyAdded, .random]) }
         .task(id: "\(filter)|\(sort.rawValue)") {
             let term = filter.trimmingCharacters(in: .whitespaces)
@@ -269,7 +269,7 @@ struct AlbumsView: View {
         }
         .navigationTitle(mode == .all ? "Albums" : "Recently Added")
         .paletteBar()
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter albums")
+        .drawerSearchable(text: $filter, always: false, prompt: "Filter albums")
         .toolbar {
             if mode == .all {
                 SortMenu(sort: $sort, choices: [.name, .artist, .recentlyAdded, .year, .random])
@@ -340,7 +340,7 @@ struct SongsView: View {
         }
         .navigationTitle("Songs")
         .paletteBar()
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter songs")
+        .drawerSearchable(text: $filter, always: false, prompt: "Filter songs")
         .toolbar { SortMenu(sort: $sort, choices: [.name, .artist, .recentlyAdded, .recentlyPlayed, .mostPlayed, .random]) }
         .task(id: "\(filter)|\(sort.rawValue)") {
             let term = filter.trimmingCharacters(in: .whitespaces)
@@ -506,7 +506,7 @@ struct GenresView: View {
         }
         .navigationTitle("Genres")
         .paletteBar()
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter genres")
+        .drawerSearchable(text: $filter, always: false, prompt: "Filter genres")
         .task { await load() }
         .testAnchor(TestID.Music.genres)
     }
@@ -766,7 +766,7 @@ struct AudiobooksView: View {
         }
         .navigationTitle("Audiobooks")
         .paletteBar()
-        .searchable(text: $filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Filter audiobooks")
+        .drawerSearchable(text: $filter, always: false, prompt: "Filter audiobooks")
         .toolbar { SortMenu(sort: $sort, choices: [.name, .artist, .recentlyAdded, .recentlyPlayed]) }
         .task(id: "\(filter)|\(sort.rawValue)") {
             let term = filter.trimmingCharacters(in: .whitespaces)

@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "vaisakhi.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "vaisakhi-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "vaisakhi-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

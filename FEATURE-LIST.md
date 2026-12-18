@@ -40,7 +40,8 @@ reach or stops answering mid-search, and says so under the field. The
 Downloaded page (Downloads → Music, and Library → Downloaded) has its own
 field that searches the downloads alone, even online, and opens the
 on-device pages. The Music tab keeps its field, now on the shared engine.
-Not yet: Mac and Apple TV have no music results at all, as before.
+Not yet: the Apple TV has no music results at all. (The Mac has them since
+2026-12-17 — see "Mac catch-up" below.)
 
 **Follow-up 2026-11-06** (branch `claude/music-search-field`): the field
 was the system's `.searchable` drawer, which stays folded under an inline
@@ -66,6 +67,41 @@ Songs, and asks for up to 500 albums rather than 100. The on-device artist
 page in `Aquarium/Aquarium/Music/OnDeviceViews.swift` does the same; its
 genre page keeps the shelf. Appears On, About and Similar Artists follow,
 unchanged.
+
+## Mac catch-up (2026-12-17)
+
+**Wanted:** the Mac app at parity with iPhone and iPad. The audit of
+2026-12-17 found three gaps: no Music or Audiobooks; no widgets or Control
+Center buttons; and smaller items (SyncPlay in the Playback menu, starting
+SharePlay with no call, an app icon choice, sidebar order).
+
+**Today (2026-12-17, step 1, Music):** Music and Audiobooks are sections in
+the Mac sidebar's Libraries group, as on the iPad (`AppModel.hasMusic` /
+`hasBooks`; the Music screens build for macOS). What is playing is a bar
+along the foot of each page (`macPageMiniPlayer`: one wrapped round the
+page column is never drawn on a Mac); Now Playing opens as a
+sheet over the window, with the music player's own volume slider and an
+AirPlay route picker. A Music menu in the menu bar (`MusicCommands+Mac.swift`)
+has play/pause ⌥⌘P, next/previous ⌥⌘→ ⌥⌘←, shuffle, repeat, Now Playing ⌥⌘N
+and Stop. Home has the music rows, Search the music results, Downloads a
+"Music & Audiobooks" section. The A–Z strip is left out on the Mac
+(type-select instead). Mac Settings already had its Music pane, shown now.
+
+**Today (2026-12-17, step 3, small items):** the Playback menu has Watch
+Together with SyncPlay… (the same "which group?" question as the "…" card)
+and, in a group, Leave SyncPlay. Watch Together with SharePlay with no
+FaceTime call opens the Mac share picker, whose SharePlay starts the call with
+the title offered (`SharePlayCoordinator.invite`, through
+`NSItemProvider.registerGroupActivity`). Settings ▸ General ▸ Dock Icon
+opens the iPhone's icon shelves in a sheet; the pick is kept and put in the
+Dock at every launch (`MacDockIcon`). A Mac app can only change its icon
+while it runs, so Finder, Launchpad and the Dock with Aquarium closed keep
+the original.
+
+**To do:** step 2, widgets and Control Center buttons (a macOS widget
+extension; needs an App Group on the Mac App ID); later, sidebar order, mpv
+in Picture in Picture, the audio-sync tool. Now Playing as its own window
+rather than a sheet is still open.
 
 ## Linux parity audit (2026-11-20)
 

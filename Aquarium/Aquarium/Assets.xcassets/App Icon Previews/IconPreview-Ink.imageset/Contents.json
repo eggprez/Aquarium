@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "ink.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "ink-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "ink-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

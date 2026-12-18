@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 // MARK: - Staying on the device
 
@@ -278,7 +278,7 @@ struct OnDeviceLibraryView: View {
             // Inline: with the field fitted under the bar the large title
             // took the bar for scrolled and folded itself away, leaving a
             // blank band where the name of the page had been.
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .paletteBar()
             // In view under the title — see `MusicSearchField`.
             .glassSearchBar {
@@ -656,7 +656,7 @@ struct OnDeviceCollectionView: View {
             }
         }
         .navigationTitle(subject?.title ?? (client.showsOffline ? "Offline" : "Downloaded"))
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let subject, !songs.isEmpty {

@@ -62,6 +62,19 @@ final class MacSectionsUITests: MacUITestCase {
         XCTAssertTrue(eventually(10) { firstMark() != first }, "⌘← is earlier")
     }
 
+    /// The toolbar keeps ‹ Now › and drops the date-and-time picker it used
+    /// to carry (removed 2026-12-17).
+    func testGuideToolbarHasNoDateAndTime() throws {
+        launchToHome()
+        openSection("livetv")
+        app.element(TestID.Guide.root).waitToExist(30)
+        app.element(TestID.Guide.now).waitToExist(10)
+        XCTAssertTrue(app.element(TestID.Guide.earlier).exists)
+        XCTAssertTrue(app.element(TestID.Guide.later).exists)
+        XCTAssertFalse(app.element(TestID.Guide.datePicker).exists, "the guide's toolbar still has a date and time")
+        XCTAssertEqual(app.datePickers.count, 0, "a date picker is still in the window")
+    }
+
     func testProgrammePopoverAndContextMenu() throws {
         guard let first = channels.first else { throw XCTSkip("no live TV") }
         launchToHome()
@@ -155,13 +168,13 @@ final class MacSectionsUITests: MacUITestCase {
 
     // MARK: Music
 
-    /// The Mac has no Music section yet (`AppModel.hasMusic` is iOS-only):
-    /// the music libraries are not sidebar rows.
-    func testNoMusicSectionOnTheMac() throws {
+    /// Music is a section of its own on the Mac since 2026-12-17, as on the
+    /// iPad: one Music row, not the music library listed as a video one.
+    func testMusicSectionOnTheMac() throws {
         let music = try fixtures().libraryId("Fixture Music")
         launchToHome()
-        XCTAssertFalse(sidebarRow("music").exists)
-        XCTAssertFalse(sidebarRow("lib-\(music)").exists)
+        XCTAssertTrue(sidebarRow("music").waitForExistence(timeout: 20), "no Music row in the sidebar")
+        XCTAssertFalse(sidebarRow("lib-\(music)").exists, "the music library is listed as a library too")
     }
 
     // MARK: Settings

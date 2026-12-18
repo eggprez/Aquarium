@@ -35,6 +35,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
             watchPlayer()
             watchAlerts()
             watchTransfers()
+            // The Dock icon picked in Settings: a Mac app's own icon only
+            // lasts while it runs, so it goes back up at every launch.
+            MacDockIcon.restore()
         }
     }
 

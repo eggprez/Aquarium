@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "thanksgiving.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "thanksgiving-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "thanksgiving-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

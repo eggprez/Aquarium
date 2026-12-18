@@ -411,7 +411,10 @@ neither.
   in the script). Unsandboxed, test mode's state is
   `~/Library/Preferences/scottai.FellyJin.uitest.plist` and
   `~/Library/{Application Support,Caches}/AquariumUITest`; the real app's
-  container is never opened. Mac unit tests pass this way.
+  container is never opened. Mac unit tests pass this way. They also have an
+  app id of their own, `scottai.FellyJin.testbuild` (`AQUARIUM_TEST_ID_SUFFIX`,
+  empty in every other build): under the real id macOS refused their background
+  downloads whenever a TestFlight copy was installed (2026-12-17).
 - **Mac UI testing needs Automation Mode.** Without it the runner stops with
   "Timed out while enabling automation mode". On 2026-11-13 the Mac's owner ran
   `sudo automationmodetool enable-automationmode-without-authentication`, so

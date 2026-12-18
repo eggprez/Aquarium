@@ -109,6 +109,24 @@ struct MacDownloadsView: View {
         return parts.joined(separator: " · ")
     }
 
+    /// A row into the downloaded songs or audiobooks, in the section they
+    /// belong to.
+    private func audioRow(_ title: String, symbol: String, detail: String, route: MusicRoute) -> some View {
+        Button {
+            app.show(route == .downloadedBooks ? .books : .music)
+            app.push(.music(route))
+        } label: {
+            HStack {
+                Label(title, systemImage: symbol)
+                Spacer()
+                Text(detail).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: List
 
     private var list: some View {
@@ -145,6 +163,26 @@ struct MacDownloadsView: View {
                         } onDelete: {
                             downloads.delete(record.itemId)
                         }
+                    }
+                }
+            }
+
+            // Songs and audiobooks: a row each into the Music pages that
+            // sort them, rather than a tile per record — a music library is
+            // thousands of them (2026-12-17, as the iPad's doors).
+            let songs = downloads.tally.songs
+            let books = downloads.tally.books
+            if songs > 0 || books > 0 {
+                Section("Music & Audiobooks") {
+                    if songs > 0 {
+                        audioRow("Music", symbol: "music.note",
+                                 detail: "\(songs.formatted()) song\(songs == 1 ? "" : "s")", route: .downloaded)
+                            .accessibilityIdentifier(TestID.Downloads.musicDoor)
+                    }
+                    if books > 0 {
+                        audioRow("Audiobooks", symbol: "book",
+                                 detail: "\(books.formatted()) audiobook\(books == 1 ? "" : "s")", route: .downloadedBooks)
+                            .accessibilityIdentifier(TestID.Downloads.audiobooksDoor)
                     }
                 }
             }

@@ -11,7 +11,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 // MARK: - Sizing
 
@@ -380,7 +380,48 @@ struct SongRow: View {
     var onTap: () -> Void
 
     var body: some View {
-        Button(action: onTap) {
+        #if os(macOS)
+        // A Menu inside a Button's label makes AppKit draw the whole row as
+        // one pop-up button: a click opened the menu and never played the
+        // song. The "…" sits beside the row's button instead.
+        HStack(spacing: 0) {
+            Button(action: onTap) { rowContent }
+                .buttonStyle(RowPressStyle())
+                .accessibilityIdentifier(TestID.Music.song(song.Id))
+            moreMenu
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .padding(.trailing, style == .compact ? 0 : Metrics.gutter)
+        }
+        .macHover()
+        .musicContextMenu(song, extras: menuExtras)
+        #else
+        Button(action: onTap) { rowContent }
+            .buttonStyle(RowPressStyle())
+            .accessibilityIdentifier(TestID.Music.song(song.Id))
+            .musicContextMenu(song, extras: menuExtras)
+        #endif
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            MusicItemMenu(item: song)
+            if let menuExtras {
+                Divider()
+                menuExtras
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Theme.textDim)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(TestID.Music.songMore(song.Id))
+    }
+
+    private var rowContent: some View {
             HStack(spacing: 12) {
                 if let rank {
                     Text("\(rank)")
@@ -410,28 +451,17 @@ struct SongRow: View {
                         .foregroundStyle(Theme.textDim)
                 }
                 downloadedMark
-                Menu {
-                    MusicItemMenu(item: song)
-                    if let menuExtras {
-                        Divider()
-                        menuExtras
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Theme.textDim)
-                        .frame(width: 32, height: 32)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier(TestID.Music.songMore(song.Id))
+                #if !os(macOS)
+                moreMenu
+                #endif
             }
             .padding(.vertical, 6)
+            #if os(macOS)
+            .padding(.leading, style == .compact ? 0 : Metrics.gutter)
+            #else
             .padding(.horizontal, style == .compact ? 0 : Metrics.gutter)
+            #endif
             .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .accessibilityIdentifier(TestID.Music.song(song.Id))
-        .musicContextMenu(song, extras: menuExtras)
     }
 
     @ViewBuilder
@@ -1277,7 +1307,7 @@ struct SongInfoSheet: View {
             }
             .formStyle(.grouped)
             .navigationTitle("Song Info")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavigationTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier(TestID.Music.songInfoDone) }
             }

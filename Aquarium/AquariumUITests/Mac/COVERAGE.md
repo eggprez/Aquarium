@@ -19,6 +19,7 @@ in a comment.
 | Variable blur finds the backdrop once AppKit has built it; mask runs opaque to clear | `MacHeroBarBlurTests.testVariableBlurFindsTheBackdropOnceAppKitHasBuiltIt`, `testMaskIsOpaqueAtTheTopAndClearAtTheBottom` | unit | built (not run: Aquarium was open on this Mac) |
 | Blur is the toolbar's strip at the top of the page and grows past its foot as the page moves | `MacHeroBarBlurTests.testBlurGrowsFromTheToolbarStripAsThePageMoves` | unit | built (not run: Aquarium was open on this Mac) |
 | Home's hero runs up under the toolbar; Play below the toolbar; Refresh still answers when scrolled | `MacDeepWaterUITests.testHomeHeroRunsUpUnderTheToolbar`, `testHomeHeroBleedsAndCarriesAWhitePlay` | UI | pass 2026-12-17 |
+| Home's toolbar carries the wordmark (icon + "aquarium") at its leading end, on the toolbar's line, with no "Home" title beside it, still there scrolled | `MacDeepWaterUITests.testHomeToolbarCarriesTheWordmark`; MANUAL D11 | UI, manual | pass 2026-12-17 |
 | A title page's wash reaches the top; the poster starts under the toolbar | `MacDeepWaterUITests.testTitlePageRunsUpUnderTheToolbar` | UI | pass 2026-12-17 |
 | What the blur looks like (thin at the top of the page, growing as it moves, deeper over the page) | MANUAL T1 | manual | manual |
 
@@ -52,6 +53,7 @@ in a comment.
 | Go ▸ Show Downloads in Finder (⌥⌘R) | `MacMenuCommandUITests.testShowDownloadsInFinderIsThere` (enabled only); MANUAL K4 | UI, manual | pass 2026-12-17 |
 | Go ▸ Earlier / Later / Now gate | `MacNavigationTests.testGuideCommandsOnlyWhileTheGuideIsInFront`, `testBugGuideKeysYieldToThePlayerWindow`, `testGuideCommandsOffWithAPageOverTheGuide`, `testGuideCommandsOffWithATitleWindowInFront`, `testGuideCommandsOffElsewhere`, `MacMenuCommandUITests.testGuideCommandsOnlyLiveOnTheGuide` | unit, UI | pass 2026-12-17 |
 | Go ▸ Earlier / Later / Now actions (⌘← ⌘→ ⌘T) | `MacSectionsUITests.testGuideEarlierLaterNow` | UI | pass 2026-12-17 |
+| Guide toolbar: ‹ Now › only, no date-and-time picker (removed 2026-12-17) | `MacSectionsUITests.testGuideToolbarHasNoDateAndTime` | UI | pass 2026-12-17 |
 | Item ▸ Play (⌘↩) | `MacMenuCommandUITests.testCommandReturnPlays`, `testBugItemMenuGreyedForGridSelection` | UI | pass 2026-12-17 |
 | Item ▸ Favorites (⌘D), Watched (⇧⌘U), titles | `MacMenuCommandUITests.testItemMenuOnATitlePage`, `testItemMenuDisabledWithNoTitleInFront`, `testBugItemMenuActsOnCoveredLibrarySelection`; `MacNavigationTests.testItemMenuActionsCallThrough` | UI, unit | pass 2026-12-17 |
 | Item ▸ Open in New Window (⌥⌘O) | `MacMenuCommandUITests.testOptionCommandOOpensTheTitleInANewWindow`, `MacWindowsUITests.testSameTitleTwiceIsOneWindow` | UI | pass 2026-12-17 |
@@ -88,7 +90,10 @@ in a comment.
 | Picture in Picture (P), mpv hand-over | `MacPlayerTests.testPictureInPictureMenuIsOffWithNoController`; MANUAL N3 | unit, manual | built (not run: Aquarium was open on this Mac) |
 | SharePlay start / leave | MANUAL N5 | manual | manual |
 | SharePlay "Start from whose progress?" in the player window, as a sheet (a Mac alert shows three buttons and dropped Keep Watching Here, found 2026-11-19); the pick moves playback (made-up friends via AQUARIUM_TEST_SHAREPLAY_PROGRESS) | MacSharePlayUITests.testWhoseProgressIsAskedAndThePickIsWherePlayGoes | UI | pass 2026-12-17 |
-| SyncPlay from the "…" card (not in the Playback menu) | MANUAL N5c; logic in SyncPlayWireTests, GroupOrderTests | unit, manual | manual |
+| SyncPlay from the "…" card | MANUAL N5c; logic in SyncPlayWireTests, GroupOrderTests | unit, manual | manual |
+| SyncPlay in the Playback menu: Watch Together with SyncPlay… asks which group; in a group, Leave SyncPlay (2026-12-17) | MacPlayerUITests.testSyncPlayFromThePlaybackMenu | UI | pass 2026-12-17 |
+| SharePlay with no call opens the share picker (2026-12-17) | MANUAL N5b2 | manual | manual |
+| Dock icon: Settings ▸ General ▸ Dock Icon shelves in a sheet, kept and put back at launch, drawn with a Mac icon's margin (2026-12-17) | MacDockIconTests (4), MacDeepWaterUITests.testDockIconChoiceIsKept; MANUAL D1–D4 | unit, UI, manual | pass 2026-12-17 |
 | Show Panel (⌘K) | `MacPlayerUITests.testShowPanelOpensInfo` | UI | pass 2026-12-17 |
 | Stop (⌘.) from any window | `MacPlayerUITests.testStopFromAnyWindow` | UI | pass 2026-12-17 |
 | Picture's right-click menu | `MacPlayerUITests.testRightClickOnThePicture` | UI | pass 2026-12-17 |
@@ -123,7 +128,7 @@ in a comment.
 | Downloads badge | `MacSidebarTests.testDownloadsBadgeIsTheTransferCount` | unit | built (not run: Aquarium was open on this Mac) |
 | Footer account menu: add, settings, sign out (confirm / cancel) | `MacSignInUITests.testAccountMenuOffersAddSettingsAndSignOut` (chooses by type-select: the items aren't in XCUITest's tree), `testSignOutAsksFirstAndCancelKeepsYouIn`, `testSignOutReturnsToSignIn`, `testAddAccountOpensTheSignInSheet`; MANUAL A1 | UI, manual | pass 2026-12-17 |
 | Switch account | not automated: the suite has one Mac account signed in; needs a second saved account (`suite-spare1`) — see "No automated test" | — | — |
-| Mac section symbols, no Settings / Search / Music rows | `MacSidebarTests.testMacSymbols`, `testMacSidebarHasNoSettingsOrSearchRow`, `MacSectionsUITests.testNoMusicSectionOnTheMac` | unit, UI | pass 2026-12-17 |
+| Mac section symbols, no Settings / Search rows; Music and Audiobooks in the Libraries group | `MacSidebarTests.testMacSymbols`, `testMacSidebarHasNoSettingsOrSearchRow`, `testMusicAndAudiobooksGroupWithTheLibraries`, `MacSectionsUITests.testMusicSectionOnTheMac` | unit, UI | pass 2026-12-17 |
 
 ## Mac views — `*+Mac.swift`, `MacStyles.swift`, `MacViewOptions.swift`
 
@@ -146,7 +151,7 @@ in a comment.
 | Guide: type-select, day label, selection, double-click interval, ruler keys | `MacViewLogicTests.testTypeSelect…` (3), `testGuideDayLabel`, `testGuideSelectionIsAValue`, `testDoubleClickIntervalIsTheSystems`, `testGuidePreferenceKeysTakeTheLatest` | unit | built (not run: Aquarium was open on this Mac) |
 | Guide: ruler position, popover, context menu, play a channel | `MacSectionsUITests.testGuideShowsTheQAChannels`, `testBugGuideRulerRuns90MinAhead`, `testProgrammePopoverAndContextMenu`, `testPlayAChannel`, `testTypeToSelectAChannel` | UI | pass 2026-12-17 |
 | Guide ▸ Copy Title (`GuidePasteboard`) | MANUAL (clipboard is shared with the person at the Mac) | manual | manual |
-| Downloads page (`MacDownloadsView`, rows, tiles, menus, delete confirm) | `MacSectionsUITests.testDownloadsPageWhenEmpty`, `testDownloadPlayAndDelete`, `testDownloadsManageMenu` | UI | pass 2026-12-17 |
+| Downloads page (`MacDownloadsView`, rows, tiles, menus, delete confirm) | `MacSectionsUITests.testDownloadsPageWhenEmpty`, `testDownloadPlayAndDelete`, `testDownloadsManageMenu` | UI | pass 2026-12-18 (`testDownloadPlayAndDelete` failed on 2026-12-17 while the test build shared the installed copy's app id; it has its own now) |
 | Downloads: Show in Finder (`DownloadManager.reveal`, `revealInFinder`) | MANUAL K4 | manual | manual |
 | Download folders on the Mac, test-mode isolation | `MacPlaybackCoreTests.testDownloadsLiveInTestModesOwnFolder`, `testDownloadFolderPerItemIsDirectlyUnderTheRoot`, `testRootIsMadeWhenAskedFor` | unit | built (not run: Aquarium was open on this Mac) |
 
@@ -167,7 +172,9 @@ in a comment.
 | Context menus on posters | `MacBrowseUITests.testPosterContextMenuMarksWatchedAndFavorite` | UI | pass 2026-12-17 |
 | Toasts → alerts / silence on a Mac | `MacAppShellTests.testErrorToastBecomesAnAlert`, `testAlertTitles`, `testFooterMessagesAreNotSaid`, `testSignOutFailureIsStillSaid`, `testInfoToastStaysAToast`, `testPresentAlertOnAMacIsAnAlert`, `testASecondAlertReplacesTheFirst` | unit | built (not run: Aquarium was open on this Mac) |
 | Direct play / Dolby Vision on the Mac | `MacPlaybackCoreTests.testMP4PlaysAsAFileAndMKVDoesNot`, `testBugDolbyVisionGreenPurple` | unit | built (not run: Aquarium was open on this Mac) |
-| Music | `MacSectionsUITests.testNoMusicSectionOnTheMac` (the Mac has none yet) | UI | pass 2026-12-17 |
+| Music (since 2026-12-17): sidebar row, Discover and Library pages, an album, the mini player at the foot of each page (Next moves on), Now Playing sheet with the Mac's volume slider, Audiobooks section | `MacSectionsUITests.testMusicSectionOnTheMac`, `MacMusicUITests.*` (5) | UI | pass 2026-12-17 |
+| Music menu (⌥⌘P play/pause, ⌥⌘→ ⌥⌘← next/previous, shuffle, repeat, ⌥⌘N Now Playing, Stop) | `MacMusicUITests.testMusicMenu` | UI | pass 2026-12-17 |
+| Music on Home (Recently Played, New Music), in Search, and Music & Audiobooks rows on Downloads | MANUAL M3–M4 | manual | manual |
 | Live TV row / guide | see Guide above | UI | built (not run: Aquarium was open on this Mac) |
 
 ## Settings — `MacSettingsWindow`

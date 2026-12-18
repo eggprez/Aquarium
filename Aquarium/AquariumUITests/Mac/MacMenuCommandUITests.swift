@@ -62,9 +62,15 @@ final class MacMenuCommandUITests: MacUITestCase {
     func testCommandNumbersFollowTheSidebar() {
         launchToHome()
         app.typeKey("2", modifierFlags: .command)
-        // Row 2 is the first library under the Libraries heading.
+        // Row 2 is the first row under the Libraries heading: Music, on a
+        // server with music (the QA server has; since 2026-12-17 the Mac
+        // has a Music row, first of the libraries as on the iPad), else the
+        // first video library.
+        let musicShown = app.element(TestID.Shell.section("music"))
         let firstLibraryShown = app.elements(prefix: "shell.section.root.lib-").firstMatch
-        XCTAssertTrue(firstLibraryShown.waitForExistence(timeout: 20))
+        XCTAssertTrue(eventually(20) { musicShown.exists || firstLibraryShown.exists },
+                      "⌘2 opens the first row under Libraries")
+        XCTAssertTrue(musicShown.exists, "the QA server has music, so row 2 is Music")
         app.typeKey("1", modifierFlags: .command)
         app.element(TestID.Home.root).waitToExist(20)
     }

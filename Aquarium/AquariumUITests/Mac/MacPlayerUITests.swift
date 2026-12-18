@@ -181,6 +181,31 @@ final class MacPlayerUITests: MacUITestCase {
         }
     }
 
+    /// Playback ▸ Watch Together with SyncPlay asks which group, starts
+    /// one on the server, and then offers the way out instead; leaving
+    /// takes this Mac out of the group (2026-12-17, the Mac had no SyncPlay).
+    func testSyncPlayFromThePlaybackMenu() throws {
+        let (_, api) = try playLongDirect()
+        let bot = SyncPlayBot(api)
+        defer { bot.leave() }
+        focusPlayerWindow()
+        chooseMenu("Playback", id: TestID.Player.menuSyncPlayStart, title: "Watch Together with SyncPlay…")
+        let new = app.buttons[TestID.Player.syncPlayNew].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 30), "SyncPlay never asked which group")
+        new.click()
+        XCTAssertTrue(eventually(60) { bot.group() != nil }, "no group on the server")
+
+        let bar = app.menuBars.firstMatch.menuBarItems["Playback"]
+        bar.click()
+        let leave = bar.menuItems.matching(identifier: TestID.Player.menuSyncPlayLeave).firstMatch
+        let byTitle = bar.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Leave SyncPlay'")).firstMatch
+        XCTAssertTrue(eventually(5) { leave.exists || byTitle.exists }, "no Leave SyncPlay in the Playback menu")
+        XCTAssertFalse(bar.menuItems.matching(identifier: TestID.Player.menuSyncPlayStart).firstMatch.exists,
+                       "Watch Together still offered inside a group")
+        (leave.exists ? leave : byTitle).click()
+        XCTAssertTrue(eventually(30) { (bot.group()?.people ?? 0) == 0 }, "this Mac is still in the group")
+    }
+
     func testPlaybackMenuIsDisabledWithNothingPlaying() {
         launchToHome()
         let stop = menuItem("Playback", id: TestID.Player.menuStop, title: "Stop")

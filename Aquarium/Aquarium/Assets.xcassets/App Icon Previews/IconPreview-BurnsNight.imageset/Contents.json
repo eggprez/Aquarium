@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "burns.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "burns-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "burns-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

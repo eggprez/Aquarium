@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "stpatrick.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "stpatrick-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "stpatrick-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

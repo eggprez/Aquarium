@@ -14,7 +14,7 @@ import AVKit
 import MediaPlayer
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 // MARK: - Mini player
 
@@ -740,7 +740,9 @@ private struct StationLeaningsSheet: View {
                 }
             }
             .navigationTitle("What's leading")
-            .navigationBarTitleDisplayMode(.inline)
+            #if os(iOS)
+            .inlineNavigationTitle()
+            #endif
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
@@ -970,7 +972,9 @@ private struct QueueList: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            #if os(iOS)
             .environment(\.editMode, .constant(.active))
+            #endif
             .testAnchor(TestID.NowPlaying.queueList)
         }
     }
@@ -978,6 +982,7 @@ private struct QueueList: View {
 
 // MARK: - System controls
 
+#if os(iOS)
 /// The system's own volume slider, which is the only one that moves the
 /// device's volume. Drawn without its route button — that is the AirPlay
 /// button in the row below.
@@ -1001,5 +1006,37 @@ struct AirPlayButton: UIViewRepresentable {
     }
     func updateUIView(_ view: AVRoutePickerView, context: Context) {}
 }
+#elseif os(macOS)
+/// A Mac has no system volume slider to borrow: this is the music player's
+/// own volume, as Music's slider is — the Mac's volume stays the keyboard's.
+struct SystemVolumeSlider: View {
+    @Environment(MusicPlayer.self) private var music
+    @State private var level: Float = 1
+
+    var body: some View {
+        Slider(value: $level, in: 0...1)
+            .controlSize(.small)
+            .tint(.white.opacity(0.85))
+            .accessibilityLabel("Volume")
+            .onAppear { level = music.player.volume }
+            .onChange(of: level) { _, new in music.player.volume = new }
+    }
+}
+
+/// The route picker for the music player: AirPlay speakers, a HomePod.
+struct AirPlayButton: NSViewRepresentable {
+    @Environment(MusicPlayer.self) private var music
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.player = music.player
+        view.isRoutePickerButtonBordered = false
+        return view
+    }
+    func updateNSView(_ view: AVRoutePickerView, context: Context) {
+        view.player = music.player
+    }
+}
+#endif
 
 #endif

@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "newyear.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "newyear-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "newyear-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

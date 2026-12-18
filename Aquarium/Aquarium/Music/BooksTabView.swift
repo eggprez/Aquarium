@@ -9,7 +9,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 struct BooksTabView: View {
     @Environment(AppModel.self) private var app
@@ -47,7 +47,7 @@ struct BooksTabView: View {
         .navigationTitle("Audiobooks")
         // Inline, as on the Music tab: with the field fitted under the bar
         // a large title takes the bar for scrolled and folds itself away.
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if !isSearching, !client.showsOffline {

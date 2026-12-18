@@ -455,7 +455,7 @@ struct TVGuideView: View {
         jump(to: windowStart.addingTimeInterval(seconds))
     }
 
-    /// Put the window's start at a time — the arrows, the date picker.
+    /// Put the window's start at a time — the arrows.
     /// Rounded down to the half hour so the ruler's marks stay on real
     /// boundaries, and "following now" is re-decided from where it lands.
     private func jump(to date: Date) {
@@ -465,8 +465,10 @@ struct TVGuideView: View {
         withAnimation(.easeOut(duration: 0.15)) { followsNow = start == Self.roundedNow() }
     }
 
-    /// ‹ Now › as one group, the way Calendar draws its own, a date picker to
-    /// jump straight to an evening, and the loading spinner. Refresh is the
+    /// ‹ Now › as one group, the way Calendar draws its own, and the loading
+    /// spinner. No date-and-time picker: it read as a clock stuck in the
+    /// toolbar, and the arrows and Now already move the window (removed at
+    /// Scott's request, 2026-12-17). Refresh is the
     /// Live TV screen's, since it owns the channels — see `LiveTVView`.
     @ToolbarContentBuilder
     private var macToolbar: some ToolbarContent {
@@ -487,15 +489,6 @@ struct TVGuideView: View {
                 .help("Later — three hours on (⌘→)")
                 .accessibilityIdentifier(TestID.Guide.later)
             }
-            DatePicker(
-                "Jump to",
-                selection: Binding(get: { windowStart }, set: { jump(to: $0) }),
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .datePickerStyle(.compact)
-            .labelsHidden()
-            .help("Jump to a day and time")
-            .accessibilityIdentifier(TestID.Guide.datePicker)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if isLoadingPrograms {
@@ -1088,7 +1081,7 @@ struct TVGuideView: View {
     }
 
     /// On screen again. A Mac window that was switched away from for a
-    /// minute comes back where it was — the arrows or the date picker put
+    /// minute comes back where it was — the arrows or Now put
     /// it there on purpose. One left for longer than that comes back at now,
     /// which is what a guide reopened after dinner should show.
     private static let macResetAfter: TimeInterval = 30 * 60

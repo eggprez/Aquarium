@@ -286,6 +286,10 @@ struct HomeView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { macTopInset = $0 }
         .screenTitle("Home")
+        // The wordmark names the page; "Home" beside it said it twice. The
+        // title stays the window's (Window menu, Mission Control), just not
+        // drawn in the toolbar (2026-12-17).
+        .macHidesToolbarTitle()
         .toolbarBackground(.hidden, for: .windowToolbar)
         #endif
     }
@@ -394,6 +398,16 @@ struct HomeView: View {
     #if os(macOS)
     @ToolbarContentBuilder
     private var macToolbar: some ToolbarContent {
+        // The app's mark at the leading end, beside the sidebar button, as
+        // the iPad's bar and the television's top row carry it. White with a
+        // shadow while the hero's artwork is under the toolbar, the page's
+        // text colour once the page has scrolled under the blur.
+        ToolbarItem(placement: .navigation) {
+            BrandMark(overArtwork: hero != nil && barScroll.progress < 0.5)
+                .padding(.horizontal, 4)
+                .animation(.easeOut(duration: 0.2), value: barScroll.progress < 0.5)
+        }
+        .macToolbarBareBackground()
         ToolbarItem(placement: .primaryAction) {
             Button {
                 Task { await reload(fresh: true) }
@@ -643,11 +657,9 @@ struct HomeView: View {
         ForEach(sections, id: \.self) { section in
             shelf(section)
         }
-        // The music rows are the phone's for now: `AlbumShelf` and everything
-        // it opens into live inside the Music tab's `#if os(iOS)`, and
-        // `AppModel.hasMusic` is false on the Mac until that tab is built for
-        // it. Nothing to enable here until then.
-        #if os(iOS)
+        // The music rows: the phone's, the iPad's and the Mac's (since
+        // 2026-12-17). Each opens into the Music section.
+        #if os(iOS) || os(macOS)
         if app.hasMusic {
             AlbumShelf(title: "Recently Played", items: musicRecent) { album in
                 app.show(.music)

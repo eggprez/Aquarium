@@ -189,6 +189,10 @@ struct SettingsView: View {
     @Environment(PlayerModel.self) private var player
 
     @State private var isSigningOut = false
+    /// Settings ▸ General ▸ Dock Icon: the shelves in a sheet, since a
+    /// Settings window has no page to push.
+    @State private var choosesDockIcon = false
+    @State private var dockIconTitle = AppIconChoice.current.title
     @State private var confirmSignOut = false
     @State private var confirmDeleteCopy = false
 
@@ -380,6 +384,22 @@ struct SettingsView: View {
             .accessibilityIdentifier(TestID.Settings.theme)
             .pickerStyle(.segmented)
             .note(Copy.theme)
+
+            LabeledContent {
+                Button("Choose…") { choosesDockIcon = true }
+                    .accessibilityIdentifier(TestID.Settings.appIcon)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Dock Icon")
+                    Text(dockIconTitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(TestID.Settings.appIconValue)
+                }
+            }
+            .sheet(isPresented: $choosesDockIcon, onDismiss: { dockIconTitle = AppIconChoice.current.title }) {
+                MacDockIconSheet()
+            }
         } header: {
             Text("Appearance")
         } footer: {

@@ -132,6 +132,8 @@ struct LetterIndexBar: View {
     }
 }
 
+#endif
+
 /// Where a letter lands in a list of names.
 enum LetterIndex {
     /// Fewer than this and the list fits a flick: no strip.
@@ -170,11 +172,17 @@ extension View {
     /// points of air, so the content gives up as little as it can.
     @ViewBuilder
     func letterIndex(shown: Bool, onSelect: @escaping (String) -> Void) -> some View {
+        #if !os(iOS)
+        // A Mac finds its place by typing the name — type-select — and its
+        // scroll bar, not a strip of letters for a thumb.
+        self
+        #else
         contentMargins(.trailing, shown ? LetterIndexBar.width + 4 - Metrics.gutter : 0, for: .scrollContent)
             .overlay(alignment: .trailing) {
                 if shown { LetterIndexBar(onSelect: onSelect) }
             }
+        #endif
     }
 }
 
-#endif
+

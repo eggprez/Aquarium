@@ -300,10 +300,11 @@ final class AppModel {
         collectionsView?.Id ?? UserDefaults.standard.string(forKey: Self.collectionsViewKey)
     }
 
-    /// Whether there is anything for a Music tab to show. iPhone and iPad
-    /// only for now — the Mac and the television get theirs in a later pass.
+    /// Whether there is anything for a Music tab to show. iPhone, iPad and
+    /// the Mac (since 2026-12-17) — the television gets its own in a later
+    /// pass.
     var hasMusic: Bool {
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         return !musicLibraries.isEmpty || (librariesUnknown && remembered("had_music_library", downloaded: "Audio"))
         #else
         return false
@@ -311,7 +312,7 @@ final class AppModel {
     }
 
     var hasBooks: Bool {
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         return !audiobookLibraries.isEmpty || (librariesUnknown && remembered("had_books_library", downloaded: "AudioBook"))
         #else
         return false
@@ -336,7 +337,7 @@ final class AppModel {
     /// tab bar goes on until it has been asked again.
     private var rememberedLiveTV = UserDefaults.standard.bool(forKey: "had_server_live_tv")
 
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     /// Worked out once per change to the downloads. The tab bar asks this
     /// through several derived lists on every redraw of the shell, and each
     /// time it was a defaults read and a pass over every download. The

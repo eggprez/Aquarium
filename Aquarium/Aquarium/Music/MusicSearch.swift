@@ -10,7 +10,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 // MARK: - The engine
 

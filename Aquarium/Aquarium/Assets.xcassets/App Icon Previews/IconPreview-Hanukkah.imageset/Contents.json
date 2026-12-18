@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "hanukkah.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "hanukkah-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "hanukkah-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 struct MusicTabView: View {
     @Environment(AppModel.self) private var app
@@ -59,7 +59,7 @@ struct MusicTabView: View {
         .navigationTitle("Music")
         // The switch *is* the title: a large "Music" over "Discover" over
         // a search field was three headings before any content.
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -207,24 +207,51 @@ extension View {
             if !sidebarShowing { MiniPlayerBar() }
         }
         #else
-        if sidebarShowing {
-            withMusicHosts()
-        } else {
-            withMiniPlayer()
-        }
+        // A Mac's bar is on each page instead — see `macPageMiniPlayer`.
+        withMusicHosts()
+        #endif
+    }
+
+    /// A Mac's bar for what is playing, along the foot of each page in the
+    /// main window's page column, whether the sidebar is out or not.
+    ///
+    /// On each page and not around the column: anything wrapped around the
+    /// navigation stack in a split view's detail is never drawn on a Mac —
+    /// a song played, its row showed the speaker, and there was no bar,
+    /// as an inset or stacked under it (2026-12-17).
+    @ViewBuilder
+    func macPageMiniPlayer() -> some View {
+        #if os(macOS)
+        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
+        #else
+        self
         #endif
     }
 
     /// On a navigation stack, inside the mini player and the offline strip:
     /// notes where they begin, for `clearsBottomChrome` on its pages.
+    @ViewBuilder
     func measuresBottomChrome() -> some View {
+        #if os(macOS)
+        // A Mac's bar is inside each page (`macPageMiniPlayer`), which
+        // makes the page's own room for it. Measuring here as well put the
+        // page column's stacks back to their tops: a section chosen again
+        // came back without the page left open in it (2026-12-17).
+        self
+        #else
         modifier(MeasuresBottomChrome())
+        #endif
     }
 
     /// On each page of a stack: room at the foot for the mini player and the
     /// offline strip, so the last row scrolls clear of them.
+    @ViewBuilder
     func clearsBottomChrome() -> some View {
+        #if os(macOS)
+        self // see `measuresBottomChrome`
+        #else
         modifier(ClearsBottomChrome())
+        #endif
     }
 }
 
@@ -262,10 +289,14 @@ private struct MeasuresBottomChrome: ViewModifier {
     /// way the stack was laid out.
     private static func barsBegin(_ proxy: GeometryProxy) -> CGFloat {
         let frame = proxy.frame(in: .global)
+        #if os(macOS)
+        return frame.maxY - proxy.safeAreaInsets.bottom // unused on a Mac
+        #else
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         let edge = scene?.screen.bounds.height ?? (frame.maxY + proxy.safeAreaInsets.bottom)
         return min(frame.maxY, edge - proxy.safeAreaInsets.bottom)
+        #endif
     }
 }
 
@@ -314,7 +345,9 @@ private struct PlaylistPromptHost: ViewModifier {
 /// bar in any tab opens the same screen.
 private struct NowPlayingPresenter: ViewModifier {
     @Environment(MusicPlayer.self) private var music
+    #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     @State private var presenter = NowPlayingPresentation.shared
 
     private var isPresented: Binding<Bool> {
@@ -325,6 +358,15 @@ private struct NowPlayingPresenter: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // A Mac's sheet is a panel over the window it belongs to, sized for
+        // the artwork, the controls and the queue beside them.
+        content.sheet(isPresented: isPresented) {
+            NowPlayingView()
+                .frame(minWidth: 760, idealWidth: 900, minHeight: 620, idealHeight: 700)
+                .presentationBackground(Theme.background)
+        }
+        #else
         // iPad's regular width gives `.sheet` the desktop-style form sheet: a
         // small card centered over the (still fully visible, undimmed) shell,
         // with the mini player still showing along the bottom edge behind it.
@@ -340,6 +382,7 @@ private struct NowPlayingPresenter: ViewModifier {
                     .presentationBackground(Theme.background)
             }
         }
+        #endif
     }
 }
 
@@ -355,13 +398,14 @@ final class NowPlayingPresentation {
 
 #endif
 
-#if !os(iOS)
+#if !os(iOS) && !os(macOS)
 extension View {
-    /// The music player is iPhone and iPad only for now; the other shells
-    /// keep their layout unchanged.
+    /// The music player is iPhone, iPad and Mac only for now; the other
+    /// shells keep their layout unchanged.
     func withMiniPlayer() -> some View { self }
     func withMusicHosts() -> some View { self }
     func withShellMusic(sidebarShowing: Bool) -> some View { self }
+    func macPageMiniPlayer() -> some View { self }
     func nowPlayingSheet() -> some View { self }
     func measuresBottomChrome() -> some View { self }
     func clearsBottomChrome() -> some View { self }

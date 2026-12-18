@@ -6,7 +6,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 /// Fetches and remembers the words for whatever is playing, so switching the
 /// panel on and off doesn't ask twice.

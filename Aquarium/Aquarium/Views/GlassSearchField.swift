@@ -15,7 +15,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 struct GlassSearchField: View {
     @Binding var term: String
     let prompt: String
@@ -79,7 +79,7 @@ extension View {
     /// The capsule of glass the search field sits in — see `barButtonDisc`.
     @ViewBuilder
     func glassCapsule() -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             glassEffect(.regular.interactive(), in: Capsule())
                 .contentShape(Capsule())
         } else {
@@ -115,7 +115,7 @@ extension View {
 
     @ViewBuilder
     fileprivate func noSystemScrollEdge() -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, macOS 26.0, *) {
             scrollEdgeEffectHidden(true, for: .top)
         } else {
             self

@@ -44,6 +44,8 @@ import CoreMedia
 import os
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 struct WatchTogetherActivity: GroupActivity, Codable, Sendable {
@@ -249,9 +251,10 @@ final class SharePlayCoordinator: NSObject {
         }
         activity.poster = await Self.poster(for: item)
         // No call on: nothing to activate into. On iPhone and iPad the
-        // system's sheet can start one with the title already offered.
+        // system's sheet can start one with the title already offered; on a
+        // Mac, the share picker's SharePlay.
         guard isEligible else {
-            #if os(iOS)
+            #if os(iOS) || os(macOS)
             openedItemId = item.Id
             putItOn = true
             await invite(activity)
@@ -331,6 +334,43 @@ final class SharePlayCoordinator: NSObject {
         var top = scene?.keyWindow?.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         return top
+    }
+    #elseif os(macOS)
+    /// No call on, on a Mac: the share picker, handed the activity, offers
+    /// SharePlay, which picks people and starts the FaceTime call with the
+    /// title already offered. The session then arrives through `sessions()`.
+    /// Closed with nothing chosen, it is said, as on iPhone.
+    private func invite(_ activity: WatchTogetherActivity) async {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+              let view = window.contentView
+        else {
+            AppModel.shared.toast(Self.notStarted, tone: .error)
+            return
+        }
+        let provider = NSItemProvider()
+        provider.registerGroupActivity(activity)
+        let picker = NSSharingServicePicker(items: [provider])
+        let chosen = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            let watcher = SharePickerWatcher { done.resume(returning: $0) }
+            picker.delegate = watcher
+            sharePicker = (picker, watcher)
+            picker.show(relativeTo: Self.topCentre(of: view), of: view, preferredEdge: .minY)
+        }
+        sharePicker = nil
+        Self.log.info("SharePlay picker closed; chosen: \(chosen, privacy: .public)")
+        if !chosen {
+            AppModel.shared.toast(Self.notStarted, tone: .error)
+        }
+    }
+
+    /// The picker and its delegate, held while it is open (the picker keeps
+    /// its delegate weakly).
+    @ObservationIgnored private var sharePicker: (NSSharingServicePicker, SharePickerWatcher)?
+
+    /// A point at the top middle of the window, where the picker hangs from.
+    private static func topCentre(of view: NSView) -> NSRect {
+        let y = view.isFlipped ? view.bounds.minY : view.bounds.maxY - 1
+        return NSRect(x: view.bounds.midX, y: y, width: 1, height: 1)
     }
     #endif
 
@@ -857,4 +897,20 @@ extension SharePlayCoordinator: AVPlaybackCoordinatorPlaybackControlDelegate {
     }
 }
 
+#endif
+
+#if os(macOS)
+/// Says once whether anything was chosen in the share picker; it closes with
+/// no service when dismissed.
+@MainActor
+final class SharePickerWatcher: NSObject, NSSharingServicePickerDelegate {
+    private var answer: ((Bool) -> Void)?
+
+    init(_ answer: @escaping (Bool) -> Void) { self.answer = answer }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        answer?(service != nil)
+        answer = nil
+    }
+}
 #endif

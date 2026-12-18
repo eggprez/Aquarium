@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 struct ListenNowView: View {
     @Environment(AppModel.self) private var app

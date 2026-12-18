@@ -146,3 +146,85 @@ enum ShelfLayout {
     }
 }
 #endif
+
+#if os(macOS)
+extension ToolbarContent {
+    /// A toolbar item drawn bare on the toolbar, without the glass capsule
+    /// macOS 26 puts behind each item — for the app's mark on Home, which is
+    /// lettering, not a control.
+    @ToolbarContentBuilder
+    func macToolbarBareBackground() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+extension View {
+    /// Keeps the window's title (Window menu, Mission Control) but does not
+    /// draw it in the toolbar — for Home, where the wordmark stands there
+    /// instead. macOS 14 has no way to do that and keeps the title.
+    @ViewBuilder
+    func macHidesToolbarTitle() -> some View {
+        if #available(macOS 15.0, *) {
+            toolbar(removing: .title)
+        } else {
+            self
+        }
+    }
+}
+#endif
+
+extension View {
+    /// A title kept small in the bar on iPhone and iPad. A Mac's title is
+    /// the window's and has only the one size, so nothing there.
+    @ViewBuilder
+    func inlineNavigationTitle() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+
+    /// The large title on iPhone and iPad; nothing on a Mac — see
+    /// `inlineNavigationTitle`.
+    @ViewBuilder
+    func largeNavigationTitle() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.large)
+        #else
+        self
+        #endif
+    }
+}
+
+extension View {
+    /// A list's filter field: in the navigation bar's drawer on iPhone and
+    /// iPad, in the window's toolbar on a Mac.
+    @ViewBuilder
+    func drawerSearchable(text: Binding<String>, always: Bool, prompt: String) -> some View {
+        #if os(iOS)
+        searchable(text: text, placement: .navigationBarDrawer(displayMode: always ? .always : .automatic),
+                   prompt: Text(prompt))
+        #elseif os(macOS)
+        searchable(text: text, placement: .toolbar, prompt: Text(prompt))
+        #else
+        searchable(text: text, prompt: Text(prompt))
+        #endif
+    }
+
+    /// The number pad on iPhone and iPad; a Mac types digits on its keyboard.
+    @ViewBuilder
+    func numberPadKeyboard() -> some View {
+        #if os(iOS)
+        keyboardType(.numberPad)
+        #else
+        self
+        #endif
+    }
+}

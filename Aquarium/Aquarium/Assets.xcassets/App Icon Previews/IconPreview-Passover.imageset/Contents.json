@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "passover.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "passover-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "passover-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

@@ -55,6 +55,29 @@ final class MacDeepWaterUITests: MacUITestCase {
         attachScreenshot("home scrolled under the toolbar")
     }
 
+    /// The app's mark (icon + "aquarium") at the leading end of Home's
+    /// toolbar (2026-12-17), in the toolbar's band rather than down on the
+    /// page, and still there once the page has scrolled under the toolbar.
+    func testHomeToolbarCarriesTheWordmark() {
+        launchToHome()
+        let brand = app.element(TestID.Common.brand)
+        XCTAssertTrue(brand.waitForExistence(timeout: 30), "no wordmark on Home")
+        XCTAssertEqual(brand.label, "Aquarium")
+        let refresh = app.element(TestID.Home.refresh)
+        refresh.waitToExist(20)
+        XCTAssertLessThan(abs(brand.frame.midY - refresh.frame.midY), 12, "the wordmark is not on the toolbar's line: \(brand.frame) vs \(refresh.frame)")
+        XCTAssertLessThan(brand.frame.midX, mainWindow.frame.midX, "the wordmark is not at the leading end")
+        // The wordmark stands alone: no "Home" title drawn beside it in the
+        // toolbar (2026-12-17). The sidebar's own Home row is below it.
+        let titles = mainWindow.staticTexts.matching(NSPredicate(format: "value == 'Home' OR label == 'Home'"))
+            .allElementsBoundByIndex.filter { $0.frame.midY < brand.frame.maxY + 4 && $0.frame.minX > brand.frame.minX }
+        XCTAssertTrue(titles.isEmpty, "a Home title is still drawn beside the wordmark: \(titles.map(\.frame))")
+        attachScreenshot("home wordmark")
+        mainWindow.scroll(byDeltaX: 0, deltaY: -900)
+        XCTAssertTrue(brand.exists, "the wordmark scrolled away")
+        attachScreenshot("home wordmark scrolled")
+    }
+
     /// A title page's wash reaches the top of the window too, and the header
     /// still starts below the toolbar.
     func testTitlePageRunsUpUnderTheToolbar() throws {
@@ -135,6 +158,56 @@ final class MacDeepWaterUITests: MacUITestCase {
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the main window left the title")
         app.typeKey("w", modifierFlags: .command)
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the main window left the title")
+    }
+
+    /// Settings ▸ General ▸ Dock Icon opens the shelves; picking one shows
+    /// it as the row's value and keeps it for the next launch, and the
+    /// original puts things back (2026-12-17, the Mac had no icon choice).
+    func testDockIconChoiceIsKept() throws {
+        launchToHome()
+        defer { app.terminate() }
+        func openShelves() {
+            raiseSettings()
+            settingsWindow.toolbars.buttons["General"].tapWhenReady()
+            app.button(TestID.Settings.appIcon).tapWhenReady()
+            app.element(TestID.AppIconSettings.root).waitToExist(10)
+        }
+        openShelves()
+        let pick = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH 'appIconSettings.icon.' AND identifier != 'appIconSettings.icon.AppIcon'")).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 10), "no icons on the shelves")
+        let name = pick.label.components(separatedBy: ",").first ?? ""
+        // A tile reads as one element with its children ignored, which
+        // XCUITest calls not hittable: clicked at its centre instead.
+        func clickTile(_ tile: XCUIElement) {
+            tile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
+        }
+        clickTile(pick)
+        app.button(TestID.AppIconSettings.done).tapWhenReady()
+        // A Mac text's words are its value; its label may be empty.
+        func rowSays() -> String {
+            let text = app.staticTexts[TestID.Settings.appIconValue]
+            return (text.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? text.label
+        }
+        XCTAssertTrue(eventually(5) { rowSays() == name }, "row says \(rowSays()), not \(name)")
+
+        // Kept: a new launch (without the test reset) shows the same choice.
+        app.terminate()
+        launch(reset: false)
+        app.element(TestID.Home.root).waitToExist(60)
+        app.activate()
+        raiseSettings()
+        settingsWindow.toolbars.buttons["General"].tapWhenReady()
+        XCTAssertTrue(app.staticTexts[TestID.Settings.appIconValue].waitForExistence(timeout: 10))
+        XCTAssertEqual(rowSays(), name, "the choice wasn't kept")
+
+        // Back to the original.
+        app.button(TestID.Settings.appIcon).tapWhenReady()
+        let original = app.element(TestID.AppIconSettings.icon("AppIcon"))
+        XCTAssertTrue(original.waitForExistence(timeout: 10))
+        clickTile(original)
+        app.button(TestID.AppIconSettings.done).tapWhenReady()
+        XCTAssertTrue(eventually(5) { rowSays() == "Aquarium" }, "row says \(rowSays()) after picking the original")
     }
 
     /// The theme turns every window at once, read off the Settings window

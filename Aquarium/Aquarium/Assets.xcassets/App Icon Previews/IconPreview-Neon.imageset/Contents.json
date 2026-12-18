@@ -6,9 +6,25 @@
       "scale": "3x"
     },
     {
+      "filename": "neon.png",
+      "idiom": "mac",
+      "scale": "2x"
+    },
+    {
       "filename": "neon-dark.png",
       "idiom": "universal",
       "scale": "3x",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "filename": "neon-dark.png",
+      "idiom": "mac",
+      "scale": "2x",
       "appearances": [
         {
           "appearance": "luminosity",

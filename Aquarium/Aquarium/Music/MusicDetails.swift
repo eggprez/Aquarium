@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-#if os(iOS)
+#if os(iOS) || os(macOS)
 
 // MARK: - Album
 
@@ -84,7 +84,7 @@ struct AlbumDetailView: View {
             }
         }
         .navigationTitle(album?.title ?? "Album")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let album {
@@ -256,7 +256,7 @@ struct ArtistDetailView: View {
             }
         }
         .navigationTitle(artist?.title ?? "Artist")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let artist {
@@ -463,7 +463,7 @@ struct PlaylistDetailView: View {
             }
         }
         .navigationTitle(playlist?.title ?? "Playlist")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let playlist {
@@ -561,15 +561,26 @@ struct PlaylistDetailView: View {
                     Task { await move(from: from, to: to) }
                 }
             } header: {
-                Text(isSaving ? "Saving…" : "Drag to reorder, swipe to remove")
+                Text(isSaving ? "Saving…" : Self.editorHint)
                     .accessibilityIdentifier(TestID.Playlists.editorStatus)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        #if os(iOS)
         .environment(\.editMode, .constant(.active))
+        #endif
         .testAnchor(TestID.Playlists.editor)
+    }
+
+    /// How to change the order and take songs out, in the platform's words.
+    static var editorHint: String {
+        #if os(macOS)
+        "Drag to reorder, swipe or press Delete to remove"
+        #else
+        "Drag to reorder, swipe to remove"
+        #endif
     }
 
     private func header(_ playlist: BaseItem) -> some View {
@@ -786,7 +797,7 @@ struct AudiobookDetailView: View {
             }
         }
         .navigationTitle(book?.title ?? "Audiobook")
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavigationTitle()
         .paletteBar()
         .toolbar {
             if let book {

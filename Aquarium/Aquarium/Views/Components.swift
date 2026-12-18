@@ -2525,9 +2525,9 @@ private struct ToastCard: View {
 
 // MARK: - Small pieces
 
-#if os(iOS) || os(tvOS)
 /// The application's own mark: the icon it ships with, and the wordmark set the
-/// way the sign-in screen sets it.
+/// way the sign-in screen sets it. On a Mac, the leading end of Home's
+/// toolbar (2026-12-17) — see `HomeView.macToolbar`.
 struct BrandMark: View {
     /// Whether artwork is behind it rather than the page: white with a shadow,
     /// whatever the appearance, so it reads over any backdrop.
@@ -2536,6 +2536,9 @@ struct BrandMark: View {
     #if os(tvOS)
     private static let icon: CGFloat = 52
     private static let gap: CGFloat = 16
+    #elseif os(macOS)
+    private static let icon: CGFloat = 22
+    private static let gap: CGFloat = 6
     #else
     private static let icon: CGFloat = 24
     private static let gap: CGFloat = 7
@@ -2557,8 +2560,6 @@ struct BrandMark: View {
         .accessibilityIdentifier(TestID.Common.brand)
     }
 }
-
-#endif
 
 #if os(tvOS)
 /// Home's refresh on a television: not a button, just a wheel in the top

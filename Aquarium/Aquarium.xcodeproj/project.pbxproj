@@ -1151,7 +1151,7 @@
 					"-framework",
 					AVKit,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = scottai.FellyJin;
+				PRODUCT_BUNDLE_IDENTIFIER = "scottai.FellyJin$(AQUARIUM_TEST_ID_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
@@ -1221,7 +1221,7 @@
 					"-framework",
 					AVKit,
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = scottai.FellyJin;
+				PRODUCT_BUNDLE_IDENTIFIER = "scottai.FellyJin$(AQUARIUM_TEST_ID_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;

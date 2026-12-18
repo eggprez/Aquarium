@@ -196,6 +196,17 @@ extension TestID {
 
     // MARK: - The mini player bar
 
+    /// The Mac's Music menu in the menu bar (2026-12-17).
+    enum MusicMenu {
+        static let playPause = "menu.music.playPause"
+        static let next = "menu.music.next"
+        static let previous = "menu.music.previous"
+        static let shuffle = "menu.music.shuffle"
+        static let repeatMode = "menu.music.repeat"
+        static let nowPlaying = "menu.music.nowPlaying"
+        static let stop = "menu.music.stop"
+    }
+
     enum MiniPlayer {
         static let root = "miniPlayer.root"
         static let artwork = "miniPlayer.artwork"
