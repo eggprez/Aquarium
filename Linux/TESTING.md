@@ -414,6 +414,14 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     are), Show in Files and Delete. Select all of one season and press Delete: the dialog
     names the season.
 
+40. **Parity batch 9 (2026-12-17).** Play a film whose video codec this machine can't decode
+    (an AV1 file on hardware without it, or a server-side test file), with Auto off and
+    Direct chosen: after about 8 s of sound a toast says the server is being asked for a
+    version that plays, and it reopens as a transcode at that spot. Play an M3U radio-like
+    channel with sound only: a "No picture in this stream" card sits above the bar, the
+    picture band is cut for it, sound keeps playing, Dismiss closes it. Point an M3U channel
+    at a dead address: the "This didn't play" card (Try Again, Close) instead of a toast.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2310,3 +2318,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | renderTvTab opened show: one list under season headers (`.dl-season-head`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
 | episodeRow | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
 | episodeSelectionActions | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Parity batch 9 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| expectsPicture, noPictureDetail, NoPictureWatch | src/noPicture.ts | tests/unit/noPicture.test.ts | unit | tested |
+| onNoPicture (transcode retry, else `aquarium-no-picture`) and its watch in the player-status listener | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
+| showPlaybackError for playChannelUrl and playLocal failures | src/playback.ts | tests/unit/playback-start.test.ts, tests/dom/main-panels.test.ts | unit, DOM | tested |
+| the "nopicture" bar card | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| Status.vo_configured in player-status | src-tauri/src/player.rs | player.rs unit tests | Rust | tested |

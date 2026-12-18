@@ -401,10 +401,8 @@ release years, downloading again or stopping while a download runs.
 
 **Still missing, by phase:**
 
-- Player: controls over the picture and the centre cluster; the 36/20/16
-  ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
-  preview with chapter; the error card and no-picture diagnosis (a "Playback
-  failed" toast only).
+- Player: the 36/20/16 ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`;
+  waiting on a decision).
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -508,6 +506,20 @@ downloaded show opens as one list of its episodes under season headers (size,
 Shuffle, Delete season…), as on the Mac, instead of a grid of seasons to open.
 Rows can be selected across seasons; the menu has one watched verb for the
 lot, Show in Files and Delete, and the Delete key asks once.
+
+**Parity batch 9, built 2026-12-17** (`Linux/TESTING.md` manual item 40):
+the no-picture diagnosis. mpv's `vo-configured` now reaches the page; a video
+that plays 8 s of sound with no picture is asked for again as a transcode
+when the server is sending the original, and otherwise gets a "No picture in
+this stream" card above the bar saying whether there is no video track or
+naming the codec that wouldn't decode. Downloads and M3U channels that fail
+to open get the "This didn't play" card that server streams already had,
+in place of a toast. (The scrubber's hover readout already named the chapter.)
+
+Left out on purpose, because nothing can be drawn over the video on Linux
+(the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
+over the picture with the centre cluster, and a larger scrub preview floating
+over it. Both stay in the bar.
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux

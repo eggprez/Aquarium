@@ -2591,6 +2591,21 @@ document.addEventListener("aquarium-player-note", (e) => {
 });
 document.addEventListener("aquarium-player-started", () => barNote.streamStarted());
 
+/**
+ * No picture in what is playing (playback.ts's `onNoPicture`): said on a card
+ * above the bar, since nothing can be drawn over the video. At the top of the
+ * picture on the Apple app; here the band is the one place above the bar.
+ * Nothing has failed, so it is not the error card: the sound plays on.
+ */
+document.addEventListener("aquarium-no-picture", (ev) => {
+  const text = (ev as CustomEvent).detail?.text ?? "";
+  if (openCard?.name === "nopicture") return;
+  toggleBarCard("nopicture", "No picture in this stream", PB_ICONS.audio, "pb-title", (card) => {
+    card.note(text);
+    card.row({ title: "Dismiss" });
+  });
+});
+
 /** The subtitle track `c` brings back after turning subtitles off. */
 let lastSubTrack: { id: number; lang?: string } | null = null;
 

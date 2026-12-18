@@ -832,7 +832,7 @@ describe("quality", () => {
       expect(toasts()).toContain("The download isn't there anymore");
     });
 
-    it("toasts a failure to look the download up", async () => {
+    it("a download that won't open says so on the error card", async () => {
       let calls = 0;
       const shell = await startPlaying({
         invokes: {
@@ -848,7 +848,9 @@ describe("quality", () => {
       openCard("pb-quality");
       pickRow("Downloaded");
       await settle();
-      expect(toasts().some((t) => t.includes("bad file"))).toBe(true);
+      const card = document.querySelector(".dialog-scrim");
+      expect(card?.textContent).toContain("This didn't play");
+      expect(card?.textContent).toContain("bad file");
     });
 
     it("offers no streams from a download, online or off", async () => {

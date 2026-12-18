@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./api";
 import { iptvUserAgent } from "./iptv";
+import { expectsPicture, noPictureDetail, NoPictureWatch } from "./noPicture";
 import { el, openDialog, toast } from "./ui";
 
 // ---------- Audio level ----------
@@ -81,7 +82,7 @@ export interface StartMeta {
 }
 
 // What's currently playing, for the in-player quality/episode menus.
-let nowPlaying: {
+type NowPlaying = {
   /** The Jellyfin item when streaming; the download's meta.json record when
    *  playing from disk. */
   item: any;
@@ -97,7 +98,8 @@ let nowPlaying: {
   download: any | null;
   /** How the server is sending it, for the stream info panel. */
   source?: api.PlaybackSource;
-} | null = null;
+};
+let nowPlaying: NowPlaying | null = null;
 let lastPosition = 0;
 // Set synchronously when a finished playback is about to autoplay its next
 // episode, so the player bar/fullscreen stay up instead of tearing down.
@@ -461,6 +463,28 @@ let tracksApplied = false;
  *  player bar's audio/subtitle panels read to show the language in one click
  *  rather than opening uosc's own overlay. */
 let lastTracks: any[] = [];
+
+/** The no-picture watch for the playback in `nowPlaying`. */
+let pictureWatch: { np: NowPlaying; watch: NoPictureWatch } | null = null;
+
+/**
+ * A video playing with sound and no picture (see `noPicture.ts`). A server
+ * stream that isn't already a transcode is asked for again as one, quietly,
+ * as the Apple app does: the server can send a version that plays. Anything
+ * else is told what the stream holds, on a card above the bar.
+ */
+export function onNoPicture(np: NowPlaying | null, position: number): void {
+  if (!np) return;
+  invoke("ui_log", { msg: `no picture after ${position.toFixed(1)} s (${np.source?.playMethod ?? (np.isLocal ? "local" : "live")})` }).catch(() => {});
+  const canTranscode = !np.isLocal && !np.opts.live && !!np.item?.Id && np.source?.playMethod !== "Transcode";
+  if (canTranscode) {
+    const top = QUALITY_CHOICES.map((q) => q.maxBitrate).find((b): b is number => typeof b === "number");
+    toast("No picture in this stream — asking the server for one that plays");
+    void playItem(np.item, { ...np.opts, maxBitrate: np.opts.maxBitrate ?? top, startSeconds: position }, { stream: true }).catch(() => {});
+    return;
+  }
+  document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail: { text: noPictureDetail(lastTracks) } }));
+}
 
 export function getTracks(): any[] {
   return lastTracks;
@@ -929,6 +953,7 @@ export async function playChannelUrl(
 ): Promise<void> {
   shuffleState = null;
   nowPlaying = { item: ch, opts: { live: true }, isLocal: false, queue: null, serverItem: null, download: null };
+  const started = nowPlaying;
   autoplayCancelled = false;
   nextPeek = null;
   tracksApplied = false;
@@ -973,7 +998,8 @@ export async function playChannelUrl(
   } catch (e: any) {
     clearTimeout(slow);
     invoke("ui_log", { msg: `playChannelUrl FAILED: ${e?.message ?? e}` }).catch(() => {});
-    toast(`Playback failed: ${e?.message ?? e}`, "error");
+    if (nowPlaying === started) showPlaybackError(e?.message ?? String(e), started, 0);
+    else toast(`Playback failed: ${e?.message ?? e}`, "error");
     throw e;
   }
 }
@@ -1007,6 +1033,7 @@ export async function playLocal(
     serverItem: opts.serverItem ?? null,
     download: dl,
   };
+  const started = nowPlaying;
   autoplayCancelled = false;
   nextPeek = null;
   tracksApplied = false;
@@ -1041,7 +1068,9 @@ export async function playLocal(
       })
     );
   } catch (e: any) {
-    toast(`Playback failed: ${e.message ?? e}`, "error");
+    // The same card as a stream: Try Again reopens the file where it was.
+    if (nowPlaying === started) showPlaybackError(e?.message ?? String(e), started, resumeTicks / 10_000_000);
+    else toast(`Playback failed: ${e.message ?? e}`, "error");
   }
 }
 
@@ -2593,6 +2622,12 @@ export async function registerPlayerBridge(): Promise<void> {
     if (st.active && typeof st.position === "number") lastPosition = st.position;
     notePause(st);
     if (st.active) void maybePrefetch(st);
+    if (st.active && nowPlaying) {
+      if (pictureWatch?.np !== nowPlaying) {
+        pictureWatch = { np: nowPlaying, watch: new NoPictureWatch(expectsPicture(nowPlaying.serverItem ?? nowPlaying.item)) };
+      }
+      if (pictureWatch.watch.feed(st)) onNoPicture(nowPlaying, lastPosition);
+    }
     if (!st.active) {
       prefetchTriedFor = null;
       // mpv couldn't open what it was given, or the stream died under it.

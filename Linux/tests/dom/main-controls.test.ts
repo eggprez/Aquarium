@@ -681,3 +681,20 @@ describe("input relayed from the picture", () => {
     expect(mpvCommands().filter((c) => c[0] === "script-message-to")).toHaveLength(0);
   });
 });
+
+describe("no picture in the stream", () => {
+  it("says what the stream holds on a card above the bar, and Dismiss takes it away", async () => {
+    await startPlaying();
+    const detail = { text: "There is no video track in it: the source is sending sound only." };
+    document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail }));
+    const card = document.querySelector<HTMLElement>("#player-cards .pb-card[data-card=nopicture]")!;
+    expect(card.querySelector("h4")?.textContent).toBe("No picture in this stream");
+    expect(card.querySelector(".pb-card-note")?.textContent).toBe(detail.text);
+    // Said once, not stacked or toggled away by a second report.
+    document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail }));
+    expect(document.querySelectorAll("#player-cards .pb-card")).toHaveLength(1);
+    click([...card.querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Dismiss")!);
+    await flush();
+    expect(document.querySelector(".pb-card")).toBeNull();
+  });
+});

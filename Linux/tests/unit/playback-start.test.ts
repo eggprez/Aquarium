@@ -612,13 +612,23 @@ describe("playChannelUrl", () => {
     expect(plays().map((r) => r.ctx.item_id)).toEqual(["m1"]);
   });
 
-  it("reports a channel that will not start, and rethrows", async () => {
+  it("a channel that will not start gets the error card with Try Again, and rethrows", async () => {
     const { pb } = await boot();
+    let fail = true;
     onInvoke("resolve_stream", () => {
-      throw new Error("503 from provider");
+      if (fail) throw new Error("503 from provider");
+      return "u2";
     });
     await expect(pb.playChannelUrl({ Id: "c1", Name: "News", StreamUrl: "u" })).rejects.toThrow("503");
-    expect(errorToasts()).toEqual(["Playback failed: 503 from provider"]);
+    expect(errorToasts()).toEqual([]);
+    expect(dialog()?.textContent).toContain("This didn't play");
+    expect(dialog()?.textContent).toContain("503 from provider");
+    // No server to ask for a smaller stream.
+    expect(dialogButtons()).toEqual(["Try Again", "Close"]);
+    fail = false;
+    clickDialog("Try Again");
+    await settle();
+    expect(lastPlay().url).toBe("u2");
     await vi.advanceTimersByTimeAsync(6_000);
     expect(toasts()).not.toContain("Still waiting for “News” to start…");
   });
@@ -680,13 +690,21 @@ describe("playLocal", () => {
     expect(lastPlay().title).toBe("Downloaded item");
   });
 
-  it("a player that will not start is reported, not thrown", async () => {
+  it("a player that will not start gets the error card, not a throw; Try Again opens the file where it was", async () => {
     const { pb } = await boot();
+    let fail = true;
     onInvoke("player_play", () => {
-      throw new Error("no mpv");
+      if (fail) throw new Error("no mpv");
+      return null;
     });
-    await expect(pb.playLocal(download("d1"))).resolves.toBeUndefined();
-    expect(errorToasts()).toEqual(["Playback failed: no mpv"]);
+    await expect(pb.playLocal(download("d1", { position_ticks: 300_000_000 }))).resolves.toBeUndefined();
+    expect(errorToasts()).toEqual([]);
+    expect(dialog()?.textContent).toContain("no mpv");
+    expect(dialogButtons()).toEqual(["Try Again", "Close"]);
+    fail = false;
+    clickDialog("Try Again");
+    await settle();
+    expect(lastPlay()).toMatchObject({ url: "/downloads/d1.mkv", start_seconds: 30 });
   });
 });
 
@@ -1146,5 +1164,67 @@ describe("opening the next stream early", () => {
     answer({ status: 200, body: { PlaySessionId: "p", MediaSources: [{ Id: "ms-e2", SupportsDirectPlay: true }] } });
     await settle();
     expect(invokeCalls("player_warm")).toHaveLength(0);
+  });
+});
+
+describe("a stream with sound and no picture (the Apple app's onNoPicture)", () => {
+  /** Eight-odd seconds of playing time, one status a second. */
+  const playFor = (from: number, seconds: number, extra: Record<string, any> = {}) => {
+    for (let t = from; t <= from + seconds; t++) status({ position: t, duration: 600, ...extra });
+  };
+
+  it("asks the server again as a transcode, quietly, from where it was", async () => {
+    localStorage.setItem("aquarium.adaptive", "off");
+    const { pb } = await boot();
+    mockServer();
+    const seen = recordEvents("aquarium-no-picture");
+    await pb.playItem(movie("m1"));
+    expect(pb.getStreamSource()?.playMethod).toBe("DirectStream");
+    playFor(0, 9);
+    await settle();
+    expect(seen).toHaveLength(0);
+    expect(playbackInfos().at(-1)!.body).toMatchObject({ EnableDirectPlay: false });
+    // Eight seconds of playing time with no picture: reopened there.
+    expect(lastPlay().start_seconds).toBe(8);
+    expect(toasts()).toContain("No picture in this stream — asking the server for one that plays");
+  });
+
+  it("says what the stream holds once the server can do no more, naming the codec", async () => {
+    const { pb } = await boot();
+    mockServer();
+    const seen = recordEvents("aquarium-no-picture");
+    await pb.playItem(movie("m1"), { maxBitrate: 10_000_000 });
+    emitEvent("player-tracks", [{ type: "video", id: 1, codec: "av1", selected: true }, { type: "audio", id: 1, selected: true }]);
+    playFor(0, 9);
+    await settle();
+    expect(seen.map((e) => e.detail.text)).toEqual([
+      "Its video (AV1) couldn't be decoded on this computer. A transcode to H.264 from the server would play.",
+    ]);
+    // Once per playback.
+    playFor(10, 20);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("a channel sending sound only is told so", async () => {
+    const { pb } = await boot();
+    onInvoke("resolve_stream", "u");
+    const seen = recordEvents("aquarium-no-picture");
+    await pb.playChannelUrl({ Id: "c1", Name: "News", StreamUrl: "u" });
+    emitEvent("player-tracks", [{ type: "audio", id: 1, selected: true }]);
+    playFor(0, 9);
+    expect(seen.map((e) => e.detail.text)).toEqual(["There is no video track in it: the source is sending sound only."]);
+  });
+
+  it("never fires once the picture is up, while paused, or for audio", async () => {
+    const { pb } = await boot();
+    mockServer();
+    const seen = recordEvents("aquarium-no-picture");
+    await pb.playItem(movie("m1"), { maxBitrate: 10_000_000 });
+    playFor(0, 20, { paused: true });
+    status({ position: 21, vo_configured: true });
+    playFor(22, 20);
+    await pb.playLocal(download("d1", { type: "Audio" }));
+    playFor(0, 20);
+    expect(seen).toHaveLength(0);
   });
 });

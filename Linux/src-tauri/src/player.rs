@@ -60,6 +60,11 @@ pub struct Status {
     /// True while mpv's demuxer is reading from the network. The climb's speed
     /// check waits for a quiet moment so it has the line to itself.
     pub fetching: bool,
+    /// mpv's `vo-configured`: whether a video output is up and drawing. False
+    /// while sound plays means the stream has no picture this machine can show
+    /// (no video track, or one the decoder can't take); the frontend waits a
+    /// few seconds of playback before it says so.
+    pub vo_configured: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -571,6 +576,7 @@ impl Player {
                 hwdec: String::new(),
                 link_bps: None,
                 fetching: false,
+                vo_configured: false,
             };
         }
 
@@ -1004,6 +1010,7 @@ fn apply_event<R: tauri::Runtime>(
         "vo-configured" => {
             if let Some(v) = data.and_then(|v| v.as_bool()) {
                 crate::debug_log_line(&format!("player: vo-configured={}", v));
+                status.lock().unwrap().vo_configured = v;
             }
         }
         "vo-delayed-frame-count" | "mistimed-frame-count" => {
@@ -1053,6 +1060,7 @@ fn status_payload(st: &Status) -> Value {
             "hwdec": st.hwdec,
             "link_bps": st.link_bps,
             "fetching": st.fetching,
+            "vo_configured": st.vo_configured,
         })
 }
 
@@ -1408,6 +1416,7 @@ mod tests {
         assert_eq!(st.audio_delay, 0.2);
         assert_eq!((st.drops_decoder, st.drops_vo), (3, 4));
         assert_eq!(st.hwdec, "vaapi");
+        assert!(st.vo_configured);
     }
 
     /// Transcoded downloads have no duration in the container; the server's
@@ -1551,7 +1560,7 @@ mod tests {
         assert_eq!(p["hwdec"], json!("vaapi"));
         for key in [
             "active", "position", "duration", "paused", "title", "item_id", "embedded", "volume", "mute",
-            "speed", "sub_delay", "audio_delay", "buffering", "link_bps", "fetching",
+            "speed", "sub_delay", "audio_delay", "buffering", "link_bps", "fetching", "vo_configured",
         ] {
             assert!(p.get(key).is_some(), "{key} missing");
         }
