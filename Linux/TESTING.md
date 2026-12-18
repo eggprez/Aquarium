@@ -97,10 +97,15 @@ person would, through `AQUARIUM_TEST_EVAL`, and reads each answer back from the 
   and a series' episode list;
 - Play on a film's page: the bar, the Quality card's rows, the session the server sees, and the
   play recorded in the account's history;
-- a Live TV channel clicked in the guide playing live;
+- a Live TV channel playing live, clicked in the guide grid or, when the server has no guide data,
+  in the channel list;
 - music: Listen Now, the Library's doors, and a playlist's song playing in the mini player;
 - Settings: Advanced mode off holding the advanced rows and on restoring them, and Test audio sync
   playing the 24 fps clip with its card until Stop Test;
+- real films: the "Open Movies" library (below) with its three posters, Big Buck Bunny's page with
+  its TMDB year, rating, plot, genre, poster and backdrop, search finding Elephants Dream, and Big
+  Buck Bunny playing its real picture and sound (16:9, advancing), seeking to 5:00, the server
+  keeping that resume point and the page then offering Resume;
 - Open in New Window from a library row's menu, with `AQUARIUM_TEST_EVAL_BROWSE` checking the
   second window (the library, no sidebar or player bar);
 - no page errors and no error toasts during any check.
@@ -114,6 +119,16 @@ mpv is muted. It takes about two minutes and opens two windows; `--only word,…
 whose names contain a word (signing in always runs), `--keep` keeps the throwaway home with its
 `debug.log`. The report is `tests/e2e/latest-server-report.md` (not committed); the exit code is 1
 on a failure and 2 when it can't run (no binary, no desktop, server down, no account).
+
+The fixture libraries are generated test patterns. The "Open Movies" library is real content:
+Blender's open movies (Big Buck Bunny, Elephants Dream, Sintel; CC BY), the films the Jellyfin
+demo server carries, fetched from the Internet Archive by `build/get-open-movies.sh` in the QA
+folder (about 205 MB, each checked against the Archive's MD5, the Archive's own title and licence
+tags dropped so Jellyfin looks them up). The folders carry their TMDB ids
+(`Big Buck Bunny (2008) [tmdbid-10378]`), and `build/setup.py` adds the library with internet
+metadata on, so the server must reach TMDB once. Without the library those four checks fail with
+that instruction. The demo server itself isn't used: its `demo` account has a password and its
+history is shared with the public.
 
 Build first (`npx tauri build --no-bundle` or `./build-deb.sh`) and start the server
 (`~/.local/share/AquariumQA/build/qa-server.sh start`, which also starts the Live TV feed). Not yet
@@ -2557,3 +2572,4 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | music Listen Now, Library doors, playlist song in the mini player | src/views/music.ts, musicPlayer.ts, audio.ts | tests/e2e/server.py | e2e | tested |
 | Settings Advanced mode, Test audio sync | src/views/settings.ts, settingsMode.ts, main.ts | tests/e2e/server.py | e2e | tested |
 | Open in New Window, browse window | src/windows.ts, main.ts, src-tauri/src/lib.rs | tests/e2e/server.py | e2e | tested |
+| real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |

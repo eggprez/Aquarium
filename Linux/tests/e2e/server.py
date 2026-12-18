@@ -13,6 +13,14 @@ would, and reads each answer back from the page or the backend:
   playing in the mini player, Settings' modes, the audio sync test, and a
   library opened in a second window.
 
+The fixture libraries are generated test patterns. The "Open Movies" library
+is real content: Blender's open movies (Big Buck Bunny, Elephants Dream,
+Sintel), the films the Jellyfin demo server carries, with their real TMDB
+details, posters and backdrops (`build/get-open-movies.sh` in the QA folder
+fetches them from the Internet Archive). Those checks open the library, a
+film's page, search for one, and play Big Buck Bunny's real picture and
+sound, seeking through it.
+
 It runs in a throwaway home: its own HOME and XDG folders and its own D-Bus
 session (`dbus-run-session`), so the token goes to a file there rather than
 the desktop keyring, and none of your own config, cache, downloads or window
@@ -266,15 +274,22 @@ CHECKS_JS = r"""
   });
 
   await check("live tv: a channel plays live", async () => {
-    const ok = await go("#/livetv", () => $$("#content *").find((e) => e.children.length === 0 && /QA Channel 1/.test(text(e))), 20000);
-    if (!ok) return { ok: false, detail: "no QA Channel 1 on the page: " + text($("content")).slice(0, 200) };
-    let target = ok;
-    while (target && !(target.matches && target.matches("button, [role=button], .card, [data-item-id], .ch-row, .channel"))) target = target.parentElement;
-    click(target || ok);
+    // With guide data the page is a grid whose channel cells are buttons; with
+    // none, a list whose rows have a Watch button. Either will do.
+    const pick = () => {
+      const cell = $$("#content .guide-ch").find((b) => /QA Channel 1$/.test(text(b.querySelector(".guide-ch-name")) || text(b)));
+      if (cell) return { el: cell, layout: "guide" };
+      const row = $$("#content .channel-row").find((r) => /QA Channel 1$/.test(text(r.querySelector("h4"))));
+      if (row && row.querySelector("button")) return { el: row.querySelector("button"), layout: "list" };
+      return null;
+    };
+    const found = await go("#/livetv", pick, 20000);
+    if (!found) return { ok: false, detail: "no QA Channel 1 on the page: " + text($("content")).slice(0, 200) };
+    click(found.el);
     const st = await until(async () => { const s = await inv("player_status"); return s.active && s; }, 30000);
-    const title = text($("pb-title"));
+    const title = (await until(() => /QA Channel 1/.test(text($("pb-title"))) && text($("pb-title")), 10000)) || text($("pb-title"));
     await playerStopped();
-    return { ok: !!st, detail: `active=${!!(st && st.active)} title="${title}" clicked=${target ? target.className : "label"}` };
+    return { ok: !!st && /QA Channel 1/.test(title), detail: `active=${!!(st && st.active)} title="${title}" layout=${found.layout}` };
   });
 
   // ------------------------------------------------------------ music
@@ -295,6 +310,77 @@ CHECKS_JS = r"""
     const shown = text($("music-bar")).slice(0, 80);
     await inv("audio_stop").catch(() => {});
     return { ok: !!bar && !!st, detail: `bar="${shown}" status=${JSON.stringify(st).slice(0, 120)}` };
+  });
+
+  // ------------------------------------------------------------ real films
+  const OPEN = CFG.openMovies || {};
+  const haveOpen = () => (Object.keys(OPEN).length === 3 ? null :
+    { ok: false, detail: "no Open Movies library on the QA server; run build/get-open-movies.sh and build/setup.py in the QA folder" });
+  // A film played before has Resume and Play from start instead of Play.
+  const playFromStart = () => button("Play from start") || button("Play");
+  const loadedImages = (root) => $$("img", root).filter((i) => i.complete && i.naturalWidth > 0);
+
+  await check("open movies: the library shows the three films with their posters", async () => {
+    const missing = haveOpen(); if (missing) return missing;
+    const row = $$("#nav .nav-item").find((b) => text(b) === "Open Movies");
+    if (!row) return { ok: false, detail: "no Open Movies row in the sidebar" };
+    click(row);
+    const names = ["Big Buck Bunny", "Elephants Dream", "Sintel"];
+    const filmCards = () => names.map((n) => cards().find((c) => (c.getAttribute("aria-label") || "").startsWith(n)));
+    const all = await until(() => filmCards().every((c) => c), 15000);
+    const posters = await until(() => { const p = filmCards().map((c) => c && loadedImages(c).length > 0); return p.every(Boolean) && p; }, 15000);
+    return { ok: !!all && !!posters, detail: `cards=${filmCards().map((c) => c && c.getAttribute("aria-label")).join(" ; ")} posters loaded=${JSON.stringify(posters)}` };
+  });
+
+  await check("open movies: Big Buck Bunny's page has its real details, poster and backdrop", async () => {
+    const missing = haveOpen(); if (missing) return missing;
+    const ok = await go(`#/item/${OPEN["Big Buck Bunny"]}`, () => text(document.querySelector("#content h1")) === "Big Buck Bunny" && playFromStart(), 15000);
+    const page = text($("content"));
+    const imgs = await until(() => loadedImages($("content")).length >= 2 && loadedImages($("content")), 15000);
+    const facts = {
+      year: page.includes("2008"),
+      rating: $$("#content .chip").map(text).includes("G"),
+      plot: /Big Buck Bunny/.test(page.replace(text(document.querySelector("#content h1")), "")) && /bunn|rodent|squirrel/i.test(page),
+      genre: page.includes("Animation"),
+      images: imgs ? imgs.length : 0,
+    };
+    return { ok: !!ok && facts.year && facts.rating && facts.plot && facts.genre && facts.images >= 2, detail: JSON.stringify(facts) };
+  });
+
+  await check("open movies: search finds Elephants Dream", async () => {
+    const missing = haveOpen(); if (missing) return missing;
+    const ok = await go("#/search/" + encodeURIComponent("Elephants"), () => cards().find((c) => (c.getAttribute("aria-label") || "").startsWith("Elephants Dream")), 15000);
+    return { ok: !!ok, detail: `cards=${cards().map((c) => c.getAttribute("aria-label")).slice(0, 4).join(" ; ")}` };
+  });
+
+  await check("open movies: Big Buck Bunny plays its real picture and sound, and seeks", async () => {
+    const missing = haveOpen(); if (missing) return missing;
+    const id = OPEN["Big Buck Bunny"];
+    const before = await jf(`/Items/${id}?userId=${CFG.userId}`).catch(() => null);
+    const ready = await go(`#/item/${id}`, () => text(document.querySelector("#content h1")) === "Big Buck Bunny" && playFromStart(), 15000);
+    if (!ready) return { ok: false, detail: "the film's page never drew" };
+    click(playFromStart());
+    const st = await until(async () => { const s = await inv("player_status"); return s.active && s.duration > 0 && s.position < 30 && s; }, 20000);
+    // Auto may start lower than the file's 720p, so the picture is checked for its shape.
+    const p = await until(async () => { const p = await inv("player_get_properties", { names: ["width", "height", "video-codec", "audio-codec-name", "audio-params/channel-count"] }); return p.width > 0 && p; }, 8000);
+    const a = await inv("player_status"); await sleep(2500); const b = await inv("player_status");
+    await inv("player_seek", { seconds: 300, absolute: true });
+    const seeked = await until(async () => { const s = await inv("player_status"); return s.position > 295 && s; }, 8000);
+    await playerStopped();
+    const after = await until(async () => {
+      const x = await jf(`/Items/${id}?userId=${CFG.userId}`);
+      const was = before && before.UserData && before.UserData.LastPlayedDate;
+      // The stop report, with where it stopped, lands a moment after the start's.
+      return x.UserData && x.UserData.LastPlayedDate !== was && x.UserData.PlaybackPositionTicks > 290e7 && x;
+    }, 10000);
+    const pos = after && after.UserData ? Math.round(after.UserData.PlaybackPositionTicks / 1e7) : null;
+    // The page offers to carry on from there.
+    location.hash = "#/home"; await sleep(500);
+    const resume = await go(`#/item/${id}`, () => $$("#content button").find((x) => /^Resume/.test(text(x))), 15000);
+    return {
+      ok: !!resume && !!st && Math.abs(st.duration - 596) < 3 && !!p && Math.abs(p.width / p.height - 16 / 9) < 0.02 && b.position > a.position + 1 && !!seeked && !!after && pos > 290,
+      detail: `duration=${st && st.duration} picture=${p && p.width}x${p && p.height} ${p && p["video-codec"]} sound=${p && p["audio-codec-name"]} ${p && p["audio-params/channel-count"]}ch advanced ${a.position.toFixed(1)}→${b.position.toFixed(1)} seek→${seeked && seeked.position.toFixed(1)} server resume=${pos}s page="${resume ? text(resume) : "no Resume"}"`,
+    };
   });
 
   // ------------------------------------------------------------ settings
@@ -442,6 +528,29 @@ def sign_in_id(user: str, password: str) -> str | None:
         return None
 
 
+def open_movies(user: str, password: str) -> dict:
+    """The Open Movies library's films by name, or {} when it isn't there."""
+    auth = 'MediaBrowser Client="Aquarium e2e", Device="Linux", DeviceId="aquarium-e2e-server", Version="0.0.0"'
+    try:
+        req = urllib.request.Request(SERVER + "/Users/AuthenticateByName",
+                                     data=json.dumps({"Username": user, "Pw": password}).encode(),
+                                     headers={"Content-Type": "application/json", "Authorization": auth})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            me = json.load(r)
+        h = {"Authorization": f'{auth}, Token="{me["AccessToken"]}"'}
+        uid = me["User"]["Id"]
+        get = lambda p: json.load(urllib.request.urlopen(urllib.request.Request(SERVER + p, headers=h), timeout=10))
+        lib = next((v for v in get(f"/UserViews?userId={uid}")["Items"] if v["Name"] == "Open Movies"), None)
+        films = {}
+        if lib:
+            q = f"/Items?userId={uid}&ParentId={lib['Id']}&Recursive=true&IncludeItemTypes=Movie"
+            films = {i["Name"]: i["Id"] for i in get(q)["Items"]}
+        urllib.request.urlopen(urllib.request.Request(SERVER + "/Sessions/Logout", method="POST", headers=h), timeout=10)
+        return films
+    except Exception:
+        return {}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--binary", default=str(LINUX / "src-tauri/target/release/aquarium"))
@@ -491,6 +600,7 @@ def main() -> int:
         "userId": user_id,
         "fixtures": {k: v.get("id") for k, v in fixtures.get("fixtures", {}).items()},
         "musicPlaylist": fixtures.get("sets", {}).get("FX Music Playlist", {}).get("id"),
+        "openMovies": open_movies(*acct),
         "only": only + (["login", "intro"] if only else []),
     }
 
