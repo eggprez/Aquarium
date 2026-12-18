@@ -1551,14 +1551,10 @@ img.art.has-ph {
 }
 .offline-screen p { color: var(--text-dim); line-height: var(--lh-body); margin: 14px 0 26px; }
 .offline-actions { display: flex; gap: 10px; justify-content: center; }
-.dl-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 20px; }
-.dl-tabs .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.dl-tab-count {
-  display: inline-block; margin-left: 6px;
-  font-size: var(--fs-eyebrow); font-weight: 700;
-  opacity: 0.7;
-}
-.dl-tabs .btn.active .dl-tab-count { opacity: 1; }
+/* One page: the queue, then Shows, then Films, each under its own heading. */
+.dl-page { margin-top: 18px; }
+.dl-section + .dl-section { margin-top: 28px; }
+.head-tools .lib-selected { margin-left: 0; }
 .dl-pane .season-group {
   font-size: var(--fs-base); font-weight: 700; color: var(--text-dim);
   margin: 22px 0 12px;

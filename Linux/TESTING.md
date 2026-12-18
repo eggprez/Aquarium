@@ -398,6 +398,15 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     watched state; Mark as Watched ticks them and the "N watched" count moves. Another season
     lets go of the selection. With the light theme the wash and rows still read.
 
+38. **Parity batch 7 (2026-12-17).** Downloads is one page with no tabs: while something is
+    downloading, waiting or failed, those groups come first, then Shows, then Films; a section
+    with nothing in it isn't there, and with nothing at all the page says "No downloads". Start
+    a download from a film's page while Downloads is open: its row appears and its bar moves.
+    Open a show from its tile: it takes the page; "All shows" brings the whole page back.
+    Ctrl-click a show and a film: both ringed, "2 Selected" at the left of the tools. Press
+    Delete: one dialog with the file count and size; Cancel. Right-click one of them: the same
+    menu, and Show in Files selects every file. Ctrl+A takes every tile, Esc lets go.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -1428,12 +1437,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | groupActions | src/views/downloads.ts:453 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | concurrencySelector | src/views/downloads.ts:500 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | conversionSelector | src/views/downloads.ts:624 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderTvTab | src/views/downloads.ts:523 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| renderTvTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the page's Shows section, and an opened show) |
 | seasonTitle (inner) | src/views/downloads.ts:597 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | toAllShows (inner) | src/views/downloads.ts:599 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | toSeasons (inner) | src/views/downloads.ts:603 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderMoviesTab | src/views/downloads.ts:716 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderQueueTab | src/views/downloads.ts:756 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| renderMoviesTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the Films section) |
+| renderQueueTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the queue section at the top) |
 | retry (inner) | src/views/downloads.ts:902 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | refreshWatchState | src/views/downloads.ts:939 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | refreshDetails | src/views/downloads.ts:976 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
@@ -2276,3 +2285,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | washHash, detailWash (replacing the moving backdrop and attachParallax) | src/views/item.ts | tests/dom/views-item-wash.test.ts | DOM | tested (BlurHash decode stubbed: jsdom has no canvas; looks: manual item 37, checked in a static mock) |
 | episodeRow, compact (one-line meta and overview, tooltip, double-click plays, data-item-id) | src/views/item.ts | tests/dom/views-item-series.test.ts | DOM | tested |
 | season selection (attachSelection with watchedOnly), the season bar | src/views/item.ts; src/selection.ts | tests/dom/views-item-series.test.ts | DOM | tested |
+
+
+### Parity batch 7 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| renderDownloads as one page (queue, Shows, Films sections; "No downloads") | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| tile selection: Selection on the page, the "N Selected" menu, right-click over a selection, Ctrl+A / Esc, Delete key | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| deleteTiles | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| updateDownloadProgress drawing an unseen download once per id (`healed`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |

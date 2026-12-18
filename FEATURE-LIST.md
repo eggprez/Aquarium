@@ -410,8 +410,9 @@ release years, downloading again or stopping while a download runs.
   library landing page; A–Z index; lyrics kept with downloads; the floating
   mini player; offline genre and playlist pages, saved playlists and
   favourites queued for sync.
-- Downloads: one page instead of three tabs; multi-selection; picture
-  subtitles burned into a transcode (`download_extras.rs` leaves them out).
+- Downloads: picture subtitles burned into a transcode
+  (`download_extras.rs` leaves them out); a downloaded show's episodes as
+  one list under season headers (Linux still opens season by season).
 - Shell: the Library Copy; separate windows; sidebar row menus; a
   now-playing strip in the sidebar.
 
@@ -494,6 +495,14 @@ which closes Browsing:
   then runtime, air date and the start of the overview on one line; rows
   alternate; Play and Download only under the pointer; a double-click plays.
   Several can be selected and marked watched or unwatched together.
+
+**Parity batch 7, built 2026-12-17** (`Linux/TESTING.md` manual item 38):
+Downloads is one page, as on the Apple app: Downloading, Up next and Failed
+when there are any, then Shows, then Films, under the totals line Linux
+already had. Shows and films can be selected together (Ctrl-click,
+Shift-click, Ctrl+A, Esc); the "N Selected" menu, a right-click on the
+selection and the Delete key delete them after one confirmation with the
+files and bytes, or show them in Files.
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux

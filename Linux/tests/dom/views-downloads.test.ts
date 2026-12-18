@@ -134,10 +134,9 @@ async function open(opts: { keepTab?: boolean } = {}): Promise<void> {
   await settle();
 }
 
-function tab(label: string): HTMLElement {
-  const b = byText(root, ".dl-tabs .btn", label);
-  if (!b) throw new Error(`no ${label} tab`);
-  return b;
+/** The page's section headings, in order: Downloading, Up next, Failed, Shows, Films. */
+function sections(): string[] {
+  return texts(root, ".dl-page > .dl-section > .season-group, .dl-page > .dl-section > .dl-group-head .season-group, .dl-page .dl-queue .season-group");
 }
 
 function card(title: string): HTMLElement {
@@ -198,30 +197,29 @@ describe("first paint and the header", () => {
     const gate = deferred<any[]>();
     onInvoke("downloads_list", () => gate.promise);
     const p = view.renderDownloads(root);
-    expect(root.querySelector(".dl-tabs")).toBeNull();
+    expect(root.querySelector(".dl-page")).toBeNull();
     expect(root.children.length).toBe(1); // the skeleton grid
     gate.resolve([]);
     await p;
     expect(root.querySelector("h1.page-title")?.textContent).toBe("Downloads");
-    expect(texts(root, ".dl-tabs .btn")).toEqual(["TV", "Movies", "Queue"]);
-    expect(tab("TV").classList.contains("active")).toBe(true);
+    // One page, no tabs.
+    expect(root.querySelector(".dl-page")).not.toBeNull();
+    expect(root.querySelector(".dl-tabs")).toBeNull();
   });
 
   it("keeps the current page on screen while a refresh loads, instead of flashing a skeleton", async () => {
     list = [movie("m1", "Arrival")];
     await boot();
     await open();
-    click(tab("Movies"));
     const before = card("Arrival");
     const gate = deferred<any[]>();
     onInvoke("downloads_list", () => gate.promise);
     const p = view.renderDownloads(root, { keepTab: true });
     expect(document.contains(before)).toBe(true);
-    expect(root.querySelector(".dl-tabs")).not.toBeNull();
+    expect(root.querySelector(".dl-page")).not.toBeNull();
     gate.resolve([movie("m1", "Arrival"), movie("m2", "Brazil")]);
     await p;
     expect(texts(root, ".card-title")).toEqual(["Arrival", "Brazil"]);
-    expect(tab("Movies").classList.contains("active")).toBe(true);
   });
 
   it("says under the title how much is here, what it takes and what is free, and Show in Files opens the downloads folder", async () => {
@@ -252,7 +250,7 @@ describe("first paint and the header", () => {
     expect(root.querySelector(".dl-storage")?.textContent).toBe("0 items · 10.00 GiB free");
   });
 
-  it("counts each tab, and leaves the count off an empty one", async () => {
+  it("is one page: the queue, then Shows, then Films, each only when it has something (the Apple app's)", async () => {
     list = [
       ep("e1", "Alpha", 1, 1),
       ep("e2", "Alpha", 1, 2),
@@ -261,12 +259,15 @@ describe("first paint and the header", () => {
     ];
     await boot();
     await open();
-    expect(tab("TV").querySelector(".dl-tab-count")?.textContent).toBe("2");
-    expect(tab("Movies").querySelector(".dl-tab-count")?.textContent).toBe("1");
-    expect(tab("Queue").querySelector(".dl-tab-count")?.textContent).toBe("1");
+    expect(sections()).toEqual(["Failed · 1", "Shows", "Films"]);
+    expect(texts(root, ".card-title")).toEqual(["Alpha", "Arrival"]);
+    list = [movie("m1", "Arrival")];
+    await open({ keepTab: true });
+    expect(sections()).toEqual(["Films"]);
     list = [];
     await open({ keepTab: true });
-    expect(root.querySelectorAll(".dl-tab-count").length).toBe(0);
+    expect(sections()).toEqual([]);
+    expect(root.querySelector(".dl-page .state h3, .dl-page .state h2")?.textContent).toBe("No downloads");
   });
 
   it("says whether watch state is waiting to sync, and Sync now pushes it and repaints", async () => {
@@ -290,16 +291,19 @@ describe("first paint and the header", () => {
     expect(root.querySelector(".sync-pill")?.textContent).toBe("Watch state in sync");
   });
 
-  it("opens on TV at the top level unless told to keep the tab", async () => {
+  it("a show opened from its tile stays open through a refresh, and a fresh visit is the whole page again", async () => {
     list = [ep("e1", "Alpha", 1, 1), movie("m1", "Arrival")];
     await boot();
     await open();
-    click(tab("Movies"));
+    click(card("Alpha"));
+    expect(root.querySelector(".lib-crumb")).not.toBeNull();
+    expect(sections()).toEqual([]);
     await open({ keepTab: true });
-    expect(tab("Movies").classList.contains("active")).toBe(true);
+    expect(root.querySelector(".lib-crumb")).not.toBeNull();
     await open();
-    expect(tab("TV").classList.contains("active")).toBe(true);
-    expect(texts(root, ".card-title")).toEqual(["Alpha"]);
+    expect(root.querySelector(".lib-crumb")).toBeNull();
+    expect(sections()).toEqual(["Shows", "Films"]);
+    expect(texts(root, ".card-title")).toEqual(["Alpha", "Arrival"]);
   });
 
   it("the parallel selector lists 1 to the maximum, shows the current limit and changes it", async () => {
@@ -373,7 +377,6 @@ describe("stale-page guards (regression: a963a95)", () => {
     await b;
     first.resolve([movie("m1", "Older")]);
     await a;
-    click(tab("Movies"));
     expect(texts(root, ".card-title")).toEqual(["Newer"]);
   });
 });
@@ -384,8 +387,8 @@ describe("TV tab", () => {
   it("says what to do when nothing is downloaded, and the button goes Home", async () => {
     await boot();
     await open();
-    expect(root.querySelector(".state h3")?.textContent).toBe("No TV downloads yet");
-    click(button(root, "Browse shows"));
+    expect(root.querySelector(".state h3")?.textContent).toBe("No downloads");
+    click(button(root, "Browse Home"));
     expect(location.hash).toBe("#/home");
   });
 
@@ -411,10 +414,10 @@ describe("TV tab", () => {
     ];
     await boot();
     await open();
-    expect(texts(root, ".card-title")).toEqual(["Alpha"]);
+    // Alpha under Shows, the film under Films.
+    expect(texts(root, ".dl-section:not(.dl-queue)")).toHaveLength(2);
+    expect(texts(root, ".card-title")).toEqual(["Alpha", "Spin-off Film"]);
     expect(card("Alpha").querySelector(".card-sub")?.textContent).toBe("1 episode · 1.00 GiB");
-    click(tab("Movies"));
-    expect(texts(root, ".card-title")).toEqual(["Spin-off Film"]);
   });
 
   it("puts a tick on a fully watched series and a strip on a partly watched one", async () => {
@@ -593,16 +596,16 @@ describe("TV tab", () => {
     expect(texts(root, ".card-title")).toEqual(["Beta"]);
   });
 
-  it("switching tabs and back returns to the series grid", async () => {
+  it("an opened show that loses its last episode goes back to the whole page", async () => {
     list = [ep("a1", "Alpha", 1, 1), movie("m1", "Arrival")];
     await boot();
     await open();
     click(card("Alpha"));
-    click(tab("TV")); // the same tab: stay where we are
     expect(texts(root, ".card-title")).toEqual(["Season 1"]);
-    click(tab("Movies"));
-    click(tab("TV"));
-    expect(texts(root, ".card-title")).toEqual(["Alpha"]);
+    list = [movie("m1", "Arrival")];
+    await open({ keepTab: true });
+    expect(root.querySelector(".lib-crumb")).toBeNull();
+    expect(texts(root, ".card-title")).toEqual(["Arrival"]);
   });
 });
 
@@ -999,7 +1002,6 @@ describe("one download's menu", () => {
     list = [movie("m1", "Arrival", { path: null })];
     await boot({}, { signedIn: false });
     await open();
-    click(tab("Movies"));
     rightClick(card("Arrival"));
     expect(menuLabels()).toEqual(["Mark watched", "Delete download…"]);
     // And nothing was asked of a server that isn't there.
@@ -1008,53 +1010,10 @@ describe("one download's menu", () => {
 });
 
 describe("Movies tab", () => {
-  it("says what to do when there are none", async () => {
-    await boot();
-    await open();
-    click(tab("Movies"));
-    expect(root.querySelector(".state h3")?.textContent).toBe("No movie downloads yet");
-    click(button(root, "Browse movies"));
-    expect(location.hash).toBe("#/home");
-  });
-
-  it("lists films by title with year and size, progress and watched marks", async () => {
-    list = [
-      movie("m2", "Brazil", { played: true, position_ticks: 50 * MIN }),
-      movie("m1", "Arrival", { position_ticks: 25 * MIN }),
-      movie("m3", "Children of Men", { year: undefined, size_bytes: 0 }),
-    ];
-    await boot();
-    await open();
-    click(tab("Movies"));
-    expect(texts(root, ".card-title")).toEqual(["Arrival", "Brazil", "Children of Men"]);
-    expect(card("Arrival").querySelector(".card-sub")?.textContent).toBe("2021 · 2.00 GiB");
-    expect(card("Children of Men").querySelector(".card-sub")?.textContent).toBe("");
-    expect(card("Children of Men").getAttribute("aria-label")).toBe("Children of Men");
-    expect(card("Arrival").querySelector<HTMLElement>(".progress-strip > div")!.style.width).toBe("25%");
-    expect(card("Brazil").querySelector(".badge.played")).not.toBeNull();
-    expect(card("Brazil").querySelector(".progress-strip")).toBeNull();
-  });
-
-  it("a click plays the film from where it was left; a film with no file does nothing", async () => {
-    list = [movie("m1", "Arrival", { position_ticks: 25 * MIN }), movie("m2", "Brazil", { path: null })];
-    await boot();
-    await open();
-    click(tab("Movies"));
-    expect(card("Arrival").querySelector(".play-overlay .pbtn")?.getAttribute("aria-label")).toBe("Play Arrival");
-    expect(card("Brazil").querySelector(".play-overlay")).toBeNull();
-    click(card("Brazil"));
-    await flush();
-    expect(played()).toHaveLength(0);
-    click(card("Arrival"));
-    await flush();
-    expect(played()[0]).toMatchObject({ url: "/dl/m1.mkv", title: "Arrival", start_seconds: 1500, known_duration_seconds: 6000 });
-  });
-
   it("the delete badge asks, then removes the film, without also playing it", async () => {
     list = [movie("m1", "Arrival"), movie("m2", "Brazil")];
     await boot();
     await open();
-    click(tab("Movies"));
     click(card("Arrival").querySelector(".dl-del-badge"));
     expect(dialogTitle()).toBe("Delete “Arrival”?");
     expect(dialogEl()!.querySelector("p")?.textContent).toBe("Original quality · 2.00 GiB · The file is removed from this computer.");
@@ -1065,14 +1024,12 @@ describe("Movies tab", () => {
     expect(played()).toHaveLength(0);
     expect(deleted()).toEqual(["m1"]);
     expect(texts(root, ".card-title")).toEqual(["Brazil"]);
-    expect(tab("Movies").classList.contains("active")).toBe(true);
   });
 
   it("a film's right-click menu is the single-download menu", async () => {
     list = [movie("m1", "Arrival")];
     await boot();
     await open();
-    click(tab("Movies"));
     rightClick(card("Arrival"));
     expect(menuTitle()).toBe("Arrival");
     expect(menuLabels()).toEqual(["Play", "Mark watched", "Show details", "Show in Files", "Delete download…"]);
@@ -1087,7 +1044,6 @@ describe("Movies tab", () => {
     expect(playback.getQueuedDownloads().map((p) => p.id)).toEqual(["m1"]);
     list = [movie("m1", "Arrival")];
     await open();
-    click(tab("Movies"));
     click(card("Arrival").querySelector(".dl-del-badge"));
     await pickDialog("Delete");
     await settle();
@@ -1097,6 +1053,76 @@ describe("Movies tab", () => {
 });
 
 // ---------------------------------------------------------------------------
+
+describe("several tiles at once (the Mac's tile selection)", () => {
+  const ctrl = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
+    n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const selBtn = () => root.querySelector<HTMLButtonElement>(".head-tools .lib-selected")!;
+
+  beforeEach(async () => {
+    list = [ep("e1", "Alpha", 1, 1), ep("e2", "Alpha", 1, 2), movie("m1", "Arrival"), movie("m2", "Brazil")];
+    await boot();
+    await open();
+  });
+
+  it("Ctrl-click and Shift-click select shows and films without opening or playing them", () => {
+    expect(selBtn().hidden).toBe(true);
+    ctrl(card("Alpha"));
+    ctrl(card("Brazil"), { shiftKey: true });
+    expect(root.querySelector(".lib-crumb")).toBeNull();
+    expect(played()).toHaveLength(0);
+    expect(texts(root, ".card.selected .card-title")).toEqual(["Alpha", "Arrival", "Brazil"]);
+    expect(selBtn().textContent).toBe("3 Selected");
+  });
+
+  it("the menu and the Delete key ask once for all of them, with files and bytes", async () => {
+    ctrl(card("Alpha"));
+    ctrl(card("Arrival"));
+    click(selBtn());
+    expect(texts(document, ".menu button").filter(Boolean)).toEqual(expect.arrayContaining(["Show in Files", "Delete 2 Items…", "Clear Selection"]));
+    await pickMenu("Delete 2 Items…");
+    expect(dialogTitle()).toBe("Delete 2 items?");
+    expect(dialogEl()!.querySelector("p")?.textContent).toBe("3 files · 4.00 GiB");
+    await pickDialog("Cancel");
+    key(document.body, "Delete");
+    expect(dialogTitle()).toBe("Delete 2 items?");
+    await pickDialog("Delete 2 Items");
+    await settle();
+    expect(deleted()).toEqual(["e1", "e2", "m1"]);
+    expect(texts(root, ".card-title")).toEqual(["Brazil"]);
+  });
+
+  it("one selected show is asked about as that show", async () => {
+    ctrl(card("Alpha"));
+    key(document.body, "Delete");
+    expect(dialogTitle()).toBe("Delete all 2 episodes of “Alpha” (2.00 GiB)?");
+    await pickDialog("Cancel");
+    expect(deleted()).toEqual([]);
+  });
+
+  it("a right-click on one of several selected acts on them all; Show in Files names every file", () => {
+    ctrl(card("Alpha"));
+    ctrl(card("Brazil"));
+    card("Brazil").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+    expect(document.querySelector(".menu .menu-label")?.textContent).toBe("2 Selected");
+    click(byText(document, ".menu button", "Show in Files")!);
+    expect(invokeCalls("downloads_reveal").at(-1)!.args.itemIds).toEqual(["e1", "e2", "m2"]);
+  });
+
+  it("Ctrl+A takes every tile and Esc lets go, but not from a field", () => {
+    const a = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(a);
+    expect(a.defaultPrevented).toBe(true);
+    expect(texts(root, ".card.selected .card-title")).toEqual(["Alpha", "Arrival", "Brazil"]);
+    key(document.body, "Escape");
+    expect(root.querySelectorAll(".card.selected")).toHaveLength(0);
+    expect(selBtn().hidden).toBe(true);
+    const field = root.querySelector<HTMLSelectElement>(".head-tools select")!;
+    const b = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(b);
+    expect(b.defaultPrevented).toBe(false);
+  });
+});
 
 describe("the Delete key (f0902f2)", () => {
   beforeEach(async () => {
@@ -1117,7 +1143,8 @@ describe("the Delete key (f0902f2)", () => {
     await pickDialog("Delete 2 Episodes");
     await settle();
     expect(deleted()).toEqual(["e1", "e2"]);
-    expect(texts(root, ".card-title")).toEqual(["Beta"]);
+    // The film is on the same page, under Films.
+    expect(texts(root, ".card-title")).toEqual(["Beta", "Arrival"]);
   });
 
   it("words a single episode, a season, an episode row and a film each their own way", async () => {
@@ -1146,7 +1173,7 @@ describe("the Delete key (f0902f2)", () => {
     await settle();
     expect(deleted()).toEqual(["e2"]);
 
-    click(tab("Movies"));
+    await open(); // back to the whole page, where the film is
     card("Arrival").focus();
     key(document.activeElement, "Delete");
     expect(dialogTitle()).toBe("Delete “Arrival”?");
@@ -1176,7 +1203,7 @@ describe("the Delete key (f0902f2)", () => {
   });
 
   it("does nothing when focus is not on a download", async () => {
-    tab("Movies").focus();
+    button(root.querySelector(".head-tools")!, "Show in Files").focus();
     const ev = key(document.activeElement, "Delete");
     expect(ev.defaultPrevented).toBe(false);
     expect(dialogEl()).toBeNull();
@@ -1207,7 +1234,7 @@ describe("the Delete key (f0902f2)", () => {
   it("is ignored once the Downloads page is no longer the one on screen", async () => {
     const c = card("Alpha");
     c.focus();
-    root.querySelector(".dl-tabs")!.remove(); // another view has taken the root
+    root.querySelector(".dl-page")!.remove(); // another view has taken the root
     key(c, "Delete");
     expect(dialogEl()).toBeNull();
     root.remove();
@@ -1230,11 +1257,12 @@ describe("the Delete key (f0902f2)", () => {
 // ---------------------------------------------------------------------------
 
 describe("Queue tab", () => {
-  it("says the queue is empty when it is", async () => {
+  it("has no queue section when nothing is queued", async () => {
+    list = [movie("m1", "Arrival")];
     await boot();
     await open();
-    click(tab("Queue"));
-    expect(root.querySelector(".state h3")?.textContent).toBe("The queue is empty");
+    expect(root.querySelector(".dl-queue")).toBeNull();
+    expect(sections()).toEqual(["Films"]);
   });
 
   it("lists what is running with a bar, and Cancel stops it", async () => {
@@ -1244,7 +1272,6 @@ describe("Queue tab", () => {
     ];
     await boot();
     await open();
-    click(tab("Queue"));
     expect(texts(root, "h3.season-group")).toEqual(["Downloading"]);
     expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("2 downloads in the queue · 2 running");
     const r = row("Alpha S1E1");
@@ -1270,8 +1297,6 @@ describe("Queue tab", () => {
       { kind: "retry", id: "w4", title: "Came back" },
     ]);
     await open();
-    click(tab("Queue"));
-    expect(tab("Queue").querySelector(".dl-tab-count")?.textContent).toBe("5");
     expect(texts(root, "h3.season-group")).toEqual(["Downloading", "Up next · 4"]);
     expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("5 downloads in the queue · 1 running");
     expect(row("Pilot").querySelector(".dl-sub")?.textContent).toBe("Alpha · S1E2 · Waiting · 720p · 4.5 Mbps");
@@ -1292,7 +1317,6 @@ describe("Queue tab", () => {
       { item: { Id: "w2", Name: "Second" }, q: Q720 },
     ]);
     await open();
-    click(tab("Queue"));
     click(button(row("Pilot"), "Remove"));
     await settle();
     expect(playback.getQueuedDownloads().map((p) => p.id)).toEqual(["w2"]);
@@ -1320,7 +1344,6 @@ describe("Queue tab", () => {
     ]);
     await view.renderDownloads(root);
     await flush(40);
-    click(tab("Queue"));
     expect(row("Soon").querySelector(".dl-sub")?.textContent).toBe("The connection dropped in 45s");
     expect(row("Later").querySelector(".dl-sub")?.textContent).toBe("The server is busy in 5 min");
     expect(row("Due").querySelector(".dl-sub")?.textContent).toBe("The connection dropped");
@@ -1340,7 +1363,6 @@ describe("Queue tab", () => {
       { kind: "retry", id: "w3", title: "Retry of a transcode", transcode: true },
     ]);
     await open();
-    click(tab("Queue"));
     expect(row("Next transcode").querySelector(".dl-sub")?.textContent).toBe("Waiting for the transcode ahead of it");
     expect(row("An original").querySelector(".dl-sub")?.textContent).toBe("Waiting · Original quality");
     expect(row("Retry of a transcode").querySelector(".dl-sub")?.textContent).toBe("Waiting for the transcode ahead of it");
@@ -1357,7 +1379,6 @@ describe("Queue tab", () => {
       { item: { Id: "w2", Name: "Second" }, q: Q720 },
     ]);
     await open();
-    click(tab("Queue"));
     const btn = button(root, "Clear queue");
     click(btn);
     expect(btn.textContent).toBe("Cancel 3 queued downloads?");
@@ -1376,7 +1397,6 @@ describe("Queue tab", () => {
     await boot({ downloads_paused: true });
     await restoreQueue([{ item: { Id: "w1", Name: "Pilot" }, q: Q720 }]);
     await open();
-    click(tab("Queue"));
     const btn = button(root, "Clear queue");
     click(btn);
     expect(btn.textContent).toBe("Cancel 1 queued download?");
@@ -1408,7 +1428,6 @@ describe("Queue tab", () => {
     it("lists failed and paused downloads with why and the right verb", async () => {
       await boot();
       await open();
-      click(tab("Queue"));
       expect(texts(root, "h3.season-group")).toEqual(["Failed · 3"]);
       expect(row("Broke").querySelector(".dl-sub")?.textContent).toBe("failed: connection reset");
       expect(row("Stopped").querySelector(".dl-sub")?.textContent).toBe("Paused");
@@ -1429,7 +1448,6 @@ describe("Queue tab", () => {
       await boot();
       await restoreQueue([]);
       await open();
-      click(tab("Queue"));
       click(button(row("Broke"), "Retry"));
       await settle();
       expect(toasts()).toContain("Queued for retry");
@@ -1443,18 +1461,15 @@ describe("Queue tab", () => {
       await boot();
       await restoreQueue([]);
       await open();
-      click(tab("Queue"));
       click(button(row("Broke"), "Retry"));
       await settle();
       expect(texts(root, "h3.season-group")).toEqual(["Downloading", "Up next · 1", "Failed · 2"]);
       expect(texts(root, ".dl-row h4")).toEqual(["Running", "Broke", "Stopped", "No reason"]);
-      expect(tab("Queue").querySelector(".dl-tab-count")?.textContent).toBe("4");
     });
 
     it("with the limit free a retry starts at once, as a manual one", async () => {
       await boot();
       await open();
-      click(tab("Queue"));
       rightClick(row("Stopped"));
       await pickMenu("Resume download");
       await settle();
@@ -1465,7 +1480,6 @@ describe("Queue tab", () => {
     it("says so when the same failed download is retried twice", async () => {
       await boot({ downloads_paused: true });
       await open();
-      click(tab("Queue"));
       const retryStale = button(row("Broke"), "Retry"); // kept from before the repaint
       click(retryStale);
       await settle();
@@ -1478,7 +1492,6 @@ describe("Queue tab", () => {
     it("Retry all queues every failure in the order listed, and is only offered for more than one", async () => {
       await boot({ downloads_paused: true });
       await open();
-      click(tab("Queue"));
       const all = button(root, "Retry all 3");
       click(all);
       await settle();
@@ -1504,7 +1517,6 @@ describe("Queue tab", () => {
       await boot({ downloads_paused: true });
       list = list.slice(0, 2);
       await open();
-      click(tab("Queue"));
       const all = button(root, "Retry all 2");
       playback.retryDownload("f1", "Broke");
       click(all);
@@ -1515,7 +1527,6 @@ describe("Queue tab", () => {
     it("Delete removes a failed download", async () => {
       await boot();
       await open();
-      click(tab("Queue"));
       click(button(row("Broke"), "Delete"));
       await settle();
       expect(deleted()).toEqual(["f1"]);
@@ -1567,7 +1578,6 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     await boot({ downloads_paused: true });
     await restoreQueue([{ item: { Id: "w1", Name: "Pilot" }, q: QORIG }]);
     await open();
-    click(tab("Queue"));
     const banner = root.querySelector(".dl-hold")!;
     expect(banner.querySelector("span")?.textContent).toBe("Downloads are paused");
     click(button(banner, "Resume all"));
@@ -1580,7 +1590,6 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     list = [{ item_id: "f1", status: "error", title: "Broke", error: "x" }];
     await boot({ downloads_paused: true });
     await open();
-    click(tab("Queue"));
     expect(root.querySelector(".dl-hold")).toBeNull();
     expect(texts(root, "h3.season-group")).toEqual(["Failed · 1"]);
   });
@@ -1591,7 +1600,6 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     onInvoke("network_metered", true);
     await restoreQueue([{ kind: "retry", id: "r1", title: "Held back", reason: "Waiting for an unmetered connection" }]);
     await open();
-    click(tab("Queue"));
     const banner = root.querySelector(".dl-hold")!;
     expect(banner.querySelector("span")?.textContent).toBe(
       "Waiting for an unmetered connection — downloads wait until there is one"
@@ -1614,7 +1622,6 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     list = [{ item_id: "d1", status: "downloading", title: "Running" }];
     await restoreQueue([]);
     await open();
-    click(tab("Queue"));
     expect(root.querySelector(".dl-hold")).toBeNull();
   });
 });
@@ -1750,7 +1757,7 @@ describe("Manage menu (f0902f2)", () => {
     expect(deleted()).toEqual(["e1", "m1", "d1"]);
     expect(playback.getQueuedDownloads()).toEqual([]);
     expect(toasts()).toContain("Deleted 3 downloads · 1 queued dropped");
-    expect(root.querySelector(".state h3")?.textContent).toBe("No TV downloads yet");
+    expect(root.querySelector(".state h3")?.textContent).toBe("No downloads");
   });
 
   it("Delete All with nothing queued does not mention the queue, and survives a list that will not load", async () => {
@@ -2021,7 +2028,6 @@ describe("staying current", () => {
     list = [movie("m1", "Arrival")];
     await boot();
     await open();
-    click(tab("Movies"));
     const before = invokeCalls("downloads_list").length;
     // Idle statuses with nothing having played change nothing.
     emitEvent("player-status", { active: false });
@@ -2059,7 +2065,6 @@ describe("updateDownloadProgress", () => {
     await boot();
     await restoreQueue([]);
     await open();
-    click(tab("Queue"));
   });
 
   function bar(): HTMLElement {
@@ -2117,12 +2122,13 @@ describe("updateDownloadProgress", () => {
     }
   });
 
-  it("a finished download moves from the queue to its tab", async () => {
+  it("a finished download moves from the queue to Films", async () => {
     list = [movie("d1", "Running")];
     view.updateDownloadProgress({ item_id: "d1", state: "complete" }, root);
     await settle();
-    expect(root.querySelector(".state h3")?.textContent).toBe("The queue is empty");
-    expect(tab("Movies").querySelector(".dl-tab-count")?.textContent).toBe("1");
+    expect(root.querySelector(".dl-queue")).toBeNull();
+    expect(sections()).toEqual(["Films"]);
+    expect(texts(root, ".card-title")).toEqual(["Running"]);
   });
 
   it("does nothing for a terminal event while another page is showing", async () => {
@@ -2162,11 +2168,14 @@ describe("updateDownloadProgress", () => {
     expect(texts(root, ".dl-row h4")).toEqual(["Running", "Late starter", "Later still"]);
   });
 
-  it("ignores progress for an unseen download on the other tabs", async () => {
-    click(tab("TV"));
+  it("redraws once for a download that never gets a row, not on every tick", async () => {
     const before = invokeCalls("downloads_list").length;
-    view.updateDownloadProgress({ item_id: "d9", state: "downloading", received: 1, total: 2 }, root);
+    const tick = { item_id: "d9", state: "downloading", received: 1, total: 2 };
+    view.updateDownloadProgress(tick, root);
     await settle();
-    expect(invokeCalls("downloads_list").length).toBe(before);
+    view.updateDownloadProgress(tick, root);
+    view.updateDownloadProgress(tick, root);
+    await settle();
+    expect(invokeCalls("downloads_list").length).toBe(before + 1);
   });
 });
