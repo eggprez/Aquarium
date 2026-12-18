@@ -94,6 +94,8 @@ function trackTimers(): void {
 /** Undo everything a booted shell left on the shared document and window. */
 export function teardownShell(): void {
   vi.useRealTimers();
+  // The first-run intro opens over the shell when the config hasn't seen it.
+  document.getElementById("intro")?.remove();
   for (const r of registered) r.target.removeEventListener(r.type, r.fn, r.opts);
   registered = [];
   for (const [target, add] of originalAdd) (target as any).addEventListener = add;
@@ -127,6 +129,7 @@ const VIEW_MODULES = [
   "../../src/views/music",
   "../../src/views/books",
   "../../src/views/musicPlayer",
+  "../../src/views/intro",
 ];
 
 /** The page renderers, replaced by recording stand-ins (see `realViews`). */
@@ -147,6 +150,8 @@ export interface ViewStubs {
   requests: ReturnType<typeof vi.fn>;
   request: ReturnType<typeof vi.fn>;
   musicPlayer: ReturnType<typeof vi.fn>;
+  /** The first-run intro, called with `{ newcomer }`. */
+  intro: ReturnType<typeof vi.fn>;
 }
 
 /** Each stand-in draws `<div data-view="name" data-arg="arg">` into the page. */
@@ -175,6 +180,7 @@ function stubViews(): ViewStubs {
     requests: page("requests"),
     request: page("request"),
     musicPlayer: vi.fn(async () => {}),
+    intro: vi.fn(async () => {}),
   };
   vi.doMock("../../src/views/home", () => ({ renderHome: stubs.home }));
   vi.doMock("../../src/views/library", () => ({ renderLibrary: stubs.library, renderSearch: stubs.search, openExactMatch: stubs.exactMatch }));
@@ -190,6 +196,10 @@ function stubViews(): ViewStubs {
   vi.doMock("../../src/views/books", () => ({ renderBooks: stubs.books }));
   vi.doMock("../../src/views/requests", () => ({ renderRequests: stubs.requests, renderRequestTitle: stubs.request }));
   vi.doMock("../../src/views/musicPlayer", () => ({ wireMusicPlayer: stubs.musicPlayer }));
+  vi.doMock("../../src/views/intro", () => ({
+    openIntro: stubs.intro,
+    shouldShowIntro: (cfg: any = {}) => cfg?.intro_done !== true,
+  }));
   return stubs;
 }
 

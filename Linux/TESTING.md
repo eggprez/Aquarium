@@ -447,6 +447,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     to General. Auto is on and the Library Copy starts syncing. Turn it back on: every value
     set before (hardware decoding, audio delay, mix source…) is as it was.
 
+45. **Parity batch 14 (2026-12-17).** Remove `intro_done` from `~/.config/aquarium/config.json`
+    (or sign out and in) and start the app: the intro card opens over Home, "1 of 7" for an
+    existing install. Pick Basic: five screens (mode, quality with the transcoding line,
+    language, Seerr, downloads); Done leaves Settings in basic mode. Settings › General ›
+    Run Setup Again opens it with the current values; Skip Setup closes it and changes nothing.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2385,3 +2391,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 |---|---|---|---|---|
 | isAdvanced, setAdvancedMode (keeps own values, sets basics, restores) | src/settingsMode.ts | tests/dom/views-settings.test.ts | DOM | tested |
 | holdAdvancedRows and the Mode block | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+
+
+### Parity batch 14 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| stepsFor, shouldShowIntro, modeAfterSkip, transcodeRights, openIntro | src/views/intro.ts | tests/dom/views-intro.test.ts | DOM | tested |
+| intro opened from showShell once per computer | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |

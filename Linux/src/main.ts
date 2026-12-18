@@ -74,6 +74,7 @@ import { preloadLineup, nowNextSync } from "./lineup";
 import { wirePrefetch } from "./prefetch";
 import { clearCache, hydrateCache, getCached, setCached } from "./cache";
 import { renderLogin } from "./views/login";
+import { openIntro, shouldShowIntro } from "./views/intro";
 import { renderHome } from "./views/home";
 import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
 import * as thumbs from "./thumbSize";
@@ -907,6 +908,9 @@ function cacheOwner(): string | null {
   return s ? `${s.server}|${s.userId}` : null;
 }
 
+/** This run started at the login screen (no saved account), for the intro. */
+let signedInFromLogin = false;
+
 async function showShell(): Promise<void> {
   // The last run's screens come back from disk before anything is routed, so
   // the first page of this run paints the way a revisit does — instantly, and
@@ -933,6 +937,8 @@ async function showShell(): Promise<void> {
     location.hash = "#/downloads";
   }
   route();
+  // Once per computer: basic or advanced, then the few settings worth making.
+  if (shouldShowIntro(api.getConfig()) && !api.isOffline()) void openIntro({ newcomer: signedInFromLogin });
   // Push any offline watch progress accumulated while away.
   syncOfflineProgress(false);
   // Pick the season-download queue back up where the last run left it.
@@ -952,7 +958,12 @@ function showLogin(): void {
   seerr.forgetStatus();
   $("shell").classList.add("hidden");
   $("login-root").classList.remove("hidden");
-  renderLogin($("login-root"), showShell);
+  renderLogin($("login-root"), () => {
+    // Signed in from the login screen: someone new to this computer, as far
+    // as the intro is concerned (Intro.swift's `intro_newcomer`).
+    signedInFromLogin = true;
+    return showShell();
+  });
 }
 
 /**

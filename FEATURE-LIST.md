@@ -416,11 +416,10 @@ release years, downloading again or stopping while a download runs.
 dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
 
 **Apple work that landed after this was written** (pulled 2026-12-17): the
-first-run intro (basic or advanced, then the few settings worth making)
-and the audio-sync calibration
+audio-sync calibration
 (centre-channel beep, measured at the seat) are not on Linux. The picture
 controls' removal (184d6e9) and Auto as transcode-only (8ec2633) already
-reached both apps; the signal meter is parity batch 12, the modes batch 13.
+reached both apps; the signal meter is parity batch 12, the modes batch 13, the first-run intro batch 14.
 
 **Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
 manual item 32):
@@ -546,6 +545,13 @@ the last block of General; basic keeps the person's own values and sets each
 advanced one to its basic value (mostly the app's default, Auto and the
 Library Copy on), and each pane's advanced rows sit greyed under a closed
 "Advanced" at its foot. Advanced until switched (the intro will ask).
+
+**Parity batch 14, built 2026-12-17** (`Linux/TESTING.md` manual item 45):
+the first-run intro (`Linux/src/views/intro.ts`), laid out as the Mac's:
+basic or advanced first, then quality (with what the account may transcode,
+from `/Users/Me`), languages, Seerr and downloads in basic; downloads,
+appearance and Live TV too in advanced. Once per computer (`intro_done`);
+Settings › General › Run Setup Again reopens it.
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

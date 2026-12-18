@@ -1070,3 +1070,16 @@ describe("the sidebar rows' menus (the Mac's)", () => {
     expect(location.hash).toBe(lib);
   });
 });
+
+describe("the first-run intro", () => {
+  it("opens over the shell once per computer, and not again once done", async () => {
+    let views = (await bootShell({})).views;
+    await settle();
+    // Someone already signed in when the intro arrived is updating, not new.
+    expect(views.intro.mock.calls).toEqual([[{ newcomer: false }]]);
+    teardownShell();
+    views = (await bootShell({ config: { intro_done: true } })).views;
+    await settle();
+    expect(views.intro).not.toHaveBeenCalled();
+  });
+});

@@ -82,7 +82,7 @@ let rowSeq = 0;
  * row's name rather than as "switch, on". `extra` goes under the sentence: a
  * status line the row's own button fills in.
  */
-function row(label: string, explain: string, control: Node | null, extra: Node | null = null): HTMLElement {
+export function row(label: string, explain: string, control: Node | null, extra: Node | null = null): HTMLElement {
   const id = `set-${++rowSeq}`;
   const lbl = el("div", { class: "lbl", id: `${id}-l` }, [label]);
   const sub = explain ? el("div", { class: "sub", id: `${id}-s` }, [explain]) : null;
@@ -112,7 +112,7 @@ function saveFailed(): void {
 }
 
 /** A `<select>` bound to one config key, saved the moment it changes. */
-function choice(
+export function choice(
   cfg: any,
   key: string,
   options: [value: string, label: string][],
@@ -150,7 +150,7 @@ function batteryRenderChoice(cfg: any): HTMLSelectElement {
  * An on/off switch: a real checkbox, so Space flips it and Tab reaches it,
  * drawn as a track and a thumb.
  */
-function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElement {
+export function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElement {
   const input = el("input", { type: "checkbox", role: "switch", class: "switch-input" }) as HTMLInputElement;
   input.checked = on;
   input.addEventListener("change", () => onChange(input.checked));
@@ -158,7 +158,7 @@ function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElemen
 }
 
 /** A switch bound to one true/false config key. */
-function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTMLElement {
+export function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTMLElement {
   return switchControl(cfg[key] === true, (on) => {
     void api.saveConfig({ [key]: on }).catch(saveFailed);
     onPicked?.(on);
@@ -169,7 +169,7 @@ function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTM
  * A choice between a few things that are all worth seeing at once. Radio
  * buttons underneath, so the arrow keys move along it.
  */
-function segmented<T extends string>(
+export function segmented<T extends string>(
   options: [value: T, label: string][],
   current: T,
   onPicked: (value: T) => void
@@ -250,7 +250,7 @@ function slider(
  * and files in the wild use either, so both are listed — mpv takes a preference
  * list and stops at the first track that matches any entry.
  */
-const LANGUAGES: [code: string, name: string][] = [
+export const LANGUAGES: [code: string, name: string][] = [
   ["eng", "English"],
   ["spa", "Spanish"],
   ["fre,fra", "French"],
@@ -1559,6 +1559,17 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
             .then(() => renderSettings(root, onLogout, "general"))
             .catch(saveFailed);
         })
+      ),
+      row(
+        "Run Setup Again",
+        "The first-run screens, with what is set now filled in.",
+        el("button", {
+          class: "btn small",
+          onClick: () =>
+            void import("./intro").then(({ openIntro }) =>
+              openIntro({ newcomer: false }).then(() => renderSettings(root, onLogout, "general"))
+            ),
+        }, ["Run Setup Again…"])
       ),
     ])
   );

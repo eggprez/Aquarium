@@ -3013,3 +3013,24 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 .seerr-connect-error[hidden] { display: none; }
 .seerr-settings-error { color: var(--warn); }
 .seerr-settings-server, .seerr-settings-user { font-size: var(--fs-sm); color: var(--text-dim); user-select: text; }
+
+/* The first-run intro (views/intro.ts): a card over the shell. Never over the
+   video: it opens after sign-in, before anything plays. */
+.intro {
+  position: fixed; inset: 0; z-index: 900;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+.intro-card {
+  width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto;
+  display: flex; flex-direction: column; gap: 18px;
+  padding: 22px 26px; border-radius: 14px;
+  background: var(--bg-raised, var(--bg)); border: 1px solid var(--border);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+}
+.intro-top, .intro-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.intro-count { font-size: var(--fs-sm); color: var(--text-dim); }
+.intro-body h1 { font-size: var(--fs-xl, 1.6rem); margin-bottom: 14px; }
+.intro-text { color: var(--text-dim); margin: 10px 0; line-height: 1.45; }
+.intro-text.warn { color: var(--warn); }
+.intro-value { font-weight: 600; }
