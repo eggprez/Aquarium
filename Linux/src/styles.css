@@ -1091,25 +1091,24 @@ img.art.has-ph {
   margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 24px;
   padding: calc(var(--topbar-h) + 42px) 28px 26px;
 }
-/* The frame the backdrop moves inside. The clip can't go on the hero itself:
-   the Quality and Download menus open inside it and would be cut off. */
+/* The frame the wash sits in. The clip can't go on the hero itself: the
+   Quality and Download menus open inside it and would be cut off. */
 .detail-backdrop-clip {
   position: absolute; inset: 0; z-index: 0;
   overflow: hidden;
 }
-/* The backdrop is its own layer so it can fade in once decoded — a 1600px
-   still snapping in behind the text is the most visible pop-in in the app —
-   and so it can be moved independently for the parallax. The vertical slack is
-   what it travels through; without it the drift would expose the frame edge. */
-.detail-backdrop {
-  position: absolute; inset: -110px 0; z-index: 0;
-  will-change: transform;
+/* The Mac's wash: the backdrop's BlurHash stretched until it is colour, at
+   under half strength, still. */
+.detail-wash {
+  position: absolute; inset: 0; z-index: 0;
   background-size: cover;
-  background-position: center 20%;
-  opacity: 0;
-  transition: opacity 0.45s ease;
+  background-position: center;
+  opacity: 0.45;
 }
-.detail-backdrop.loaded { opacity: 1; }
+/* Clear at the top, gone into the page by the foot of the header. */
+.detail-hero.washed::before {
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 40%, transparent) 55%, var(--bg) 100%);
+}
 .detail-hero::before {
   content: "";
   position: absolute; inset: 0; z-index: 1;
@@ -1216,7 +1215,7 @@ img.art.has-ph {
   .card:focus-visible .card-poster { transform: none; }
   #content.view-in,
   .section { animation: none; }
-  .hero-bg, .detail-backdrop { transition: none; }
+  .hero-bg { transition: none; }
 }
 
 /* Dropdown menu */
@@ -1258,16 +1257,21 @@ img.art.has-ph {
 .menu-fixed { position: fixed; right: auto; bottom: auto; z-index: 90; }
 .menu .menu-label { font-size: var(--fs-eyebrow); text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); padding: 8px 12px 4px; }
 
-/* Episode list */
+/* Episode list: compact rows, as the Mac's season list. A still the height
+   of two lines of text, because a season is twenty rows and a page is one
+   screen; rows alternate; Play and Download only under the pointer. */
 .ep-row {
-  display: flex; gap: 16px;
-  padding: 12px;
-  border-radius: var(--radius);
+  display: flex; gap: 12px;
+  min-height: 64px;
+  padding: 4px 8px;
+  border-radius: 8px;
   transition: background 0.12s;
   align-items: center;
   cursor: pointer;
 }
-.ep-row:hover { background: var(--bg-raised); }
+.ep-list > .ep-row:nth-child(even of .ep-row) { background: color-mix(in srgb, var(--bg-raised) 60%, transparent); }
+.ep-row:hover, .ep-list > .ep-row:nth-child(even of .ep-row):hover { background: var(--bg-hover); }
+.ep-row.selected, .ep-list > .ep-row.selected:nth-of-type(even) { background: var(--accent-soft); }
 /* Watched episodes step back rather than wearing a badge. In a season list the
    badge is on nearly every row, which makes it decoration; dimming the ones
    behind you leaves the eye on the one you haven't seen. */
@@ -1275,32 +1279,43 @@ img.art.has-ph {
 .ep-row.watched .ep-body h4 { opacity: 0.55; }
 .ep-row.watched:hover .ep-thumb,
 .ep-row.watched:hover .ep-body h4 { opacity: 1; }
-.ep-row.watched .ep-body h4 .ico { color: var(--ok); opacity: 0.9; margin-left: 7px; }
+.ep-row.watched .ep-body h4 .ico { color: var(--ok); opacity: 0.9; margin-left: 6px; }
 .ep-thumb {
   position: relative;
-  width: 200px; flex-shrink: 0;
-  aspect-ratio: 16 / 9;
-  border-radius: 9px;
+  width: 100px; height: 56px; flex-shrink: 0;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--bg-hover);
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
 .ep-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ep-thumb .progress-strip { height: 3px; }
 /* Same play affordance the cards have, so a thumbnail that starts playback
    looks like one. */
 .ep-row:hover .play-overlay,
 .ep-row:focus-visible .play-overlay,
 .ep-row:focus-within .play-overlay { opacity: 1; }
-.ep-thumb .play-overlay .pbtn { width: 40px; height: 40px; }
+.ep-thumb .play-overlay .pbtn { width: 28px; height: 28px; }
 .ep-body { flex: 1; min-width: 0; }
-.ep-body h4 { font-size: var(--fs-base); margin-bottom: 4px; display: flex; align-items: center; }
-.ep-body p {
-  font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.ep-body h4 {
+  font-size: var(--fs-base); font-weight: 500; margin-bottom: 3px;
+  display: flex; align-items: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ep-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.ep-line {
+  font-size: var(--fs-sm); color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ep-line .card-sub { display: inline; font-size: inherit; }
+.ep-line .card-sub:not(:empty) + .ep-overview::before { content: "  ·  "; white-space: pre; }
+.ep-actions { display: flex; gap: 6px; flex-shrink: 0; opacity: 0; transition: opacity 0.12s; }
+.ep-row:hover .ep-actions,
+.ep-row:focus-within .ep-actions,
+.ep-actions:has(.menu) { opacity: 1; }
 
+.season-bar { display: flex; align-items: flex-start; gap: 8px; }
+.season-bar .season-tabs { flex: 1; }
 .season-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
 .season-tabs .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .season-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; position: relative; }
@@ -2490,7 +2505,7 @@ body.video-fs #shell { visibility: hidden; }
    visible state change (it fades) so "still loading" is still legible. */
 @media (prefers-reduced-motion: reduce) {
   .sk-box, .sk-line, .sk-btn { animation: none; background-image: none; }
-  img.art, .detail-backdrop, .hero-bg { transition: none; }
+  img.art, .hero-bg { transition: none; }
   .card:hover .card-poster { transform: none; }
   .nav-btn:active, #player-bar .btn.icon:active { transform: none; }
   #content { scroll-behavior: auto; }

@@ -405,7 +405,6 @@ release years, downloading again or stopping while a download runs.
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
   failed" toast only).
-- Browsing: the blurred-wash header; compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -483,6 +482,18 @@ Favourites gets what the Mac's has: the list layout (kept apart from the
 library's), selection with its menu, Reverse, and the Release date and
 Runtime sorts. The library's selection and Grid / List wiring is now shared
 (`attachSelection`, `layoutSwitch`).
+
+**Parity batch 6, built 2026-12-17** (`Linux/TESTING.md` manual item 37),
+which closes Browsing:
+
+- A title page's header sits on a wash of the backdrop's colours, as on the
+  Mac and iPad. Linux draws it from the image's BlurHash stretched from 32 px:
+  no download, no blur filter, and still. It replaces the moving 1600 px
+  backdrop, whose parallax repainted the page on every scroll frame.
+- A season's episodes are the Mac's compact rows: a 100 × 56 still, the name,
+  then runtime, air date and the start of the overview on one line; rows
+  alternate; Play and Download only under the pointer; a double-click plays.
+  Several can be selected and marked watched or unwatched together.
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux

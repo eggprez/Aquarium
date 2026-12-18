@@ -1,4 +1,6 @@
 import * as api from "../api";
+import { blurhashUrl } from "../blurhash";
+import { attachSelection } from "../selection";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -18,7 +20,6 @@ import {
   clear,
   asButton,
   art,
-  backdropLayer,
   openMenu,
   toast,
   attachContextMenu,
@@ -405,22 +406,34 @@ function playButtons(item: any): HTMLElement {
  * The listener retires itself once the hero is gone, which is how a view that
  * never gets an explicit teardown call cleans up after itself.
  */
-function attachParallax(hero: HTMLElement, layer: HTMLElement | null): void {
-  const content = document.getElementById("content");
-  if (!layer || !content) return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const onScroll = (): void => {
-    if (!document.contains(hero)) {
-      content.removeEventListener("scroll", onScroll);
-      return;
+/**
+ * The hash a title page's wash is drawn from: the backdrop's (an episode's
+ * is its show's, which the server lists with the episode), else the
+ * poster's. Null leaves the page on its plain background.
+ */
+export function washHash(item: any): string | null {
+  const backdrops = item?.ImageBlurHashes?.Backdrop;
+  if (backdrops && typeof backdrops === "object") {
+    const tags: string[] = [...(item.BackdropImageTags ?? []), ...(item.ParentBackdropImageTags ?? [])];
+    for (const tag of tags) {
+      const h = backdrops[tag];
+      if (typeof h === "string" && h.length > 5) return h;
     }
-    // Capped: past the height of the hero there's nothing left to reveal, and
-    // an uncapped offset would drag the image out of its own frame.
-    const y = Math.min(content.scrollTop, 260);
-    layer.style.transform = `translate3d(0, ${(y * 0.4).toFixed(1)}px, 0)`;
-  };
-  content.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  }
+  return api.imageHash(item, "Primary");
+}
+
+/**
+ * The backdrop as a wash under the header, the way the Mac and iPad draw it:
+ * colour rather than a picture, dimmed, and gone by the foot of the header.
+ * It is the image's BlurHash, decoded to a 32 px picture and stretched, so it
+ * costs no download, no blur filter and nothing on scroll (the moving 1600 px
+ * backdrop it replaces repainted the whole page every frame of a scroll).
+ */
+export function detailWash(item: any): HTMLElement | null {
+  const url = blurhashUrl(washHash(item), 32);
+  if (!url) return null;
+  return el("div", { class: "detail-wash", "aria-hidden": "true", style: `background-image:url("${url}")` });
 }
 
 export type DownloadButtonState = "done" | "busy" | "failed" | null;
@@ -457,7 +470,7 @@ function paintDownloadButton(btn: HTMLElement, st: DownloadButtonState): void {
 /**
  * Keep a title page's Download button saying what is here, from the
  * backend's list and the queue, until the button leaves the page. The
- * listeners retire themselves then, the way the parallax one does.
+ * listeners retire themselves then.
  */
 function watchDownloadButton(btn: HTMLElement, id: string): void {
   let unlisten: (() => void) | null = null;
@@ -600,13 +613,23 @@ function episodeRow(ep: any): HTMLElement {
     playItem(ep, { resume: true });
   };
 
+  // Compact, as the Mac's season list is: a still the height of two lines,
+  // the name on one, and runtime, air date and the start of the overview on
+  // the other. Play and Download come up under the pointer or focus.
   const row = el("div", {
-    // The whole row is the target, the way a card is — the play button and the
-    // thumbnail were the only two places a click did anything.
     class: `ep-row${played ? " watched" : ""}`,
     role: "button",
     tabindex: "0",
     "aria-label": `Play ${code}${ep.Name ?? ""}`,
+    // Read by the selection (Ctrl-click, Shift-click) and by prefetch.
+    "data-item-id": ep.Id,
+    title: ep.Overview ?? "",
+    // A double-click plays, as a Mac list row does; a single click on the
+    // still does too.
+    onDblclick: (ev: MouseEvent) => {
+      if ((ev.target as Element).closest("button, .ep-thumb")) return;
+      play();
+    },
     onKeydown: (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" && ev.key !== " ") return;
       if (ev.target !== ev.currentTarget) return; // a button inside the row
@@ -619,12 +642,14 @@ function episodeRow(ep: any): HTMLElement {
       pct > 1
         ? el("div", { class: "progress-strip" }, [el("div", { style: `width:${pct}%` })])
         : null,
-      el("div", { class: "play-overlay" }, [el("span", { class: "pbtn" }, [icon("play", 18)])]),
+      el("div", { class: "play-overlay" }, [el("span", { class: "pbtn" }, [icon("play", 14)])]),
     ]),
     el("div", { class: "ep-body" }, [
-      el("h4", {}, [`${code}${ep.Name}`, played ? icon("check", 15) : null]),
-      el("p", {}, [ep.Overview ?? ""]),
-      el("div", { class: "card-sub" }, [meta]),
+      el("h4", {}, [`${code}${ep.Name}`, played ? icon("check", 14) : null]),
+      el("div", { class: "ep-line" }, [
+        el("span", { class: "card-sub" }, [meta]),
+        ep.Overview ? el("span", { class: "ep-overview" }, [ep.Overview]) : null,
+      ]),
     ]),
     el("div", { class: "ep-actions" }, [
       el("button", { class: "btn small primary", onClick: () => playItem(ep, { resume: true }) }, [
@@ -816,7 +841,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
     item.ParentBackdropItemId
       ? { Id: item.ParentBackdropItemId, BackdropImageTags: item.ParentBackdropImageTags ?? [] }
       : item;
-  const backdrop = api.imageUrl(backdropSource, "Backdrop", 1600);
+  // Only read for its colour now (the poster's glow); a small copy does that.
+  const backdrop = api.imageUrl(backdropSource, "Backdrop", 400);
   const poster = api.imageUrl(item, "Primary", 500);
 
   let title = item.Name;
@@ -842,16 +868,15 @@ function paintItem(page: HTMLElement, data: ItemData): void {
     if (trailer) bar?.append(trailer);
   }
 
-  // The backdrop moves, so it gets its own clipping frame. Putting the clip on
-  // the hero itself would cut off the Quality and Download dropdowns, which
-  // open inside it.
-  const backdropLayerEl = backdropLayer(backdrop, "detail-backdrop");
+  // The wash gets its own clipping frame. Putting the clip on the hero itself
+  // would cut off the Quality and Download dropdowns, which open inside it.
+  const wash = detailWash(item);
   // The subtitle under an episode's title names its series and opens it.
   const toSeries = (): void => {
     if (item.SeriesId) location.hash = `#/item/${item.SeriesId}`;
   };
-  const hero = el("div", { class: "detail-hero" }, [
-    backdropLayerEl ? el("div", { class: "detail-backdrop-clip" }, [backdropLayerEl]) : null,
+  const hero = el("div", { class: `detail-hero${wash ? " washed" : ""}` }, [
+    wash ? el("div", { class: "detail-backdrop-clip" }, [wash]) : null,
     el("div", { class: "detail-inner" }, [
       el("div", { class: "detail-poster" }, [art(poster, title ?? "?", { lazy: false })]),
       el("div", { class: "detail-info" }, [
@@ -886,7 +911,6 @@ function paintItem(page: HTMLElement, data: ItemData): void {
   );
   ambientTint(hero, backdrop ?? poster);
   root.append(hero);
-  attachParallax(hero, backdropLayerEl);
 
   // What Seerr adds, where one is connected: seasons of this show, or films
   // of this collection, that aren't in the library and can be asked for.
@@ -911,13 +935,38 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       return;
     }
     const tabs = el("div", { class: "season-tabs" });
-    const epList = el("div", {});
-    root.append(seriesDownloadBar(item, seasons), tabs, epList);
+    const epList = el("div", { class: "ep-list" });
+    const seasonBar = el("div", { class: "season-bar" }, [tabs]);
+    root.append(seriesDownloadBar(item, seasons), seasonBar, epList);
+
+    // Several episodes at once, as the Mac's season list: Ctrl-click,
+    // Shift-click, Ctrl+A, Esc, and Mark as Watched / Unwatched for them all.
+    let seasonEps: any[] = [];
+    const countText = (): string => {
+      const watched = seasonEps.filter((ep: any) => ep.UserData?.Played).length;
+      return `${seasonEps.length} episode${seasonEps.length === 1 ? "" : "s"} · ${watched} watched`;
+    };
+    const { selection: epSel, button: epSelBtn } = attachSelection({
+      grid: epList,
+      items: () => seasonEps,
+      watchedOnly: true,
+      after: () => {
+        for (const node of epList.querySelectorAll<HTMLElement>(".ep-row[data-item-id]")) {
+          const ep = seasonEps.find((e) => e.Id === node.dataset.itemId);
+          if (ep) node.replaceWith(episodeRow(ep));
+        }
+        const count = epList.querySelector(".ep-count");
+        if (count) count.textContent = countText();
+        epSel.paint();
+      },
+    });
 
     async function showSeason(season: any, btn: HTMLElement): Promise<void> {
       tabs.querySelectorAll(".btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       clear(epList);
+      seasonEps = [];
+      epSel.clear();
       const loading = skeletonRows(5, "ep-row", "ep-thumb");
       epList.append(loading);
       const eps = await api.getEpisodes(item.Id, season.Id).catch(() => []);
@@ -934,11 +983,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
         );
         return;
       }
-      const watched = eps.filter((ep: any) => ep.UserData?.Played).length;
-      epList.append(
-        el("div", { class: "ep-count" }, [`${eps.length} episode${eps.length === 1 ? "" : "s"} · ${watched} watched`]),
-        seasonDownloadBar(eps)
-      );
+      seasonEps = eps;
+      epList.append(el("div", { class: "ep-count" }, [countText()]), seasonDownloadBar(eps));
       for (const ep of eps) epList.append(episodeRow(ep));
     }
 
@@ -957,6 +1003,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       tabs.append(btn);
       if (idx === openIdx) showSeason(season, btn);
     });
+    // "3 Selected" after the season tabs, while something is.
+    seasonBar.append(epSelBtn);
   }
 
   // Cast and recommendations sit below the season list, where they don't push

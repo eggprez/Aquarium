@@ -388,6 +388,16 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     next time, while libraries keep their own choice. Select two titles with Ctrl-click and
     choose Remove from Favorites in "2 Selected": both leave the page and the count drops.
 
+37. **Parity batch 6 (2026-12-17).** Open a film and a show: behind the poster is a soft wash of
+    the backdrop's colours, not the picture, and it stays still while the page scrolls. A title
+    with no artwork has the plain background. On the show, the episode rows are compact (a small
+    still, the name, then runtime · air date · the start of the overview on one line), every
+    other row is shaded, and Play / Download appear only under the pointer or keyboard focus.
+    Hover a row: the whole overview shows as a tooltip. Double-click a row: it plays. Ctrl-click
+    two rows: they tint, "2 Selected" appears right of the season tabs, and its menu offers only
+    watched state; Mark as Watched ticks them and the "N watched" count moves. Another season
+    lets go of the selection. With the light theme the wash and rows still read.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -1374,7 +1384,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | cast (inner) | src/views/item.ts:164 | tests/dom/views-item.test.ts | dom | tested via renderItem |
 | playButtons | src/views/item.ts:187 | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | dom | tested via renderItem |
 | syncWatchBtn (inner) | src/views/item.ts:283 | tests/dom/views-item.test.ts | dom | tested via renderItem |
-| attachParallax | src/views/item.ts:306 | tests/dom/views-item.test.ts | dom | tested via renderItem |
+| attachParallax | (removed 2026-12-17: the header is a still wash now, see Parity batch 6) | — | — | — |
 | onScroll (inner) | src/views/item.ts:310 | tests/dom/views-item.test.ts | dom | tested via renderItem |
 | epCode | src/views/item.ts:325 | tests/dom/views-item-series.test.ts | dom | tested via renderItem |
 | firstUnplayedEpisode | src/views/item.ts:335 | tests/dom/views-item-series.test.ts | dom | tested via renderItem |
@@ -2257,3 +2267,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | attachSelection (shared by the library and Favourites) | src/selection.ts | tests/dom/views-library.test.ts; tests/dom/views-favorites.test.ts | DOM | tested |
 | layoutSwitch, the per-page layout key, listHeader's offered sorts | src/libraryList.ts | tests/unit/libraryList.test.ts; tests/dom/views-favorites.test.ts | unit, DOM | tested |
 | Favourites: Reverse, Release date / Runtime sorts, list layout, selection, sticky header | src/views/favorites.ts | tests/dom/views-favorites.test.ts | DOM | tested (looks: manual item 36) |
+
+
+### Parity batch 6 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| washHash, detailWash (replacing the moving backdrop and attachParallax) | src/views/item.ts | tests/dom/views-item-wash.test.ts | DOM | tested (BlurHash decode stubbed: jsdom has no canvas; looks: manual item 37, checked in a static mock) |
+| episodeRow, compact (one-line meta and overview, tooltip, double-click plays, data-item-id) | src/views/item.ts | tests/dom/views-item-series.test.ts | DOM | tested |
+| season selection (attachSelection with watchedOnly), the season bar | src/views/item.ts; src/selection.ts | tests/dom/views-item-series.test.ts | DOM | tested |

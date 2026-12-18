@@ -65,8 +65,15 @@ export async function applyToSelection(
 }
 
 /** The menu over a selection: what can be done to all of it, then letting go. */
-export function selectionActions(chosen: any[], after: () => void, clearSelection: () => void): MenuAction[] {
+export function selectionActions(
+  chosen: any[],
+  after: () => void,
+  clearSelection: () => void,
+  /** A season's episodes offer watched state only, as the Mac's list does. */
+  watchedOnly = false
+): MenuAction[] {
   const o = selectionOffers(chosen);
+  if (watchedOnly) o.addFavorite = o.removeFavorite = false;
   const run = (kind: Parameters<typeof applyToSelection>[1]) => async () => {
     await applyToSelection(chosen, kind);
     after();
@@ -167,6 +174,7 @@ export function attachSelection(opts: {
   grid: HTMLElement;
   items: () => any[];
   after: () => void;
+  watchedOnly?: boolean;
 }): { selection: Selection; button: HTMLButtonElement } {
   const { grid, items, after } = opts;
   const button = el("button", { class: "btn small lib-selected", hidden: "" }, [""]) as HTMLButtonElement;
@@ -177,7 +185,7 @@ export function attachSelection(opts: {
     button.title = `Act on the ${n} selected item${n === 1 ? "" : "s"}`;
   });
   const menu = (): MenuAction[] =>
-    selectionActions(items().filter((i) => selection.ids.has(i.Id)), after, () => selection.clear());
+    selectionActions(items().filter((i) => selection.ids.has(i.Id)), after, () => selection.clear(), opts.watchedOnly);
   button.addEventListener("click", () => openActionMenu(button, `${selection.size} Selected`, menu(), { fixed: true }));
   grid.addEventListener("contextmenu", (ev) => {
     const target = (ev.target as Element).closest<HTMLElement>("[data-item-id]");

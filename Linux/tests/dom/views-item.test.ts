@@ -231,14 +231,12 @@ describe("film page: the hero", () => {
     expect($(".detail-crew", root)!.textContent).toBe("Written by W1");
   });
 
-  it("loads the poster eagerly and puts the backdrop in its own clipping frame", async () => {
+  it("loads the poster eagerly (the wash behind it: views-item-wash.test.ts)", async () => {
     const { view, root } = await mount({ item: movie() });
     await view.renderItem(root, "m1");
     const poster = $<HTMLImageElement>(".detail-poster img", root)!;
     expect(poster.getAttribute("src")).toBe("http://jf.test:8096/Items/m1/Images/Primary?maxWidth=500&tag=p1&quality=90");
     expect(poster.hasAttribute("loading")).toBe(false);
-    // The clip is on a wrapper, not the hero: the hero's dropdowns open inside it.
-    expect($(".detail-hero > .detail-backdrop-clip > .detail-backdrop", root)).not.toBeNull();
   });
 
   it("sets the title in the studio's logo art when the film has one, keeping the text underneath", async () => {
@@ -797,22 +795,6 @@ describe("episode page", () => {
     expect($("img", h1)).toBeNull();
   });
 
-  it("borrows the series' backdrop when the episode has none of its own", async () => {
-    const { view, root } = await mount({ item: ep() });
-    await view.renderItem(root, "ep1");
-    // The layer only takes its image once it has loaded, which jsdom never
-    // does; that the layer exists says a backdrop URL was found.
-    expect($(".detail-backdrop", root)).not.toBeNull();
-  });
-
-  it("has no backdrop layer when neither the episode nor its series has one", async () => {
-    const { view, root } = await mount({
-      item: ep({ ParentBackdropItemId: undefined, ParentBackdropImageTags: undefined }),
-    });
-    await view.renderItem(root, "ep1");
-    expect($(".detail-backdrop", root)).toBeNull();
-  });
-
   it("gets the same play, queue, quality, download and watched bar as a film, and offers Go to series", async () => {
     const e = ep();
     const { view, root, playback } = await mount({ item: e });
@@ -983,66 +965,5 @@ describe("stale-page guards (a response that arrives after the user moved on mus
     await flush(30);
     expect($$(".detail-title .title-text", root).map((t) => t.textContent)).toEqual(["Second Film"]);
     expect(similarRequests()).toEqual([expect.stringContaining("/Items/m2/Similar")]);
-  });
-});
-
-describe("backdrop parallax", () => {
-  const scrollTo = (y: number): void => {
-    const content = document.getElementById("content")!;
-    Object.defineProperty(content, "scrollTop", { value: y, configurable: true });
-    content.dispatchEvent(new Event("scroll"));
-  };
-
-  it("moves the backdrop at 0.4 of the scroll, and no further than the hero is tall", async () => {
-    const { view, root } = await mount({ item: movie() });
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    expect(layer.style.transform).toBe("translate3d(0, 0.0px, 0)");
-    scrollTo(100);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-    scrollTo(5000);
-    expect(layer.style.transform).toBe("translate3d(0, 104.0px, 0)");
-  });
-
-  it("stops listening once its hero has left the page", async () => {
-    const { view, root } = await mount({ item: movie() });
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    scrollTo(100);
-    const content = document.getElementById("content")!;
-    const removed = vi.spyOn(content, "removeEventListener");
-    root.textContent = "";
-    scrollTo(200);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-    expect(removed).toHaveBeenCalledWith("scroll", expect.any(Function));
-    scrollTo(250);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-  });
-
-  it("holds the backdrop still when the desktop asks for reduced motion", async () => {
-    const { view, root } = await mount({ item: movie() });
-    vi.spyOn(window, "matchMedia").mockImplementation(
-      (q: string) => ({ matches: q.includes("prefers-reduced-motion"), media: q }) as any
-    );
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    scrollTo(100);
-    expect(layer.style.transform).toBe("");
-    vi.restoreAllMocks();
-  });
-
-  it("does nothing on a page with no backdrop, or outside the app shell's scroller", async () => {
-    const { view, root } = await mount({ item: movie({ BackdropImageTags: [] }) });
-    await view.renderItem(root, "m1");
-    expect($(".detail-backdrop", root)).toBeNull();
-    scrollTo(100); // nothing listening, nothing thrown
-
-    // No #content at all: the page still renders.
-    vi.resetModules();
-    const again = await mount({ item: movie() });
-    const loose = document.createElement("div");
-    document.body.replaceChildren(document.getElementById("toasts")!, loose);
-    await again.view.renderItem(loose, "m1");
-    expect($(".detail-backdrop", loose)!.style.transform).toBe("");
   });
 });
