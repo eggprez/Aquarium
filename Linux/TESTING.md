@@ -441,6 +441,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     took), the full sentence on hover; when it climbs back, green bars fill to four. With
     reduced motion on in GNOME, the bars land at once.
 
+44. **Parity batch 13 (2026-12-17).** Settings → General → Mode: turn Advanced mode off. Each
+    pane keeps its basics; Video, Audio, Subtitles, Music, Live TV and Storage end in a closed
+    "Advanced" section whose rows are greyed and can't be changed, with the note pointing back
+    to General. Auto is on and the Library Copy starts syncing. Turn it back on: every value
+    set before (hardware decoding, audio delay, mix source…) is as it was.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2372,3 +2378,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 |---|---|---|---|---|
 | paintState (the signal meter) and the move note's up/short | src/main.ts, src/adaptive.ts | tests/dom/main-player.test.ts, tests/unit/adaptive.test.ts | DOM, unit | tested |
 | QualityChoice.short | src/playback.ts | tests/dom/main-player.test.ts | DOM | tested |
+
+### Parity batch 13 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| isAdvanced, setAdvancedMode (keeps own values, sets basics, restores) | src/settingsMode.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| holdAdvancedRows and the Mode block | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |

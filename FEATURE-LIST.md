@@ -416,11 +416,11 @@ release years, downloading again or stopping while a download runs.
 dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
 
 **Apple work that landed after this was written** (pulled 2026-12-17): the
-first-run intro (basic or advanced, then the few settings worth making),
-Settings' basic and advanced modes, and the audio-sync calibration
+first-run intro (basic or advanced, then the few settings worth making)
+and the audio-sync calibration
 (centre-channel beep, measured at the seat) are not on Linux. The picture
 controls' removal (184d6e9) and Auto as transcode-only (8ec2633) already
-reached both apps; the signal meter is parity batch 12.
+reached both apps; the signal meter is parity batch 12, the modes batch 13.
 
 **Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
 manual item 32):
@@ -539,6 +539,13 @@ filling 2 → 3 → 4 going up (green) or emptying 4 → 3 → 2 going down
 (orange), then the quality's short name ("1080p", "Original",
 "Downloaded"); the long sentence stays in the tooltip and the toast. One-shot
 steps at 350 and 300 ms, none under reduced motion.
+
+**Parity batch 13, built 2026-12-17** (`Linux/TESTING.md` manual item 44):
+Settings' basic and advanced modes (`Linux/src/settingsMode.ts`). The switch is
+the last block of General; basic keeps the person's own values and sets each
+advanced one to its basic value (mostly the app's default, Auto and the
+Library Copy on), and each pane's advanced rows sit greyed under a closed
+"Advanced" at its foot. Advanced until switched (the intro will ask).
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

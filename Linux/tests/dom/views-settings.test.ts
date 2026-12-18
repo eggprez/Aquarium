@@ -199,7 +199,7 @@ describe("page", () => {
     expect([...root.querySelectorAll(".settings-pane")].map((p) => p.id)).toEqual(
       ["general", "account", "video", "audio", "subtitles", "music", "livetv", "storage"].map((id) => `settings-pane-${id}`)
     );
-    expect(blockTitles("general")).toEqual(["Appearance", "Home", "Next Up", "Keyboard", "About"]);
+    expect(blockTitles("general")).toEqual(["Appearance", "Home", "Next Up", "Keyboard", "About", "Mode"]);
     expect(blockTitles("account")).toEqual(["Accounts", "Server", "Requests", "Quick Connect", "Sign out"]);
     expect(blockTitles("video")).toEqual(["Quality", "Picture", "Player", "Playing"]);
     expect(blockTitles("audio")).toEqual(["Language", "Output"]);
@@ -1363,6 +1363,61 @@ describe("Library Copy", () => {
     [...document.querySelectorAll<HTMLButtonElement>(".dialog-scrim button")].find((b) => b.textContent === "Delete Copy")!.click();
     await flush();
     expect(status()).toBe("Not synced yet.");
+    localStorage.removeItem("aquarium.library-copy");
+  });
+});
+
+describe("basic and advanced modes (the Apple app's SettingsMode)", () => {
+  it("advanced by default: every row in its place, and the switch on at the foot of General", async () => {
+    await mount();
+    const sw = rowNamed("Advanced mode", pane("general")).querySelector<HTMLInputElement>("input")!;
+    expect(sw.checked).toBe(true);
+    expect(root.querySelector(".settings-advanced")).toBeNull();
+    expect(rowNamed("Hardware decoding").classList.contains("held")).toBe(false);
+  });
+
+  it("basic: each pane's advanced rows sit greyed and fixed under Advanced at its foot", async () => {
+    await mount({ config: { settings_advanced_mode: false } });
+    const video = pane("video");
+    const adv = video.querySelector<HTMLDetailsElement>("details.settings-advanced")!;
+    expect(adv.open).toBe(false);
+    expect(adv.querySelector("summary")?.textContent).toBe("Advanced");
+    expect(adv.querySelector("p.sub")?.textContent).toMatch(/^Aquarium sets these for you in basic mode/);
+    expect(video.lastElementChild).toBe(adv);
+    const hw = rowNamed("Hardware decoding", video);
+    expect(adv.contains(hw)).toBe(true);
+    expect(hw.classList.contains("held")).toBe(true);
+    expect(hw.querySelector("select")!.disabled).toBe(true);
+    expect(adv.contains(rowNamed("Streaming quality", video))).toBe(true);
+    // Basic rows stay where they were.
+    expect(adv.contains(rowNamed("Advanced mode", pane("general")))).toBe(false);
+    expect(pane("audio").querySelector(".settings-advanced")!.contains(rowNamed("Night mode"))).toBe(true);
+    expect(pane("storage").querySelector(".settings-advanced")!.contains(rowNamed("Keep a copy of my library"))).toBe(true);
+  });
+
+  it("turning advanced off keeps the person's values and sets the basics; on again brings them back", async () => {
+    const api = await signIn({ hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2 });
+    onInvoke("jf_request", { status: 200, body: { Items: [], TotalRecordCount: 0 } });
+    const mode = await import("../../src/settingsMode");
+    const pb = await import("../../src/playback");
+    // playback.ts is mocked in this file: Auto reads as off, and turning it on is a call.
+    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(false);
+    vi.mocked(pb.setAdaptiveEnabled).mockClear();
+    await mode.setAdvancedMode(false);
+    let cfg = api.getConfig();
+    expect(cfg.settings_advanced_mode).toBe(false);
+    expect(cfg.hwdec).toBeNull();
+    expect(cfg.music_mix_source).toBe("jellyfin");
+    expect(cfg.subs_forced_only).toBe(true);
+    expect(cfg.settings_own_advanced).toMatchObject({ hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2, __adaptive: false });
+    expect(vi.mocked(pb.setAdaptiveEnabled).mock.calls).toEqual([[true]]);
+    // The patch sent deletes the advanced keys (null) rather than writing values of its own.
+    expect(invokeCalls("config_save").at(-1)!.args.cfg).toMatchObject({ hwdec: null, night_mode: null });
+    await mode.setAdvancedMode(true);
+    cfg = api.getConfig();
+    expect(cfg).toMatchObject({ settings_advanced_mode: true, hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2, settings_own_advanced: null });
+    expect(vi.mocked(pb.setAdaptiveEnabled).mock.calls.at(-1)).toEqual([false]);
+    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(true);
     localStorage.removeItem("aquarium.library-copy");
   });
 });

@@ -3,6 +3,7 @@ import * as api from "../api";
 import * as audio from "../audio";
 import * as iptv from "../iptv";
 import * as libraryCopy from "../libraryCopy";
+import * as settingsMode from "../settingsMode";
 import { cachedLineup, loadLineup, refreshNow as refreshLineup } from "../lineup";
 import { getMixPoints, presetName } from "../stations";
 import { el, clear, toast, openDialog, wordmark } from "../ui";
@@ -1542,6 +1543,57 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
     ])
   );
+
+  // ---------- Basic or advanced ----------
+  // The last block of General, as on the Apple app; then, in basic mode,
+  // each pane's advanced rows go greyed under "Advanced" at its foot.
+  into(
+    "general",
+    block("Mode", [
+      row(
+        "Advanced mode",
+        "Off, each page shows the basics, and its other settings are under Advanced at the foot of the page, set for you. Your own choices are kept and come back when you turn this on.",
+        switchControl(settingsMode.isAdvanced(cfg), (on) => {
+          void settingsMode
+            .setAdvancedMode(on)
+            .then(() => renderSettings(root, onLogout, "general"))
+            .catch(saveFailed);
+        })
+      ),
+    ])
+  );
+  if (!settingsMode.isAdvanced(cfg)) holdAdvancedRows(panels);
+}
+
+/**
+ * Basic mode: move every advanced row (settingsMode.ADVANCED_ROWS) of each
+ * pane into a closed "Advanced" section at the pane's foot, greyed and not
+ * to be changed, with a line saying where they can be. A block left with
+ * nothing in it goes.
+ */
+export function holdAdvancedRows(panels: Map<string, HTMLElement>): void {
+  for (const panel of panels.values()) {
+    const rows = [...panel.querySelectorAll<HTMLElement>(".settings-row")].filter((r) =>
+      settingsMode.ADVANCED_ROWS.includes(r.querySelector(".lbl")?.textContent ?? "")
+    );
+    if (!rows.length) continue;
+    const blocks = new Set(rows.map((r) => r.closest(".settings-block")));
+    for (const r of rows) {
+      r.classList.add("held");
+      r.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>(
+        "input, select, button, textarea"
+      ).forEach((c) => (c.disabled = true));
+    }
+    const section = el("details", { class: "settings-block settings-advanced" }, [
+      el("summary", {}, ["Advanced"]),
+      el("p", { class: "sub" }, [settingsMode.BASIC_NOTE]),
+      ...rows,
+    ]);
+    for (const b of blocks) {
+      if (b && !b.querySelector(".settings-row")) b.remove();
+    }
+    panel.append(section);
+  }
 }
 
 /**
