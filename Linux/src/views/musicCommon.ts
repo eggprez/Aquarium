@@ -2,6 +2,7 @@
 // song menu (Play Next / Play Later / Start Station / Add to Playlist / Song
 // Info), and the playlist pickers. Modelled on the Apple app's
 // `MusicComponents.swift`.
+import { setMusicFavorite } from "../musicOffline";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
@@ -355,9 +356,14 @@ export function musicActions(item: any, opts: ActionOpts = {}): (MenuAction | nu
           icon: fav ? "star" : "star-outline",
           run: async () => {
             try {
-              await api.setFavorite(item.Id, !fav);
+              const how = await setMusicFavorite(item.Id, !fav);
               item.UserData = { ...(item.UserData ?? {}), IsFavorite: !fav };
-              toast(fav ? "Removed from favorites" : "Added to favorites", "ok");
+              toast(
+                how === "queued"
+                  ? `${fav ? "Removed from" : "Added to"} favorites here. The server hears of it once it's back.`
+                  : fav ? "Removed from favorites" : "Added to favorites",
+                "ok"
+              );
               opts.onChanged?.();
             } catch (e) {
               report(e);

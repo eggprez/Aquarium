@@ -459,6 +459,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     rounded card floating 12 px in from the sides and 10 px up, with the progress line along
     its bottom edge, and the page's last row still scrolls clear of it.
 
+47. **Parity batch 16 (2026-12-17).** Online, open Music once (the playlists are saved), download
+    a few songs from a playlist, then stop the server. Music › Downloaded shows a Playlists
+    shelf and the songs' genres; a playlist opens with "N songs on this device, M not
+    downloaded" and plays in the playlist's order; a genre lists its songs. Star a song
+    offline: the toast says the server hears of it later; start the server and the star is on
+    the server within a few seconds of the offline strip going.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2412,3 +2419,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 |---|---|---|---|---|
 | musicTabs (four sections, library sub-tabs), renderLibraryHome | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |
 | floating mini player | src/music.css | — | CSS | manual (item 46) |
+
+### Parity batch 16 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| snapshotPlaylists, savedPlaylists, setMusicFavorite, flushFavorites | src/musicOffline.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
+| localGenres, localPlaylists, renderLocalList, Downloaded page shelves | src/views/musicDownloads.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
+| offline playlist route to its saved copy | src/views/music.ts | — | DOM | manual (item 47) |

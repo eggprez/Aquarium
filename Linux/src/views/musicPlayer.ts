@@ -6,6 +6,7 @@
 // Nothing here animates on its own: the scrubber and the lyric highlight move
 // when a status tick arrives (once a second) and not in between, so a page
 // left playing costs a repaint a second rather than one a frame.
+import { setMusicFavorite } from "../musicOffline";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
@@ -203,8 +204,9 @@ function buildNowPlaying(): HTMLElement {
     if (!item) return;
     const fav = !item.UserData?.IsFavorite;
     try {
-      await api.setFavorite(item.Id, fav);
+      const how = await setMusicFavorite(item.Id, fav);
       item.UserData = { ...(item.UserData ?? {}), IsFavorite: fav };
+      if (how === "queued") toast(`${fav ? "Added to" : "Removed from"} favorites here. The server hears of it once it's back.`, "ok");
       sync();
     } catch (e) {
       report(e);

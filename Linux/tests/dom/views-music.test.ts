@@ -85,7 +85,11 @@ describe("renderMusic", () => {
     expect(content.children).toHaveLength(1);
     expect(content.classList.contains("mu-page")).toBe(false);
     expect(page().querySelector("h1")!.textContent).toMatch(/^Good (Morning|Afternoon|Evening)$/);
-    expect(paths(/IncludeItemTypes=Playlist/)).toHaveLength(1);
+    // Once for the menus, once for the offline save (musicOffline.ts, every six hours).
+    expect(paths(/IncludeItemTypes=Playlist/)).toHaveLength(2);
+    // A second visit asks again for neither.
+    await music.renderMusic(content, "");
+    expect(paths(/IncludeItemTypes=Playlist/)).toHaveLength(2);
   });
 
   it.each([

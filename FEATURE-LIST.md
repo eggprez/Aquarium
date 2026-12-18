@@ -558,6 +558,13 @@ Music's sections as the Apple app's (Listen Now, Library, Search,
 Downloaded), the Library landing page of doors over Recently Added with the
 doors as a row on each library page, and the floating mini player card.
 
+**Parity batch 16, built 2026-12-17** (`Linux/TESTING.md` manual item 47):
+music with no server goes past the flat Downloaded page: saved playlists
+(names and songs, kept every six hours while online) and the songs' genres
+open as on-device pages, and a favourite set offline is queued and sent
+when the server is back (`Linux/src/musicOffline.ts`). Offline Listen Now
+and stations from downloads are still Apple-only.
+
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
 over the picture with the centre cluster, and a larger scrub preview floating

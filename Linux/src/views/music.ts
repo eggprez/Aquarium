@@ -21,6 +21,7 @@ import {
   mi, musicCard, shelf, grid, songList, songRow, pageHeader, playButtons, link, askName, newPlaylistWith,
   playlistsChanged, startStation, shuffleAll, primePlaylists, markPlaying, iconButton, musicActions, aboutText,
 } from "./musicCommon";
+import { snapshotPlaylists, wireMusicOffline } from "../musicOffline";
 import { renderDownloaded, downloadedItems, downloadedSections, downloadActions, watchDownloadState } from "./musicDownloads";
 
 function report(e: any): void {
@@ -40,16 +41,22 @@ export async function renderMusic(content: HTMLElement, arg: string): Promise<vo
   // With the server away, every page but the two that read the downloads
   // would only fail: Downloaded stands in for them.
   if (api.isOffline() && page !== "downloaded" && page !== "search") {
-    history.replaceState(null, "", "#/music/downloaded");
+    // A playlist is saved (musicOffline.ts), so its downloaded songs still list.
+    const local = page === "playlist" && rest.length ? `playlist/${rest.join("/")}` : "";
+    history.replaceState(null, "", `#/music/downloaded${local ? `/${local}` : ""}`);
     page = "downloaded";
-    rest = [];
+    rest = local ? local.split("/") : [];
   }
   const id = decodeURIComponent(rest.join("/"));
   clear(content);
   // A wrapper rather than a class on #content, which every page shares.
   const root = el("div", { class: "mu-page" });
   content.append(root);
-  if (!api.isOffline()) void primePlaylists();
+  wireMusicOffline();
+  if (!api.isOffline()) {
+    void primePlaylists();
+    void snapshotPlaylists();
+  }
   watchDownloadState();
   switch (page) {
     case "library": return id ? renderLibrary(root, id) : renderLibraryHome(root);
