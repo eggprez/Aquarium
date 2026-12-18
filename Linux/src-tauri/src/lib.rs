@@ -27,7 +27,7 @@ mod video_thread;
 mod wl;
 
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Append a line to ~/.local/share/aquarium/debug.log — used to diagnose
@@ -838,6 +838,88 @@ fn quit_confirm(app: AppHandle, quit: bool) {
     }
 }
 
+// ---------- "Open in New Window" ----------
+//
+// A second webview window that browses and nothing else (src/windows.ts). It
+// gets the stock tauri layout (Window > Box > WebView, which is what wry's
+// click and touch handlers expect; only the main window's tree is rebuilt
+// around the video overlay in surface.rs), no video surface, and none of the
+// main window's close guard or saved size. Whatever it plays is sent to the
+// main window's player by the frontend.
+
+/// Labels of browse windows: `browse-1`, `browse-2`, …
+const BROWSE_PREFIX: &str = "browse-";
+static NEXT_BROWSE_WINDOW: AtomicU32 = AtomicU32::new(1);
+
+fn is_browse_window(label: &str) -> bool {
+    label.starts_with(BROWSE_PREFIX)
+}
+
+/// An in-app route a window may open on: `#/` and the characters routes are
+/// made of (ids, percent-escapes), so nothing in it can close the string in
+/// the script that hands it to the page.
+fn browse_route_ok(route: &str) -> bool {
+    route.starts_with("#/")
+        && route.len() <= 512
+        && route
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "#/-_.%=&?:+".contains(c))
+}
+
+/// "Movies — Aquarium", or the app's name alone when the page has none.
+fn browse_window_title(title: Option<&str>) -> String {
+    match title.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => format!("{} — Aquarium", t.chars().take(120).collect::<String>()),
+        None => "Aquarium".into(),
+    }
+}
+
+/// Open `route` in a browse window. Returns the new window's label. Async so
+/// the window is built off the command's own call (tauri's advice for window
+/// creation from a command).
+#[tauri::command]
+async fn open_route_window(app: AppHandle, route: String, title: Option<String>) -> Result<String, String> {
+    if !browse_route_ok(&route) {
+        return Err("That page can't open in a window of its own".into());
+    }
+    let label = format!("{BROWSE_PREFIX}{}", NEXT_BROWSE_WINDOW.fetch_add(1, Ordering::SeqCst));
+    let script = format!(
+        "window.__AQUARIUM_ROUTE__ = {};",
+        serde_json::to_string(&route).map_err(|e| e.to_string())?
+    );
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
+        .title(browse_window_title(title.as_deref()))
+        .inner_size(1100.0, 760.0)
+        .min_inner_size(480.0, 360.0)
+        .initialization_script(&script)
+        .build()
+        .map_err(|e| format!("Couldn't open a new window: {e}"))?;
+    ui_log(format!("open_route_window {label} {route}"));
+    // Test hook: AQUARIUM_TEST_EVAL_BROWSE=<js> runs a script in each browse
+    // window 4 s after it opens, as AQUARIUM_TEST_EVAL does in the main one.
+    if let Ok(js) = std::env::var("AQUARIUM_TEST_EVAL_BROWSE") {
+        let (app, label) = (app.clone(), label.clone());
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            if let Some(w) = app.get_webview_window(&label) {
+                let _ = w.eval(&js);
+            }
+        });
+    }
+    Ok(label)
+}
+
+/// Close every browse window: the main window went, or the account they
+/// browse as is no longer the one in use.
+#[tauri::command]
+fn close_route_windows(app: AppHandle) {
+    for (label, w) in app.webview_windows() {
+        if is_browse_window(&label) {
+            let _ = w.close();
+        }
+    }
+}
+
 #[tauri::command]
 fn download_start(
     app: AppHandle,
@@ -1307,8 +1389,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // A browse window has no video to fit and no transfers to guard:
+            // it opens and closes as any window does.
+            if is_browse_window(window.label()) {
+                return;
+            }
             match event {
                 tauri::WindowEvent::Resized(_) => resize_video_surface(window.app_handle()),
+                // The main window is the app: its browse windows go with it.
+                tauri::WindowEvent::Destroyed => close_route_windows(window.app_handle().clone()),
                 // Closing the window kills every transfer in flight, leaving
                 // half-written .part files behind with no warning. Hold the
                 // close and let the user decide.
@@ -1334,6 +1423,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ui_log,
+            open_route_window,
+            close_route_windows,
             open_web_link,
             config_load,
             config_save,
@@ -1471,6 +1562,29 @@ mod tests {
         config_save(json!({ "token": "from-the-page", "accounts": [{ "key": "x" }] })).unwrap();
         let disk = crate::test_support::config_on_disk();
         assert!(disk.get("token").is_none() && disk.get("accounts").is_none(), "{disk}");
+    }
+
+    #[test]
+    fn browse_windows_open_only_on_in_app_routes() {
+        assert!(browse_route_ok("#/lib/f137a2dd21bbc1b99aa5c0f6bf02a805"));
+        assert!(browse_route_ok("#/item/abc"));
+        assert!(browse_route_ok("#/search/the%20thin%20man"));
+        assert!(browse_route_ok("#/favorites"));
+        // Not a route, or something that could break out of the script.
+        assert!(!browse_route_ok("https://example.com/#/lib/x"));
+        assert!(!browse_route_ok("lib/x"));
+        assert!(!browse_route_ok("#/item/\"};alert(1);//"));
+        assert!(!browse_route_ok("#/item/<script>"));
+        assert!(!browse_route_ok(&format!("#/{}", "a".repeat(600))));
+    }
+
+    #[test]
+    fn browse_windows_are_named_after_their_page() {
+        assert_eq!(browse_window_title(Some("Movies")), "Movies — Aquarium");
+        assert_eq!(browse_window_title(Some("  ")), "Aquarium");
+        assert_eq!(browse_window_title(None), "Aquarium");
+        assert!(is_browse_window("browse-3"));
+        assert!(!is_browse_window("main"));
     }
 
     #[test]

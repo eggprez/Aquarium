@@ -1,10 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window capabilities. The HTTP plugin used to be granted http://** and https://** — the whole internet — because the webview made every Jellyfin request itself. Requests now go out from Rust (see server.rs), so the window needs no network permission at all.",
-  "windows": ["main"],
+  "description": "Main window capabilities. The HTTP plugin used to be granted http://** and https://** — the whole internet — because the webview made every Jellyfin request itself. Requests now go out from Rust (see server.rs), so the window needs no network permission at all. Browse windows (\"Open in New Window\", labels browse-N) get the same: they call the same commands, close themselves when the session ends, and the main window raises itself when one of them starts a video.",
+  "windows": [
+    "main",
+    "browse-*"
+  ],
   "permissions": [
     "core:default",
-    "core:window:allow-set-fullscreen"
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-set-focus",
+    "core:window:allow-close"
   ]
 }

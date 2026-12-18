@@ -410,7 +410,6 @@ release years, downloading again or stopping while a download runs.
   favourites queued for sync.
 - Downloads: picture subtitles burned into a transcode
   (`download_extras.rs` leaves them out).
-- Shell: separate windows (Open in New Window).
 
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
 dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
@@ -591,6 +590,31 @@ for the iPhone's Measure page. Differences, both from the invariant or the
 platform: the code is written in the card, not drawn over the clip as a
 picture code, so the phone takes it in its manual fields; and Linux keeps
 one audio delay where the Apple TV keeps one per rate.
+
+**Parity batch 20, built 2026-12-17** (`Linux/TESTING.md` manual item 51):
+separate windows. "Open in New Window" on a library's, Collections' and
+Favourites' sidebar rows and on every title's menu (tiles, list rows, the
+detail page's own menu) opens that page in a second window (`browse-N`,
+`open_route_window` in lib.rs) named after it, with its own Back and
+search and no sidebar or player bar, as the Mac's title and library
+windows are. Anything played, queued or downloaded there runs in the main
+window, which comes forward for a video (`src/windows.ts`,
+`src/browseServe.ts`); the second window wires none of the player, music,
+download-queue, MPRIS or desktop integration. Closing it leaves the main
+window as it was; closing the main window, signing out or switching
+account closes the others. Differences: a station started in a second
+window plays its first deal without learning (its source can't cross
+windows); settings changed in one window reach another when it is next
+focused; Linux opens a new window each time where the Mac brings an open
+window for the same page forward; the player is not one of the pages a
+window can hold.
+Checked in the app (`AQUARIUM_TEST_EVAL` and the new
+`AQUARIUM_TEST_EVAL_BROWSE`): the row menu opening a library in a second
+window with no sidebar; a channel clicked in a second window playing in
+the main one; closing the second window with playback untouched; closing
+the main window with a second open ending the process. Not seen: whether
+Mutter lets the main window come forward (`setFocus` was asked; the page
+reported no focus) and a music or download start from a second window.
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

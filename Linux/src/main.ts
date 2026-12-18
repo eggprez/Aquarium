@@ -74,6 +74,8 @@ import { fillChannelsPanel, liveTitleLines, stepChannel } from "./channels-panel
 import { preloadLineup, nowNextSync } from "./lineup";
 import { wirePrefetch } from "./prefetch";
 import { clearCache, hydrateCache, getCached, setCached } from "./cache";
+import { closeBrowseWindows, isBrowseWindow, openInNewWindow, openingRoute, serveBrowseWindows } from "./windows";
+import { browseCalls } from "./browseServe";
 import { renderLogin } from "./views/login";
 import { openIntro, shouldShowIntro } from "./views/intro";
 import { renderHome } from "./views/home";
@@ -638,9 +640,26 @@ function navRowMenu(route: string): { label: string; run: () => void }[] {
     if (route !== "#/livetv") void api.syncLibraryCopy();
   };
   if (route === "#/home") return [{ label: "Refresh", run: refresh }];
-  if (route.startsWith("#/lib/") || route === "#/favorites") return [{ label: "Refresh Library", run: refresh }];
+  // A library (Collections among them) or Favorites in a window of its own,
+  // as the Mac's row menu has it (`MacSidebarRows.windowRoute`).
+  if (route.startsWith("#/lib/") || route === "#/favorites") {
+    return [
+      { label: "Open in New Window", run: () => void openRouteWindow(route) },
+      { label: "Refresh Library", run: refresh },
+    ];
+  }
   if (route === "#/livetv") return [{ label: "Refresh Guide", run: refresh }];
   return [];
+}
+
+/** Open `route` in a browse window, named after the sidebar row that leads there. */
+async function openRouteWindow(route: string): Promise<void> {
+  const row = document.querySelector<HTMLElement>(`#nav .nav-item[data-route="${CSS.escape(route)}"] .nav-label`);
+  try {
+    await openInNewWindow(route, row?.textContent || undefined);
+  } catch (e: any) {
+    toast(e?.message ?? "Couldn't open a new window", "error");
+  }
 }
 
 /**
@@ -921,6 +940,18 @@ async function showShell(): Promise<void> {
   if (owner) await hydrateCache(owner);
   $("login-root").classList.add("hidden");
   $("shell").classList.remove("hidden");
+  // A browse window (windows.ts) opens where it was asked to, and leaves
+  // everything that exists once per app to the main window: the music
+  // player, the intro, the offline-progress push, the download queue, the
+  // line-up and the desktop's launcher actions.
+  if (isBrowseWindow()) {
+    buildNav();
+    updateOfflineStrip();
+    const opening = openingRoute();
+    if (!location.hash && opening) history.replaceState(null, "", opening);
+    route();
+    return;
+  }
   void wireMusicPlayer();
   buildNav();
   updateOfflineStrip();
@@ -957,6 +988,8 @@ function showLogin(): void {
   clearCache();
   // Nor anything of the Seerr server the last account asked through.
   seerr.forgetStatus();
+  // The second windows browse as the account that just went.
+  closeBrowseWindows();
   $("shell").classList.add("hidden");
   $("login-root").classList.remove("hidden");
   renderLogin($("login-root"), () => {
@@ -993,6 +1026,7 @@ async function enterAccount(): Promise<void> {
   if (playerActive) await playerCtl.stop().catch(() => {});
   clearCache();
   seerr.forgetStatus();
+  closeBrowseWindows();
   history.replaceState(null, "", "#/home");
   const s = api.getSession();
   await showShell();
@@ -3631,6 +3665,8 @@ const LAST_ROUTE_KEY = "aquarium.last-route";
 const RESUMABLE = ["home", "lib", "favorites", "livetv", "downloads", "settings"];
 
 function rememberRoute(): void {
+  // Where a second window is is not where the app should reopen.
+  if (isBrowseWindow()) return;
   const hash = location.hash || "#/home";
   const page = hash.match(/^#\/([^/]*)/)?.[1] ?? "home";
   if (!RESUMABLE.includes(page)) return;
@@ -3661,6 +3697,7 @@ async function boot(): Promise<void> {
   await initTheme();
   // The grids' poster size, as left last time.
   thumbs.applyThumbSize();
+  if (isBrowseWindow()) return bootBrowseWindow();
   buildPlayerBar();
   try {
     await registerPlayerBridge();
@@ -3671,6 +3708,17 @@ async function boot(): Promise<void> {
     await registerAdaptiveQuality();
   } catch (e) {
     console.error("adaptive quality failed:", e);
+  }
+  // Plays, queues and downloads asked for from a browse window run here,
+  // where the player and the queues are.
+  try {
+    await serveBrowseWindows(
+      browseCalls(() => {
+        getCurrentWindow().setFocus().catch(() => {});
+      })
+    );
+  } catch (e) {
+    console.error("browse-window bridge failed:", e);
   }
 
   // `bg-idle` freezes the finite loading animations (skeleton sweep, spinner)
@@ -4130,6 +4178,88 @@ async function boot(): Promise<void> {
     await showShell();
   } else {
     showLogin();
+  }
+}
+
+/**
+ * A browse window's start (windows.ts): the page, its navigation and its
+ * search, and none of the main window's player, download, MPRIS, music or
+ * desktop wiring. Playing anything here goes to the main window through the
+ * guards at the top of playback.ts's and audio.ts's entry points.
+ */
+async function bootBrowseWindow(): Promise<void> {
+  document.body.classList.add("browse-window");
+  document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("bg-idle", document.hidden);
+  });
+  // The main window owns the account. A session that ran out, or a server
+  // that changed identity, is its to deal with; this window just goes.
+  const leave = (): void => {
+    getCurrentWindow().close().catch(() => {});
+  };
+  document.addEventListener("aquarium-auth-expired", leave);
+  document.addEventListener("aquarium-server-identity", leave);
+  // Settings changed in the main window reach this one when it is next used:
+  // each window holds its own copy of the config, and saves only what it changed.
+  window.addEventListener("focus", () => {
+    api.loadConfig().catch(() => {});
+  });
+  document.addEventListener("aquarium-connectivity", () => {
+    updateOfflineStrip();
+    route();
+  });
+  $("offline-retry").addEventListener("click", () => void retryServerNow());
+  document.addEventListener("aquarium-nav-refresh", () => void buildNav());
+  await listen("download-progress", (ev) => updateDownloadProgress(ev.payload, $("content")));
+
+  wireSearch();
+  wireGlobalKeys();
+  wireSpatialNav(
+    () => !!document.querySelector(".menu") || !!document.querySelector(".dialog-scrim") || isTyping(document.activeElement)
+  );
+  wirePrefetch();
+  {
+    const content = $("content");
+    const topbar = $("topbar");
+    wireSmoothScroll(content);
+    content.addEventListener(
+      "scroll",
+      () => {
+        topbar.classList.toggle("scrolled", content.scrollTop > 4);
+        scrollMemory.set(location.hash || "#/home", content.scrollTop);
+      },
+      { passive: true }
+    );
+  }
+  // Its own trail: Back goes back through this window's pages, and the page
+  // it opened on is where the trail starts.
+  window.addEventListener("hashchange", (ev) => {
+    if (navigatingBack) {
+      navigatingBack = false;
+    } else {
+      const from = hashOf((ev as HashChangeEvent).oldURL);
+      if (from !== (location.hash || "#/home")) navStack.push(from);
+    }
+    if (location.hash === openingRoute()) navStack.length = 0;
+    updateBackButton();
+    route();
+  });
+  $("back-btn").addEventListener("click", goBack);
+  window.addEventListener("mouseup", (ev) => {
+    if (ev.button === 3) {
+      ev.preventDefault();
+      goBack();
+    }
+  });
+
+  if (api.getSession()) {
+    const owner = cacheOwner();
+    if (owner) void hydrateCache(owner);
+    await api.checkOnline();
+    await showShell();
+  } else {
+    // Signed out since the window was asked for: nothing to browse.
+    leave();
   }
 }
 

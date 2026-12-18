@@ -44,6 +44,8 @@ export const win = {
     win.fullscreen = on;
   }),
   isFullscreen: vi.fn(async () => win.fullscreen),
+  setFocus: vi.fn(async () => {}),
+  close: vi.fn(async () => {}),
 };
 
 interface Registered {
@@ -112,6 +114,8 @@ export function teardownShell(): void {
   realTimers = null;
   document.body.className = "";
   history.replaceState(null, "", "/");
+  delete (window as any).__TAURI_INTERNALS__;
+  delete (window as any).__AQUARIUM_ROUTE__;
   vi.doUnmock("@tauri-apps/api/window");
   for (const path of VIEW_MODULES) vi.doUnmock(path);
   hidden(false);
@@ -243,6 +247,9 @@ export interface BootOptions {
   pending?: number;
   /** Keep the IndexedDB screen cache the last shell in this test wrote. */
   keepCache?: boolean;
+  /** Boot as this window ("browse-1" is a second window, windows.ts), on
+   *  the route lib.rs hands it. The default is the main window. */
+  window?: { label: string; route?: string };
 }
 
 export const VIEWS = [
@@ -295,6 +302,10 @@ export async function bootShell(opts: BootOptions = {}): Promise<Shell> {
 
   document.body.innerHTML = indexBody();
   history.replaceState(null, "", "/" + (opts.hash ?? ""));
+  if (opts.window) {
+    (window as any).__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: opts.window.label } } };
+    if (opts.window.route) (window as any).__AQUARIUM_ROUTE__ = opts.window.route;
+  }
   trackListeners();
   trackTimers();
 

@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./api";
 import { artistLine, coverUrl, secondsOf, streamUrl } from "./musicApi";
+import { callMain, isBrowseWindow } from "./windows";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -418,6 +419,7 @@ export interface PlayOptions {
 
 /** Play `items` from `start`, replacing the queue. */
 export async function play(items: any[], start = 0, opts: PlayOptions = {}): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.play", items, start, opts);
   const list = items.filter((i) => i && i.Id);
   if (!list.length) return;
   await attachLocal(list);
@@ -447,6 +449,7 @@ export async function play(items: any[], start = 0, opts: PlayOptions = {}): Pro
 /** Keep the current item playing and replace everything after it with
  *  `items` — an Instant Mix from the song that's on. */
 export async function replaceUpNext(items: any[], opts: { title?: string; source?: QueueSource | null; offlineMix?: boolean } = {}): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.replaceUpNext", items, opts);
   if (!isActive()) return play(items, 0, opts);
   const list = items.filter((i) => i && i.Id && i.Id !== q.items[q.index]?.Id);
   await attachLocal(list);
@@ -464,6 +467,7 @@ export async function replaceUpNext(items: any[], opts: { title?: string; source
 
 /** Put items straight after the current one. */
 export async function playNext(items: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.playNext", items);
   if (!isActive()) return play(items);
   await attachLocal(items);
   q.items.splice(q.index + 1, 0, ...items);
@@ -475,6 +479,7 @@ export async function playNext(items: any[]): Promise<void> {
 
 /** Put items at the end of the queue. */
 export async function playLater(items: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.playLater", items);
   if (!isActive()) return play(items);
   await attachLocal(items);
   q.items.push(...items);
