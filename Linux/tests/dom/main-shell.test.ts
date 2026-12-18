@@ -1008,3 +1008,31 @@ describe("a narrow (tiled) window", () => {
     expect($("account-btn").querySelector(".avatar")).not.toBeNull();
   });
 });
+
+describe("the sidebar rows' menus (the Mac's)", () => {
+  it("Home refreshes, a library and Favourites refresh the library, Live TV the guide; others have none", async () => {
+    await bootShell({
+      libraries: [
+        { Id: "m", Name: "Films", CollectionType: "movies" },
+        { Id: "l", Name: "Live", CollectionType: "livetv" },
+      ],
+    });
+    const row = (route: string) => document.querySelector<HTMLElement>(`.nav-item[data-route="${route}"]`)!;
+    const labels = (route: string): string[] => {
+      document.querySelectorAll(".menu").forEach((m) => m.remove());
+      row(route).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }));
+      return [...document.querySelectorAll<HTMLElement>(".menu button")].map((b) => b.textContent ?? "").filter(Boolean);
+    };
+    expect(labels("#/home")).toEqual(["Refresh"]);
+    const lib = document.querySelector<HTMLElement>('.nav-item[data-route^="#/lib/"]')!.dataset.route!;
+    expect(labels(lib)).toEqual(["Refresh Library"]);
+    expect(labels("#/favorites")).toEqual(["Refresh Library"]);
+    expect(labels("#/livetv")).toEqual(["Refresh Guide"]);
+    expect(labels("#/downloads")).toEqual([]);
+    // From another page, Refresh Library opens the library.
+    location.hash = "#/home";
+    labels(lib);
+    [...document.querySelectorAll<HTMLElement>(".menu button")].find((b) => b.textContent === "Refresh Library")!.click();
+    expect(location.hash).toBe(lib);
+  });
+});

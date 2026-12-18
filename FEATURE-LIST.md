@@ -410,8 +410,7 @@ release years, downloading again or stopping while a download runs.
   favourites queued for sync.
 - Downloads: picture subtitles burned into a transcode
   (`download_extras.rs` leaves them out).
-- Shell: the Library Copy; separate windows; sidebar row menus; a
-  now-playing strip in the sidebar.
+- Shell: the Library Copy; separate windows.
 
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
 dashboard (all five phases; planned that way), SyncPlay, the Library Copy
@@ -515,6 +514,13 @@ this stream" card above the bar saying whether there is no video track or
 naming the codec that wouldn't decode. Downloads and M3U channels that fail
 to open get the "This didn't play" card that server streams already had,
 in place of a toast. (The scrubber's hover readout already named the chapter.)
+
+**Parity batch 10, built 2026-12-17** (`Linux/TESTING.md` manual item 41):
+the sidebar rows' menus (Refresh, Refresh Library, Refresh Guide, as on the
+Mac) and a Now Playing strip above the account while the picture is in its
+corner window, with play/pause and a click to bring it back. (The Mac shows
+it whenever the player window is elsewhere; on Linux the picture is only
+elsewhere in picture in picture.)
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

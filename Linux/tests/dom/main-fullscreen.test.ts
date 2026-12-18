@@ -416,6 +416,29 @@ describe("picture in picture", () => {
     expect(document.body.classList.contains("video-covered")).toBe(true);
   });
 
+  it("puts Now Playing in the sidebar while the picture is in its corner, with play/pause and a way back", async () => {
+    const shell = await startPlaying({}, { title: "Pilot", paused: false });
+    expect(document.getElementById("sidebar-now")).toBeNull();
+    key("p");
+    await flush();
+    const strip = $("sidebar-now");
+    expect(strip.nextElementSibling?.id).toBe("sidebar-footer");
+    expect(strip.querySelector(".sidebar-now-title")?.textContent).toBe("Pilot");
+    const play = strip.querySelector<HTMLButtonElement>(".sidebar-now-play")!;
+    expect(play.title).toBe("Pause");
+    click(play);
+    await flush();
+    expect(invokeCalls("player_pause_toggle")).toHaveLength(1);
+    // The button doesn't bring the picture back; the strip does.
+    expect(invokeCalls("player_set_pip").at(-1)!.args).toEqual({ on: true });
+    shell.status({ paused: true });
+    expect(strip.querySelector<HTMLButtonElement>(".sidebar-now-play")!.title).toBe("Play");
+    click(strip.querySelector(".sidebar-now-title")!);
+    await flush();
+    expect(invokeCalls("player_set_pip").at(-1)!.args).toEqual({ on: false });
+    expect(document.getElementById("sidebar-now")).toBeNull();
+  });
+
   it("leaves fullscreen first", async () => {
     await fullscreen();
     key("p");

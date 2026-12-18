@@ -282,6 +282,19 @@ button {
 }
 
 /* The foot of the sidebar: the account control, and the build under it. */
+/* "Now Playing" above the account, while the picture is in its corner window
+   (main.ts paintSidebarNow): a quiet fill, part of the sidebar. */
+.sidebar-now {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 10px 8px; padding: 8px 8px 8px 10px;
+  border-radius: 6px; background: var(--bg-hover); cursor: pointer;
+}
+.sidebar-now:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar-now-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.sidebar-now-label { font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
+.sidebar-now-title { font-size: var(--fs-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-now-play { flex: none; }
+
 .sidebar-footer {
   border-top: 1px solid var(--border);
   padding-top: 8px;

@@ -63,6 +63,7 @@ import {
   clearRecentSearches,
   icon,
   art,
+  attachContextMenu,
 } from "./ui";
 import { registerAdaptiveQuality } from "./adaptive";
 import { wireSmoothScroll } from "./scroll";
@@ -325,6 +326,7 @@ function reflectCoverage(): void {
 }
 
 function reflectPip(): void {
+  paintSidebarNow();
   const bar = document.getElementById("player-bar");
   bar?.classList.toggle("pip", videoPip);
   reflectCoverage();
@@ -548,6 +550,7 @@ function paintNav(views: any[] | null): void {
     const b = el("button", { class: "nav-item", "data-route": route, title: tip, html: icon });
     b.append(el("span", { class: "nav-label" }, [label]));
     b.addEventListener("click", () => (location.hash = route));
+    attachContextMenu(b, label, () => navRowMenu(route));
     nav.append(b);
   };
   const group = (title: string | null, rows: Row[]) => {
@@ -606,6 +609,78 @@ function paintNav(views: any[] | null): void {
 
   paintDownloadsBadge();
   highlightNav();
+}
+
+/**
+ * A sidebar row's menu, as the Mac's: a fresh answer from the server where
+ * that makes sense. Home is Refresh, a library (and Favourites) Refresh
+ * Library, Live TV Refresh Guide; the rest have no menu. Opens the row first
+ * when it isn't the one on screen, then asks the server again.
+ */
+function navRowMenu(route: string): { label: string; run: () => void }[] {
+  const refresh = (): void => {
+    if (location.hash === route) refreshPage();
+    else location.hash = route;
+  };
+  if (route === "#/home") return [{ label: "Refresh", run: refresh }];
+  if (route.startsWith("#/lib/") || route === "#/favorites") return [{ label: "Refresh Library", run: refresh }];
+  if (route === "#/livetv") return [{ label: "Refresh Guide", run: refresh }];
+  return [];
+}
+
+/**
+ * "Now Playing" at the foot of the sidebar while the picture is in its corner
+ * window: its title, play/pause, and a click to bring it back. The Mac's
+ * strip, for when the player window is elsewhere; on Linux the picture is only
+ * elsewhere in picture in picture (otherwise it fills the window).
+ */
+function paintSidebarNow(): void {
+  const side = document.getElementById("sidebar");
+  if (!side) return;
+  let strip = document.getElementById("sidebar-now");
+  const st = lastBarStatus;
+  if (!(playerActive && videoPip && st)) {
+    strip?.remove();
+    return;
+  }
+  const title = st.title || document.getElementById("pb-title")?.textContent || "";
+  const paused = !!st.paused;
+  if (!strip) {
+    strip = el("div", {
+      id: "sidebar-now",
+      class: "sidebar-now",
+      role: "button",
+      tabindex: "0",
+      title: "Bring the video back into the window",
+    });
+    const back = (): void => void setVideoPip(false);
+    strip.addEventListener("click", (ev) => {
+      if (!(ev.target as Element).closest("button")) back();
+    });
+    strip.addEventListener("keydown", (ev) => {
+      if (ev.target === strip && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        back();
+      }
+    });
+    side.insertBefore(strip, document.getElementById("sidebar-footer"));
+  }
+  const key = `${title}\n${paused}`;
+  if (strip.dataset.key === key) return;
+  strip.dataset.key = key;
+  clear(strip);
+  strip.append(
+    el("div", { class: "sidebar-now-text" }, [
+      el("span", { class: "sidebar-now-label" }, ["Now Playing"]),
+      el("span", { class: "sidebar-now-title", title }, [title]),
+    ]),
+    el("button", {
+      class: "icon-btn sidebar-now-play",
+      title: paused ? "Play" : "Pause",
+      "aria-label": paused ? "Play" : "Pause",
+      onClick: () => void playerCtl.pauseToggle(),
+    }, [icon(paused ? "play" : "pause", 16)])
+  );
 }
 
 /** The count on the Downloads row while anything is in flight or queued. The
@@ -2850,6 +2925,7 @@ function barOutOfSight(): boolean {
 
 function updatePlayerBar(st: any): void {
   lastBarStatus = st.active ? st : null;
+  paintSidebarNow();
   barNote.status(st);
   const bar = $("player-bar");
   const content = $("content");

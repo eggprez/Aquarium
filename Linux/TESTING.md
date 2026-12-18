@@ -422,6 +422,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     picture band is cut for it, sound keeps playing, Dismiss closes it. Point an M3U channel
     at a dead address: the "This didn't play" card (Try Again, Close) instead of a toast.
 
+41. **Parity batch 10 (2026-12-17).** Right-click Home in the sidebar: Refresh. A library or
+    Favorites: Refresh Library (opens it if another page is showing). Live TV: Refresh Guide.
+    Downloads: no menu. Play an episode and press p: "Now Playing" with its title and a
+    pause button sits above the account; pause from it; click the strip and the picture
+    comes back into the window and the strip goes.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2328,3 +2334,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | showPlaybackError for playChannelUrl and playLocal failures | src/playback.ts | tests/unit/playback-start.test.ts, tests/dom/main-panels.test.ts | unit, DOM | tested |
 | the "nopicture" bar card | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
 | Status.vo_configured in player-status | src-tauri/src/player.rs | player.rs unit tests | Rust | tested |
+
+### Parity batch 10 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| navRowMenu (sidebar row menus) | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| paintSidebarNow (Now Playing strip in picture in picture) | src/main.ts | tests/dom/main-fullscreen.test.ts | DOM | tested |
