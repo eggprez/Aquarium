@@ -405,8 +405,7 @@ release years, downloading again or stopping while a download runs.
   ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`); the larger trickplay
   preview with chapter; the error card and no-picture diagnosis (a "Playback
   failed" toast only).
-- Browsing: the list layout and selection on Favourites (the library has
-  both); the blurred-wash header; compact episode rows.
+- Browsing: the blurred-wash header; compact episode rows.
 - Music: one-column Now Playing; station learning, "leading in the mix",
   Surprise Me's mood memory; more station kinds and station cards; the
   library landing page; A–Z index; lyrics kept with downloads; the floating
@@ -478,6 +477,12 @@ manual item 32):
   filter bar and a right-click on a selected title offer Mark as Watched /
   Unwatched and Add to / Remove from Favourites, whichever would change
   something, one server call per title.
+
+**Parity batch 5, built 2026-12-17** (`Linux/TESTING.md` manual item 36):
+Favourites gets what the Mac's has: the list layout (kept apart from the
+library's), selection with its menu, Reverse, and the Release date and
+Runtime sorts. The library's selection and Grid / List wiring is now shared
+(`attachSelection`, `layoutSwitch`).
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux

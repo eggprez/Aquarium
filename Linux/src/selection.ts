@@ -5,7 +5,7 @@
 // one clicked, Ctrl+A takes everything loaded, Esc lets go.
 
 import * as api from "./api";
-import { toast, type MenuAction } from "./ui";
+import { el, openActionMenu, toast, type MenuAction } from "./ui";
 
 /** Which of the four actions a selection is offered, as the Mac's
  *  `LibrarySelectionMenu.offers`: only what would change something. */
@@ -154,4 +154,53 @@ export class Selection {
     });
     this.changed();
   }
+}
+
+/**
+ * Selection on a page of titles, wired the way the library and Favourites
+ * share it: the "N Selected" button (the Mac's toolbar menu, only there while
+ * something is), a right-click on one of several selected acting on all of
+ * them, Ctrl+A and Esc while the page is up. `after` redraws once a change to
+ * several has gone through.
+ */
+export function attachSelection(opts: {
+  grid: HTMLElement;
+  items: () => any[];
+  after: () => void;
+}): { selection: Selection; button: HTMLButtonElement } {
+  const { grid, items, after } = opts;
+  const button = el("button", { class: "btn small lib-selected", hidden: "" }, [""]) as HTMLButtonElement;
+  const selection: Selection = new Selection(grid, () => items().map((i) => i.Id), () => {
+    const n = selection.size;
+    button.hidden = n === 0;
+    button.textContent = `${n} Selected`;
+    button.title = `Act on the ${n} selected item${n === 1 ? "" : "s"}`;
+  });
+  const menu = (): MenuAction[] =>
+    selectionActions(items().filter((i) => selection.ids.has(i.Id)), after, () => selection.clear());
+  button.addEventListener("click", () => openActionMenu(button, `${selection.size} Selected`, menu(), { fixed: true }));
+  grid.addEventListener("contextmenu", (ev) => {
+    const target = (ev.target as Element).closest<HTMLElement>("[data-item-id]");
+    if (!target || selection.size < 2 || !selection.ids.has(target.dataset.itemId!)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openActionMenu({ x: ev.clientX, y: ev.clientY }, `${selection.size} Selected`, menu());
+  }, true);
+  const onKey = (ev: KeyboardEvent): void => {
+    if (!grid.isConnected) {
+      document.removeEventListener("keydown", onKey);
+      return;
+    }
+    const t = ev.target as HTMLElement | null;
+    if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.closest(".dialog, .menu"))) return;
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === "a" && items().length) {
+      ev.preventDefault();
+      selection.selectAll();
+    } else if (ev.key === "Escape" && selection.size) {
+      ev.preventDefault();
+      selection.clear();
+    }
+  };
+  document.addEventListener("keydown", onKey);
+  return { selection, button };
 }

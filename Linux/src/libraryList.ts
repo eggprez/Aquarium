@@ -9,16 +9,45 @@ import * as api from "./api";
 import { el, art, icon, progressPct, attachContextMenu, itemActions } from "./ui";
 
 export type Layout = "grid" | "list";
-const LAYOUT_KEY = "aquarium.lib-layout";
+/** Where each page keeps its layout, as the Mac app's `libraryLayout` (every
+ *  library) and `favoritesLayout`. */
+export const LIBRARY_LAYOUT = "aquarium.lib-layout";
+export const FAVORITES_LAYOUT = "aquarium.favorites-layout";
 
-/** Grid or list, for every library, as the Mac app's `libraryLayout`. */
-export function libraryLayout(): Layout {
-  return localStorage.getItem(LAYOUT_KEY) === "list" ? "list" : "grid";
+/** Grid or list, as kept under `key`. */
+export function libraryLayout(key = LIBRARY_LAYOUT): Layout {
+  return localStorage.getItem(key) === "list" ? "list" : "grid";
 }
 
-export function setLibraryLayout(layout: Layout): void {
-  if (layout === "list") localStorage.setItem(LAYOUT_KEY, "list");
-  else localStorage.removeItem(LAYOUT_KEY);
+export function setLibraryLayout(layout: Layout, key = LIBRARY_LAYOUT): void {
+  if (layout === "list") localStorage.setItem(key, "list");
+  else localStorage.removeItem(key);
+}
+
+/** The Grid / List pair of buttons, the Mac's View segmented control. */
+export function layoutSwitch(current: Layout, onChange: (layout: Layout) => void): HTMLElement {
+  const wrap = el("div", { class: "lib-layout", role: "group", "aria-label": "View as" });
+  const pick = (which: Layout): void => {
+    if (which === current) return;
+    current = which;
+    for (const b of wrap.querySelectorAll<HTMLElement>("button")) {
+      b.setAttribute("aria-pressed", String(b.dataset.layout === which));
+    }
+    onChange(which);
+  };
+  for (const [which, label] of [["grid", "View as grid"], ["list", "View as list"]] as const) {
+    wrap.append(
+      el("button", {
+        class: "btn icon small",
+        title: label,
+        "aria-label": label,
+        "aria-pressed": String(current === which),
+        "data-layout": which,
+        onClick: () => pick(which),
+      }, [icon(which, 16)])
+    );
+  }
+  return wrap;
 }
 
 /** A heading that sorts, and the library sort it stands for. Sorts with no
@@ -54,10 +83,13 @@ export function headingClick(
 /** The heading row; `current` draws the arrow on the column that sorts. */
 export function listHeader(
   current: { sort: string; reverse: boolean },
-  onSort: (next: { sort: string; reverse: boolean }) => void
+  onSort: (next: { sort: string; reverse: boolean }) => void,
+  /** The sorts this page offers; a column whose sort isn't one doesn't sort. */
+  offered?: string[]
 ): HTMLElement {
   const row = el("div", { class: "lib-list-head", role: "row" });
-  for (const col of COLUMNS) {
+  for (const c of COLUMNS) {
+    const col = c.sort && offered && !offered.includes(c.sort) ? { ...c, sort: undefined } : c;
     const on = !!col.sort && col.sort === current.sort;
     // Ascending reads ▲: the natural order of the column, flipped by Reverse.
     const asc = on && (current.sort.endsWith("|Ascending") !== current.reverse);

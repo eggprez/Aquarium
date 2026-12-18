@@ -1,7 +1,7 @@
 // src/libraryList.ts: the Mac app's LibraryTable on Linux — the layout kept
 // for every library, and what a click on a column heading does to the sort.
 import { beforeEach, describe, expect, it } from "vitest";
-import { COLUMNS, headingClick, libraryLayout, openHashFor, setLibraryLayout } from "../../src/libraryList";
+import { COLUMNS, FAVORITES_LAYOUT, headingClick, libraryLayout, listHeader, openHashFor, setLibraryLayout } from "../../src/libraryList";
 
 beforeEach(() => localStorage.clear());
 
@@ -17,6 +17,18 @@ describe("the layout", () => {
     expect(libraryLayout()).toBe("grid");
     expect(localStorage.getItem("aquarium.lib-layout")).toBeNull();
   });
+});
+
+it("Favourites keeps its own", () => {
+  setLibraryLayout("list", FAVORITES_LAYOUT);
+  expect(libraryLayout(FAVORITES_LAYOUT)).toBe("list");
+  expect(libraryLayout()).toBe("grid");
+});
+
+it("a heading whose sort the page doesn't offer doesn't sort", () => {
+  const head = listHeader({ sort: "SortName|Ascending", reverse: false }, () => {}, ["SortName|Ascending", "Runtime|Descending"]);
+  const buttons = [...head.querySelectorAll("button")].map((b) => b.textContent!.replace(/[▲▼]/g, ""));
+  expect(buttons).toEqual(["Title", "Runtime"]);
 });
 
 describe("headingClick", () => {

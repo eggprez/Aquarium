@@ -78,7 +78,8 @@ describe("the Favorites page", () => {
     expect(q.get("Filters")).toBe("IsFavorite");
     expect(q.get("IncludeItemTypes")).toBe("Movie,Series,Episode");
     expect(q.get("SortBy")).toBe("SortName");
-    expect(texts(root, ".filter-bar .btn")).toEqual(["All", "Movies", "TV Shows", "Episodes"]);
+    expect(texts(root, ".filter-bar .btn")).toEqual(["Reverse", "All", "Movies", "TV Shows", "Episodes", "", "", ""]);
+    expect(texts(root, ".filter-bar select option")).toEqual(["A – Z", "Z – A", "Recently added", "Release date", "Rating", "Runtime", "Shuffle"]);
     expect(typeBtn("All").classList.contains("active")).toBe(true);
   });
 
@@ -102,7 +103,7 @@ describe("the Favorites page", () => {
     click(typeBtn("TV Shows"));
     await settle();
     expect(seen).toHaveLength(n);
-    expect(JSON.parse(localStorage.getItem("aquarium.favorites")!)).toEqual({ sort: "CommunityRating|Descending", type: "Series" });
+    expect(JSON.parse(localStorage.getItem("aquarium.favorites")!)).toEqual({ sort: "CommunityRating|Descending", type: "Series", reverse: false });
     await fav.renderFavorites(root);
     expect(sortSel().value).toBe("CommunityRating|Descending");
     expect(typeBtn("TV Shows").classList.contains("active")).toBe(true);
@@ -234,6 +235,73 @@ describe("the Favorites page", () => {
     await settle();
     expect(cards()).toEqual(["Movie latest-Episode"]);
     expect(root.querySelector(".state")).toBeNull();
+  });
+});
+
+describe("Reverse, the list and several at once (the Mac's Favorites toolbar)", () => {
+  const rows = () => texts(root, ".lib-list .lib-row .lib-name");
+  const heading = (label: string) => byText<HTMLButtonElement>(root, ".lib-list-head .lib-col", label)!;
+  const layoutBtn = (which: string) => root.querySelector<HTMLButtonElement>(`.lib-layout [data-layout="${which}"]`)!;
+  const selBtn = () => root.querySelector<HTMLButtonElement>(".lib-selected")!;
+
+  beforeEach(() => {
+    localStorage.removeItem("aquarium.favorites");
+    localStorage.removeItem("aquarium.favorites-layout");
+    localStorage.removeItem("aquarium.lib-layout");
+  });
+
+  it("Reverse turns the sort round, and is remembered", async () => {
+    const seen: URLSearchParams[] = [];
+    answer = paged(2, seen);
+    await boot();
+    await fav.renderFavorites(root);
+    click(typeBtn("Reverse"));
+    await settle();
+    expect(seen.at(-1)!.get("SortBy")).toBe("SortName");
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Descending");
+    expect(JSON.parse(localStorage.getItem("aquarium.favorites")!).reverse).toBe(true);
+    await fav.renderFavorites(root);
+    expect(typeBtn("Reverse").classList.contains("active")).toBe(true);
+  });
+
+  it("View as list is kept apart from the library's; its headings sort through the server", async () => {
+    const seen: URLSearchParams[] = [];
+    answer = paged(2, seen);
+    await boot();
+    await fav.renderFavorites(root);
+    click(layoutBtn("list"));
+    expect(rows()).toEqual(["Movie s0", "Movie s1"]);
+    expect(localStorage.getItem("aquarium.favorites-layout")).toBe("list");
+    expect(localStorage.getItem("aquarium.lib-layout")).toBeNull();
+    expect(root.querySelector(".lib-sticky .lib-list-head")).not.toBeNull();
+    click(heading("Runtime"));
+    await settle();
+    expect(seen.at(-1)!.get("SortBy")).toBe("Runtime");
+    expect(sortSel().value).toBe("Runtime|Descending");
+    click(heading("Runtime"));
+    await settle();
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Ascending");
+    expect(typeBtn("Reverse").classList.contains("active")).toBe(true);
+    await fav.renderFavorites(root);
+    expect(rows()).toEqual(["Movie s0", "Movie s1"]);
+  });
+
+  it("Remove from Favorites on a selection takes them off the page, one call each", async () => {
+    answer = paged(3);
+    await boot();
+    await fav.renderFavorites(root);
+    const all = root.querySelectorAll(".card-grid .card");
+    all[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    all[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
+    expect(location.hash).toBe("");
+    expect(selBtn().textContent).toBe("2 Selected");
+    click(selBtn());
+    click(byText<HTMLElement>(document, ".menu .menu-item, .menu button", "Remove from Favorites")!);
+    await settle();
+    expect(writes).toEqual(["DELETE /UserFavoriteItems/s0?userId=user-1", "DELETE /UserFavoriteItems/s1?userId=user-1"]);
+    expect(cards()).toEqual(["Movie s2"]);
+    expect(root.querySelector(".lib-count")!.textContent).toBe("1 item");
+    expect(selBtn().hidden).toBe(true);
   });
 });
 

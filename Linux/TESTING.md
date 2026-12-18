@@ -382,6 +382,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     ticks appear; a right-click on one of them shows the same menu, on an unselected title its own.
     Ctrl+A takes the lot, Esc lets go, and in the filter field Ctrl+A still selects its text.
 
+36. **Parity batch 5 (2026-12-17).** On Favourites: the header and bar stay under the top bar
+    while scrolling; Release date and Runtime are in the sort menu, and Reverse turns any sort
+    round and is remembered. The list button shows the same rows as a library and stays a list
+    next time, while libraries keep their own choice. Select two titles with Ctrl-click and
+    choose Remove from Favorites in "2 Selected": both leave the page and the count drops.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2242,3 +2248,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | listHeader, listRow, skeletonRows | src/libraryList.ts | tests/dom/views-library.test.ts | DOM | tested |
 | the Grid / List switch, "N Selected" menu, right-click over a selection, Ctrl+A / Esc on a library page | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (looks: manual item 35; columns and sticky headings checked in a static mock at 1150 px) |
 | `grid` and `list` icons | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
+
+
+### Parity batch 5 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| attachSelection (shared by the library and Favourites) | src/selection.ts | tests/dom/views-library.test.ts; tests/dom/views-favorites.test.ts | DOM | tested |
+| layoutSwitch, the per-page layout key, listHeader's offered sorts | src/libraryList.ts | tests/unit/libraryList.test.ts; tests/dom/views-favorites.test.ts | unit, DOM | tested |
+| Favourites: Reverse, Release date / Runtime sorts, list layout, selection, sticky header | src/views/favorites.ts | tests/dom/views-favorites.test.ts | DOM | tested (looks: manual item 36) |
