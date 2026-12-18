@@ -11,6 +11,7 @@ Every path here is relative to `Linux/`. Four layers:
 | Rust, whole crate | in-module `#[cfg(test)]` | Linux only (GTK, WebKitGTK, libmpv, D-Bus) | `npm run build && cd src-tauri && cargo test` |
 | End-to-end smoke | `.github/workflows/linux-tests.yml` job `smoke` | ubuntu CI under Xvfb | CI only |
 | End-to-end playback | `tests/e2e/playback.py` | a real desktop session, the release binary, ffmpeg | `python3 -I tests/e2e/playback.py` |
+| End-to-end against the QA server | `tests/e2e/server.py` | a real desktop session, the release binary, the QA Jellyfin server | `python3 -I tests/e2e/server.py` |
 | Manual | the checklist below | a real GNOME/Wayland desktop | by hand |
 
 `npm test` runs all three TypeScript layers; `npm run coverage` adds a v8 coverage report in
@@ -81,6 +82,42 @@ Don't pass `AbortSignal.timeout()` to `fetch` in a test or helper: under jsdom i
 `AbortSignal`, which Node 26's own `fetch` refuses with a TypeError. `tests/helpers/qa.ts` did, and
 its catch took that for "server down", so every integration suite skipped even with the QA server
 up. Use `fetchWithin(url, ms)` from that file.
+
+
+## End-to-end against the QA server
+
+`tests/e2e/server.py` reaches what `playback.py` can't: anything that needs a server item. It
+drives the release binary against the QA Jellyfin (127.0.0.1:8196, or `AQUARIUM_QA_SERVER`) as a
+person would, through `AQUARIUM_TEST_EVAL`, and reads each answer back from the page, the backend
+(`player_status`, `audio_status`) or the server (`jf_request`):
+
+- signing in through the login screen (address, the unencrypted warning, username and password);
+- the first-run intro for a newcomer, and Skip Setup;
+- Home's shelves, the sidebar's libraries, a library opened from the sidebar, a film's page, search,
+  and a series' episode list;
+- Play on a film's page: the bar, the Quality card's rows, the session the server sees, and the
+  play recorded in the account's history;
+- a Live TV channel clicked in the guide playing live;
+- music: Listen Now, the Library's doors, and a playlist's song playing in the mini player;
+- Settings: Advanced mode off holding the advanced rows and on restoring them, and Test audio sync
+  playing the 24 fps clip with its card until Stop Test;
+- Open in New Window from a library row's menu, with `AQUARIUM_TEST_EVAL_BROWSE` checking the
+  second window (the library, no sidebar or player bar);
+- no page errors and no error toasts during any check.
+
+It runs in a throwaway home: its own `HOME`/XDG folders and its own D-Bus session
+(`dbus-run-session`), so the token lands in a file there instead of the desktop keyring and nothing
+of the user's own config, cache, downloads or window positions is touched. The account is
+`suite-linux` from the QA folder's `suite-accounts.txt` (or `AQUARIUM_QA_USER` /
+`AQUARIUM_QA_PASSWORD`); the only thing it writes is that account's play history on the QA server.
+mpv is muted. It takes about two minutes and opens two windows; `--only word,…` runs the checks
+whose names contain a word (signing in always runs), `--keep` keeps the throwaway home with its
+`debug.log`. The report is `tests/e2e/latest-server-report.md` (not committed); the exit code is 1
+on a failure and 2 when it can't run (no binary, no desktop, server down, no account).
+
+Build first (`npx tauri build --no-bundle` or `./build-deb.sh`) and start the server
+(`~/.local/share/AquariumQA/build/qa-server.sh start`, which also starts the Live TV feed). Not yet
+covered: downloads, Up Next and segments in the player, Seerr requests, and how anything looks.
 
 ## Expected failures (known bugs)
 
@@ -2509,3 +2546,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | browse_route_ok, browse_window_title, is_browse_window | src-tauri/src/lib.rs | cargo test (tests::browse_windows_*) | Rust unit | tested |
 | open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
 | is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |
+
+### End-to-end against the QA server (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| login screen, first-run intro, Home, sidebar, library, detail, search, series | src/views/login.ts, intro.ts, home.ts, library.ts, item.ts, main.ts | tests/e2e/server.py | e2e (real app, QA server) | tested |
+| playItem from a detail page, Quality card, playback reporting | src/playback.ts, main.ts, src-tauri/src/player.rs | tests/e2e/server.py | e2e | tested |
+| Live TV channel from the guide | src/views/livetv.ts, playback.ts | tests/e2e/server.py | e2e | tested |
+| music Listen Now, Library doors, playlist song in the mini player | src/views/music.ts, musicPlayer.ts, audio.ts | tests/e2e/server.py | e2e | tested |
+| Settings Advanced mode, Test audio sync | src/views/settings.ts, settingsMode.ts, main.ts | tests/e2e/server.py | e2e | tested |
+| Open in New Window, browse window | src/windows.ts, main.ts, src-tauri/src/lib.rs | tests/e2e/server.py | e2e | tested |

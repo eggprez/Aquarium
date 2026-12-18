@@ -22,7 +22,7 @@ Linux Jellyfin client, in the `Linux/` folder of the Aquarium repo (the Apple ap
 - `AQUARIUM_MPV_CONFIG=<dir>`: point it at a copy of `src-tauri/mpv-config` with `mute=yes` added so test runs stay silent.
 - `AQUARIUM_MPV_LOG=1` writes mpv's own log to `~/.local/share/aquarium/mpv-logs/`. It's off otherwise, and logs are deleted at launch without it and at sign-out, because they contain the access token. Don't share one without revoking that session.
 - `aquarium --action=<continue|shuffle-music|resume-book|open:<itemId>|search:<term>>` is what the launcher's actions and the search provider run; `aquarium --search-provider` serves GNOME Shell's search headless (`desktop.rs`). A test instance (any `AQUARIUM_TEST_*` set) doesn't take the `dev.aquarium.app` bus name, so actions keep going to the user's own copy.
-- The debug log is `~/.local/share/aquarium/debug.log`. Test instances share the user's config and log.
+- The debug log is `~/.local/share/aquarium/debug.log`. Test instances share the user's config and log. `tests/e2e/server.py` is the exception: it runs the app in a throwaway HOME/XDG and its own `dbus-run-session`, signed in to the QA server, so copy that setup for any run that signs in.
 
 Working without hands on this machine:
 - End test instances with `kill <pid>` and confirm with `kill -0`. MPRIS Quit would close the user's own instance.
