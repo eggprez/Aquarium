@@ -410,11 +410,10 @@ release years, downloading again or stopping while a download runs.
   favourites queued for sync.
 - Downloads: picture subtitles burned into a transcode
   (`download_extras.rs` leaves them out).
-- Shell: the Library Copy; separate windows.
+- Shell: separate windows (Open in New Window).
 
 **Apple work since 2026-11-21 with no Linux counterpart:** the server
-dashboard (all five phases; planned that way), SyncPlay, the Library Copy
-above, and the launch splash (not on the Mac either, so likely not wanted).
+dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
 
 **Apple work that landed after this was written** (pulled 2026-12-17), none
 on Linux: the first-run intro (basic or advanced, then the few settings
@@ -521,6 +520,18 @@ Mac) and a Now Playing strip above the account while the picture is in its
 corner window, with play/pause and a click to bring it back. (The Mac shows
 it whenever the player window is elsewhere; on Linux the picture is only
 elsewhere in picture in picture.)
+
+**Parity batch 11, built 2026-12-17** (`Linux/TESTING.md` manual item 42):
+the Library Copy (`Linux/src/libraryCopy.ts`, after `Core/LibraryIndex.swift`)
+for the video libraries: Settings → Storage turns it on, with Sync Now and
+Delete Copy; the first sync keeps everything, later ones fetch what changed
+(`MinDateLastSaved`) and sweep user data, additions and deletions. With no
+server, library grids, a show's seasons and episodes and the item lookup
+answer from it, and the offline sidebar keeps those libraries. Differences
+from Apple: the cursor uses this computer's clock wound back ten minutes
+(the Apple app reads the server's); artwork isn't saved alongside (WebKit's
+own image cache is all there is); the copy answers only when the server
+can't, since Linux's screens already paint at once from their own cache.
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

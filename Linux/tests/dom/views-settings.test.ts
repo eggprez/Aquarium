@@ -206,7 +206,7 @@ describe("page", () => {
     expect(blockTitles("subtitles")).toEqual(["Language", "Appearance"]);
     expect(blockTitles("music")).toEqual(["Playing", "Mixes", "Stations"]);
     expect(blockTitles("livetv")).toEqual(["Source"]);
-    expect(blockTitles("storage")).toEqual(["Downloads"]);
+    expect(blockTitles("storage")).toEqual(["Downloads", "Library Copy"]);
     // Every block is in a pane.
     expect(root.querySelectorAll(".settings-block")).toHaveLength(root.querySelectorAll(".settings-pane > .settings-block").length);
     // Where downloads are kept is a row of the Downloads block.
@@ -1330,5 +1330,39 @@ describe("downloads", () => {
     root.remove();
     await mount({ config: { download_quality: "8K" } });
     expect(rowNamed("Download quality", pane("storage")).querySelector("select")!.value).toBe(api.DOWNLOAD_QUALITIES[0]!.label);
+  });
+});
+
+describe("Library Copy", () => {
+  it("the switch starts a sync and says how it went; Delete Copy asks first, then empties it", async () => {
+    localStorage.removeItem("aquarium.library-copy");
+    await mount();
+    onInvoke("jf_request", (a: any) => ({
+      status: 200,
+      body: String(a.path).startsWith("/UserViews")
+        ? { Items: [{ Id: "m", Name: "Films", CollectionType: "movies" }] }
+        : { Items: [{ Id: "m1", Name: "Brazil", Type: "Movie" }], TotalRecordCount: 1 },
+    }));
+    const row = rowNamed("Keep a copy of my library");
+    const sw = row.querySelector<HTMLInputElement>("input[role=switch]")!;
+    expect(sw.checked).toBe(false);
+    const status = () => rowNamed("Kept on this computer").querySelector(".lib-copy-status")!.textContent;
+    expect(status()).toBe("Off: library pages need the server.");
+    const btn = (label: string) =>
+      [...rowNamed("Kept on this computer").querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
+    expect(btn("Sync Now").disabled).toBe(true);
+    sw.checked = true;
+    sw.dispatchEvent(new Event("change"));
+    await flush();
+    await flush();
+    expect(localStorage.getItem("aquarium.library-copy")).toBe("on");
+    expect(status()).toBe("1 item · Synced just now");
+    expect(btn("Delete Copy…").disabled).toBe(false);
+    btn("Delete Copy…").click();
+    expect(document.querySelector(".dialog-scrim h2, .dialog-scrim h3")?.textContent).toBe("Delete the library copy?");
+    [...document.querySelectorAll<HTMLButtonElement>(".dialog-scrim button")].find((b) => b.textContent === "Delete Copy")!.click();
+    await flush();
+    expect(status()).toBe("Not synced yet.");
+    localStorage.removeItem("aquarium.library-copy");
   });
 });

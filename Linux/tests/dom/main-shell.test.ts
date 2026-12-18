@@ -423,6 +423,40 @@ describe("going offline and coming back", () => {
     expect(navEntries()).toEqual(whole);
   });
 
+  it("with the Library Copy on, keeps the video libraries in the sidebar and their pages open offline", async () => {
+    localStorage.setItem("aquarium.library-copy", "on");
+    let up = true;
+    const shell = await bootShell({
+      ping: () => up,
+      libraries: [
+        { Id: "m", Name: "Films", CollectionType: "movies" },
+        { Id: "mu", Name: "Music", CollectionType: "music" },
+      ],
+    });
+    await settle();
+    // The server answered the sidebar, so the copy synced.
+    const libCopy = await import("../../src/libraryCopy");
+    expect(libCopy.status().ready).toBe(true);
+    expect(invokeCalls("jf_request").some((c) => String(c.args.path).includes("ParentId=m&Recursive=true&IncludeItemTypes=Movie,Series,Season,Episode"))).toBe(true);
+    up = false;
+    await shell.api.checkOnline();
+    await settle();
+    expect(navEntries()).toEqual([
+      "Downloads #/downloads",
+      "— Libraries",
+      "Films #/lib/m",
+      "Listen Now #/music/discover",
+      "Library #/music/library",
+    ]);
+    location.hash = "#/lib/m";
+    await settle();
+    expect($("content").querySelector(".offline-screen")).toBeNull();
+    location.hash = "#/home";
+    await settle();
+    expect($("content").querySelector(".offline-screen")).not.toBeNull();
+    localStorage.removeItem("aquarium.library-copy");
+  });
+
   it("draws only Downloads for a launch with no server and no remembered libraries", async () => {
     await bootShell({ ping: false });
     expect(navEntries()).toEqual(["Downloads #/downloads"]);

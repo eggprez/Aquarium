@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import * as api from "../api";
 import * as audio from "../audio";
 import * as iptv from "../iptv";
+import * as libraryCopy from "../libraryCopy";
 import { cachedLineup, loadLineup, refreshNow as refreshLineup } from "../lineup";
 import { getMixPoints, presetName } from "../stations";
 import { el, clear, toast, openDialog, wordmark } from "../ui";
@@ -387,6 +388,77 @@ const SUB_FONT_BASE = 38;
 /** How downloads behave on this laptop: how many at once, the network they
  *  use, the server's encoder, whether the machine stays up for them, and
  *  where they are kept. */
+/** "Synced 5 min ago". */
+function syncedAgo(at: number, now = Date.now()): string {
+  const min = Math.round((now - at) / 60_000);
+  if (min < 1) return "Synced just now";
+  if (min < 60) return `Synced ${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `Synced ${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.round(h / 24);
+  return `Synced ${d} day${d === 1 ? "" : "s"} ago`;
+}
+
+/** What the copy holds and where its sync has got to, in a line. */
+export function libraryCopyLine(st: libraryCopy.CopyStatus, now = Date.now()): string {
+  if (!st.enabled) return "Off: library pages need the server.";
+  if (st.syncing) {
+    return st.progress?.library
+      ? `Syncing ${st.progress.library}… ${st.progress.done.toLocaleString()} items`
+      : "Syncing…";
+  }
+  if (st.error && !st.ready) return `Couldn't sync: ${st.error}`;
+  if (!st.ready) return "Not synced yet.";
+  const parts = [`${st.items.toLocaleString()} item${st.items === 1 ? "" : "s"}`, syncedAgo(st.syncedAt!, now)];
+  if (st.error) parts.push(`last try failed: ${st.error}`);
+  return parts.join(" · ");
+}
+
+/**
+ * The Library Copy (libraryCopy.ts), as the Apple app's Settings has it: the
+ * switch, what is kept, Sync Now and Delete.
+ */
+function libraryCopyBlock(): HTMLElement {
+  const line = el("div", { class: "sub lib-copy-status" }, [""]);
+  const syncBtn = el("button", { class: "btn small", onClick: () => void api.syncLibraryCopy() }, ["Sync Now"]) as HTMLButtonElement;
+  const deleteBtn = el("button", {
+    class: "btn small danger",
+    onClick: () =>
+      openDialog({
+        title: "Delete the library copy?",
+        body: [el("p", {}, ["Library pages go back to needing the server until the next sync."])],
+        actions: [
+          { label: "Cancel" },
+          { label: "Delete Copy", danger: true, run: () => libraryCopy.wipe() },
+        ],
+      }),
+  }, ["Delete Copy…"]) as HTMLButtonElement;
+  const sw = switchControl(libraryCopy.isEnabled(), (on) => void api.setLibraryCopy(on));
+  const paint = (): void => {
+    const st = libraryCopy.status();
+    line.textContent = libraryCopyLine(st);
+    syncBtn.disabled = !st.enabled || st.syncing || api.isOffline();
+    deleteBtn.disabled = !st.ready || st.syncing;
+  };
+  const onChange = (): void => {
+    if (!document.contains(line)) {
+      document.removeEventListener("aquarium-library-copy", onChange);
+      return;
+    }
+    paint();
+  };
+  document.addEventListener("aquarium-library-copy", onChange);
+  paint();
+  return block("Library Copy", [
+    row(
+      "Keep a copy of my library",
+      "Every film, show, season and episode is kept on this computer, so library pages open with the server out of reach. After the first sync only what changed is fetched.",
+      sw
+    ),
+    row("Kept on this computer", "", el("div", { class: "row-actions" }, [syncBtn, deleteBtn]), line),
+  ]);
+}
+
 function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
   const changed = (): void => downloadPrefsChanged();
   const parallel = el("select", {
@@ -1407,7 +1479,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
   );
 
   // ---------- Storage ----------
-  into("storage", downloadsBlock(cfg, info.downloads_dir ?? ""));
+  into("storage", downloadsBlock(cfg, info.downloads_dir ?? ""), libraryCopyBlock());
 
   // ---------- Audio ----------
   // Last, because it waits on mpv for the list of outputs and nothing else

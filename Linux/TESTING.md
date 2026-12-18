@@ -428,6 +428,14 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     pause button sits above the account; pause from it; click the strip and the picture
     comes back into the window and the strip goes.
 
+42. **Parity batch 11 (2026-12-17).** Settings → Storage → Library Copy: turn on "Keep a copy
+    of my library"; the line counts up per library while syncing, then "N items · Synced just
+    now". Stop the server (or pull the network), wait for the offline strip: the sidebar keeps
+    Films/Shows under Libraries, a library grid opens and sorts/filters, a show's seasons and
+    episodes open. Home still shows the offline screen. Start the server, leave the window and
+    come back after 30 min: one quick sync (MinDateLastSaved) runs. Delete Copy… asks, then
+    the line says "Not synced yet."; turning the switch off deletes it too.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2341,3 +2349,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 |---|---|---|---|---|
 | navRowMenu (sidebar row menus) | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
 | paintSidebarNow (Now Playing strip in picture in picture) | src/main.ts | tests/dom/main-fullscreen.test.ts | DOM | tested |
+
+### Parity batch 11 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| sync (full, then MinDateLastSaved + user-data sweep), setEnabled, wipe, isStale, status | src/libraryCopy.ts | tests/unit/libraryCopy.test.ts, tests/integration/library-copy.test.ts | unit, integration | tested |
+| libraryItems, seasons, episodes, item, views | src/libraryCopy.ts | tests/unit/libraryCopy.test.ts | unit | tested |
+| getLibraryItems/getSeasons/getEpisodes/getItem falling back to the copy | src/api.ts | tests/unit/libraryCopy.test.ts | unit | tested |
+| syncLibraryCopy, setLibraryCopy | src/api.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| offline sidebar and library route from the copy; sync after the sidebar loads, on return to the window, on Refresh Library | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested (window return: manual) |
+| libraryCopyBlock, libraryCopyLine | src/views/settings.ts | tests/dom/views-settings.test.ts, tests/unit/libraryCopy.test.ts | DOM, unit | tested |

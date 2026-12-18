@@ -86,6 +86,7 @@ import { renderDownloads, updateDownloadProgress } from "./views/downloads";
 import { renderSettings } from "./views/settings";
 import { renderRequests, renderRequestTitle } from "./views/requests";
 import * as seerr from "./seerr";
+import * as libraryCopy from "./libraryCopy";
 import { renderMusic } from "./views/music";
 import { renderBooks } from "./views/books";
 import { wireMusicPlayer } from "./views/musicPlayer";
@@ -462,7 +463,9 @@ async function route(): Promise<void> {
 
   // Music and audiobooks answer for themselves with no server: their views
   // show what is downloaded instead.
-  if (api.isOffline() && SERVER_PAGES.includes(page || "home") && page !== "music" && page !== "books") {
+  // A library grid answers from the Library Copy when there is one.
+  const fromCopy = page === "lib" && libraryCopy.status().ready;
+  if (api.isOffline() && SERVER_PAGES.includes(page || "home") && page !== "music" && page !== "books" && !fromCopy) {
     renderOffline(content);
     settleScroll(content, 0);
     return;
@@ -526,6 +529,8 @@ async function buildNav(): Promise<void> {
   } else {
     if (!cached || viewsSignature(cached) !== viewsSignature(views)) paintNav(views);
     setCached(VIEWS_CACHE_KEY, views);
+    // The server answered: a good moment for the Library Copy to catch up.
+    if (libraryCopy.isStale()) void api.syncLibraryCopy();
   }
 }
 
@@ -574,7 +579,13 @@ function paintNav(views: any[] | null): void {
     // Only what works with no server: what is on this computer, and the two
     // sections whose views show their downloaded content offline.
     group(null, [downloads]);
-    group("Libraries", listening);
+    // The video libraries the Library Copy holds still open.
+    const kept: Row[] = (libraryCopy.status().ready ? libraryCopy.views() ?? [] : []).map((v) => [
+      `#/lib/${v.Id}`,
+      v.Name,
+      v.CollectionType === "movies" ? ICONS.movies : v.CollectionType === "tvshows" ? ICONS.tv : ICONS.folder,
+    ]);
+    group("Libraries", [...kept, ...listening]);
   } else {
     group(null, [["#/home", "Home", ICONS.home]]);
     if (views) {
@@ -621,6 +632,8 @@ function navRowMenu(route: string): { label: string; run: () => void }[] {
   const refresh = (): void => {
     if (location.hash === route) refreshPage();
     else location.hash = route;
+    // The Library Copy is brought up to date along with the page, as the Mac does.
+    if (route !== "#/livetv") void api.syncLibraryCopy();
   };
   if (route === "#/home") return [{ label: "Refresh", run: refresh }];
   if (route.startsWith("#/lib/") || route === "#/favorites") return [{ label: "Refresh Library", run: refresh }];
@@ -3724,7 +3737,12 @@ async function boot(): Promise<void> {
   // Coming back to the window is the other cue that the network may have
   // changed while nobody was looking.
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden || !api.getSession() || !api.isOffline()) return;
+    if (document.hidden || !api.getSession()) return;
+    if (!api.isOffline()) {
+      // Back at the window after a while: the Library Copy catches up.
+      if (libraryCopy.isStale()) void api.syncLibraryCopy();
+      return;
+    }
     scheduleServerRetry(0);
   });
 
