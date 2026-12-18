@@ -111,7 +111,11 @@ describe("renderMusic", () => {
   it("routes library, songs, search and downloaded", async () => {
     await boot();
     await music.renderMusic(content, "library");
-    expect(page().querySelector(".mu-tab.active")!.textContent).toBe("Albums");
+    expect(page().querySelector(".mu-tab.active")!.textContent).toBe("Library");
+    expect(page().querySelector(".mu-doors")).not.toBeNull();
+    await music.renderMusic(content, "library/albums");
+    expect(page().querySelector(".mu-tab.active")!.textContent).toBe("Library");
+    expect(page().querySelector(".mu-subtab.active")!.textContent).toBe("Albums");
     await music.renderMusic(content, "songs/top");
     expect(page().querySelector("h1")!.textContent).toBe("Most Played");
     await music.renderMusic(content, "search");
@@ -120,7 +124,25 @@ describe("renderMusic", () => {
     expect(page().querySelector("h1")!.textContent).toBe("Downloaded Music & Books");
     expect(page().querySelector(".mu-tab.active")!.textContent).toBe("Downloaded");
     expect(page().querySelector(".mu-tab.active")!.getAttribute("aria-current")).toBe("page");
-    expect(texts(page(), ".mu-tab")).toEqual(["Listen Now", "Playlists", "Artists", "Albums", "Songs", "Genres", "Favorites", "Search", "Downloaded"]);
+    expect(texts(page(), ".mu-tab")).toEqual(["Listen Now", "Library", "Search", "Downloaded"]);
+  });
+
+  it("opens the Library on its doors over the 24 albums added last, and a library page keeps the doors as a row", async () => {
+    await boot((q) => (q.get("IncludeItemTypes") === "MusicAlbum" ? [{ Id: "al1", Name: "New Album", Type: "MusicAlbum", AlbumArtist: "Band" }] : []));
+    await music.renderMusic(content, "library");
+    expect(page().querySelector("h1")!.textContent).toBe("Library");
+    expect(texts(page(), ".mu-door")).toEqual(["Playlists", "Artists", "Albums", "Songs", "Genres", "Favorites", "Downloaded"]);
+    expect([...page().querySelectorAll(".mu-door")].map((a) => a.getAttribute("href"))).toEqual([
+      "#/music/library/playlists", "#/music/library/artists", "#/music/library/albums", "#/music/library/songs",
+      "#/music/library/genres", "#/music/library/favorites", "#/music/downloaded",
+    ]);
+    await flush(20);
+    expect(page().querySelector(".mu-lib-home h2")!.textContent).toBe("Recently Added");
+    expect(paths(/IncludeItemTypes=MusicAlbum/).some((p) => /SortBy=DateCreated/.test(p) && /Limit=24/.test(p))).toBe(true);
+    expect(cache.getCached("music:library-recent")).toBeTruthy();
+    await music.renderMusic(content, "library/songs");
+    expect(texts(page(), ".mu-subtab")).toEqual(["Playlists", "Artists", "Albums", "Songs", "Genres", "Favorites"]);
+    expect(page().querySelector(".mu-subtab.active")!.getAttribute("aria-current")).toBe("page");
   });
 });
 

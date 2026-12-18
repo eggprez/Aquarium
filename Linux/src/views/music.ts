@@ -52,7 +52,7 @@ export async function renderMusic(content: HTMLElement, arg: string): Promise<vo
   if (!api.isOffline()) void primePlaylists();
   watchDownloadState();
   switch (page) {
-    case "library": return renderLibrary(root, id || "albums");
+    case "library": return id ? renderLibrary(root, id) : renderLibraryHome(root);
     case "album": return renderAlbum(root, id);
     case "artist": return renderArtist(root, id);
     case "genre": return renderGenre(root, id);
@@ -179,21 +179,74 @@ function greeting(): string {
   return "Good Evening";
 }
 
+/** The Library's doors: its landing page's buttons and its pages' sub-tabs. */
+const LIBRARY_DOORS: [route: string, label: string, icon: MusicIconName][] = [
+  ["library/playlists", "Playlists", "queue"],
+  ["library/artists", "Artists", "station"],
+  ["library/albums", "Albums", "smart"],
+  ["library/songs", "Songs", "note"],
+  ["library/genres", "Genres", "mix"],
+  ["library/favorites", "Favorites", "star"],
+  ["downloaded", "Downloaded", "downloaded"],
+];
+type MusicIconName = Parameters<typeof mi>[0];
+
+/**
+ * Music's sections, as the Apple app has them: Listen Now, Library, Search
+ * and Downloaded. A library page (`library/albums`…) lights Library and adds
+ * a row of the other doors under it.
+ */
 function musicTabs(active: string): HTMLElement {
+  const top = active.startsWith("library") ? "library" : active;
   const tabs = [
     ["discover", "Listen Now"],
-    ["library/playlists", "Playlists"],
-    ["library/artists", "Artists"],
-    ["library/albums", "Albums"],
-    ["library/songs", "Songs"],
-    ["library/genres", "Genres"],
-    ["library/favorites", "Favorites"],
+    ["library", "Library"],
     ["search", "Search"],
     ["downloaded", "Downloaded"],
   ].filter(([r]) => !api.isOffline() || r === "search" || r === "downloaded") as [string, string][];
-  return el("nav", { class: "mu-tabs", "aria-label": "Music" }, tabs.map(([r, label]) =>
-    el("a", { class: `mu-tab${r === active ? " active" : ""}`, href: `#/music/${r}`, "aria-current": r === active ? "page" : null }, [label])
+  const nav = el("nav", { class: "mu-tabs", "aria-label": "Music" }, tabs.map(([r, label]) =>
+    el("a", { class: `mu-tab${r === top ? " active" : ""}`, href: `#/music/${r}`, "aria-current": r === top ? "page" : null }, [label])
   ));
+  if (!active.startsWith("library/")) return nav;
+  const sub = el("nav", { class: "mu-subtabs", "aria-label": "Library" }, LIBRARY_DOORS.filter(([r]) => r !== "downloaded").map(([r, label]) =>
+    el("a", { class: `mu-subtab${r === active ? " active" : ""}`, href: `#/music/${r}`, "aria-current": r === active ? "page" : null }, [label])
+  ));
+  return el("div", { class: "mu-tabs-wrap" }, [nav, sub]);
+}
+
+/**
+ * The Library's landing page: a door to each part of it, over the albums
+ * added most recently (the Apple app's `LibraryHomeView`).
+ */
+async function renderLibraryHome(root: HTMLElement): Promise<void> {
+  const body = el("div", { class: "mu-lib-home" });
+  root.append(
+    el("div", { class: "mu-page-head" }, [el("h1", { class: "page-title" }, ["Library"])]),
+    musicTabs("library"),
+    el("nav", { class: "mu-doors", "aria-label": "Library" }, LIBRARY_DOORS.map(([r, label, icon]) =>
+      el("a", { class: "mu-door", href: `#/music/${r}` }, [mi(icon), el("span", {}, [label])])
+    )),
+    body
+  );
+  const paint = (items: any[]): void => {
+    clear(body);
+    if (!items.length) return;
+    body.append(
+      el("div", { class: "section-head" }, [
+        el("h2", {}, ["Recently Added"]),
+        el("a", { class: "see-all", href: "#/music/library/albums?sort=added" }, ["See all"]),
+      ]),
+      grid(items.map((a) => musicCard(a)))
+    );
+    trackPlaying(body);
+  };
+  const KEY = "music:library-recent";
+  const cached = getCached<any[]>(KEY);
+  if (cached) paint(cached);
+  const fresh = await m.music({ types: "MusicAlbum", sort: "added", limit: 24 }).then((r) => r.Items).catch(() => null);
+  if (!fresh || !root.isConnected) return;
+  if (!cached || itemSignature(cached) !== itemSignature(fresh)) paint(fresh);
+  setCached(KEY, fresh);
 }
 
 async function renderDiscover(root: HTMLElement): Promise<void> {

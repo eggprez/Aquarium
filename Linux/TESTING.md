@@ -453,6 +453,12 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     language, Seerr, downloads); Done leaves Settings in basic mode. Settings › General ›
     Run Setup Again opens it with the current values; Skip Setup closes it and changes nothing.
 
+46. **Parity batch 15 (2026-12-17).** Music shows four tabs: Listen Now, Library, Search,
+    Downloaded. Library opens on seven doors over "Recently Added" (24 albums); each library
+    page has the doors as a row of pills under the tabs. Play a song: the mini player is a
+    rounded card floating 12 px in from the sides and 10 px up, with the progress line along
+    its bottom edge, and the page's last row still scrolls clear of it.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2399,3 +2405,10 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 |---|---|---|---|---|
 | stepsFor, shouldShowIntro, modeAfterSkip, transcodeRights, openIntro | src/views/intro.ts | tests/dom/views-intro.test.ts | DOM | tested |
 | intro opened from showShell once per computer | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+
+### Parity batch 15 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| musicTabs (four sections, library sub-tabs), renderLibraryHome | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |
+| floating mini player | src/music.css | — | CSS | manual (item 46) |

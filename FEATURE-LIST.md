@@ -553,6 +553,11 @@ from `/Users/Me`), languages, Seerr and downloads in basic; downloads,
 appearance and Live TV too in advanced. Once per computer (`intro_done`);
 Settings › General › Run Setup Again reopens it.
 
+**Parity batch 15, built 2026-12-17** (`Linux/TESTING.md` manual item 46):
+Music's sections as the Apple app's (Listen Now, Library, Search,
+Downloaded), the Library landing page of doors over Recently Added with the
+doors as a row on each library page, and the floating mini player card.
+
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
 over the picture with the centre cluster, and a larger scrub preview floating
