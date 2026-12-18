@@ -400,16 +400,107 @@ function dedupe(songs: any[]): any[] {
   return songs.filter((s) => s?.Id && s.Type === "Audio" && !seen.has(s.Id) && (seen.add(s.Id), true));
 }
 
+// ---------- Learning while it plays ----------
+
+/** How a song a station dealt was received. */
+export type Reaction = "finished" | "heardMost" | "skippedMid" | "skippedEarly" | "removed";
+
+/** What each reaction says about the song's artist and its genres (the Apple
+ *  app's `StationSession`). */
+export const REACTION_WEIGHTS: Record<Reaction, { artist: number; genre: number }> = {
+  finished: { artist: 1, genre: 0.5 },
+  heardMost: { artist: 0.4, genre: 0.2 },
+  skippedMid: { artist: -0.5, genre: -0.2 },
+  skippedEarly: { artist: -1, genre: -0.4 },
+  removed: { artist: -0.6, genre: -0.25 },
+};
+/** Each reaction fades the ones before it, so the station follows the mood. */
+export const SESSION_DECAY = 0.9;
+
+/** What a skip or a stop at `position` of `duration` seconds says. */
+export function reactionFor(position: number, duration: number): Reaction {
+  const frac = duration > 0 ? position / duration : 0;
+  if (frac >= 0.8) return "heardMost";
+  if (position < 30 || frac < 0.25) return "skippedEarly";
+  return "skippedMid";
+}
+
+/** One listening session's leanings, by act and by genre. */
+export class StationSession {
+  readonly artists = new Map<string, number>();
+  readonly genres = new Map<string, number>();
+  /** The names to show for each key. */
+  private names = new Map<string, string>();
+  reactions = 0;
+
+  react(song: any, kind: Reaction): void {
+    for (const m of [this.artists, this.genres]) for (const [k, v] of m) m.set(k, v * SESSION_DECAY);
+    const w = REACTION_WEIGHTS[kind];
+    const act = lead(song);
+    if (act) {
+      this.artists.set(act, (this.artists.get(act) ?? 0) + w.artist);
+      this.names.set(`a:${act}`, String(song.AlbumArtist ?? song.AlbumArtists?.[0]?.Name ?? song.ArtistItems?.[0]?.Name ?? act));
+    }
+    const raw: string[] = song.Genres ?? [];
+    for (const g of genresOf(song)) {
+      this.genres.set(g, (this.genres.get(g) ?? 0) + w.genre);
+      this.names.set(`g:${g}`, raw.find((r) => genreKey(r) === g) ?? g);
+    }
+    this.reactions++;
+  }
+
+  /** How far to move a song's score: 3·tanh(a/2) + 2·tanh(g/2), where a is
+   *  its act's leaning and g its genres' average. */
+  lean(song: any): number {
+    const a = this.artists.get(lead(song)) ?? 0;
+    const gs = genresOf(song).map((k) => this.genres.get(k) ?? 0);
+    const g = gs.length ? gs.reduce((x, y) => x + y, 0) / gs.length : 0;
+    return 3 * Math.tanh(a / 2) + 2 * Math.tanh(g / 2);
+  }
+
+  /** The leanings worth showing, strongest first: toward and away from. */
+  leading(limit = 5): { toward: Leaning[]; away: Leaning[] } {
+    const all: Leaning[] = [
+      ...[...this.artists].map(([k, v]) => ({ kind: "artist" as const, name: this.names.get(`a:${k}`) ?? k, weight: v })),
+      ...[...this.genres].map(([k, v]) => ({ kind: "genre" as const, name: this.names.get(`g:${k}`) ?? k, weight: v })),
+    ].filter((l) => Math.abs(l.weight) >= 0.15);
+    return {
+      toward: all.filter((l) => l.weight > 0).sort((a, b) => b.weight - a.weight).slice(0, limit),
+      away: all.filter((l) => l.weight < 0).sort((a, b) => a.weight - b.weight).slice(0, limit),
+    };
+  }
+}
+
+export interface Leaning {
+  kind: "artist" | "genre";
+  name: string;
+  weight: number;
+}
+
 /** A station as a queue source: the pool is gathered once and dealt from as
- *  the queue runs low. */
+ *  the queue runs low, leaning toward what this session has liked. */
 class Station implements QueueSource {
   private luck = new Map<string, number>();
+  readonly session = new StationSession();
   constructor(public title: string, private pool: any[], private profile: Profile) {}
 
   async more(history: any[], count: number): Promise<any[]> {
     const played = new Set(history.map((h) => h.Id));
     const pts = getMixPoints();
-    return sequence(score(this.pool, this.profile, pts, this.luck, played), count, this.profile, history.slice(-5));
+    const scored = score(this.pool, this.profile, pts, this.luck, played);
+    if (this.session.reactions) {
+      for (const c of scored) c.score += this.session.lean(c.song);
+      scored.sort((a, b) => b.score - a.score);
+    }
+    return sequence(scored, count, this.profile, history.slice(-5));
+  }
+
+  react(song: any, kind: Reaction): void {
+    this.session.react(song, kind);
+  }
+
+  leading(): { toward: Leaning[]; away: Leaning[] } {
+    return this.session.leading();
   }
 
   first(seed: any | null, count: number): any[] {

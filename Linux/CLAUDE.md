@@ -16,12 +16,13 @@ Linux Jellyfin client, in the `Linux/` folder of the Aquarium repo (the Apple ap
 - `AQUARIUM_TEST_PLAY=<file|url>` autoplays. It bypasses `resolve_stream`, so to test Live TV, click a channel via TEST_EVAL instead.
 - `AQUARIUM_TEST_SEQUENCE="7:fs,11:bar,15:nobar,18:nofs,22:pip,29:nopip"` drives the player. The steps are `fs nofs bar nobar pip nopip stop play`.
 - `AQUARIUM_TEST_EVAL=<js>` runs JS in the main webview 4 s after start. The app restores its last route, so the script should set `location.hash` itself. It can call `window.__TAURI_INTERNALS__.invoke("jf_request", {path, method, body})` with the real keyring token. To report results, use `new Image().src="http://127.0.0.1:8765/?m=…"` to reach a small Python receiver (CSP allows http images).
+- `AQUARIUM_TEST_EVAL_BROWSE=<js>` does the same in each "Open in New Window" window (label `browse-N`, `src/windows.ts`) 4 s after it opens.
 - `AQUARIUM_TEST_POINTER=1` enables the `test_pointer_click {x, y}` command: a real GTK press and release on the page at CSS px, which a script-dispatched click can't stand in for on a range input. `tests/e2e/playback.py` uses it.
 - `AQUARIUM_TEST_INPUT=1` sends a synthetic click and touch, `AQUARIUM_TEST_REPLAY` restarts playback mid-stream, and `AQUARIUM_SURFACE_TEST=1` logs geometry, frame gaps and swap times.
 - `AQUARIUM_MPV_CONFIG=<dir>`: point it at a copy of `src-tauri/mpv-config` with `mute=yes` added so test runs stay silent.
 - `AQUARIUM_MPV_LOG=1` writes mpv's own log to `~/.local/share/aquarium/mpv-logs/`. It's off otherwise, and logs are deleted at launch without it and at sign-out, because they contain the access token. Don't share one without revoking that session.
 - `aquarium --action=<continue|shuffle-music|resume-book|open:<itemId>|search:<term>>` is what the launcher's actions and the search provider run; `aquarium --search-provider` serves GNOME Shell's search headless (`desktop.rs`). A test instance (any `AQUARIUM_TEST_*` set) doesn't take the `dev.aquarium.app` bus name, so actions keep going to the user's own copy.
-- The debug log is `~/.local/share/aquarium/debug.log`. Test instances share the user's config and log.
+- The debug log is `~/.local/share/aquarium/debug.log`. Test instances share the user's config and log. `tests/e2e/server.py` is the exception: it runs the app in a throwaway HOME/XDG and its own `dbus-run-session`, signed in to the QA server, so copy that setup for any run that signs in.
 
 Working without hands on this machine:
 - End test instances with `kill <pid>` and confirm with `kill -0`. MPRIS Quit would close the user's own instance.

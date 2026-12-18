@@ -354,10 +354,12 @@ function holdClimb(index: number): void {
 /** Say what the policy just did. A toast sits on the page, which the picture
  *  covers, so the player bar is told as well (`aquarium-player-note`). A move
  *  to another stream is held in the bar until that stream shows. */
-function note(text: string, kind?: "ok" | "error" | "info", move = false): void {
+function note(text: string, kind?: "ok" | "error" | "info", move?: { up: boolean; short: string }): void {
   toast(text, kind as any);
+  // A move carries which way and to what, for the bar's signal meter (the
+  // Apple app's: bars filling or emptying, then the quality's short name).
   document.dispatchEvent(
-    new CustomEvent("aquarium-player-note", { detail: move ? { text, hold: "move" } : text })
+    new CustomEvent("aquarium-player-note", { detail: move ? { text, hold: "move", ...move } : text })
   );
 }
 
@@ -406,7 +408,7 @@ async function stepDown(reason: DropReason, idx: number): Promise<void> {
         ? "Playback can't keep up — switching to the downloaded copy"
         : "Buffering — switching to the downloaded copy",
       undefined,
-      true
+      { up: false, short: "Downloaded" }
     );
     switching = true;
     try {
@@ -462,7 +464,7 @@ async function stepDown(reason: DropReason, idx: number): Promise<void> {
     network: `Network changed — switching to ${label}`,
   }[reason];
   log(`${reason}: ${QUALITY_CHOICES[idx].label} -> ${label}`);
-  note(text, undefined, true);
+  note(text, undefined, { up: false, short: QUALITY_CHOICES[next].short });
   switching = true;
   lastDecisionWasDrop = true;
   try {
@@ -490,7 +492,7 @@ async function stepUp(idx: number): Promise<void> {
 
   const label = QUALITY_CHOICES[next].label;
   log(`climb: ${QUALITY_CHOICES[idx].label} -> ${label}`);
-  note(`Connection looks steady — back to ${label}`, undefined, true);
+  note(`Connection looks steady — back to ${label}`, undefined, { up: true, short: QUALITY_CHOICES[next].short });
   switching = true;
   lastUpshiftAt = now();
   lastSwitchWasClimb = true;

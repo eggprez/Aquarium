@@ -35,6 +35,26 @@ use tokio::sync::mpsc;
 
 // --------------------------------------------------------------- config dirs
 
+/// The frame rates the audio sync clips come in: the Apple app's
+/// `DelayRate.presets`, rendered by `Aquarium/Tools/SyncTestClip`.
+pub const SYNC_TEST_RATES: [u32; 5] = [24, 25, 30, 50, 60];
+
+/// A sync clip: installed at /usr/share/aquarium/sync beside the executable's
+/// share folder, or, in a build from the repository, the Apple app's own copy.
+pub fn sync_test_clip(fps: u32) -> Option<PathBuf> {
+    sync_clip_from(fps, std::env::current_exe().ok(), Some(PathBuf::from(env!("CARGO_MANIFEST_DIR"))))
+}
+
+fn sync_clip_from(fps: u32, exe: Option<PathBuf>, manifest: Option<PathBuf>) -> Option<PathBuf> {
+    if !SYNC_TEST_RATES.contains(&fps) {
+        return None;
+    }
+    let name = format!("SyncTest-{fps}.mov");
+    let installed = exe.and_then(|e| e.parent().map(|d| d.join("../share/aquarium/sync").join(&name)));
+    let repo = manifest.map(|m| m.join("../../Aquarium/Aquarium/Player/TV").join(&name));
+    [installed, repo].into_iter().flatten().find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
+}
+
 /// mpv config dir shipped with the package (uosc UI + our control layout).
 /// Installed at /usr/share/aquarium/mpv, found relative to the executable.
 pub fn resolve_mpv_config_dir() -> Option<PathBuf> {
@@ -1168,6 +1188,25 @@ mod tests {
             Some(base.join("share/aquarium/mpv").canonicalize().unwrap())
         );
         assert_eq!(config_dir_from(None, Some(exe)), base.join("share/aquarium/mpv").canonicalize().ok());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn sync_clips_are_found_installed_or_in_the_repository_and_only_for_known_rates() {
+        let base = temp_dir("sync-clip");
+        std::fs::create_dir_all(base.join("bin")).unwrap();
+        std::fs::create_dir_all(base.join("share/aquarium/sync")).unwrap();
+        std::fs::write(base.join("share/aquarium/sync/SyncTest-24.mov"), b"x").unwrap();
+        let exe = base.join("bin/aquarium");
+        assert_eq!(
+            sync_clip_from(24, Some(exe.clone()), None),
+            base.join("share/aquarium/sync/SyncTest-24.mov").canonicalize().ok()
+        );
+        assert_eq!(sync_clip_from(25, Some(exe.clone()), None), None);
+        assert_eq!(sync_clip_from(23, Some(exe), None), None);
+        // A build from the repository uses the Apple app's clips.
+        let here = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert!(sync_clip_from(60, None, Some(here)).is_some());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

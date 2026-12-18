@@ -1,4 +1,8 @@
 import * as api from "../api";
+import { blurhashUrl } from "../blurhash";
+import { attachSelection } from "../selection";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   playItem,
   startDownload,
@@ -16,7 +20,6 @@ import {
   clear,
   asButton,
   art,
-  backdropLayer,
   openMenu,
   toast,
   attachContextMenu,
@@ -203,6 +206,54 @@ function detailExtras(root: HTMLElement, item: any): void {
   if (likeThis) root.append(likeThis);
 }
 
+/** The first of a title's web trailers with an address a browser can open
+ *  (nearly always YouTube), or null. The Apple app's `Trailers.remote`. */
+export function remoteTrailer(item: any): string | null {
+  for (const t of item?.RemoteTrailers ?? []) {
+    const raw = typeof t?.Url === "string" ? t.Url.trim() : "";
+    if (/^https?:\/\/[^/\s]+/i.test(raw)) return raw;
+  }
+  return null;
+}
+
+/** Whether a film or show has a trailer to offer: a file on the server, or
+ *  one on the web. */
+export function hasTrailer(item: any): boolean {
+  if (item?.Type !== "Movie" && item?.Type !== "Series") return false;
+  return (item.LocalTrailerCount ?? 0) > 0 || remoteTrailer(item) != null;
+}
+
+/** A trailer file on the server plays in the app; otherwise the web one opens
+ *  in the browser, as the Apple app hands it to the system. */
+export async function playTrailer(item: any): Promise<void> {
+  if ((item.LocalTrailerCount ?? 0) > 0) {
+    const local = (await api.localTrailers(item.Id).catch(() => []))[0];
+    if (local) {
+      await playItem(local, { resume: false }, { stream: true });
+      return;
+    }
+  }
+  const url = remoteTrailer(item);
+  if (!url) {
+    toast("That trailer couldn't be found", "error");
+    return;
+  }
+  try {
+    await invoke("open_web_link", { url });
+  } catch (e: any) {
+    toast(String(e?.message ?? e), "error");
+  }
+}
+
+function trailerButton(item: any): HTMLElement | null {
+  if (!hasTrailer(item)) return null;
+  return el("button", {
+    class: "btn",
+    title: (item.LocalTrailerCount ?? 0) > 0 ? "Play the trailer" : "Open the trailer in your browser",
+    onClick: () => void playTrailer(item),
+  }, [icon("play"), "Trailer"]);
+}
+
 /** The star on a title's page: in or out of Favorites, said either way. */
 function favoriteButton(item: any): HTMLElement {
   const btn = el("button", {
@@ -287,7 +338,8 @@ function playButtons(item: any): HTMLElement {
 
   // Download menu
   const dWrap = el("div", { class: "menu-wrap" });
-  const dBtn = el("button", { class: "btn" }, [icon("download"), "Download", icon("chevron-down")]);
+  const dBtn = el("button", { class: "btn", id: "item-download" }, [icon("download"), "Download", icon("chevron-down")]);
+  watchDownloadButton(dBtn, item.Id);
   dBtn.addEventListener("click", () =>
     openMenu(dBtn, (menu) => {
       if (isDownloadArriving(item.Id)) {
@@ -336,6 +388,8 @@ function playButtons(item: any): HTMLElement {
   };
   syncWatchBtn();
   actions.append(watchBtn, favoriteButton(item));
+  const trailer = trailerButton(item);
+  if (trailer) actions.append(trailer);
   // Right-clicking the hero reaches everything else (favorites, go to series…).
   (actions as any).__syncWatchLabel = syncWatchBtn;
 
@@ -352,22 +406,103 @@ function playButtons(item: any): HTMLElement {
  * The listener retires itself once the hero is gone, which is how a view that
  * never gets an explicit teardown call cleans up after itself.
  */
-function attachParallax(hero: HTMLElement, layer: HTMLElement | null): void {
-  const content = document.getElementById("content");
-  if (!layer || !content) return;
-  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const onScroll = (): void => {
-    if (!document.contains(hero)) {
-      content.removeEventListener("scroll", onScroll);
+/**
+ * The hash a title page's wash is drawn from: the backdrop's (an episode's
+ * is its show's, which the server lists with the episode), else the
+ * poster's. Null leaves the page on its plain background.
+ */
+export function washHash(item: any): string | null {
+  const backdrops = item?.ImageBlurHashes?.Backdrop;
+  if (backdrops && typeof backdrops === "object") {
+    const tags: string[] = [...(item.BackdropImageTags ?? []), ...(item.ParentBackdropImageTags ?? [])];
+    for (const tag of tags) {
+      const h = backdrops[tag];
+      if (typeof h === "string" && h.length > 5) return h;
+    }
+  }
+  return api.imageHash(item, "Primary");
+}
+
+/**
+ * The backdrop as a wash under the header, the way the Mac and iPad draw it:
+ * colour rather than a picture, dimmed, and gone by the foot of the header.
+ * It is the image's BlurHash, decoded to a 32 px picture and stretched, so it
+ * costs no download, no blur filter and nothing on scroll (the moving 1600 px
+ * backdrop it replaces repainted the whole page every frame of a scroll).
+ */
+export function detailWash(item: any): HTMLElement | null {
+  const url = blurhashUrl(washHash(item), 32);
+  if (!url) return null;
+  return el("div", { class: "detail-wash", "aria-hidden": "true", style: `background-image:url("${url}")` });
+}
+
+export type DownloadButtonState = "done" | "busy" | "failed" | null;
+
+/**
+ * Where a title's file is, for its Download button, as the Apple app's says:
+ * on its way (queued, running or paused) wins over an older copy, then a
+ * finished file, then a failed one. Null is nothing here: plain "Download".
+ */
+export function downloadButtonState(id: string, records: any[], arriving: boolean): DownloadButtonState {
+  if (arriving) return "busy";
+  const mine = records.filter((d) => d?.item_id === id);
+  if (mine.some((d) => d.status === "complete" && d.path)) return "done";
+  if (mine.some((d) => d.status === "downloading" || d.status === "paused")) return "busy";
+  if (mine.some((d) => d.status === "error")) return "failed";
+  return null;
+}
+
+const DOWNLOAD_BUTTON: Record<Exclude<DownloadButtonState, null> | "none", { label: string; icon: "download" | "check" | "error" }> = {
+  none: { label: "Download", icon: "download" },
+  done: { label: "Downloaded", icon: "check" },
+  busy: { label: "Downloading…", icon: "download" },
+  failed: { label: "Download Failed", icon: "error" },
+};
+
+function paintDownloadButton(btn: HTMLElement, st: DownloadButtonState): void {
+  const key = st ?? "none";
+  if (btn.dataset.state === key) return;
+  btn.dataset.state = key;
+  const look = DOWNLOAD_BUTTON[key];
+  btn.replaceChildren(icon(look.icon), look.label, icon("chevron-down"));
+}
+
+/**
+ * Keep a title page's Download button saying what is here, from the
+ * backend's list and the queue, until the button leaves the page. The
+ * listeners retire themselves then.
+ */
+function watchDownloadButton(btn: HTMLElement, id: string): void {
+  let unlisten: (() => void) | null = null;
+  let gone = false;
+  let t = 0;
+  const refresh = async (): Promise<void> => {
+    if (gone) return;
+    // Built off the page and painted once before it lands; gone only after that.
+    if (btn.isConnected === false && btn.dataset.state !== undefined) {
+      gone = true;
+      document.removeEventListener("aquarium-download-queue", soon);
+      unlisten?.();
       return;
     }
-    // Capped: past the height of the hero there's nothing left to reveal, and
-    // an uncapped offset would drag the image out of its own frame.
-    const y = Math.min(content.scrollTop, 260);
-    layer.style.transform = `translate3d(0, ${(y * 0.4).toFixed(1)}px, 0)`;
+    const records = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
+    paintDownloadButton(btn, downloadButtonState(id, records ?? [], isDownloadArriving(id)));
   };
-  content.addEventListener("scroll", onScroll, { passive: true });
-  onScroll();
+  const soon = (): void => {
+    clearTimeout(t);
+    t = window.setTimeout(() => void refresh(), 300);
+  };
+  document.addEventListener("aquarium-download-queue", soon);
+  void listen("download-progress", (ev) => {
+    const state = (ev.payload as any)?.state;
+    if ((ev.payload as any)?.item_id === id && ["complete", "error", "canceled", "paused"].includes(state)) soon();
+  })
+    .then((u) => {
+      if (gone) u();
+      else unlisten = u;
+    })
+    .catch(() => {});
+  void refresh();
 }
 
 /** "S2E4", or "" when the episode carries no numbering. */
@@ -478,13 +613,23 @@ function episodeRow(ep: any): HTMLElement {
     playItem(ep, { resume: true });
   };
 
+  // Compact, as the Mac's season list is: a still the height of two lines,
+  // the name on one, and runtime, air date and the start of the overview on
+  // the other. Play and Download come up under the pointer or focus.
   const row = el("div", {
-    // The whole row is the target, the way a card is — the play button and the
-    // thumbnail were the only two places a click did anything.
     class: `ep-row${played ? " watched" : ""}`,
     role: "button",
     tabindex: "0",
     "aria-label": `Play ${code}${ep.Name ?? ""}`,
+    // Read by the selection (Ctrl-click, Shift-click) and by prefetch.
+    "data-item-id": ep.Id,
+    title: ep.Overview ?? "",
+    // A double-click plays, as a Mac list row does; a single click on the
+    // still does too.
+    onDblclick: (ev: MouseEvent) => {
+      if ((ev.target as Element).closest("button, .ep-thumb")) return;
+      play();
+    },
     onKeydown: (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" && ev.key !== " ") return;
       if (ev.target !== ev.currentTarget) return; // a button inside the row
@@ -497,12 +642,14 @@ function episodeRow(ep: any): HTMLElement {
       pct > 1
         ? el("div", { class: "progress-strip" }, [el("div", { style: `width:${pct}%` })])
         : null,
-      el("div", { class: "play-overlay" }, [el("span", { class: "pbtn" }, [icon("play", 18)])]),
+      el("div", { class: "play-overlay" }, [el("span", { class: "pbtn" }, [icon("play", 14)])]),
     ]),
     el("div", { class: "ep-body" }, [
-      el("h4", {}, [`${code}${ep.Name}`, played ? icon("check", 15) : null]),
-      el("p", {}, [ep.Overview ?? ""]),
-      el("div", { class: "card-sub" }, [meta]),
+      el("h4", {}, [`${code}${ep.Name}`, played ? icon("check", 14) : null]),
+      el("div", { class: "ep-line" }, [
+        el("span", { class: "card-sub" }, [meta]),
+        ep.Overview ? el("span", { class: "ep-overview" }, [ep.Overview]) : null,
+      ]),
     ]),
     el("div", { class: "ep-actions" }, [
       el("button", { class: "btn small primary", onClick: () => playItem(ep, { resume: true }) }, [
@@ -694,7 +841,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
     item.ParentBackdropItemId
       ? { Id: item.ParentBackdropItemId, BackdropImageTags: item.ParentBackdropImageTags ?? [] }
       : item;
-  const backdrop = api.imageUrl(backdropSource, "Backdrop", 1600);
+  // Only read for its colour now (the poster's glow); a small copy does that.
+  const backdrop = api.imageUrl(backdropSource, "Backdrop", 400);
   const poster = api.imageUrl(item, "Primary", 500);
 
   let title = item.Name;
@@ -716,18 +864,19 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       el("button", { class: "btn", title: "Put this show on Next Up, here and in Jellyfin's other apps", onClick: () => askAddToNextUp(item) }, [icon("episodes"), "Add to Next Up…"]),
       favoriteButton(item)
     );
+    const trailer = trailerButton(item);
+    if (trailer) bar?.append(trailer);
   }
 
-  // The backdrop moves, so it gets its own clipping frame. Putting the clip on
-  // the hero itself would cut off the Quality and Download dropdowns, which
-  // open inside it.
-  const backdropLayerEl = backdropLayer(backdrop, "detail-backdrop");
+  // The wash gets its own clipping frame. Putting the clip on the hero itself
+  // would cut off the Quality and Download dropdowns, which open inside it.
+  const wash = detailWash(item);
   // The subtitle under an episode's title names its series and opens it.
   const toSeries = (): void => {
     if (item.SeriesId) location.hash = `#/item/${item.SeriesId}`;
   };
-  const hero = el("div", { class: "detail-hero" }, [
-    backdropLayerEl ? el("div", { class: "detail-backdrop-clip" }, [backdropLayerEl]) : null,
+  const hero = el("div", { class: `detail-hero${wash ? " washed" : ""}` }, [
+    wash ? el("div", { class: "detail-backdrop-clip" }, [wash]) : null,
     el("div", { class: "detail-inner" }, [
       el("div", { class: "detail-poster" }, [art(poster, title ?? "?", { lazy: false })]),
       el("div", { class: "detail-info" }, [
@@ -762,7 +911,6 @@ function paintItem(page: HTMLElement, data: ItemData): void {
   );
   ambientTint(hero, backdrop ?? poster);
   root.append(hero);
-  attachParallax(hero, backdropLayerEl);
 
   // What Seerr adds, where one is connected: seasons of this show, or films
   // of this collection, that aren't in the library and can be asked for.
@@ -787,13 +935,38 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       return;
     }
     const tabs = el("div", { class: "season-tabs" });
-    const epList = el("div", {});
-    root.append(seriesDownloadBar(item, seasons), tabs, epList);
+    const epList = el("div", { class: "ep-list" });
+    const seasonBar = el("div", { class: "season-bar" }, [tabs]);
+    root.append(seriesDownloadBar(item, seasons), seasonBar, epList);
+
+    // Several episodes at once, as the Mac's season list: Ctrl-click,
+    // Shift-click, Ctrl+A, Esc, and Mark as Watched / Unwatched for them all.
+    let seasonEps: any[] = [];
+    const countText = (): string => {
+      const watched = seasonEps.filter((ep: any) => ep.UserData?.Played).length;
+      return `${seasonEps.length} episode${seasonEps.length === 1 ? "" : "s"} · ${watched} watched`;
+    };
+    const { selection: epSel, button: epSelBtn } = attachSelection({
+      grid: epList,
+      items: () => seasonEps,
+      watchedOnly: true,
+      after: () => {
+        for (const node of epList.querySelectorAll<HTMLElement>(".ep-row[data-item-id]")) {
+          const ep = seasonEps.find((e) => e.Id === node.dataset.itemId);
+          if (ep) node.replaceWith(episodeRow(ep));
+        }
+        const count = epList.querySelector(".ep-count");
+        if (count) count.textContent = countText();
+        epSel.paint();
+      },
+    });
 
     async function showSeason(season: any, btn: HTMLElement): Promise<void> {
       tabs.querySelectorAll(".btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       clear(epList);
+      seasonEps = [];
+      epSel.clear();
       const loading = skeletonRows(5, "ep-row", "ep-thumb");
       epList.append(loading);
       const eps = await api.getEpisodes(item.Id, season.Id).catch(() => []);
@@ -810,11 +983,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
         );
         return;
       }
-      const watched = eps.filter((ep: any) => ep.UserData?.Played).length;
-      epList.append(
-        el("div", { class: "ep-count" }, [`${eps.length} episode${eps.length === 1 ? "" : "s"} · ${watched} watched`]),
-        seasonDownloadBar(eps)
-      );
+      seasonEps = eps;
+      epList.append(el("div", { class: "ep-count" }, [countText()]), seasonDownloadBar(eps));
       for (const ep of eps) epList.append(episodeRow(ep));
     }
 
@@ -833,6 +1003,8 @@ function paintItem(page: HTMLElement, data: ItemData): void {
       tabs.append(btn);
       if (idx === openIdx) showSeason(season, btn);
     });
+    // "3 Selected" after the season tabs, while something is.
+    seasonBar.append(epSelBtn);
   }
 
   // Cast and recommendations sit below the season list, where they don't push

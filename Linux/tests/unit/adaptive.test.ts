@@ -982,7 +982,7 @@ describe("a move's notice", () => {
     stall();
     await wait(0);
     document.removeEventListener("aquarium-player-note", on);
-    expect(notes).toEqual([{ text: "Buffering — switching to 18 Mbps · 1440p", hold: "move" }]);
+    expect(notes).toEqual([{ text: "Buffering — switching to 18 Mbps · 1440p", hold: "move", up: false, short: "1440p" }]);
   });
 
   it("the floor message is flashed, not held", async () => {

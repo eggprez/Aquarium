@@ -148,6 +148,11 @@ describe("series page: what plays next", () => {
     expect($(".btn.primary", actions)).toBeNull();
   });
 
+  it("offers a show's trailer after Favorite, and none when it has none", async () => {
+    const { root } = await open({ item: series({ RemoteTrailers: [{ Url: "https://youtu.be/xyz" }] }), seasons: [] });
+    expect($$("button", $(".detail-actions", root)!).map((b) => b.textContent)).toEqual(["Add to Next Up…", "Favorite", "Trailer"]);
+  });
+
   it("does not get the film's quality, download and watched bar", async () => {
     const { root } = await open(show());
     const actions = $(".detail-actions", root)!;
@@ -231,7 +236,7 @@ describe("series page: seasons", () => {
     await waitFor(() => rowTitles(root)[0] === "1. Return");
     expect(tabs(root).map((b) => b.classList.contains("active"))).toEqual([false, true]);
     expect(rowTitles(root)).toEqual(["1. Return"]);
-    expect($(".season-actions .btn", $(".season-tabs", root)!.nextElementSibling!)!.textContent).toBe(
+    expect($(".season-actions .btn", $(".ep-list", root)!)!.textContent).toBe(
       "Download season · 1 ep"
     );
   });
@@ -282,7 +287,7 @@ describe("series page: seasons", () => {
     const { root } = await openWithRows(show({ item: series({ People: cast }), similar: [series({ Id: "s2", Name: "Other Show" })] }));
     await waitFor(() => $$(".card:not(.skeleton)", root).length === 1);
     const order = Array.from(root.firstElementChild!.children).map((c) => c.classList[0] || "episodes");
-    expect(order).toEqual(["detail-hero", "season-actions", "season-tabs", "episodes", "section", "section"]);
+    expect(order).toEqual(["detail-hero", "season-actions", "season-bar", "ep-list", "section", "section"]);
     expect($$(".section h2", root).map((h) => h.textContent)).toEqual(["Cast", "More like this"]);
   });
 });
@@ -292,7 +297,7 @@ describe("series page: episode rows", () => {
     const { root } = await openWithRows();
     const [pilot, second] = rows(root);
     expect($("h4", pilot!)!.textContent).toBe("1. Pilot");
-    expect($("p", pilot!)!.textContent).toBe("It begins.");
+    expect($(".ep-overview", pilot!)!.textContent).toBe("It begins.");
     const aired = new Date("2020-03-05T12:00:00.0000000Z").toLocaleDateString(undefined, {
       day: "numeric",
       month: "short",
@@ -307,7 +312,9 @@ describe("series page: episode rows", () => {
 
     expect(second!.classList.contains("watched")).toBe(false);
     expect($("h4 svg", second!)).toBeNull();
-    expect($("p", second!)!.textContent).toBe("");
+    // No overview: no second half to the line, and no dot before it.
+    expect($(".ep-overview", second!)).toBeNull();
+    expect(second!.title).toBe("");
     expect($(".card-sub", second!)!.textContent).toBe("45m");
   });
 
@@ -393,7 +400,7 @@ describe("series page: episode rows", () => {
   it("a season with episodes on their way: its bar's menu counts them in the warning and starts the season over", async () => {
     const { root, playback, api } = await openWithRows();
     (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "e1-2");
-    const seasonBar = $<HTMLButtonElement>(".season-actions .btn", $(".season-tabs", root)!.nextElementSibling!)!;
+    const seasonBar = $<HTMLButtonElement>(".season-actions .btn", $(".ep-list", root)!)!;
     seasonBar.click();
     expect($("button", menu())!.textContent).toBe("Stop Downloading");
     expect($(".menu-label", menu())!.textContent).toBe(
@@ -550,7 +557,7 @@ describe("series page: Download series", () => {
 
 describe("series page: Download season", () => {
   const bar = (root: HTMLElement): HTMLButtonElement =>
-    $<HTMLButtonElement>(".season-tabs + div .season-actions .btn", root)!;
+    $<HTMLButtonElement>(".ep-list .season-actions .btn", root)!;
 
   it("counts the season's episodes on the button", async () => {
     const { root } = await openWithRows();
@@ -669,5 +676,61 @@ describe("series page: cache-first paint", () => {
     expect(tabs(m.root)).toHaveLength(2);
     await done;
     expect(tabs(m.root).map((b) => b.textContent)).toEqual(["Season 1", "Season 2", "Season 3"]);
+  });
+});
+
+describe("series page: compact rows and several at once (the Mac's season list)", () => {
+  const ctrl = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
+    n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const selBtn = (root: HTMLElement) => $<HTMLButtonElement>(".season-bar .lib-selected", root)!;
+
+  it("puts runtime, air date and the overview on one line, with the whole overview as the row's tooltip", async () => {
+    const { root } = await openWithRows();
+    const pilot = rows(root)[0]!;
+    expect($(".ep-line .card-sub", pilot)).not.toBeNull();
+    expect($(".ep-line .ep-overview", pilot)!.textContent).toBe("It begins.");
+    expect(pilot.title).toBe("It begins.");
+    expect(pilot.dataset.itemId).toBe("e1-1");
+  });
+
+  it("a double-click plays the episode; one on its buttons doesn't play it twice", async () => {
+    const { root, playback } = await openWithRows();
+    const second = rows(root)[1]!;
+    $(".ep-body", second)!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(playback.playItem).toHaveBeenCalledTimes(1);
+    expect((playback.playItem as Mock).mock.calls[0]![0].Id).toBe("e1-2");
+    $(".ep-actions .btn.primary", second)!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(playback.playItem).toHaveBeenCalledTimes(1);
+  });
+
+  it("Ctrl-click and Shift-click select without playing; the menu marks them watched, and offers no favourites", async () => {
+    const { root, playback } = await openWithRows();
+    expect(selBtn(root).hidden).toBe(true);
+    const [pilot, second] = rows(root);
+    ctrl($(".ep-body", pilot!)!);
+    ctrl($(".ep-body", second!)!, { shiftKey: true });
+    expect(playback.playItem).not.toHaveBeenCalled();
+    expect(rows(root).filter((r) => r.classList.contains("selected"))).toHaveLength(2);
+    expect(selBtn(root).textContent).toBe("2 Selected");
+    selBtn(root).click();
+    expect(menuLabels()).not.toContain("Add to Favorites");
+    // The pilot is watched and the second isn't: both ways are offered.
+    expect(menuLabels()).toEqual(expect.arrayContaining(["Mark as Watched", "Mark as Unwatched"]));
+    button("Mark as Watched", menu()).click();
+    await waitFor(() => rows(root).every((r) => r.classList.contains("watched")));
+    const posts = invokeCalls("jf_request").filter((c) => c.args.method === "POST" && c.args.path.startsWith("/UserPlayedItems/"));
+    // Only the one that wasn't watched yet is asked for.
+    expect(posts.map((c) => c.args.path.split("?")[0])).toEqual(["/UserPlayedItems/e1-2"]);
+    expect($(".ep-count", root)!.textContent).toMatch(/· 2 watched$/);
+    expect(rows(root).filter((r) => r.classList.contains("selected"))).toHaveLength(2);
+  });
+
+  it("another season lets go of the selection", async () => {
+    const { root } = await openWithRows();
+    ctrl($(".ep-body", rows(root)[0]!)!);
+    expect(selBtn(root).hidden).toBe(false);
+    tabs(root)[1]!.click();
+    await waitFor(() => rowTitles(root)[0] === "1. Return");
+    expect(selBtn(root).hidden).toBe(true);
   });
 });

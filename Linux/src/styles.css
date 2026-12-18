@@ -226,6 +226,10 @@ button {
 
 /* ---------- Shell layout ---------- */
 #shell { flex: 1; display: flex; min-height: 0; }
+/* A second window ("Open in New Window", windows.ts) is one page and its own
+   trail, as the Mac's title and library windows are: no sidebar, no player. */
+body.browse-window #sidebar,
+body.browse-window #player-bar { display: none; }
 
 #sidebar {
   width: var(--sidebar-w);
@@ -282,6 +286,19 @@ button {
 }
 
 /* The foot of the sidebar: the account control, and the build under it. */
+/* "Now Playing" above the account, while the picture is in its corner window
+   (main.ts paintSidebarNow): a quiet fill, part of the sidebar. */
+.sidebar-now {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 10px 8px; padding: 8px 8px 8px 10px;
+  border-radius: 6px; background: var(--bg-hover); cursor: pointer;
+}
+.sidebar-now:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sidebar-now-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.sidebar-now-label { font-size: var(--fs-xs); font-weight: 600; color: var(--text-dim); }
+.sidebar-now-title { font-size: var(--fs-sm); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-now-play { flex: none; }
+
 .sidebar-footer {
   border-top: 1px solid var(--border);
   padding-top: 8px;
@@ -840,11 +857,89 @@ button {
 .row-wrap.can-prev:focus-within .row-nav.prev,
 .row-wrap.can-next:focus-within .row-nav.next,
 .row-nav:focus-visible { opacity: 1; }
+/* --thumb-scale is the grids' Bigger / Smaller (src/thumbSize.ts). */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(158px * var(--thumb-scale, 1)), 1fr));
   gap: 18px 14px;
 }
+/* The library's name, count and controls stay under the top bar while the
+   grid scrolls, as the Apple app's header does. The page's own colour behind
+   them, so posters don't show through. A sticky offset counts from inside
+   #content's padding (top bar + 26px), so -26px rests it on the bar. */
+.lib-sticky {
+  position: sticky;
+  top: -26px;
+  z-index: 5;
+  background: var(--bg);
+  margin: 0 -28px;
+  padding: 6px 28px 0;
+}
+.lib-sticky .filter-bar { margin-bottom: 0; padding-bottom: 14px; }
+.lib-sticky + .card-grid { margin-top: 4px; }
+/* Smaller, the size slider and Bigger, at the end of the filter bar. */
+.thumb-size { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.thumb-size input[type="range"] { width: 100px; accent-color: var(--accent); }
+.thumb-size .btn.icon { color: var(--text-dim); }
+.thumb-size .btn.icon[disabled] { opacity: 0.4; }
+
+/* Grid / List, and "3 Selected" before it while something is. */
+.lib-selected { margin-left: auto; }
+/* Their display would otherwise win over the hidden attribute. */
+.lib-selected[hidden], .thumb-size[hidden] { display: none; }
+.lib-layout { display: inline-flex; gap: 2px; margin-left: auto; }
+.lib-selected:not([hidden]) + .lib-layout { margin-left: 0; }
+.lib-layout + .thumb-size { margin-left: 0; }
+.lib-layout .btn.icon { color: var(--text-dim); }
+.lib-layout .btn.icon[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+
+/* A library as a list (libraryList.ts): one grid template shared by the
+   heading row and every row, so the columns line up. */
+.lib-list, .lib-list-head {
+  --lib-cols: minmax(220px, 1fr) 64px 84px 72px 64px 72px;
+}
+.lib-list { display: flex; flex-direction: column; }
+.lib-list-head {
+  display: grid;
+  grid-template-columns: var(--lib-cols);
+  gap: 12px;
+  padding: 8px 12px 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-eyebrow, 12px);
+  color: var(--text-dim);
+}
+.lib-col { text-align: left; background: none; border: 0; padding: 0; font: inherit; color: inherit; }
+button.lib-col { cursor: pointer; }
+button.lib-col:hover, .lib-col.sorted { color: var(--text); }
+.lib-sort-arrow { margin-left: 4px; font-size: 9px; }
+.lib-row {
+  display: grid;
+  grid-template-columns: var(--lib-cols);
+  gap: 12px;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.lib-row:nth-child(even) { background: color-mix(in srgb, var(--bg-raised) 60%, transparent); }
+.lib-row:hover { background: var(--bg-hover); }
+.lib-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lib-row.skeleton { background: var(--bg-raised); margin-bottom: 2px; }
+.lib-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lib-cell.c-title { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.lib-thumb { flex: none; width: 26px; height: 39px; border-radius: 3px; overflow: hidden; background: var(--bg-raised); }
+.lib-thumb img, .lib-thumb .art { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lib-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lib-fav { flex: none; color: var(--warn); display: inline-flex; }
+.lib-watched { color: var(--ok-mark); display: inline-flex; }
+.lib-progress { display: inline-block; width: 40px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; vertical-align: middle; }
+.lib-progress > span { display: block; height: 100%; background: var(--accent); }
+
+/* Selected titles: the Mac's ring round the tile, a tint on a row. */
+.card.selected .card-poster { outline: 3px solid var(--accent); outline-offset: 2px; }
+.lib-row.selected, .lib-row.selected:nth-child(even) { background: var(--accent-soft); color: var(--text); }
 
 /* ---------- Library filter bar ---------- */
 .lib-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
@@ -1013,25 +1108,24 @@ img.art.has-ph {
   margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 24px;
   padding: calc(var(--topbar-h) + 42px) 28px 26px;
 }
-/* The frame the backdrop moves inside. The clip can't go on the hero itself:
-   the Quality and Download menus open inside it and would be cut off. */
+/* The frame the wash sits in. The clip can't go on the hero itself: the
+   Quality and Download menus open inside it and would be cut off. */
 .detail-backdrop-clip {
   position: absolute; inset: 0; z-index: 0;
   overflow: hidden;
 }
-/* The backdrop is its own layer so it can fade in once decoded — a 1600px
-   still snapping in behind the text is the most visible pop-in in the app —
-   and so it can be moved independently for the parallax. The vertical slack is
-   what it travels through; without it the drift would expose the frame edge. */
-.detail-backdrop {
-  position: absolute; inset: -110px 0; z-index: 0;
-  will-change: transform;
+/* The Mac's wash: the backdrop's BlurHash stretched until it is colour, at
+   under half strength, still. */
+.detail-wash {
+  position: absolute; inset: 0; z-index: 0;
   background-size: cover;
-  background-position: center 20%;
-  opacity: 0;
-  transition: opacity 0.45s ease;
+  background-position: center;
+  opacity: 0.45;
 }
-.detail-backdrop.loaded { opacity: 1; }
+/* Clear at the top, gone into the page by the foot of the header. */
+.detail-hero.washed::before {
+  background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--bg) 40%, transparent) 55%, var(--bg) 100%);
+}
 .detail-hero::before {
   content: "";
   position: absolute; inset: 0; z-index: 1;
@@ -1138,7 +1232,7 @@ img.art.has-ph {
   .card:focus-visible .card-poster { transform: none; }
   #content.view-in,
   .section { animation: none; }
-  .hero-bg, .detail-backdrop { transition: none; }
+  .hero-bg { transition: none; }
 }
 
 /* Dropdown menu */
@@ -1180,16 +1274,21 @@ img.art.has-ph {
 .menu-fixed { position: fixed; right: auto; bottom: auto; z-index: 90; }
 .menu .menu-label { font-size: var(--fs-eyebrow); text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); padding: 8px 12px 4px; }
 
-/* Episode list */
+/* Episode list: compact rows, as the Mac's season list. A still the height
+   of two lines of text, because a season is twenty rows and a page is one
+   screen; rows alternate; Play and Download only under the pointer. */
 .ep-row {
-  display: flex; gap: 16px;
-  padding: 12px;
-  border-radius: var(--radius);
+  display: flex; gap: 12px;
+  min-height: 64px;
+  padding: 4px 8px;
+  border-radius: 8px;
   transition: background 0.12s;
   align-items: center;
   cursor: pointer;
 }
-.ep-row:hover { background: var(--bg-raised); }
+.ep-list > .ep-row:nth-child(even of .ep-row) { background: color-mix(in srgb, var(--bg-raised) 60%, transparent); }
+.ep-row:hover, .ep-list > .ep-row:nth-child(even of .ep-row):hover { background: var(--bg-hover); }
+.ep-row.selected, .ep-list > .ep-row.selected:nth-of-type(even) { background: var(--accent-soft); }
 /* Watched episodes step back rather than wearing a badge. In a season list the
    badge is on nearly every row, which makes it decoration; dimming the ones
    behind you leaves the eye on the one you haven't seen. */
@@ -1197,32 +1296,43 @@ img.art.has-ph {
 .ep-row.watched .ep-body h4 { opacity: 0.55; }
 .ep-row.watched:hover .ep-thumb,
 .ep-row.watched:hover .ep-body h4 { opacity: 1; }
-.ep-row.watched .ep-body h4 .ico { color: var(--ok); opacity: 0.9; margin-left: 7px; }
+.ep-row.watched .ep-body h4 .ico { color: var(--ok); opacity: 0.9; margin-left: 6px; }
 .ep-thumb {
   position: relative;
-  width: 200px; flex-shrink: 0;
-  aspect-ratio: 16 / 9;
-  border-radius: 9px;
+  width: 100px; height: 56px; flex-shrink: 0;
+  border-radius: 6px;
   overflow: hidden;
   background: var(--bg-hover);
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
 .ep-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ep-thumb .progress-strip { height: 3px; }
 /* Same play affordance the cards have, so a thumbnail that starts playback
    looks like one. */
 .ep-row:hover .play-overlay,
 .ep-row:focus-visible .play-overlay,
 .ep-row:focus-within .play-overlay { opacity: 1; }
-.ep-thumb .play-overlay .pbtn { width: 40px; height: 40px; }
+.ep-thumb .play-overlay .pbtn { width: 28px; height: 28px; }
 .ep-body { flex: 1; min-width: 0; }
-.ep-body h4 { font-size: var(--fs-base); margin-bottom: 4px; display: flex; align-items: center; }
-.ep-body p {
-  font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.ep-body h4 {
+  font-size: var(--fs-base); font-weight: 500; margin-bottom: 3px;
+  display: flex; align-items: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ep-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.ep-line {
+  font-size: var(--fs-sm); color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ep-line .card-sub { display: inline; font-size: inherit; }
+.ep-line .card-sub:not(:empty) + .ep-overview::before { content: "  ·  "; white-space: pre; }
+.ep-actions { display: flex; gap: 6px; flex-shrink: 0; opacity: 0; transition: opacity 0.12s; }
+.ep-row:hover .ep-actions,
+.ep-row:focus-within .ep-actions,
+.ep-actions:has(.menu) { opacity: 1; }
 
+.season-bar { display: flex; align-items: flex-start; gap: 8px; }
+.season-bar .season-tabs { flex: 1; }
 .season-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
 .season-tabs .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .season-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; position: relative; }
@@ -1458,14 +1568,10 @@ img.art.has-ph {
 }
 .offline-screen p { color: var(--text-dim); line-height: var(--lh-body); margin: 14px 0 26px; }
 .offline-actions { display: flex; gap: 10px; justify-content: center; }
-.dl-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 20px; }
-.dl-tabs .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.dl-tab-count {
-  display: inline-block; margin-left: 6px;
-  font-size: var(--fs-eyebrow); font-weight: 700;
-  opacity: 0.7;
-}
-.dl-tabs .btn.active .dl-tab-count { opacity: 1; }
+/* One page: the queue, then Shows, then Films, each under its own heading. */
+.dl-page { margin-top: 18px; }
+.dl-section + .dl-section { margin-top: 28px; }
+.head-tools .lib-selected { margin-left: 0; }
 .dl-pane .season-group {
   font-size: var(--fs-base); font-weight: 700; color: var(--text-dim);
   margin: 22px 0 12px;
@@ -1476,6 +1582,13 @@ img.art.has-ph {
 .dl-pane .dl-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dl-pane .dl-group-head:first-child .season-group { margin-top: 0; }
 .dl-pane .dl-group-head .season-group { flex: 1; }
+/* A downloaded show as one list: each season's header carries its size and its
+   own Shuffle and Delete, like the Mac's section headers. */
+.dl-season-head { display: flex; align-items: center; gap: 10px; margin: 22px 0 8px; }
+.dl-season-head:first-child { margin-top: 0; }
+.dl-pane .dl-season-head .season-group { margin: 0; flex: 0 1 auto; }
+.dl-season-size { flex: 1; font-size: var(--fs-sm); color: var(--text-dim); }
+.dl-episodes .dl-row.selected { background: var(--accent-soft); }
 .lib-crumb { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: var(--fs-md); font-weight: 600; }
 .lib-crumb a { color: var(--accent); cursor: pointer; }
 .queue-pos { font-size: var(--fs-xs); color: var(--text-dim); align-self: center; }
@@ -2159,6 +2272,17 @@ body.video-fs #shell { visibility: hidden; }
   pointer-events: none;
 }
 #pb-state:empty { display: none; }
+/* Auto's signal meter (main.ts paintState): four bars, green going up, orange
+   going down, the unlit ones faint. Transitions only; nothing loops. */
+#pb-state.meter { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+#pb-state .pb-meter { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+#pb-state .pb-meter i { width: 3px; border-radius: 1px; background: var(--ok-mark); opacity: .25; transition: opacity .2s ease; }
+#pb-state.down .pb-meter i { background: var(--warn-mark); }
+#pb-state .pb-meter i.lit { opacity: 1; }
+#pb-state .pb-meter i:nth-child(1) { height: 4px; }
+#pb-state .pb-meter i:nth-child(2) { height: 7px; }
+#pb-state .pb-meter i:nth-child(3) { height: 10px; }
+#pb-state .pb-meter i:nth-child(4) { height: 13px; }
 #player-bar .pb-controls { display: flex; align-items: center; gap: 2px; }
 /* The transport buttons are round, sized by their own padding — the shared
    min-height would stretch them into ellipses. */
@@ -2412,7 +2536,7 @@ body.video-fs #shell { visibility: hidden; }
    visible state change (it fades) so "still loading" is still legible. */
 @media (prefers-reduced-motion: reduce) {
   .sk-box, .sk-line, .sk-btn { animation: none; background-image: none; }
-  img.art, .detail-backdrop, .hero-bg { transition: none; }
+  img.art, .hero-bg { transition: none; }
   .card:hover .card-poster { transform: none; }
   .nav-btn:active, #player-bar .btn.icon:active { transform: none; }
   #content { scroll-behavior: auto; }
@@ -2893,3 +3017,24 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 .seerr-connect-error[hidden] { display: none; }
 .seerr-settings-error { color: var(--warn); }
 .seerr-settings-server, .seerr-settings-user { font-size: var(--fs-sm); color: var(--text-dim); user-select: text; }
+
+/* The first-run intro (views/intro.ts): a card over the shell. Never over the
+   video: it opens after sign-in, before anything plays. */
+.intro {
+  position: fixed; inset: 0; z-index: 900;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+.intro-card {
+  width: min(640px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto;
+  display: flex; flex-direction: column; gap: 18px;
+  padding: 22px 26px; border-radius: 14px;
+  background: var(--bg-raised, var(--bg)); border: 1px solid var(--border);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+}
+.intro-top, .intro-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.intro-count { font-size: var(--fs-sm); color: var(--text-dim); }
+.intro-body h1 { font-size: var(--fs-xl, 1.6rem); margin-bottom: 14px; }
+.intro-text { color: var(--text-dim); margin: 10px 0; line-height: 1.45; }
+.intro-text.warn { color: var(--warn); }
+.intro-value { font-weight: 600; }

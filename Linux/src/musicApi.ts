@@ -6,6 +6,7 @@
 //
 // Same rules as the rest: every request through `api()` (Rust `jf_request`),
 // `userId=` query routes only.
+import { invoke } from "@tauri-apps/api/core";
 import { api, getSession, imageUrl } from "./api";
 
 /** What a list of songs, albums or artists needs. `MediaSources` is left out
@@ -285,14 +286,22 @@ export interface LyricLine {
 
 /** The words, timed where the server has an LRC or embedded sync. Null when
  *  the song has none (a 404, which is the common case). */
-export async function lyrics(itemId: string): Promise<LyricLine[] | null> {
-  try {
-    const r = await api(`/Audio/${itemId}/Lyrics`);
+export async function lyrics(itemId: string, downloaded = false): Promise<LyricLine[] | null> {
+  const linesOf = (r: any): LyricLine[] | null => {
     const lines: LyricLine[] = (r?.Lyrics ?? []).map((l: any) => ({
       text: String(l?.Text ?? ""),
       start: typeof l?.Start === "number" ? l.Start / 10_000_000 : null,
     }));
     return lines.length ? lines : null;
+  };
+  // A downloaded song keeps its words beside the file (download_extras.rs),
+  // so they show with no server; `{none: true}` is a known "none".
+  if (downloaded) {
+    const saved = await invoke<any>("downloads_lyrics", { itemId }).catch(() => null);
+    if (saved) return saved.none ? null : linesOf(saved);
+  }
+  try {
+    return linesOf(await api(`/Audio/${itemId}/Lyrics`));
   } catch {
     return null;
   }

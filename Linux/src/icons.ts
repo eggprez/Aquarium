@@ -49,6 +49,9 @@ const PATHS = {
   episodes: `<rect ${STROKE} stroke-width="1.6" x="3" y="4.5" width="13" height="9" rx="2"/><path ${STROKE} stroke-width="1.6" d="M20 8v9a2 2 0 0 1-2 2H6"/>`,
   people: `<circle ${STROKE} stroke-width="1.6" cx="12" cy="8.5" r="3.8"/><path ${STROKE} stroke-width="1.6" d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/>`,
   error: `<circle ${STROKE} stroke-width="1.6" cx="12" cy="12" r="8.5"/><path ${STROKE} stroke-width="1.6" d="M12 7.5v5.5M12 16.2v.3"/>`,
+  photo: `<rect ${STROKE} stroke-width="1.6" x="3.5" y="5" width="17" height="14" rx="2"/><path ${STROKE} stroke-width="1.6" d="m4.5 17 5-5.5 4 4 2.5-2.5 3.5 3.5"/><circle ${STROKE} stroke-width="1.6" cx="15.5" cy="9.5" r="1.4"/>`,
+  grid: `<rect ${STROKE} stroke-width="1.6" x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect ${STROKE} stroke-width="1.6" x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect ${STROKE} stroke-width="1.6" x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect ${STROKE} stroke-width="1.6" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>`,
+  list: `<path ${STROKE} stroke-width="1.6" d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="5" cy="17.5" r="1.2" fill="currentColor"/>`,
   disk: `<path ${STROKE} stroke-width="1.6" d="M4 8.5c0-1.9 3.6-3.5 8-3.5s8 1.6 8 3.5-3.6 3.5-8 3.5-8-1.6-8-3.5z"/><path ${STROKE} stroke-width="1.6" d="M4 8.5v7c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-7"/>`,
 };
 

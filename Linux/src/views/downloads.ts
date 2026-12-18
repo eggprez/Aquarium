@@ -24,6 +24,7 @@ import {
   itemTitle,
   type PendingDownload,
 } from "../playback";
+import { Selection } from "../selection";
 import {
   el,
   clear,
@@ -39,17 +40,16 @@ import {
   type MenuAction,
 } from "../ui";
 
-type Tab = "tv" | "movies" | "queue";
 
-let activeTab: Tab = "tv";
 let openSeries: string | null = null;
-let openSeason: number | null = null;
 let currentRoot: HTMLElement | null = null;
 let queueListenerInstalled = false;
 let playbackListenerInstalled = false;
 let deleteKeyInstalled = false;
 /** Guards the self-heal re-render below against stacking up on progress ticks. */
 let healingQueueTab = false;
+/** Downloads the page has already redrawn itself once to show. */
+const healed = new Set<string>();
 /** Bumped by every `renderDownloads`, so only the latest one paints. */
 let renderSeq = 0;
 
@@ -135,6 +135,8 @@ function libCard(opts: {
   menuTitle?: string;
   /** What the Delete key does while this card is selected: ask, then remove. */
   deletes?: () => void;
+  /** The tile's id in the page's selection: a film's item id, "show:<name>". */
+  selectId?: string;
 }): HTMLElement {
   const pct = opts.progressPct ?? 0;
   const poster = el("div", { class: "card-poster" }, [
@@ -170,6 +172,7 @@ function libCard(opts: {
   const card = el("div", {
     class: "card",
     "aria-label": opts.sub ? `${opts.title} — ${opts.sub}` : opts.title,
+    ...(opts.selectId ? { "data-item-id": opts.selectId } : {}),
     onClick: opts.onOpen,
     ...asButton(opts.onOpen),
   }, [
@@ -367,6 +370,34 @@ function showDownloadsFolder(): void {
   );
 }
 
+/** Each page's tile selection, and what its Delete key asks. */
+const tileSelections = new WeakMap<HTMLElement, { selection: Selection; ask: () => void }>();
+
+/**
+ * Delete the shows and films behind some tiles, always confirmed (the Mac's
+ * `deleteTiles`): one show or one film is asked about as itself, several as
+ * "Delete 3 items?" with the files and bytes they come to.
+ */
+function deleteTiles(ids: string[], recordsOf: (id: string) => any[], root: HTMLElement): void {
+  if (!ids.length) return;
+  const shows = ids.filter((id) => id.startsWith("show:"));
+  if (ids.length === 1 && shows.length === 1) {
+    confirmDelete(recordsOf(ids[0]!), root, { series: shows[0]!.slice(5) });
+    return;
+  }
+  const records = ids.flatMap(recordsOf);
+  if (ids.length === 1) {
+    confirmDelete(records, root);
+    return;
+  }
+  confirmDeletion({
+    title: `Delete ${ids.length} items?`,
+    message: `${plural(records.length, "file")} · ${api.bytesToText(bytesOf(records))}`,
+    confirm: `Delete ${ids.length} Items`,
+    run: () => void deleteMany(records, root),
+  });
+}
+
 /** What the Delete key does on each selectable card or row. */
 const deleters = new WeakMap<HTMLElement, () => void>();
 
@@ -384,11 +415,36 @@ function installDeleteKey(): void {
   if (deleteKeyInstalled) return;
   deleteKeyInstalled = true;
   document.addEventListener("keydown", (ev) => {
+    // Ctrl+A takes every tile, Esc lets go, as in a library.
+    if ((ev.ctrlKey && ev.key.toLowerCase() === "a") || ev.key === "Escape") {
+      const page = currentRoot?.querySelector<HTMLElement>(".dl-page");
+      const tiles = page && document.contains(page) ? tileSelections.get(page) : undefined;
+      const t = ev.target as HTMLElement | null;
+      if (!tiles || document.querySelector(".dialog-scrim") || t?.closest("input, textarea, select, .menu")) return;
+      if (ev.key === "Escape") {
+        if (!tiles.selection.size) return;
+        ev.preventDefault();
+        tiles.selection.clear();
+      } else if (page!.querySelector("[data-item-id]")) {
+        ev.preventDefault();
+        tiles.selection.selectAll();
+      }
+      return;
+    }
     if (ev.key !== "Delete" || ev.defaultPrevented) return;
     const root = currentRoot;
-    if (!root || !document.contains(root) || !root.querySelector(".dl-tabs")) return;
+    if (!root || !document.contains(root) || !root.querySelector(".dl-page")) return;
+    if (document.querySelector(".dialog-scrim")) return;
+    // Several tiles selected: the Delete key asks about all of them.
+    const page = root.querySelector<HTMLElement>(".dl-page");
+    const tiles = page ? tileSelections.get(page) : undefined;
+    if (tiles && tiles.selection.size) {
+      ev.preventDefault();
+      tiles.ask();
+      return;
+    }
     const target = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-dl-ids]");
-    if (!target || !root.contains(target) || document.querySelector(".dialog-scrim")) return;
+    if (!target || !root.contains(target)) return;
     const ask = deleters.get(target);
     if (!ask) return;
     ev.preventDefault();
@@ -645,19 +701,8 @@ function conversionSelector(): HTMLElement {
 
 // ---------- Tabs ----------
 
-function renderTvTab(pane: HTMLElement, tv: any[], root: HTMLElement): void {
+function renderTvTab(pane: HTMLElement, tv: any[], root: HTMLElement, repaint: () => void): void {
   clear(pane);
-  if (!tv.length) {
-    pane.append(
-      emptyState({
-        icon: "download",
-        title: "No TV downloads yet",
-        body: "Right-click an episode, a season or a whole series and pick “Download” — anything saved here plays without the server.",
-        action: { label: "Browse shows", run: () => (location.hash = "#/home") },
-      })
-    );
-    return;
-  }
 
   // Group episodes by series name.
   const groups = new Map<string, any[]>();
@@ -666,9 +711,12 @@ function renderTvTab(pane: HTMLElement, tv: any[], root: HTMLElement): void {
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(dl);
   }
 
+  // The show that was open has gone (its last episode deleted): back to the
+  // whole page.
   if (openSeries && !groups.has(openSeries)) {
     openSeries = null;
-    openSeason = null;
+    repaint();
+    return;
   }
 
   if (!openSeries) {
@@ -690,12 +738,12 @@ function renderTvTab(pane: HTMLElement, tv: any[], root: HTMLElement): void {
           progressPct: frac > 0 && frac < 1 ? frac * 100 : null,
           onOpen: () => {
             openSeries = series;
-            openSeason = null;
-            renderTvTab(pane, tv, root);
+                    repaint();
           },
           onShuffle: () => startLocalShuffle(eps),
           actions: () => groupActions(eps, "series", root, { series }),
           deletes: () => confirmDelete(eps, root, { series }),
+          selectId: `show:${series}`,
         })
       );
     }
@@ -713,146 +761,165 @@ function renderTvTab(pane: HTMLElement, tv: any[], root: HTMLElement): void {
   for (const list of bySeason.values()) {
     list.sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0));
   }
-  if (openSeason != null && !bySeason.has(openSeason)) openSeason = null;
 
-  // The breadcrumb links back up a level.
+  // The breadcrumb goes back to the whole page.
   const toAllShows = (): void => {
     openSeries = null;
-    renderTvTab(pane, tv, root);
-  };
-  const toSeasons = (): void => {
-    openSeason = null;
-    renderTvTab(pane, tv, root);
+    repaint();
   };
 
-  if (openSeason == null) {
-    // One series: a grid of its downloaded seasons.
-    pane.append(
-      el("div", { class: "lib-crumb" }, [
-        el("a", {
-          onClick: toAllShows,
-          ...asButton(toAllShows),
-        }, [icon("arrow-left"), "All shows"]),
-        el("span", {}, [openSeries]),
-        el("span", { class: "row-actions" }, [
-          playNextButton(eps),
-          el("button", {
-            class: "btn small",
-            title: "Play every downloaded episode in random order",
-            onClick: () => startLocalShuffle(eps),
-          }, [icon("shuffle"), `Shuffle ${eps.length} episode${eps.length === 1 ? "" : "s"}`]),
-          el("button", {
-            class: "btn small",
-            title: "Show these downloads in Files",
-            onClick: () => revealInFiles(eps.map((e) => e.item_id)),
-          }, [icon("folder"), "Show in Files"]),
-          el("button", {
-            class: "btn small danger",
-            onClick: () => confirmDelete(eps, root, { series }),
-          }, ["Delete series…"]),
-        ]),
-      ]),
-      el("p", { class: "dl-summary" }, [showSummary(eps)])
-    );
-    const grid = el("div", { class: "card-grid" });
-    for (const [n, list] of [...bySeason].sort((a, b) => a[0] - b[0])) {
-      const poster =
-        list.find((e) => e.season_poster_path)?.season_poster_path ??
-        list.find((e) => e.series_poster_path)?.series_poster_path ??
-        list.find((e) => e.poster_path)?.poster_path;
-      const watched = list.filter((e) => e.played).length;
-      const frac = watchFraction(list);
-      grid.append(
-        libCard({
-          posterPath: poster,
-          title: seasonTitle(n),
-          sub: seasonSummary(list) + (watched ? ` · ${watched} watched` : ""),
-          played: watched === list.length,
-          progressPct: frac > 0 && frac < 1 ? frac * 100 : null,
-          onOpen: () => {
-            openSeason = n;
-            renderTvTab(pane, tv, root);
-          },
-          actions: () => groupActions(list, "season", root, { series, season: n }),
-          menuTitle: `${series} · ${seasonTitle(n)}`,
-          deletes: () => confirmDelete(list, root, { series, season: n }),
-        })
-      );
-    }
-    pane.append(grid);
-    return;
-  }
-
-  // One season: its episode list.
-  const season = openSeason;
-  const list = bySeason.get(season)!;
+  // One show: every episode here, under its season's header, as the Mac's
+  // downloaded show is (a list with sections, not a grid of seasons to open).
   pane.append(
     el("div", { class: "lib-crumb" }, [
       el("a", {
-        onClick: toSeasons,
-        ...asButton(toSeasons),
-      }, [icon("arrow-left"), "Seasons"]),
-      el("span", {}, [`${series} · ${seasonTitle(season)}`]),
+        onClick: toAllShows,
+        ...asButton(toAllShows),
+      }, [icon("arrow-left"), "All shows"]),
+      el("span", {}, [openSeries]),
       el("span", { class: "row-actions" }, [
-        playNextButton(list),
+        playNextButton(eps),
         el("button", {
           class: "btn small",
-          title: "Play this season's episodes in random order",
-          onClick: () => startLocalShuffle(list),
-        }, [icon("shuffle"), "Shuffle this season"]),
+          title: "Play every downloaded episode in random order",
+          onClick: () => startLocalShuffle(eps),
+        }, [icon("shuffle"), `Shuffle ${eps.length} episode${eps.length === 1 ? "" : "s"}`]),
         el("button", {
           class: "btn small",
-          title: "Show this season in Files",
-          onClick: () => revealInFiles(list.map((e) => e.item_id)),
+          title: "Show these downloads in Files",
+          onClick: () => revealInFiles(eps.map((e) => e.item_id)),
         }, [icon("folder"), "Show in Files"]),
         el("button", {
           class: "btn small danger",
-          onClick: () => confirmDelete(list, root, { series, season }),
-        }, ["Delete season…"]),
+          onClick: () => confirmDelete(eps, root, { series }),
+        }, ["Delete series…"]),
       ]),
     ]),
-    el("p", { class: "dl-summary" }, [`${seasonTitle(season)} — ${seasonSummary(list)}`])
+    // "2 seasons · 14 episodes · 9.8 GB · 3 unwatched".
+    el("p", { class: "dl-summary" }, [showSummary(eps)])
   );
-  for (const ep of list) {
-    const code = ep.episode != null ? `${ep.episode}. ` : "";
-    const actions = el("div", { class: "dl-actions" }, [
-      ep.path
-        ? el("button", { class: "btn small primary", onClick: () => playLocal(ep) }, [
-            icon("play"),
-            "Play",
-          ])
-        : null,
-      el("button", { class: "btn small danger", onClick: () => confirmDelete([ep], root) }, ["Delete…"]),
+
+  const list = el("div", { class: "dl-episodes" });
+  for (const [n, seasonEps] of [...bySeason].sort((a, b) => a[0] - b[0])) {
+    const head = el("div", { class: "dl-season-head", "data-season": String(n) }, [
+      el("h3", { class: "season-group" }, [seasonTitle(n)]),
+      el("span", { class: "dl-season-size" }, [seasonSummary(seasonEps)]),
+      el("button", {
+        class: "btn small",
+        title: `Shuffle ${seasonTitle(n)}`,
+        "aria-label": `Shuffle ${seasonTitle(n)}`,
+        onClick: () => startLocalShuffle(seasonEps),
+      }, [icon("shuffle")]),
+      el("button", {
+        class: "btn small danger",
+        onClick: () => confirmDelete(seasonEps, root, { series, season: n }),
+      }, ["Delete season…"]),
     ]);
-    const row = dlRow(
-      ep.poster_path,
-      `${code}${ep.name ?? ep.title ?? ep.item_id}`,
-      [
-        el("div", { class: "dl-sub" }, [completedSub(ep)]),
-        ep.overview ? el("div", { class: "dl-overview" }, [ep.overview]) : null,
-      ],
-      actions,
-      watchedOverlay(ep)
-    );
-    attachContextMenu(row, ep.name ?? ep.title ?? null, () => localActions(ep, root));
-    markDeletable(row, () => confirmDelete([ep], root));
-    pane.append(row);
+    attachContextMenu(head, `${series} · ${seasonTitle(n)}`, () => groupActions(seasonEps, "season", root, { series, season: n }));
+    list.append(head);
+    for (const ep of seasonEps) list.append(episodeRow(ep, root));
   }
+  pane.append(list);
+
+  // Several episodes at once: Ctrl-click, Shift-click, Ctrl+A, Esc; the Delete
+  // key and the menu act on all of them.
+  const ordered = [...bySeason].sort((a, b) => a[0] - b[0]).flatMap(([, l]) => l);
+  const selBtn = el("button", { class: "btn small lib-selected", hidden: "" }, [""]) as HTMLButtonElement;
+  pane.querySelector(".lib-crumb .row-actions")?.prepend(selBtn);
+  const selection: Selection = new Selection(list, () => ordered.map((e) => e.item_id), () => {
+    selBtn.hidden = selection.size === 0;
+    selBtn.textContent = `${selection.size} Selected`;
+  });
+  const chosen = (): any[] => ordered.filter((e) => selection.ids.has(e.item_id));
+  // Worded as the show or the season when that's exactly what was picked.
+  const wording = (picked: any[]): { series: string; season?: number } | undefined => {
+    if (picked.length === eps.length) return { series };
+    const n = seasonOf(picked[0]);
+    if (picked.every((e) => seasonOf(e) === n) && picked.length === bySeason.get(n)?.length) return { series, season: n };
+    return undefined;
+  };
+  const menu = (): MenuAction[] => episodeSelectionActions(chosen(), root, () => selection.clear(), wording(chosen()));
+  selBtn.addEventListener("click", () => openActionMenu(selBtn, `${selection.size} Selected`, menu(), { fixed: true }));
+  list.addEventListener("contextmenu", (ev) => {
+    const row = (ev.target as Element).closest<HTMLElement>(".dl-row[data-item-id]");
+    if (!row || selection.size < 2 || !selection.ids.has(row.dataset.itemId!)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openActionMenu({ x: ev.clientX, y: ev.clientY }, `${selection.size} Selected`, menu());
+  }, true);
+  tileSelections.set(pane, { selection, ask: () => confirmDelete(chosen(), root, wording(chosen())) });
+}
+
+/** One downloaded episode as a row of the show's list. */
+function episodeRow(ep: any, root: HTMLElement): HTMLElement {
+  const code = ep.episode != null ? `${ep.episode}. ` : "";
+  const actions = el("div", { class: "dl-actions" }, [
+    ep.path
+      ? el("button", { class: "btn small primary", onClick: () => playLocal(ep) }, [
+          icon("play"),
+          "Play",
+        ])
+      : null,
+    el("button", { class: "btn small danger", onClick: () => confirmDelete([ep], root) }, ["Delete…"]),
+  ]);
+  const row = dlRow(
+    ep.poster_path,
+    `${code}${ep.name ?? ep.title ?? ep.item_id}`,
+    [
+      el("div", { class: "dl-sub" }, [completedSub(ep)]),
+      ep.overview ? el("div", { class: "dl-overview" }, [ep.overview]) : null,
+    ],
+    actions,
+    watchedOverlay(ep)
+  );
+  row.dataset.itemId = ep.item_id;
+  // A double-click plays, as a Mac list row does.
+  row.addEventListener("dblclick", (ev) => {
+    if ((ev.target as Element).closest("button")) return;
+    if (ep.path) playLocal(ep);
+  });
+  attachContextMenu(row, ep.name ?? ep.title ?? null, () => localActions(ep, root));
+  markDeletable(row, () => confirmDelete([ep], root));
+  return row;
+}
+
+/**
+ * What a selection of a show's episodes is offered, as the Mac's list:
+ * Play for one, one watched toggle for the lot (watched if any isn't), Show
+ * in Files, Delete.
+ */
+export function episodeSelectionActions(
+  records: any[],
+  root: HTMLElement,
+  clearSelection: () => void,
+  wording?: { series: string; season?: number }
+): MenuAction[] {
+  if (!records.length) return [];
+  const allPlayed = records.every((r) => r.played);
+  const out: MenuAction[] = [];
+  if (records.length === 1 && records[0].path) out.push({ label: "Play", icon: "play", run: () => playLocal(records[0]) });
+  out.push({
+    label: allPlayed ? "Mark Unwatched" : "Mark Watched",
+    icon: allPlayed ? undefined : "check",
+    run: async () => {
+      for (const r of records) {
+        await invoke("progress_store_local", { itemId: r.item_id, positionTicks: 0, played: !allPlayed }).catch(() => {});
+        r.played = !allPlayed;
+        r.position_ticks = 0;
+      }
+      document.dispatchEvent(new CustomEvent("aquarium-progress-queue"));
+      toast(`${allPlayed ? "Marked unwatched" : "Marked watched"}: ${plural(records.length, "episode")}`, "ok");
+      renderDownloads(root, { keepTab: true });
+    },
+  });
+  out.push({ label: "Show in Files", icon: "folder", run: () => revealInFiles(records.map((r) => r.item_id)) });
+  out.push({ label: `Delete ${plural(records.length, "Episode")}…`, icon: "trash", danger: true, run: () => confirmDelete(records, root, wording) });
+  out.push({ label: "Clear Selection", run: clearSelection });
+  return out;
 }
 
 function renderMoviesTab(pane: HTMLElement, movies: any[], root: HTMLElement): void {
   clear(pane);
-  if (!movies.length) {
-    pane.append(
-      emptyState({
-        icon: "download",
-        title: "No movie downloads yet",
-        body: "Right-click any film and pick “Download” to keep a copy on this machine — useful before a flight, or when the server is unreachable.",
-        action: { label: "Browse movies", run: () => (location.hash = "#/home") },
-      })
-    );
-    return;
-  }
   const grid = el("div", { class: "card-grid" });
   for (const dl of [...movies].sort((a, b) => (a.title ?? "").localeCompare(b.title ?? ""))) {
     const sub = [dl.year, dl.size_bytes ? api.bytesToText(dl.size_bytes) : null].filter(Boolean).join(" · ");
@@ -874,6 +941,7 @@ function renderMoviesTab(pane: HTMLElement, movies: any[], root: HTMLElement): v
         onDelete: () => confirmDelete([dl], root),
         actions: () => localActions(dl, root),
         deletes: () => confirmDelete([dl], root),
+        selectId: dl.item_id,
       })
     );
   }
@@ -1259,17 +1327,17 @@ export async function renderDownloads(
   opts: { keepTab?: boolean } = {}
 ): Promise<void> {
   currentRoot = root;
+  // `keepTab`: a refresh, which keeps an opened show open.
   if (!opts.keepTab) {
-    activeTab = "tv";
+    healed.clear();
     openSeries = null;
-    openSeason = null;
   }
 
   // This view re-renders constantly — on every finished download, every queue
   // change, and after playback. Only the first paint gets a placeholder; a
   // refresh keeps the current content on screen until the new one is ready,
   // instead of flashing the whole page.
-  let marker: Element | null = root.querySelector(".dl-tabs");
+  let marker: Element | null = root.querySelector(".dl-page");
   if (!marker) {
     clear(root);
     marker = skeletonGrid(10);
@@ -1343,40 +1411,94 @@ export async function renderDownloads(
     ])
   );
 
-  const pane = el("div", { class: "dl-pane" });
-  const queueCount = active.length + waiting.length + errored.length;
+  // One page, as the Apple app has it: the queue (what is downloading, up
+  // next and failed) when there is one, then Shows, then Films. A show opened
+  // from its tile takes the page until "All shows" brings it back.
+  const pane = el("div", { class: "dl-pane dl-page" });
 
-  const tabs: { id: Tab; label: string; count: number }[] = [
-    { id: "tv", label: "TV", count: tv.length },
-    { id: "movies", label: "Movies", count: movies.length },
-    { id: "queue", label: "Queue", count: queueCount },
-  ];
+  // Several tiles at once, the Mac's tile selection: Ctrl-click, Shift-click,
+  // Ctrl+A, Esc. The menu and the Delete key act on all of them.
+  const tileRecords = (id: string): any[] =>
+    id.startsWith("show:") ? tv.filter((d) => (d.series ?? d.title ?? d.name ?? d.item_id) === id.slice(5)) : movies.filter((d) => d.item_id === id);
+  const selBtn = el("button", { class: "btn small lib-selected", hidden: "" }, [""]) as HTMLButtonElement;
+  // The tiles live in a box of their own, so an opened show's rows (with a
+  // selection of their own) aren't caught by this one.
+  const tilesBox = el("div", { class: "dl-tiles" });
+  const selection: Selection = new Selection(
+    tilesBox,
+    () => [...tilesBox.querySelectorAll<HTMLElement>(".card[data-item-id]")].map((n) => n.dataset.itemId!),
+    () => {
+      const n = selection.size;
+      selBtn.hidden = n === 0;
+      selBtn.textContent = `${n} Selected`;
+    }
+  );
+  const tilesEntry = { selection, ask: () => deleteTiles([...selection.ids], tileRecords, root) };
+  const tileMenu = (): MenuAction[] => {
+    const ids = [...selection.ids];
+    const records = ids.flatMap(tileRecords);
+    return [
+      { label: "Show in Files", icon: "folder", run: () => revealInFiles(records.map((d) => d.item_id)) },
+      { label: `Delete ${plural(ids.length, "Item")}…`, icon: "trash", danger: true, run: () => deleteTiles(ids, tileRecords, root) },
+      { label: "Clear Selection", run: () => selection.clear() },
+    ];
+  };
+  selBtn.addEventListener("click", () => openActionMenu(selBtn, `${selection.size} Selected`, tileMenu(), { fixed: true }));
+  // A right-click on one of several selected tiles acts on them all.
+  tilesBox.addEventListener("contextmenu", (ev) => {
+    const tile = (ev.target as Element).closest<HTMLElement>(".card[data-item-id]");
+    if (!tile || selection.size < 2 || !selection.ids.has(tile.dataset.itemId!)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    openActionMenu({ x: ev.clientX, y: ev.clientY }, `${selection.size} Selected`, tileMenu());
+  }, true);
+  root.querySelector(".head-tools")?.prepend(selBtn);
+
+  const section = (title: string, cls = ""): [HTMLElement, HTMLElement] => {
+    const body = el("div", {});
+    return [el("section", { class: `dl-section${cls}` }, [el("h3", { class: "season-group" }, [title]), body]), body];
+  };
 
   function paint(): void {
-    if (activeTab === "tv") renderTvTab(pane, tv, root);
-    else if (activeTab === "movies") renderMoviesTab(pane, movies, root);
-    else renderQueueTab(pane, active, errored, waiting, root);
+    clear(pane);
+    clear(tilesBox);
+    selection.clear();
+    if (openSeries) {
+      // (If the show has gone, renderTvTab paints the whole page instead.)
+      renderTvTab(pane, tv, root, paint);
+      return;
+    }
+    tileSelections.set(pane, tilesEntry);
+    pane.append(tilesBox);
+    if (!active.length && !waiting.length && !errored.length && !tv.length && !movies.length) {
+      tilesBox.append(
+        emptyState({
+          icon: "download",
+          title: "No downloads",
+          body: "Anything you download from a title's page, or from a right-click on a film, a season or a show, is kept on this computer and plays without the server, including when you're offline.",
+          action: { label: "Browse Home", run: () => (location.hash = "#/home") },
+        })
+      );
+      return;
+    }
+    if (active.length || waiting.length || errored.length) {
+      const queue = el("section", { class: "dl-section dl-queue" });
+      renderQueueTab(queue, active, errored, waiting, root);
+      tilesBox.append(queue);
+    }
+    if (tv.length) {
+      const [s, body] = section("Shows");
+      renderTvTab(body, tv, root, paint);
+      tilesBox.append(s);
+    }
+    if (movies.length) {
+      const [s, body] = section("Films");
+      renderMoviesTab(body, movies, root);
+      tilesBox.append(s);
+    }
   }
 
-  const tabBar = el("div", { class: "dl-tabs" });
-  for (const t of tabs) {
-    const btn = el("button", { class: `btn small${t.id === activeTab ? " active" : ""}` }, [
-      t.label,
-      t.count ? el("span", { class: "dl-tab-count" }, [String(t.count)]) : null,
-    ]);
-    btn.addEventListener("click", () => {
-      if (activeTab !== t.id) {
-        openSeries = null;
-        openSeason = null;
-      }
-      activeTab = t.id;
-      tabBar.querySelectorAll(".btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      paint();
-    });
-    tabBar.append(btn);
-  }
-  root.append(tabBar, pane);
+  root.append(pane);
   paint();
 
   // Reconcile watched state with the server in the background; repaint when
@@ -1398,7 +1520,7 @@ export async function renderDownloads(
   if (!queueListenerInstalled) {
     queueListenerInstalled = true;
     document.addEventListener("aquarium-download-queue", () => {
-      if (currentRoot && document.contains(currentRoot) && currentRoot.querySelector(".dl-tabs")) {
+      if (currentRoot && document.contains(currentRoot) && currentRoot.querySelector(".dl-page")) {
         renderDownloads(currentRoot, { keepTab: true });
       }
     });
@@ -1419,7 +1541,7 @@ export async function renderDownloads(
       }
       if (!wasActive) return;
       wasActive = false;
-      if (currentRoot && document.contains(currentRoot) && currentRoot.querySelector(".dl-tabs")) {
+      if (currentRoot && document.contains(currentRoot) && currentRoot.querySelector(".dl-page")) {
         renderDownloads(currentRoot, { keepTab: true });
       }
     });
@@ -1439,7 +1561,7 @@ export function updateDownloadProgress(payload: any, root: HTMLElement): void {
   if (payload.state === "complete" || payload.state === "error" || payload.state === "canceled") {
     // A download finished: re-render so it moves into the right tab and the
     // next queued item appears. Only if the Downloads view is mounted.
-    if (root.querySelector(".dl-tabs")) renderDownloads(root, { keepTab: true });
+    if (root.querySelector(".dl-page")) renderDownloads(root, { keepTab: true });
     return;
   }
   const bar = root.querySelector<HTMLElement>(`.dl-bar[data-item="${payload.item_id}"] > div`);
@@ -1448,7 +1570,10 @@ export function updateDownloadProgress(payload: any, root: HTMLElement): void {
   // Progress for a download the Queue tab never drew a row for: the view was
   // rendered before this item's meta.json existed. Re-render once so it shows
   // up, instead of leaving the tab looking like the queue died.
-  if (!bar && activeTab === "queue" && !healingQueueTab && root.querySelector(".dl-tabs")) {
+  // Once per download: one whose row still doesn't come (its meta.json not
+  // written yet) mustn't redraw the page on every tick.
+  if (!bar && !openSeries && !healingQueueTab && !healed.has(payload.item_id) && root.querySelector(".dl-page")) {
+    healed.add(payload.item_id);
     healingQueueTab = true;
     void renderDownloads(root, { keepTab: true }).finally(() => {
       healingQueueTab = false;

@@ -2,11 +2,13 @@
 // song menu (Play Next / Play Later / Start Station / Add to Playlist / Song
 // Info), and the playlist pickers. Modelled on the Apple app's
 // `MusicComponents.swift`.
+import { setMusicFavorite } from "../musicOffline";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
 import { buildStation, buildInstantMix, buildOfflineMix, getMixSource } from "../stations";
 import { smartPlaylistSongs, getSmartPlaylists } from "../smartPlaylists";
+import { callMain, isBrowseWindow } from "../windows";
 import { downloadActions, downloadMark, downloadedItems, localAlbumRoute, localArtistRoute } from "./musicDownloads";
 import { el, art, toast, openDialog, attachContextMenu, openActionMenu, type MenuAction, noart } from "../ui";
 
@@ -167,6 +169,7 @@ audio.setAutoplayer(async (last) => {
 });
 
 export async function startStation(item: any): Promise<void> {
+  if (isBrowseWindow()) return callMain("music.startStation", item);
   try {
     toast(`Starting a mix from ${item.Name ?? "that"}…`);
     const mix = await buildMix(item);
@@ -355,9 +358,14 @@ export function musicActions(item: any, opts: ActionOpts = {}): (MenuAction | nu
           icon: fav ? "star" : "star-outline",
           run: async () => {
             try {
-              await api.setFavorite(item.Id, !fav);
+              const how = await setMusicFavorite(item.Id, !fav);
               item.UserData = { ...(item.UserData ?? {}), IsFavorite: !fav };
-              toast(fav ? "Removed from favorites" : "Added to favorites", "ok");
+              toast(
+                how === "queued"
+                  ? `${fav ? "Removed from" : "Added to"} favorites here. The server hears of it once it's back.`
+                  : fav ? "Removed from favorites" : "Added to favorites",
+                "ok"
+              );
               opts.onChanged?.();
             } catch (e) {
               report(e);

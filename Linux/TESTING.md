@@ -11,6 +11,7 @@ Every path here is relative to `Linux/`. Four layers:
 | Rust, whole crate | in-module `#[cfg(test)]` | Linux only (GTK, WebKitGTK, libmpv, D-Bus) | `npm run build && cd src-tauri && cargo test` |
 | End-to-end smoke | `.github/workflows/linux-tests.yml` job `smoke` | ubuntu CI under Xvfb | CI only |
 | End-to-end playback | `tests/e2e/playback.py` | a real desktop session, the release binary, ffmpeg | `python3 -I tests/e2e/playback.py` |
+| End-to-end against the QA server | `tests/e2e/server.py` | a real desktop session, the release binary, the QA Jellyfin server | `python3 -I tests/e2e/server.py` |
 | Manual | the checklist below | a real GNOME/Wayland desktop | by hand |
 
 `npm test` runs all three TypeScript layers; `npm run coverage` adds a v8 coverage report in
@@ -81,6 +82,57 @@ Don't pass `AbortSignal.timeout()` to `fetch` in a test or helper: under jsdom i
 `AbortSignal`, which Node 26's own `fetch` refuses with a TypeError. `tests/helpers/qa.ts` did, and
 its catch took that for "server down", so every integration suite skipped even with the QA server
 up. Use `fetchWithin(url, ms)` from that file.
+
+
+## End-to-end against the QA server
+
+`tests/e2e/server.py` reaches what `playback.py` can't: anything that needs a server item. It
+drives the release binary against the QA Jellyfin (127.0.0.1:8196, or `AQUARIUM_QA_SERVER`) as a
+person would, through `AQUARIUM_TEST_EVAL`, and reads each answer back from the page, the backend
+(`player_status`, `audio_status`) or the server (`jf_request`):
+
+- signing in through the login screen (address, the unencrypted warning, username and password);
+- the first-run intro for a newcomer, and Skip Setup;
+- Home's shelves, the sidebar's libraries, a library opened from the sidebar, a film's page, search,
+  and a series' episode list;
+- Play on a film's page: the bar, the Quality card's rows, the session the server sees, and the
+  play recorded in the account's history;
+- a Live TV channel playing live, clicked in the guide grid or, when the server has no guide data,
+  in the channel list;
+- music: Listen Now, the Library's doors, and a playlist's song playing in the mini player;
+- Settings: Advanced mode off holding the advanced rows and on restoring them, and Test audio sync
+  playing the 24 fps clip with its card until Stop Test;
+- real films: the "Open Movies" library (below) with its three posters, Big Buck Bunny's page with
+  its TMDB year, rating, plot, genre, poster and backdrop, search finding Elephants Dream, and Big
+  Buck Bunny playing its real picture and sound (16:9, advancing), seeking to 5:00, the server
+  keeping that resume point and the page then offering Resume;
+- Open in New Window from a library row's menu, with `AQUARIUM_TEST_EVAL_BROWSE` checking the
+  second window (the library, no sidebar or player bar);
+- no page errors and no error toasts during any check.
+
+It runs in a throwaway home: its own `HOME`/XDG folders and its own D-Bus session
+(`dbus-run-session`), so the token lands in a file there instead of the desktop keyring and nothing
+of the user's own config, cache, downloads or window positions is touched. The account is
+`suite-linux` from the QA folder's `suite-accounts.txt` (or `AQUARIUM_QA_USER` /
+`AQUARIUM_QA_PASSWORD`); the only thing it writes is that account's play history on the QA server.
+mpv is muted. It takes about two minutes and opens two windows; `--only word,…` runs the checks
+whose names contain a word (signing in always runs), `--keep` keeps the throwaway home with its
+`debug.log`. The report is `tests/e2e/latest-server-report.md` (not committed); the exit code is 1
+on a failure and 2 when it can't run (no binary, no desktop, server down, no account).
+
+The fixture libraries are generated test patterns. The "Open Movies" library is real content:
+Blender's open movies (Big Buck Bunny, Elephants Dream, Sintel; CC BY), the films the Jellyfin
+demo server carries, fetched from the Internet Archive by `build/get-open-movies.sh` in the QA
+folder (about 205 MB, each checked against the Archive's MD5, the Archive's own title and licence
+tags dropped so Jellyfin looks them up). The folders carry their TMDB ids
+(`Big Buck Bunny (2008) [tmdbid-10378]`), and `build/setup.py` adds the library with internet
+metadata on, so the server must reach TMDB once. Without the library those four checks fail with
+that instruction. The demo server itself isn't used: its `demo` account has a password and its
+history is shared with the public.
+
+Build first (`npx tauri build --no-bundle` or `./build-deb.sh`) and start the server
+(`~/.local/share/AquariumQA/build/qa-server.sh start`, which also starts the Live TV feed). Not yet
+covered: downloads, Up Next and segments in the player, Seerr requests, and how anything looks.
 
 ## Expected failures (known bugs)
 
@@ -340,6 +392,168 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     restarts it: the Downloads page shows one transfer at the new rung, never two. Stop removes it
     and its partial file. The same on an episode row, the season bar (warning counts the episodes)
     and the series bar; a song or album on its way has Stop Downloading in its menu.
+
+32. **Parity batch 1 (2026-12-17).** While a film plays, Ctrl+. stops it and the bar goes; a bare
+    `.` does nothing; the Stop button's tooltip says "Stop (Ctrl+.)" and the `?` sheet lists
+    Ctrl+. under Playback. On a film's page the Download button reads "Download", then
+    "Downloading…" as soon as a quality is picked, "Downloaded" with a tick when it finishes, and
+    "Download Failed" if the transfer gives up (pull the network mid-download and wait out the
+    retries); it changes without leaving the page. Search "star" in a library with Star Wars:
+    the films read the title itself, then "Star …", then "… Star", then "Star…" words, with
+    episodes after films in each. Type the exact name of a film and press Return: its page opens
+    (also when Return comes before the results have drawn); a name two titles share, or one no
+    title has, leaves the results up.
+
+33. **Parity batch 2 (2026-12-17).** With a music library and a few songs played: Home ends with
+    "Recently Played" (the albums of the last songs played, newest first) and "New Music"; each
+    card opens its album in Music, and See all goes to the recent songs and to albums by date
+    added. Without a music library neither row is there. Turn on Settings → Home → "Clear old
+    unfinished episodes" with an episode left half-watched more than a month ago and Next Up two
+    or more episodes past it: on the next Home load it leaves Continue Watching, a toast says
+    "Cleared an abandoned episode from Continue Watching", and in Jellyfin's web client the
+    episode is unwatched with no resume point. The episode just before Next Up stays. A film
+    with a trailer file on the server shows Trailer, which plays it in the player; a film or
+    show with only a YouTube trailer opens it in the default browser; one with neither has no
+    Trailer button.
+
+34. **Parity batch 3 (2026-12-17).** In a library with a few screens of films, scroll down: the
+    name, count and filter bar stay just under the top bar with nothing showing through, and the
+    first row of posters is not hidden under them at the top. Smaller / the slider / Bigger at the
+    end of the filter bar resize the posters in every grid (also search, favourites, a person's
+    page, downloads), down to about ten across and up to about four at 1150 px; the ends grey out.
+    With nothing playing, Ctrl+= / Ctrl+− / Ctrl+0 do the same and move the slider; while a film
+    plays they stay the audio delay. Quit and start again: the size is kept.
+
+35. **Parity batch 4 (2026-12-17).** In a library, the list button beside the poster size turns
+    the grid into rows (small poster, title, star for a favourite, year, runtime, rating, score,
+    a tick or a progress bar); the column headings stay under the top bar and line up with the
+    rows. Click Year: the list re-sorts by release, newest first, and the sort menu follows; click
+    it again and it turns round (Reverse lights). Quit and start again: still a list. In either
+    view, Ctrl-click two titles and Shift-click a third: none opens, they are ringed (grid) or
+    tinted (list), and "3 Selected" appears in the filter bar. Its menu marks them watched and the
+    ticks appear; a right-click on one of them shows the same menu, on an unselected title its own.
+    Ctrl+A takes the lot, Esc lets go, and in the filter field Ctrl+A still selects its text.
+
+36. **Parity batch 5 (2026-12-17).** On Favourites: the header and bar stay under the top bar
+    while scrolling; Release date and Runtime are in the sort menu, and Reverse turns any sort
+    round and is remembered. The list button shows the same rows as a library and stays a list
+    next time, while libraries keep their own choice. Select two titles with Ctrl-click and
+    choose Remove from Favorites in "2 Selected": both leave the page and the count drops.
+
+37. **Parity batch 6 (2026-12-17).** Open a film and a show: behind the poster is a soft wash of
+    the backdrop's colours, not the picture, and it stays still while the page scrolls. A title
+    with no artwork has the plain background. On the show, the episode rows are compact (a small
+    still, the name, then runtime · air date · the start of the overview on one line), every
+    other row is shaded, and Play / Download appear only under the pointer or keyboard focus.
+    Hover a row: the whole overview shows as a tooltip. Double-click a row: it plays. Ctrl-click
+    two rows: they tint, "2 Selected" appears right of the season tabs, and its menu offers only
+    watched state; Mark as Watched ticks them and the "N watched" count moves. Another season
+    lets go of the selection. With the light theme the wash and rows still read.
+
+38. **Parity batch 7 (2026-12-17).** Downloads is one page with no tabs: while something is
+    downloading, waiting or failed, those groups come first, then Shows, then Films; a section
+    with nothing in it isn't there, and with nothing at all the page says "No downloads". Start
+    a download from a film's page while Downloads is open: its row appears and its bar moves.
+    Open a show from its tile: it takes the page; "All shows" brings the whole page back.
+    Ctrl-click a show and a film: both ringed, "2 Selected" at the left of the tools. Press
+    Delete: one dialog with the file count and size; Cancel. Right-click one of them: the same
+    menu, and Show in Files selects every file. Ctrl+A takes every tile, Esc lets go.
+
+39. **Parity batch 8 (2026-12-17).** Open a downloaded show with two seasons: one list,
+    each season under a header with its size, Shuffle and Delete season…; no season tiles.
+    The rows alternate subtly and a double-click plays. Ctrl-click rows in both seasons:
+    "N Selected" in the breadcrumb; its menu offers Mark Watched (or Unwatched when all
+    are), Show in Files and Delete. Select all of one season and press Delete: the dialog
+    names the season.
+
+40. **Parity batch 9 (2026-12-17).** Play a film whose video codec this machine can't decode
+    (an AV1 file on hardware without it, or a server-side test file), with Auto off and
+    Direct chosen: after about 8 s of sound a toast says the server is being asked for a
+    version that plays, and it reopens as a transcode at that spot. Play an M3U radio-like
+    channel with sound only: a "No picture in this stream" card sits above the bar, the
+    picture band is cut for it, sound keeps playing, Dismiss closes it. Point an M3U channel
+    at a dead address: the "This didn't play" card (Try Again, Close) instead of a toast.
+
+41. **Parity batch 10 (2026-12-17).** Right-click Home in the sidebar: Refresh. A library or
+    Favorites: Refresh Library (opens it if another page is showing). Live TV: Refresh Guide.
+    Downloads: no menu. Play an episode and press p: "Now Playing" with its title and a
+    pause button sits above the account; pause from it; click the strip and the picture
+    comes back into the window and the strip goes.
+
+42. **Parity batch 11 (2026-12-17).** Settings → Storage → Library Copy: turn on "Keep a copy
+    of my library"; the line counts up per library while syncing, then "N items · Synced just
+    now". Stop the server (or pull the network), wait for the offline strip: the sidebar keeps
+    Films/Shows under Libraries, a library grid opens and sorts/filters, a show's seasons and
+    episodes open. Home still shows the offline screen. Start the server, leave the window and
+    come back after 30 min: one quick sync (MinDateLastSaved) runs. Delete Copy… asks, then
+    the line says "Not synced yet."; turning the switch off deletes it too.
+
+43. **Parity batch 12 (2026-12-17).** With Auto on, throttle the network until Auto steps
+    down: the bar's badge shows four orange bars emptying to two and "720p" (or the rung it
+    took), the full sentence on hover; when it climbs back, green bars fill to four. With
+    reduced motion on in GNOME, the bars land at once.
+
+44. **Parity batch 13 (2026-12-17).** Settings → General → Mode: turn Advanced mode off. Each
+    pane keeps its basics; Video, Audio, Subtitles, Music, Live TV and Storage end in a closed
+    "Advanced" section whose rows are greyed and can't be changed, with the note pointing back
+    to General. Auto is on and the Library Copy starts syncing. Turn it back on: every value
+    set before (hardware decoding, audio delay, mix source…) is as it was.
+
+45. **Parity batch 14 (2026-12-17).** Remove `intro_done` from `~/.config/aquarium/config.json`
+    (or sign out and in) and start the app: the intro card opens over Home, "1 of 7" for an
+    existing install. Pick Basic: five screens (mode, quality with the transcoding line,
+    language, Seerr, downloads); Done leaves Settings in basic mode. Settings › General ›
+    Run Setup Again opens it with the current values; Skip Setup closes it and changes nothing.
+
+46. **Parity batch 15 (2026-12-17).** Music shows four tabs: Listen Now, Library, Search,
+    Downloaded. Library opens on seven doors over "Recently Added" (24 albums); each library
+    page has the doors as a row of pills under the tabs. Play a song: the mini player is a
+    rounded card floating 12 px in from the sides and 10 px up, with the progress line along
+    its bottom edge, and the page's last row still scrolls clear of it.
+
+47. **Parity batch 16 (2026-12-17).** Online, open Music once (the playlists are saved), download
+    a few songs from a playlist, then stop the server. Music › Downloaded shows a Playlists
+    shelf and the songs' genres; a playlist opens with "N songs on this device, M not
+    downloaded" and plays in the playlist's order; a genre lists its songs. Star a song
+    offline: the toast says the server hears of it later; start the server and the star is on
+    the server within a few seconds of the offline strip going.
+
+48. **Parity batch 17 (2026-12-17).** Listen Now's stations are 280 × 92 cards with the seed's
+    cover and "STATION" over the name and a reason; after the artists come "<Genre> Mix"
+    cards, then Rediscover (with favourites unplayed for six weeks) and Deep Cuts, both
+    playing a list. Start an artist's station and skip two songs in their first seconds:
+    Up Next after the next song is dealt again, leaning away from that artist; Up Next's
+    What's Leading shows them under "Less of". Finishing songs puts their artist under
+    "More of". Songs added with Play Later stay where they were.
+
+49. **Parity batch 18 (2026-12-17).** Now Playing is one column (max 600 px): the cover, the
+    song, scrubber, transport, extras and a foot row with Lyrics and Up Next. Lyrics take the
+    cover's place; Up Next is a card over the column from 62 px down, closed by Done, Esc or
+    its button. A book opens on its chapters in the cover's place. At a 760 px tall window the
+    foot row is in view. Download a song that has lyrics, stop the server and play it: its
+    lyrics show (`lyrics.json` is in its download folder).
+
+50. **Parity batch 19 (2026-12-17).** Install the new .deb: `/usr/share/aquarium/sync/` holds
+    SyncTest-24/25/30/50/60.mov. Settings › Audio › Test audio sync › 24: the clip plays on a
+    loop (ruler, sweeping line, a flash and a beep once a second, beep from the centre
+    channel) and the card under the picture says "In step (0 ms)". +50 ms makes the beep come
+    later at once and the card says "Sound 50 ms later" and `AQSYNC:1:24:50`; Settings shows
+    the same Audio delay afterwards. On the iPhone's Measure page, enter 24 fps and the delay
+    in its manual fields with the phone pointed at the screen; its answer, set here, puts the
+    beep on 0. Stop Test ends it; nothing appears in the server's activity or Continue Watching.
+
+51. **Parity batch 20 (2026-12-17).** Right-click a library in the sidebar › Open in New
+    Window: a second window titled "<library> — Aquarium" opens on that library, with no sidebar
+    or player bar; the main window stays on its page. Open a title from it, then Back: back to
+    the library, and Back is hidden there. Right-click a tile in either window › Open in New
+    Window: a third window on the title. Play an episode from the second window: it plays in
+    the main window, which comes to the front; the second window shows no bar. Play an album
+    or a song from a second window on Music: the music player in the main window has it.
+    Download a film from a second window: the main window's Downloads lists it. Close the
+    second window: the main window keeps playing, untouched. Close the main window (with a
+    second one open): both go and the process exits. Sign out with a second window open: it
+    closes. Change the theme in the main window's Settings, then click into the second
+    window: nothing is lost from either's settings (config.json keeps both windows' keys).
 
 ## Function inventory
 
@@ -1327,7 +1541,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | cast (inner) | src/views/item.ts:164 | tests/dom/views-item.test.ts | dom | tested via renderItem |
 | playButtons | src/views/item.ts:187 | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | dom | tested via renderItem |
 | syncWatchBtn (inner) | src/views/item.ts:283 | tests/dom/views-item.test.ts | dom | tested via renderItem |
-| attachParallax | src/views/item.ts:306 | tests/dom/views-item.test.ts | dom | tested via renderItem |
+| attachParallax | (removed 2026-12-17: the header is a still wash now, see Parity batch 6) | — | — | — |
 | onScroll (inner) | src/views/item.ts:310 | tests/dom/views-item.test.ts | dom | tested via renderItem |
 | epCode | src/views/item.ts:325 | tests/dom/views-item-series.test.ts | dom | tested via renderItem |
 | firstUnplayedEpisode | src/views/item.ts:335 | tests/dom/views-item-series.test.ts | dom | tested via renderItem |
@@ -1371,12 +1585,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | groupActions | src/views/downloads.ts:453 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | concurrencySelector | src/views/downloads.ts:500 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | conversionSelector | src/views/downloads.ts:624 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderTvTab | src/views/downloads.ts:523 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| renderTvTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the page's Shows section, and an opened show) |
 | seasonTitle (inner) | src/views/downloads.ts:597 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | toAllShows (inner) | src/views/downloads.ts:599 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | toSeasons (inner) | src/views/downloads.ts:603 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderMoviesTab | src/views/downloads.ts:716 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
-| renderQueueTab | src/views/downloads.ts:756 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| renderMoviesTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the Films section) |
+| renderQueueTab | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads (now the queue section at the top) |
 | retry (inner) | src/views/downloads.ts:902 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | refreshWatchState | src/views/downloads.ts:939 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | refreshDetails | src/views/downloads.ts:976 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
@@ -2156,3 +2370,206 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | mightDeleteFromServer, askDeleteFromServer, the menu entry in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
 | `aquarium-item-deleted` listener (redraws the page) | src/main.ts | none | DOM | untested: one line calling route(); manual checklist item 30 |
 | allowed: `/service/radarr`, `/service/sonarr`, `DELETE /media/{id}/file`, `DELETE /media/{id}` | src-tauri/src/seerr.rs | seerr.rs tests | Rust unit | written 2026-11-26, not yet run: the Mac it was written on has no Cargo |
+
+
+### Parity batch 1 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| Ctrl+. in the player's keydown handler, the Stop tooltip and the `?` sheet row | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| downloadButtonState | src/views/item.ts | tests/dom/views-item.test.ts | DOM | tested |
+| paintDownloadButton, watchDownloadButton | src/views/item.ts | tests/dom/views-item.test.ts | DOM | tested via renderItem (queue event, download-progress) |
+| rankSearch, exactMatch | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested |
+| openExactMatch (now, and once the results land) | src/views/library.ts | tests/dom/views-library.test.ts; tests/dom/main-shell.test.ts (Return asks) | DOM | tested |
+
+
+### Parity batch 2 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| clearProgress, localTrailers | src/api.ts | tests/unit/api-browse.test.ts | unit | tested |
+| abandonedEpisodes, standsIn, clearsAbandoned | src/continueWatching.ts | tests/unit/continueWatching.test.ts | unit | tested |
+| clearAbandoned | src/continueWatching.ts | tests/dom/views-home.test.ts | DOM | tested via renderHome |
+| fetchMusicRows, the Recently Played and New Music shelves, tidyAbandoned | src/views/home.ts | tests/dom/views-home.test.ts | DOM | tested |
+| "Clear old unfinished episodes" switch | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| remoteTrailer, hasTrailer, playTrailer, trailerButton | src/views/item.ts | tests/dom/views-item.test.ts; tests/dom/views-item-series.test.ts | DOM | tested |
+| web_link, `open_web_link` (Tauri command) | src-tauri/src/lib.rs | src-tauri/src/lib.rs (mod tests) | Rust unit | web_link tested; the xdg-open spawn is manual item 33 |
+
+
+### Parity batch 3 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| thumbSize, setThumbSize, applyThumbSize, bigger, smaller, actualSize, canGrow, canShrink | src/thumbSize.ts | tests/unit/thumbSize.test.ts | unit | tested |
+| thumbSizeControl, the `.lib-sticky` header | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (the sticky offset itself: manual item 34; checked in a static mock at 1150 px) |
+| Ctrl+= / Ctrl+− / Ctrl+0 in shellShortcut, applyThumbSize at boot | src/main.ts | tests/dom/main-shell.test.ts; tests/dom/main-controls.test.ts (not while playing) | DOM | tested |
+| `photo` icon | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
+
+
+### Parity batch 4 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| selectionOffers, applyToSelection, selectionActions, Selection (Ctrl/Shift-click, selectAll, clear, paint) | src/selection.ts | tests/unit/selection.test.ts | unit | tested |
+| libraryLayout, setLibraryLayout, COLUMNS, headingClick, openHashFor | src/libraryList.ts | tests/unit/libraryList.test.ts | unit | tested |
+| listHeader, listRow, skeletonRows | src/libraryList.ts | tests/dom/views-library.test.ts | DOM | tested |
+| the Grid / List switch, "N Selected" menu, right-click over a selection, Ctrl+A / Esc on a library page | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (looks: manual item 35; columns and sticky headings checked in a static mock at 1150 px) |
+| `grid` and `list` icons | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
+
+
+### Parity batch 5 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| attachSelection (shared by the library and Favourites) | src/selection.ts | tests/dom/views-library.test.ts; tests/dom/views-favorites.test.ts | DOM | tested |
+| layoutSwitch, the per-page layout key, listHeader's offered sorts | src/libraryList.ts | tests/unit/libraryList.test.ts; tests/dom/views-favorites.test.ts | unit, DOM | tested |
+| Favourites: Reverse, Release date / Runtime sorts, list layout, selection, sticky header | src/views/favorites.ts | tests/dom/views-favorites.test.ts | DOM | tested (looks: manual item 36) |
+
+
+### Parity batch 6 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| washHash, detailWash (replacing the moving backdrop and attachParallax) | src/views/item.ts | tests/dom/views-item-wash.test.ts | DOM | tested (BlurHash decode stubbed: jsdom has no canvas; looks: manual item 37, checked in a static mock) |
+| episodeRow, compact (one-line meta and overview, tooltip, double-click plays, data-item-id) | src/views/item.ts | tests/dom/views-item-series.test.ts | DOM | tested |
+| season selection (attachSelection with watchedOnly), the season bar | src/views/item.ts; src/selection.ts | tests/dom/views-item-series.test.ts | DOM | tested |
+
+
+### Parity batch 7 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| renderDownloads as one page (queue, Shows, Films sections; "No downloads") | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| tile selection: Selection on the page, the "N Selected" menu, right-click over a selection, Ctrl+A / Esc, Delete key | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| deleteTiles | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| updateDownloadProgress drawing an unseen download once per id (`healed`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Parity batch 8 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| renderTvTab opened show: one list under season headers (`.dl-season-head`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| episodeRow | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| episodeSelectionActions | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Parity batch 9 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| expectsPicture, noPictureDetail, NoPictureWatch | src/noPicture.ts | tests/unit/noPicture.test.ts | unit | tested |
+| onNoPicture (transcode retry, else `aquarium-no-picture`) and its watch in the player-status listener | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
+| showPlaybackError for playChannelUrl and playLocal failures | src/playback.ts | tests/unit/playback-start.test.ts, tests/dom/main-panels.test.ts | unit, DOM | tested |
+| the "nopicture" bar card | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| Status.vo_configured in player-status | src-tauri/src/player.rs | player.rs unit tests | Rust | tested |
+
+### Parity batch 10 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| navRowMenu (sidebar row menus) | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| paintSidebarNow (Now Playing strip in picture in picture) | src/main.ts | tests/dom/main-fullscreen.test.ts | DOM | tested |
+
+### Parity batch 11 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| sync (full, then MinDateLastSaved + user-data sweep), setEnabled, wipe, isStale, status | src/libraryCopy.ts | tests/unit/libraryCopy.test.ts, tests/integration/library-copy.test.ts | unit, integration | tested |
+| libraryItems, seasons, episodes, item, views | src/libraryCopy.ts | tests/unit/libraryCopy.test.ts | unit | tested |
+| getLibraryItems/getSeasons/getEpisodes/getItem falling back to the copy | src/api.ts | tests/unit/libraryCopy.test.ts | unit | tested |
+| syncLibraryCopy, setLibraryCopy | src/api.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| offline sidebar and library route from the copy; sync after the sidebar loads, on return to the window, on Refresh Library | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested (window return: manual) |
+| libraryCopyBlock, libraryCopyLine | src/views/settings.ts | tests/dom/views-settings.test.ts, tests/unit/libraryCopy.test.ts | DOM, unit | tested |
+
+### Parity batch 12 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| paintState (the signal meter) and the move note's up/short | src/main.ts, src/adaptive.ts | tests/dom/main-player.test.ts, tests/unit/adaptive.test.ts | DOM, unit | tested |
+| QualityChoice.short | src/playback.ts | tests/dom/main-player.test.ts | DOM | tested |
+
+### Parity batch 13 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| isAdvanced, setAdvancedMode (keeps own values, sets basics, restores) | src/settingsMode.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| holdAdvancedRows and the Mode block | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+
+
+### Parity batch 14 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| stepsFor, shouldShowIntro, modeAfterSkip, transcodeRights, openIntro | src/views/intro.ts | tests/dom/views-intro.test.ts | DOM | tested |
+| intro opened from showShell once per computer | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+
+### Parity batch 15 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| musicTabs (four sections, library sub-tabs), renderLibraryHome | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |
+| floating mini player | src/music.css | — | CSS | manual (item 46) |
+
+### Parity batch 16 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| snapshotPlaylists, savedPlaylists, setMusicFavorite, flushFavorites | src/musicOffline.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
+| localGenres, localPlaylists, renderLocalList, Downloaded page shelves | src/views/musicDownloads.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
+| offline playlist route to its saved copy | src/views/music.ts | — | DOM | manual (item 47) |
+
+### Parity batch 17 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| StationSession (react, lean, leading), reactionFor | src/stations.ts | tests/unit/stations.test.ts | unit | tested |
+| learn, restation, stationLeading, dealt songs | src/audio.ts | tests/unit/audio.test.ts | unit | tested |
+| Station.more leaning by the session | src/stations.ts | — | unit | manual (item 48) |
+| openLeading and the What's Leading button | src/views/musicPlayer.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| station kinds, stationTile, playStation (Rediscover, Deep Cuts) | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |
+
+### Parity batch 18 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| one-column Now Playing (stage, foot toggles, Up Next sheet, Esc and Done) | src/views/musicPlayer.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| lyrics(itemId, downloaded) reads the saved copy first | src/musicApi.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| lyrics_to_keep, fetch_lyrics, saved_lyrics, lyrics.json reserved | src-tauri/src/download_extras.rs, downloads.rs | cargo test (download_extras, downloads) | Rust unit | tested |
+| downloads_lyrics command | src-tauri/src/lib.rs | — | Rust | manual (item 49) |
+
+### Parity batch 19 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| sync_test_clip, sync_clip_from, SYNC_TEST_RATES | src-tauri/src/mpv.rs, lib.rs | cargo test (mpv) | Rust unit | tested |
+| syncCode, playSyncTest | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
+| openSyncTestCard | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| Test audio sync row | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| clips in the .deb | src-tauri/tauri.conf.json | — | packaging | manual (item 50) |
+
+### Parity batch 20 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| windowLabel, isBrowseWindow, openingRoute, openInNewWindow, closeBrowseWindows | src/windows.ts | tests/unit/windows.test.ts | unit | tested |
+| wireSafe, callMain, serveBrowseWindows | src/windows.ts | tests/unit/windows.test.ts | unit | tested |
+| browseCalls (every guarded entry point is served) | src/browseServe.ts | tests/unit/windows.test.ts | unit | tested |
+| browse-window guards in playItem, queueNext, audio.play, startStation, … | src/playback.ts, src/audio.ts, src/views/musicCommon.ts | tests/unit/windows.test.ts, tests/dom/main-browse.test.ts | unit, DOM | tested |
+| bootBrowseWindow, showShell's browse branch, rememberRoute skip | src/main.ts | tests/dom/main-browse.test.ts | DOM | tested |
+| Open in New Window on sidebar rows (navRowMenu, openRouteWindow) | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| Open in New Window in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
+| closing browse windows on sign-out and account change | src/main.ts | tests/dom/main-browse.test.ts | DOM | tested |
+| browse_route_ok, browse_window_title, is_browse_window | src-tauri/src/lib.rs | cargo test (tests::browse_windows_*) | Rust unit | tested |
+| open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
+| is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |
+
+### End-to-end against the QA server (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| login screen, first-run intro, Home, sidebar, library, detail, search, series | src/views/login.ts, intro.ts, home.ts, library.ts, item.ts, main.ts | tests/e2e/server.py | e2e (real app, QA server) | tested |
+| playItem from a detail page, Quality card, playback reporting | src/playback.ts, main.ts, src-tauri/src/player.rs | tests/e2e/server.py | e2e | tested |
+| Live TV channel from the guide | src/views/livetv.ts, playback.ts | tests/e2e/server.py | e2e | tested |
+| music Listen Now, Library doors, playlist song in the mini player | src/views/music.ts, musicPlayer.ts, audio.ts | tests/e2e/server.py | e2e | tested |
+| Settings Advanced mode, Test audio sync | src/views/settings.ts, settingsMode.ts, main.ts | tests/e2e/server.py | e2e | tested |
+| Open in New Window, browse window | src/windows.ts, main.ts, src-tauri/src/lib.rs | tests/e2e/server.py | e2e | tested |
+| real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |

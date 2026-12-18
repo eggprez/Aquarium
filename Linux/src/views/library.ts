@@ -14,6 +14,9 @@ import { getCached, setCached, itemSignature } from "../cache";
 import * as m from "../musicApi";
 import { shelf, musicCard, songList } from "./musicCommon";
 import { seerrItemHooks, seerrSearchSection } from "./requests";
+import * as thumbs from "../thumbSize";
+import { attachSelection } from "../selection";
+import * as listView from "../libraryList";
 
 const PAGE = 60;
 /** Placeholder cards to show while the first page of results is in flight. */
@@ -64,6 +67,44 @@ function savePrefs(libId: string, prefs: LibPrefs): void {
   } catch {
     // Quota exceeded — settings just won't survive a restart.
   }
+}
+
+/**
+ * Smaller, a slider and Bigger: the grid's poster size, as the Mac app's
+ * library toolbar has it. The same value as Ctrl+− / Ctrl+= / Ctrl+0, so the
+ * keys move the slider too.
+ */
+export function thumbSizeControl(): HTMLElement {
+  const smaller = el("button", { class: "btn icon small", title: "Smaller (Ctrl+−)", "aria-label": "Smaller" }, [icon("photo", 12)]) as HTMLButtonElement;
+  const bigger = el("button", { class: "btn icon small", title: "Bigger (Ctrl+=)", "aria-label": "Bigger" }, [icon("photo", 18)]) as HTMLButtonElement;
+  const slider = el("input", {
+    type: "range",
+    min: String(thumbs.THUMB_MIN),
+    max: String(thumbs.THUMB_MAX),
+    step: "0.05",
+    title: "Thumbnail size",
+    "aria-label": "Thumbnail size",
+  }) as HTMLInputElement;
+  const wrap = el("div", { class: "thumb-size" }, [smaller, slider, bigger]);
+  const sync = (v: number = thumbs.thumbSize()): void => {
+    slider.value = String(v);
+    smaller.disabled = !thumbs.canShrink(v);
+    bigger.disabled = !thumbs.canGrow(v);
+  };
+  smaller.addEventListener("click", () => sync(thumbs.smaller()));
+  bigger.addEventListener("click", () => sync(thumbs.bigger()));
+  slider.addEventListener("input", () => sync(thumbs.setThumbSize(Number(slider.value))));
+  // Keys pressed elsewhere; the listener goes with the control.
+  const onChange = (ev: Event): void => {
+    if (!wrap.isConnected) {
+      document.removeEventListener(thumbs.THUMB_EVENT, onChange);
+      return;
+    }
+    sync((ev as CustomEvent).detail);
+  };
+  document.addEventListener(thumbs.THUMB_EVENT, onChange);
+  sync();
+  return wrap;
 }
 
 /** A filter that reads as on/off at a glance, rather than a checkbox. */
@@ -141,7 +182,9 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
       count,
     ]),
   ]);
-  root.append(head);
+  // The name, the count and the filter bar stay put while the grid scrolls.
+  const sticky = el("div", { class: "lib-sticky" }, [head]);
+  root.append(sticky);
 
   // ---- Filter bar ----
   const bar = el("div", { class: "filter-bar" });
@@ -149,22 +192,24 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
   const sortSel = el("select", { class: "control", title: "Sort order" }) as HTMLSelectElement;
   for (const [value, label] of SORTS) sortSel.append(el("option", { value }, [label]));
   sortSel.value = prefs.sort;
-  sortSel.addEventListener("change", () => {
-    prefs.sort = sortSel.value;
-    [sortBy, sortOrder] = sortSel.value.split("|");
-    savePrefs(libId, prefs);
-    void loadPage(true);
-  });
+  sortSel.addEventListener("change", () => setSort(sortSel.value, prefs.reverse));
   bar.append(sortSel);
 
   // The sort the other way round, for any of them.
-  bar.append(
-    toggleChip("Reverse", prefs.reverse, (on) => {
-      prefs.reverse = on;
-      savePrefs(libId, prefs);
-      void loadPage(true);
-    })
-  );
+  const reverseChip = toggleChip("Reverse", prefs.reverse, (on) => setSort(prefs.sort, on));
+  bar.append(reverseChip);
+
+  /** One place for the sort to change, from the menu, Reverse or a list heading. */
+  function setSort(sort: string, reverse: boolean): void {
+    prefs.sort = sort;
+    prefs.reverse = reverse;
+    [sortBy, sortOrder] = sort.split("|");
+    sortSel.value = sort;
+    reverseChip.classList.toggle("active", reverse);
+    savePrefs(libId, prefs);
+    paintListHead();
+    void loadPage(true);
+  }
 
   // Narrow the library by name, as the Apple app's filter field does.
   const filter = el("input", {
@@ -208,8 +253,35 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
     savePrefs(libId, prefs);
     void loadPage(true);
   });
-  bar.append(genreSel, filter);
-  root.append(bar);
+  // Grid or list, the Mac's View ▸ as Icons / as List. Poster size only
+  // means something in the grid.
+  let layout = listView.libraryLayout();
+  const sizeCtl = thumbSizeControl();
+  const layoutCtl = listView.layoutSwitch(layout, (next) => setLayout(next));
+  // "3 Selected" goes in front of the switch once the grid exists (below).
+  bar.append(genreSel, filter, layoutCtl, sizeCtl);
+  const listHead = el("div", { class: "lib-list-head-wrap" });
+  sticky.append(bar, listHead);
+
+  function paintListHead(): void {
+    clear(listHead);
+    if (layout === "list") {
+      listHead.append(listView.listHeader({ sort: prefs.sort, reverse: prefs.reverse }, (n) => setSort(n.sort, n.reverse)));
+    }
+  }
+
+  function setLayout(next: listView.Layout): void {
+    layout = next;
+    listView.setLibraryLayout(next);
+    applyLayout();
+    redraw();
+  }
+
+  function applyLayout(): void {
+    grid.className = layout === "list" ? "lib-list" : "card-grid";
+    sizeCtl.hidden = layout === "list";
+    paintListHead();
+  }
 
   // Genres are a nice-to-have: the control only appears once (and if) the
   // server answers, so a failure costs nothing.
@@ -244,10 +316,38 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
   }
 
   const grid = el("div", { class: "card-grid" });
+
+  /** A title as the layout draws it. A row or card redrawn after a menu
+   *  action keeps its selection mark. */
+  const draw = (item: any): HTMLElement =>
+    (layout === "list"
+      ? listView.listRow(item, () => selection.paint())
+      : itemCard(item, { onChanged: () => selection.paint() })) as HTMLElement;
+
+  /** Every loaded title drawn again, in place: a layout switch, or after a
+   *  change to several at once. */
+  function redraw(): void {
+    if (!loadedItems.length) return;
+    clear(grid);
+    for (const item of loadedItems) grid.append(draw(item));
+    selection.paint();
+  }
+
+  // Ctrl-click, Shift-click, Ctrl+A, Esc: several at once.
+  const { selection, button: selBtn } = attachSelection({
+    grid,
+    items: () => loadedItems,
+    after: () => {
+      setCached(cacheKey(), { items: loadedItems, total });
+      redraw();
+    },
+  });
+  bar.insertBefore(selBtn, layoutCtl);
   const moreWrap = el("div", { class: "load-more" });
   const moreBtn = el("button", { class: "btn" }, ["Load more"]) as HTMLButtonElement;
   moreWrap.append(moreBtn);
   root.append(grid, moreWrap);
+  applyLayout();
   // A collection opens here rather than on a detail page, so this is where
   // Seerr's "Missing From This Collection" row goes, under what is here.
   if (lib?.Type === "BoxSet") {
@@ -269,9 +369,10 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
       // grid, so the page keeps its height. Match however many cards are on
       // screen — a fixed count would make a small library visibly grow and
       // then shrink again. Nothing to match on the first load.
-      const onScreen = grid.querySelectorAll(".card").length;
+      const onScreen = grid.querySelectorAll(".card, .lib-row").length;
       clear(grid);
-      grid.append(...skeletonCards(onScreen || SKELETONS));
+      grid.append(...(layout === "list" ? listView.skeletonRows(onScreen || SKELETONS) : skeletonCards(onScreen || SKELETONS)));
+      selection.clear();
     }
     moreBtn.disabled = true;
     moreBtn.textContent = "Loading…";
@@ -293,7 +394,8 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
       total = r.TotalRecordCount ?? 0;
       const items = r.Items ?? [];
       loadedItems.push(...items);
-      for (const item of items) grid.append(itemCard(item));
+      for (const item of items) grid.append(draw(item));
+      if (selection.size) selection.paint();
       startIndex += PAGE;
       count.textContent = countText(total);
       moreWrap.style.display = startIndex < total ? "" : "none";
@@ -396,7 +498,7 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
     loadedItems = cachedPage.items.slice();
     total = cachedPage.total;
     startIndex = loadedItems.length;
-    for (const item of loadedItems) grid.append(itemCard(item));
+    for (const item of loadedItems) grid.append(draw(item));
     count.textContent = countText(total);
     moreWrap.style.display = startIndex < total ? "" : "none";
     void revalidateFirstPage(loadedItems, total);
@@ -419,8 +521,70 @@ const GROUPS: { type: string; label: string; wide?: boolean }[] = [
   { type: "Episode", label: "Episodes", wide: true },
 ];
 
+/**
+ * The server's order, made to read like a search, as the Apple app's
+ * `SearchView.ranked`. Jellyfin answers `searchTerm` in no order worth
+ * keeping ("star" put South Park's "Starvin' Marvin" ahead of Star Wars), so:
+ * the title itself, then a title that starts with the term as a word, then
+ * the term as a word inside the title, then the start of a word, then inside
+ * a word, then anything the server matched some other way (a show's name on
+ * one of its episodes). Films and shows go ahead of episodes within a tier,
+ * and the server's order breaks ties.
+ */
+export function rankSearch(items: any[], query: string): any[] {
+  const term = query.trim().toLowerCase();
+  if (!term) return items.slice();
+  const isLetter = (c: string | undefined): boolean => !!c && /\p{L}/u.test(c);
+  const tier = (item: any): number => {
+    const name = String(item?.Name ?? "").toLowerCase();
+    if (name === term) return 0;
+    let best = 5;
+    for (let at = name.indexOf(term); at >= 0; at = name.indexOf(term, at + 1)) {
+      const start = at === 0 || !isLetter(name[at - 1]);
+      const end = at + term.length === name.length || !isLetter(name[at + term.length]);
+      const rank = at === 0 && start && end ? 1 : start && end ? 2 : start ? 3 : 4;
+      best = Math.min(best, rank);
+    }
+    return best;
+  };
+  return items
+    .map((item, offset) => ({ item, offset, t: tier(item), ep: item?.Type === "Episode" ? 1 : 0 }))
+    .sort((a, b) => a.t - b.t || a.ep - b.ep || a.offset - b.offset)
+    .map((x) => x.item);
+}
+
+/** The one title called exactly `term`, or null when none is or two are (a
+ *  film and its remake are a choice to make, not one to have made). */
+export function exactMatch(items: any[], term: string): any | null {
+  const want = term.trim().toLowerCase();
+  if (!want) return null;
+  const hits = items.filter((i) => String(i?.Name ?? "").toLowerCase() === want);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// Return in the search field: open the title that is exactly the term. The
+// results for it may be on screen already or still on their way.
+let lastSearch: { term: string; items: any[] } | null = null;
+let exactWanted: string | null = null;
+
+/** Return in the search field. Opens the exact match now if this term's
+ *  results are on screen, else once they land. */
+export function openExactMatch(term: string): void {
+  const t = term.trim();
+  if (lastSearch && lastSearch.term === t) {
+    exactWanted = null;
+    const hit = exactMatch(lastSearch.items, t);
+    if (hit) location.hash = `#/item/${hit.Id}`;
+    return;
+  }
+  exactWanted = t;
+}
+
 export async function renderSearch(root: HTMLElement, term: string): Promise<void> {
   clear(root);
+  lastSearch = null;
+  // A Return for some other term, left over from a search never finished.
+  if (exactWanted !== term.trim()) exactWanted = null;
   // Landing here from a link, a recent search or the Back button leaves the
   // box empty otherwise — the results would claim a query the UI doesn't show.
   const input = document.getElementById("search-input") as HTMLInputElement | null;
@@ -521,7 +685,10 @@ export async function renderSearch(root: HTMLElement, term: string): Promise<voi
     moreBtn.textContent = "Loading…";
     try {
       const r = await api.search(term, { startIndex, limit: SEARCH_PAGE });
-      found.push(...r.Items);
+      // Ranked within the page only: re-sorting everything would move the
+      // cards already on screen out from under the pointer.
+      const known = new Set(found.map((i) => i.Id));
+      found.push(...rankSearch(r.Items.filter((i: any) => !known.has(i.Id)), term));
       total = r.TotalRecordCount;
       startIndex += SEARCH_PAGE;
       failure = null;
@@ -541,6 +708,15 @@ export async function renderSearch(root: HTMLElement, term: string): Promise<voi
   // A newer keystroke already owns the page.
   if (!document.contains(placeholder)) return;
   placeholder.remove();
+  lastSearch = { term: term.trim(), items: found };
+  if (exactWanted === term.trim()) {
+    exactWanted = null;
+    const hit = exactMatch(found, term);
+    if (hit) {
+      location.hash = `#/item/${hit.Id}`;
+      return;
+    }
+  }
 
   if (!found.length && failure) {
     root.append(errorState("Search didn't go through", failure, () => void renderSearch(root, term)));

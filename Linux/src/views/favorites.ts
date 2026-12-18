@@ -5,6 +5,8 @@
 import * as api from "../api";
 import { el, clear, emptyState, errorState, itemCard, skeletonCards } from "../ui";
 import { getCached, setCached, itemSignature } from "../cache";
+import { attachSelection } from "../selection";
+import * as listView from "../libraryList";
 
 const PAGE = 60;
 const SKELETONS = 18;
@@ -15,7 +17,9 @@ const SORTS: [string, string][] = [
   ["SortName|Ascending", "A – Z"],
   ["SortName|Descending", "Z – A"],
   ["DateCreated|Descending", "Recently added"],
+  ["PremiereDate|Descending", "Release date"],
   ["CommunityRating|Descending", "Rating"],
+  ["Runtime|Descending", "Runtime"],
   ["Random|Ascending", "Shuffle"],
 ];
 
@@ -29,17 +33,20 @@ const TYPES: [string, string][] = [
 interface FavPrefs {
   sort: string;
   type: string;
+  /** The sort, the other way round (the Mac's Reverse Order). */
+  reverse: boolean;
 }
 
 const PREFS_KEY = "aquarium.favorites";
 
 function loadPrefs(): FavPrefs {
-  const fallback: FavPrefs = { sort: "SortName|Ascending", type: "" };
+  const fallback: FavPrefs = { sort: "SortName|Ascending", type: "", reverse: false };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
     return {
       sort: SORTS.some(([v]) => v === raw.sort) ? raw.sort : fallback.sort,
       type: TYPES.some(([v]) => v === raw.type) ? raw.type : fallback.type,
+      reverse: !!raw.reverse,
     };
   } catch {
     return fallback;
@@ -64,17 +71,22 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
   let loading = false;
   let generation = 0;
   let loadedItems: any[] = [];
-  const cacheKey = (): string => `favorites:${sortBy}|${sortOrder}:${prefs.type}`;
+  const order = (): string =>
+    prefs.reverse ? (sortOrder === "Ascending" ? "Descending" : "Ascending") : sortOrder;
+  const cacheKey = (): string => `favorites:${sortBy}|${order()}:${prefs.type}`;
 
   const count = el("span", { class: "lib-count" }, [""]);
-  root.append(
+  // The name, the count and the bar stay put while the grid scrolls, as the
+  // library's do.
+  const sticky = el("div", { class: "lib-sticky" }, [
     el("div", { class: "section-head" }, [
       el("div", { class: "lib-head" }, [
         el("h1", { class: "page-title" }, ["Favorites"]),
         count,
       ]),
-    ])
-  );
+    ]),
+  ]);
+  root.append(sticky);
 
   // ---- Filter bar ----
   const bar = el("div", { class: "filter-bar" });
@@ -82,13 +94,25 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
   const sortSel = el("select", { class: "control", title: "Sort order" }) as HTMLSelectElement;
   for (const [value, label] of SORTS) sortSel.append(el("option", { value }, [label]));
   sortSel.value = prefs.sort;
-  sortSel.addEventListener("change", () => {
-    prefs.sort = sortSel.value;
-    [sortBy, sortOrder] = sortSel.value.split("|");
-    savePrefs(prefs);
-    void loadPage(true);
-  });
+  sortSel.addEventListener("change", () => setSort(sortSel.value, prefs.reverse));
   bar.append(sortSel);
+  const reverseChip = el("button", {
+    class: `btn small${prefs.reverse ? " active" : ""}`,
+    onClick: () => setSort(prefs.sort, !prefs.reverse),
+  }, ["Reverse"]) as HTMLButtonElement;
+  bar.append(reverseChip);
+
+  /** The sort from the menu, Reverse or a list heading. */
+  function setSort(sort: string, reverse: boolean): void {
+    prefs.sort = sort;
+    prefs.reverse = reverse;
+    [sortBy, sortOrder] = sort.split("|");
+    sortSel.value = sort;
+    reverseChip.classList.toggle("active", reverse);
+    savePrefs(prefs);
+    paintListHead();
+    void loadPage(true);
+  }
 
   // Type is one-of, so these are radio-style rather than the library's
   // independent on/off chips.
@@ -106,13 +130,72 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
     return btn;
   });
   bar.append(...typeBtns);
-  root.append(bar);
+
+  // Grid or list, kept apart from the library's, as on the Mac.
+  let layout = listView.libraryLayout(listView.FAVORITES_LAYOUT);
+  const layoutCtl = listView.layoutSwitch(layout, (next) => {
+    layout = next;
+    listView.setLibraryLayout(next, listView.FAVORITES_LAYOUT);
+    applyLayout();
+    redraw();
+  });
+  bar.append(layoutCtl);
+  const listHead = el("div", { class: "lib-list-head-wrap" });
+  sticky.append(bar, listHead);
+
+  function paintListHead(): void {
+    clear(listHead);
+    if (layout === "list") {
+      listHead.append(
+        listView.listHeader({ sort: prefs.sort, reverse: prefs.reverse }, (n) => setSort(n.sort, n.reverse), SORTS.map(([v]) => v))
+      );
+    }
+  }
+
+  function applyLayout(): void {
+    grid.className = layout === "list" ? "lib-list" : "card-grid";
+    paintListHead();
+  }
 
   const grid = el("div", { class: "card-grid" });
+
+  const onChanged = (item: any, node: HTMLElement): void => {
+    onCardChanged(item, node);
+    selection.paint();
+  };
+  const draw = (item: any): HTMLElement =>
+    (layout === "list" ? listView.listRow(item, onChanged) : itemCard(item, { onChanged })) as HTMLElement;
+
+  function redraw(): void {
+    if (!loadedItems.length) return;
+    clear(grid);
+    for (const item of loadedItems) grid.append(draw(item));
+    selection.paint();
+  }
+
+  // Several at once, as in a library. Taking the star off some takes them
+  // off this page.
+  const { selection, button: selBtn } = attachSelection({
+    grid,
+    items: () => loadedItems,
+    after: () => {
+      const kept = loadedItems.filter((i) => i.UserData?.IsFavorite !== false);
+      total = Math.max(0, total - (loadedItems.length - kept.length));
+      loadedItems = kept;
+      for (const id of [...selection.ids]) if (!kept.some((i) => i.Id === id)) selection.ids.delete(id);
+      setCached(cacheKey(), { items: loadedItems, total });
+      setCount();
+      if (loadedItems.length) redraw();
+      else showEmpty();
+      selection.paint();
+    },
+  });
+  bar.insertBefore(selBtn, layoutCtl);
   const moreWrap = el("div", { class: "load-more" });
   const moreBtn = el("button", { class: "btn" }, ["Load more"]) as HTMLButtonElement;
   moreWrap.append(moreBtn);
   root.append(grid, moreWrap);
+  applyLayout();
 
   function setCount(): void {
     count.textContent = total ? `${total} item${total === 1 ? "" : "s"}` : "";
@@ -170,9 +253,10 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
       loadedItems = [];
       // Swap cards for placeholders rather than emptying the grid, so the page
       // keeps its height instead of collapsing and springing back.
-      const onScreen = grid.querySelectorAll(".card").length;
+      const onScreen = grid.querySelectorAll(".card, .lib-row").length;
       clear(grid);
-      grid.append(...skeletonCards(onScreen || SKELETONS));
+      grid.append(...(layout === "list" ? listView.skeletonRows(onScreen || SKELETONS) : skeletonCards(onScreen || SKELETONS)));
+      selection.clear();
     }
     moreBtn.disabled = true;
     moreBtn.textContent = "Loading…";
@@ -182,14 +266,15 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
         limit: PAGE,
         includeTypes: prefs.type,
         sortBy,
-        sortOrder,
+        sortOrder: order(),
       });
       // A newer sort/filter already owns the grid — this reply is stale.
       if (gen !== generation) return;
       if (reset) clear(grid);
       total = r.TotalRecordCount;
       loadedItems.push(...r.Items);
-      for (const item of r.Items) grid.append(itemCard(item, { onChanged: onCardChanged }));
+      for (const item of r.Items) grid.append(draw(item));
+      if (selection.size) selection.paint();
       startIndex += PAGE;
       setCount();
       moreWrap.style.display = startIndex < total ? "" : "none";
@@ -216,7 +301,7 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
   async function revalidateFirstPage(cachedItems: any[], cachedTotal: number): Promise<void> {
     const gen = generation;
     try {
-      const r = await api.getFavorites({ startIndex: 0, limit: PAGE, includeTypes: prefs.type, sortBy, sortOrder });
+      const r = await api.getFavorites({ startIndex: 0, limit: PAGE, includeTypes: prefs.type, sortBy, sortOrder: order() });
       if (gen !== generation) return;
       const changed =
         itemSignature(r.Items) !== itemSignature(cachedItems.slice(0, PAGE)) ||
@@ -246,7 +331,7 @@ export async function renderFavorites(root: HTMLElement): Promise<void> {
     loadedItems = cachedPage.items.slice();
     total = cachedPage.total;
     startIndex = loadedItems.length;
-    for (const item of loadedItems) grid.append(itemCard(item, { onChanged: onCardChanged }));
+    for (const item of loadedItems) grid.append(draw(item));
     setCount();
     moreWrap.style.display = startIndex < total ? "" : "none";
     void revalidateFirstPage(loadedItems, total);

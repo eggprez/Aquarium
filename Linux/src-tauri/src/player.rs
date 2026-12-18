@@ -60,6 +60,11 @@ pub struct Status {
     /// True while mpv's demuxer is reading from the network. The climb's speed
     /// check waits for a quiet moment so it has the line to itself.
     pub fetching: bool,
+    /// mpv's `vo-configured`: whether a video output is up and drawing. False
+    /// while sound plays means the stream has no picture this machine can show
+    /// (no video track, or one the decoder can't take); the frontend waits a
+    /// few seconds of playback before it says so.
+    pub vo_configured: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -194,11 +199,26 @@ const STREAM_SCHEMES: [&str; 8] = ["http", "https", "rtsp", "rtsps", "rtmp", "rt
 /// what those reach. The address comes from a third-party playlist or a download
 /// record, so it is checked here, where the webview can't skip it.
 pub fn check_play_target(target: &str) -> Result<(), String> {
-    if play_target_allowed(target, &crate::config::downloads_dir()) {
+    if play_target_allowed(target, &crate::config::downloads_dir()) || is_sync_clip(target) {
         Ok(())
     } else {
         Err("This isn't an address Aquarium can play.".into())
     }
+}
+
+/// One of the app's own audio-sync clips (Settings › Test audio sync), which
+/// live with the app rather than in the downloads folder: exactly the files
+/// `mpv::sync_test_clip` finds, compared after resolving, so nothing else in
+/// that folder or beside it passes.
+fn is_sync_clip(target: &str) -> bool {
+    if !target.starts_with('/') {
+        return false;
+    }
+    let Ok(file) = std::fs::canonicalize(target) else { return false };
+    crate::mpv::SYNC_TEST_RATES
+        .iter()
+        .filter_map(|&fps| crate::mpv::sync_test_clip(fps))
+        .any(|clip| clip == file)
 }
 
 fn play_target_allowed(target: &str, downloads: &std::path::Path) -> bool {
@@ -571,6 +591,7 @@ impl Player {
                 hwdec: String::new(),
                 link_bps: None,
                 fetching: false,
+                vo_configured: false,
             };
         }
 
@@ -1004,6 +1025,7 @@ fn apply_event<R: tauri::Runtime>(
         "vo-configured" => {
             if let Some(v) = data.and_then(|v| v.as_bool()) {
                 crate::debug_log_line(&format!("player: vo-configured={}", v));
+                status.lock().unwrap().vo_configured = v;
             }
         }
         "vo-delayed-frame-count" | "mistimed-frame-count" => {
@@ -1053,6 +1075,7 @@ fn status_payload(st: &Status) -> Value {
             "hwdec": st.hwdec,
             "link_bps": st.link_bps,
             "fetching": st.fetching,
+            "vo_configured": st.vo_configured,
         })
 }
 
@@ -1408,6 +1431,7 @@ mod tests {
         assert_eq!(st.audio_delay, 0.2);
         assert_eq!((st.drops_decoder, st.drops_vo), (3, 4));
         assert_eq!(st.hwdec, "vaapi");
+        assert!(st.vo_configured);
     }
 
     /// Transcoded downloads have no duration in the container; the server's
@@ -1551,7 +1575,7 @@ mod tests {
         assert_eq!(p["hwdec"], json!("vaapi"));
         for key in [
             "active", "position", "duration", "paused", "title", "item_id", "embedded", "volume", "mute",
-            "speed", "sub_delay", "audio_delay", "buffering", "link_bps", "fetching",
+            "speed", "sub_delay", "audio_delay", "buffering", "link_bps", "fetching", "vo_configured",
         ] {
             assert!(p.get(key).is_some(), "{key} missing");
         }
@@ -1646,6 +1670,27 @@ mod tests {
         assert!(check_play_target(&crate::config::data_dir().join("debug.log").to_string_lossy()).is_err());
         assert!(check_play_target("http://example.com/x.mkv").is_ok());
         assert!(check_play_target("av://lavfi:testsrc").is_err());
+    }
+
+    /// Regression: Settings › Test audio sync was refused ("This isn't an
+    /// address Aquarium can play") because its clips aren't downloads.
+    #[test]
+    fn the_sync_clips_may_play_but_nothing_else_beside_them() {
+        let _s = sandbox();
+        let clip = crate::mpv::sync_test_clip(24).expect("the repo's SyncTest-24.mov");
+        assert_eq!(check_play_target(&clip.to_string_lossy()), Ok(()));
+        // The same clip reached by a detour resolves to the same file.
+        let detour = clip.parent().unwrap().join("../TV").join(clip.file_name().unwrap());
+        assert_eq!(check_play_target(&detour.to_string_lossy()), Ok(()));
+        // Its folder holds other files; they are not clips.
+        let other = std::fs::read_dir(clip.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| p.is_file() && !p.file_name().unwrap().to_string_lossy().starts_with("SyncTest-"));
+        if let Some(other) = other {
+            assert!(check_play_target(&other.to_string_lossy()).is_err(), "{other:?}");
+        }
+        assert!(!is_sync_clip("SyncTest-24.mov"));
     }
 
     #[test]

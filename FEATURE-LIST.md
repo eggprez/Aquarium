@@ -410,6 +410,268 @@ or the launcher menu, which need the `.deb` installed; Continue Watching,
 Shuffle Music and Resume Audiobook were not run (they start playback).
 Episodes, music and audiobooks are not in the index.
 
+### Where it stands (2026-12-17)
+
+Every "Not done" above re-checked against the Linux code, plus the Apple
+work since 2026-11-21. Read from source only; neither app was run.
+
+**Closed since the phases above:** Auto quality's 90 s grace after a manual
+pick (`src/adaptive.ts` `MANUAL_GRACE`, 1.4.3); downloaded episodes in Up
+Next offline (`findNextLocalEpisode`); a Refresh key (Ctrl+R, F5);
+romanized names (`src/romanize.ts`); a default download quality
+(`api.ts` `defaultDownloadQuality`). Also on Linux now: Delete from Server,
+release years, downloading again or stopping while a download runs.
+
+**Partly there:**
+
+- Server-side tracks: audio reopens the transcode (`switchStreamAudio`);
+  subtitles have no equivalent.
+- Track memory: audio is chosen before the stream is asked for
+  (`savedSeriesAudio`); subtitles only after mpv's first track list
+  (`applyFirstTracks`).
+- "Downloading N songs": a toast, not a banner.
+- Power-aware quality: battery and power-saver change the picture chain
+  (`power.rs`) but not the stream's quality cap.
+- Collapsible sidebar: folds to an icon rail by itself under 760 px; no
+  toggle.
+
+**Still missing, by phase:**
+
+- Player: the 36/20/16 ladder (still 35/18/10/5/2.5, `QUALITY_CHOICES`;
+  waiting on a decision).
+- Music: one-column Now Playing; station learning, "leading in the mix",
+  Surprise Me's mood memory; more station kinds and station cards; the
+  library landing page; A–Z index; lyrics kept with downloads; the floating
+  mini player; offline genre and playlist pages, saved playlists and
+  favourites queued for sync.
+- Downloads: picture subtitles burned into a transcode
+  (`download_extras.rs` leaves them out).
+
+**Apple work since 2026-11-21 with no Linux counterpart:** the server
+dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
+
+**Apple work that landed after this was written** (pulled 2026-12-17): the
+first-run intro, Settings' basic and advanced modes, the audio-sync
+calibration, the picture controls' removal and Auto as transcode-only with
+a signal meter. The removal (184d6e9) and transcode-only Auto (8ec2633)
+were already on Linux; the meter is parity batch 12, the modes batch 13,
+the intro batch 14 and the sync test batch 19.
+
+**Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
+manual item 32):
+
+- Ctrl+. stops playback (the Mac's ⌘.), in the `?` sheet and on the Stop
+  button's tooltip.
+- A title page's Download button says Download, Downloading…, Downloaded or
+  Download Failed, and follows the queue and the backend while the page is
+  up (`views/item.ts` `downloadButtonState`, `watchDownloadButton`).
+- Search ranked as the Apple app ranks it (`views/library.ts` `rankSearch`,
+  a port of `SearchView.ranked`, within each page), and Return opens the one
+  title called exactly the term, now or once the results land
+  (`openExactMatch`).
+
+**Parity batch 2, built 2026-12-17** (`Linux/TESTING.md` manual item 33):
+
+- Home ends with Recently Played and New Music where there is a music
+  library (`views/home.ts` `fetchMusicRows`). On the Apple app these rows
+  are the iPhone's and iPad's (`#if os(iOS)`); Linux has them because its
+  Music section is there to open them into.
+- Settings → Home → "Clear old unfinished episodes" (`home_clear_abandoned`,
+  off by default): `continueWatching.ts` `abandonedEpisodes` is
+  `HomeRows.abandoned` ported, and each Home load has the server forget
+  those positions (`api.clearProgress`) and says how many went.
+- A Trailer button on a film's and a show's page: a trailer file on the
+  server plays in the player (`api.localTrailers`); otherwise the web one
+  opens in the browser through `open_web_link` (`lib.rs`), which takes
+  only http(s) and passes it to `xdg-open` as one argument.
+
+**Parity batch 3, built 2026-12-17** (`Linux/TESTING.md` manual item 34):
+
+- Poster size for every grid, the Mac's View ▸ Bigger / Smaller / Actual
+  Size (`src/thumbSize.ts`, same 0.6–1.6 range and 0.15 steps), with
+  Smaller, a slider and Bigger at the end of a library's filter bar and
+  Ctrl+= / Ctrl+− / Ctrl+0 (not while playing, when those are the audio
+  delay). Kept on this machine.
+- A library's name, count and filter bar stay under the top bar while the
+  grid scrolls (`.lib-sticky`).
+
+**Parity batch 4, built 2026-12-17** (`Linux/TESTING.md` manual item 35):
+
+- A library as a list, the Mac's `LibraryTable` (`src/libraryList.ts`):
+  poster, title, favourite star, year, runtime, rating, score, watched.
+  Title, Year, Runtime and Score headings sort through the server, the same
+  sorts as the menu; Grid / List is kept for every library.
+- Several titles at once, the Mac's selection and `LibrarySelectionMenu`
+  (`src/selection.ts`): Ctrl-click and Shift-click (a plain click still
+  opens, as everywhere in the Linux app), Ctrl+A, Esc; "N Selected" in the
+  filter bar and a right-click on a selected title offer Mark as Watched /
+  Unwatched and Add to / Remove from Favourites, whichever would change
+  something, one server call per title.
+
+**Parity batch 5, built 2026-12-17** (`Linux/TESTING.md` manual item 36):
+Favourites gets what the Mac's has: the list layout (kept apart from the
+library's), selection with its menu, Reverse, and the Release date and
+Runtime sorts. The library's selection and Grid / List wiring is now shared
+(`attachSelection`, `layoutSwitch`).
+
+**Parity batch 6, built 2026-12-17** (`Linux/TESTING.md` manual item 37),
+which closes Browsing:
+
+- A title page's header sits on a wash of the backdrop's colours, as on the
+  Mac and iPad. Linux draws it from the image's BlurHash stretched from 32 px:
+  no download, no blur filter, and still. It replaces the moving 1600 px
+  backdrop, whose parallax repainted the page on every scroll frame.
+- A season's episodes are the Mac's compact rows: a 100 × 56 still, the name,
+  then runtime, air date and the start of the overview on one line; rows
+  alternate; Play and Download only under the pointer; a double-click plays.
+  Several can be selected and marked watched or unwatched together.
+
+**Parity batch 7, built 2026-12-17** (`Linux/TESTING.md` manual item 38):
+Downloads is one page, as on the Apple app: Downloading, Up next and Failed
+when there are any, then Shows, then Films, under the totals line Linux
+already had. Shows and films can be selected together (Ctrl-click,
+Shift-click, Ctrl+A, Esc); the "N Selected" menu, a right-click on the
+selection and the Delete key delete them after one confirmation with the
+files and bytes, or show them in Files.
+
+**Parity batch 8, built 2026-12-17** (`Linux/TESTING.md` manual item 39): a
+downloaded show opens as one list of its episodes under season headers (size,
+Shuffle, Delete season…), as on the Mac, instead of a grid of seasons to open.
+Rows can be selected across seasons; the menu has one watched verb for the
+lot, Show in Files and Delete, and the Delete key asks once.
+
+**Parity batch 9, built 2026-12-17** (`Linux/TESTING.md` manual item 40):
+the no-picture diagnosis. mpv's `vo-configured` now reaches the page; a video
+that plays 8 s of sound with no picture is asked for again as a transcode
+when the server is sending the original, and otherwise gets a "No picture in
+this stream" card above the bar saying whether there is no video track or
+naming the codec that wouldn't decode. Downloads and M3U channels that fail
+to open get the "This didn't play" card that server streams already had,
+in place of a toast. (The scrubber's hover readout already named the chapter.)
+
+**Parity batch 10, built 2026-12-17** (`Linux/TESTING.md` manual item 41):
+the sidebar rows' menus (Refresh, Refresh Library, Refresh Guide, as on the
+Mac) and a Now Playing strip above the account while the picture is in its
+corner window, with play/pause and a click to bring it back. (The Mac shows
+it whenever the player window is elsewhere; on Linux the picture is only
+elsewhere in picture in picture.)
+
+**Parity batch 11, built 2026-12-17** (`Linux/TESTING.md` manual item 42):
+the Library Copy (`Linux/src/libraryCopy.ts`, after `Core/LibraryIndex.swift`)
+for the video libraries: Settings → Storage turns it on, with Sync Now and
+Delete Copy; the first sync keeps everything, later ones fetch what changed
+(`MinDateLastSaved`) and sweep user data, additions and deletions. With no
+server, library grids, a show's seasons and episodes and the item lookup
+answer from it, and the offline sidebar keeps those libraries. Differences
+from Apple: the cursor uses this computer's clock wound back ten minutes
+(the Apple app reads the server's); artwork isn't saved alongside (WebKit's
+own image cache is all there is); the copy answers only when the server
+can't, since Linux's screens already paint at once from their own cache.
+
+**Parity batch 12, built 2026-12-17** (`Linux/TESTING.md` manual item 43):
+Auto's quality change as a signal meter in the bar's state badge: four bars
+filling 2 → 3 → 4 going up (green) or emptying 4 → 3 → 2 going down
+(orange), then the quality's short name ("1080p", "Original",
+"Downloaded"); the long sentence stays in the tooltip and the toast. One-shot
+steps at 350 and 300 ms, none under reduced motion.
+
+**Parity batch 13, built 2026-12-17** (`Linux/TESTING.md` manual item 44):
+Settings' basic and advanced modes (`Linux/src/settingsMode.ts`). The switch is
+the last block of General; basic keeps the person's own values and sets each
+advanced one to its basic value (mostly the app's default, Auto and the
+Library Copy on), and each pane's advanced rows sit greyed under a closed
+"Advanced" at its foot. Advanced until switched (the intro will ask).
+
+**Parity batch 14, built 2026-12-17** (`Linux/TESTING.md` manual item 45):
+the first-run intro (`Linux/src/views/intro.ts`), laid out as the Mac's:
+basic or advanced first, then quality (with what the account may transcode,
+from `/Users/Me`), languages, Seerr and downloads in basic; downloads,
+appearance and Live TV too in advanced. Once per computer (`intro_done`);
+Settings › General › Run Setup Again reopens it.
+
+**Parity batch 15, built 2026-12-17** (`Linux/TESTING.md` manual item 46):
+Music's sections as the Apple app's (Listen Now, Library, Search,
+Downloaded), the Library landing page of doors over Recently Added with the
+doors as a row on each library page, and the floating mini player card.
+
+**Parity batch 16, built 2026-12-17** (`Linux/TESTING.md` manual item 47):
+music with no server goes past the flat Downloaded page: saved playlists
+(names and songs, kept every six hours while online) and the songs' genres
+open as on-device pages, and a favourite set offline is queued and sent
+when the server is back (`Linux/src/musicOffline.ts`). Offline Listen Now
+and stations from downloads are still Apple-only.
+
+**Parity batch 17, built 2026-12-17** (`Linux/TESTING.md` manual item 48):
+stations learn during a session (finished, heard most, skipped mid-way or
+early, removed; each fading the ones before) and re-deal what they dealt
+after the next song, with Up Next's "What's leading in the mix" sheet; Listen
+Now's station kinds in the Apple app's order (artists played most, recent,
+favourites, genre mixes, Rediscover, Deep Cuts) on 280 × 92 cards with the
+seed's cover and a reason. Surprise Me's mood memory was removed from the
+Apple app (77b0f7c), so there is nothing to match.
+
+**Parity batch 18, built 2026-12-17** (`Linux/TESTING.md` manual item 49):
+Now Playing as one column, lyrics and chapters in the cover's place and Up
+Next as a card sliding over; a downloaded song's lyrics kept beside its
+file (`lyrics.json`) and read from there. Still Apple-only in music: the
+A–Z index, the "Downloading N songs" banner, offline Listen Now and
+stations from downloads beyond the offline mix.
+
+**Parity batch 19, built 2026-12-17** (`Linux/TESTING.md` manual item 50):
+the audio sync test. Settings › Audio › Test audio sync plays the Apple
+app's own sync clips (24, 25, 30, 50, 60 fps; shipped in the .deb under
+`/usr/share/aquarium/sync`, about 12 MB) on a loop, with a card under the
+picture that moves the audio delay as it plays and gives the rate and delay
+for the iPhone's Measure page. Differences, both from the invariant or the
+platform: the code is written in the card, not drawn over the clip as a
+picture code, so the phone takes it in its manual fields; and Linux keeps
+one audio delay where the Apple TV keeps one per rate.
+
+**Parity batch 20, built 2026-12-17** (`Linux/TESTING.md` manual item 51):
+separate windows. "Open in New Window" on a library's, Collections' and
+Favourites' sidebar rows and on every title's menu (tiles, list rows, the
+detail page's own menu) opens that page in a second window (`browse-N`,
+`open_route_window` in lib.rs) named after it, with its own Back and
+search and no sidebar or player bar, as the Mac's title and library
+windows are. Anything played, queued or downloaded there runs in the main
+window, which comes forward for a video (`src/windows.ts`,
+`src/browseServe.ts`); the second window wires none of the player, music,
+download-queue, MPRIS or desktop integration. Closing it leaves the main
+window as it was; closing the main window, signing out or switching
+account closes the others. Differences: a station started in a second
+window plays its first deal without learning (its source can't cross
+windows); settings changed in one window reach another when it is next
+focused; Linux opens a new window each time where the Mac brings an open
+window for the same page forward; the player is not one of the pages a
+window can hold.
+Checked in the app (`AQUARIUM_TEST_EVAL` and the new
+`AQUARIUM_TEST_EVAL_BROWSE`): the row menu opening a library in a second
+window with no sidebar; a channel clicked in a second window playing in
+the main one; closing the second window with playback untouched; closing
+the main window with a second open ending the process. Not seen: whether
+Mutter lets the main window come forward (`setFocus` was asked; the page
+reported no focus) and a music or download start from a second window.
+
+Left out on purpose, because nothing can be drawn over the video on Linux
+(the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
+over the picture with the centre cluster, and a larger scrub preview floating
+over it. Both stay in the bar.
+
+Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
+only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux
+app follows the Mac's layout.
+
+Left out on purpose: the 36/20/16 ladder. The comment over Linux's
+`QUALITY_CHOICES` gives its reason (rungs about 2× apart, so a step-down
+gets somewhere), and a new ladder would turn a saved 35 or 18 Mbps default
+into Direct (`defaultBitrate` accepts only listed rungs). Needs a decision,
+and a migration of saved choices if it goes ahead.
+
+**To check:** asked for a transcode, Linux names no subtitle
+(`api.ts` `PlaybackInfo` body), so the server may burn in the account's
+remembered subtitle unasked, the case Apple fixed on 2026-11-29
+(`PlaybackSource.burnedInSubtitle`). Not reproduced on Linux.
+
 ## Requests
 
 ### Asking for films and shows through Seerr

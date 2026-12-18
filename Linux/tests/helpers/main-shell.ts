@@ -44,6 +44,8 @@ export const win = {
     win.fullscreen = on;
   }),
   isFullscreen: vi.fn(async () => win.fullscreen),
+  setFocus: vi.fn(async () => {}),
+  close: vi.fn(async () => {}),
 };
 
 interface Registered {
@@ -94,6 +96,8 @@ function trackTimers(): void {
 /** Undo everything a booted shell left on the shared document and window. */
 export function teardownShell(): void {
   vi.useRealTimers();
+  // The first-run intro opens over the shell when the config hasn't seen it.
+  document.getElementById("intro")?.remove();
   for (const r of registered) r.target.removeEventListener(r.type, r.fn, r.opts);
   registered = [];
   for (const [target, add] of originalAdd) (target as any).addEventListener = add;
@@ -110,6 +114,8 @@ export function teardownShell(): void {
   realTimers = null;
   document.body.className = "";
   history.replaceState(null, "", "/");
+  delete (window as any).__TAURI_INTERNALS__;
+  delete (window as any).__AQUARIUM_ROUTE__;
   vi.doUnmock("@tauri-apps/api/window");
   for (const path of VIEW_MODULES) vi.doUnmock(path);
   hidden(false);
@@ -127,6 +133,7 @@ const VIEW_MODULES = [
   "../../src/views/music",
   "../../src/views/books",
   "../../src/views/musicPlayer",
+  "../../src/views/intro",
 ];
 
 /** The page renderers, replaced by recording stand-ins (see `realViews`). */
@@ -134,6 +141,8 @@ export interface ViewStubs {
   home: ReturnType<typeof vi.fn>;
   library: ReturnType<typeof vi.fn>;
   search: ReturnType<typeof vi.fn>;
+  /** Return's ask for the title called exactly the term. */
+  exactMatch: ReturnType<typeof vi.fn>;
   favorites: ReturnType<typeof vi.fn>;
   item: ReturnType<typeof vi.fn>;
   livetv: ReturnType<typeof vi.fn>;
@@ -145,6 +154,8 @@ export interface ViewStubs {
   requests: ReturnType<typeof vi.fn>;
   request: ReturnType<typeof vi.fn>;
   musicPlayer: ReturnType<typeof vi.fn>;
+  /** The first-run intro, called with `{ newcomer }`. */
+  intro: ReturnType<typeof vi.fn>;
 }
 
 /** Each stand-in draws `<div data-view="name" data-arg="arg">` into the page. */
@@ -161,6 +172,7 @@ function stubViews(): ViewStubs {
     home: page("home"),
     library: page("library"),
     search: page("search"),
+    exactMatch: vi.fn(),
     favorites: page("favorites"),
     item: page("item"),
     livetv: page("livetv"),
@@ -172,9 +184,10 @@ function stubViews(): ViewStubs {
     requests: page("requests"),
     request: page("request"),
     musicPlayer: vi.fn(async () => {}),
+    intro: vi.fn(async () => {}),
   };
   vi.doMock("../../src/views/home", () => ({ renderHome: stubs.home }));
-  vi.doMock("../../src/views/library", () => ({ renderLibrary: stubs.library, renderSearch: stubs.search }));
+  vi.doMock("../../src/views/library", () => ({ renderLibrary: stubs.library, renderSearch: stubs.search, openExactMatch: stubs.exactMatch }));
   vi.doMock("../../src/views/favorites", () => ({ renderFavorites: stubs.favorites }));
   vi.doMock("../../src/views/item", () => ({ renderItem: stubs.item, fetchItemData: vi.fn(async () => null) }));
   vi.doMock("../../src/views/livetv", () => ({ renderLiveTv: stubs.livetv }));
@@ -187,6 +200,10 @@ function stubViews(): ViewStubs {
   vi.doMock("../../src/views/books", () => ({ renderBooks: stubs.books }));
   vi.doMock("../../src/views/requests", () => ({ renderRequests: stubs.requests, renderRequestTitle: stubs.request }));
   vi.doMock("../../src/views/musicPlayer", () => ({ wireMusicPlayer: stubs.musicPlayer }));
+  vi.doMock("../../src/views/intro", () => ({
+    openIntro: stubs.intro,
+    shouldShowIntro: (cfg: any = {}) => cfg?.intro_done !== true,
+  }));
   return stubs;
 }
 
@@ -230,6 +247,9 @@ export interface BootOptions {
   pending?: number;
   /** Keep the IndexedDB screen cache the last shell in this test wrote. */
   keepCache?: boolean;
+  /** Boot as this window ("browse-1" is a second window, windows.ts), on
+   *  the route lib.rs hands it. The default is the main window. */
+  window?: { label: string; route?: string };
 }
 
 export const VIEWS = [
@@ -282,6 +302,10 @@ export async function bootShell(opts: BootOptions = {}): Promise<Shell> {
 
   document.body.innerHTML = indexBody();
   history.replaceState(null, "", "/" + (opts.hash ?? ""));
+  if (opts.window) {
+    (window as any).__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: opts.window.label } } };
+    if (opts.window.route) (window as any).__AQUARIUM_ROUTE__ = opts.window.route;
+  }
   trackListeners();
   trackTimers();
 

@@ -90,22 +90,28 @@
 .mu-card-sub { font-size: var(--fs-xs); color: var(--text-dim); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mu-card.artist { text-align: center; }
 
+/* A station card, 280 × 92: the seed's cover beside "Station", its name and
+   why it's offered. */
 .mu-station {
-  text-align: left;
-  cursor: pointer;
-  min-width: 0;
+  flex: 0 0 280px; width: 280px; height: 92px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 14px 0 0; overflow: hidden;
+  text-align: left; cursor: pointer; min-width: 0;
+  border-radius: 12px;
+  background: var(--bg-raised); border: 1px solid var(--border); color: var(--text);
 }
+.mu-station:hover { background: var(--bg-hover); }
 .mu-station-art {
-  aspect-ratio: 1;
-  border-radius: 10px;
+  flex: 0 0 92px; width: 92px; height: 92px;
   display: grid; place-items: center;
   color: #fff;
   background: linear-gradient(140deg, var(--accent-strong), #2c6ea8);
-  transition: transform 0.2s ease;
 }
+.mu-station-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mu-station:nth-child(3n+2) .mu-station-art { background: linear-gradient(140deg, #b4436c, #6b3fa0); }
 .mu-station:nth-child(3n+3) .mu-station-art { background: linear-gradient(140deg, #1f8f7a, #2c4aa8); }
-.mu-station:hover .mu-station-art { transform: translateY(-3px); }
+.mu-station-text { min-width: 0; }
+.mu-station-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
 
 .mu-genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .mu-genre, .mu-author {
@@ -235,22 +241,26 @@
 .mu-chip.add { background: var(--bg-raised); color: var(--text); border: 1px solid var(--border); }
 
 /* ---------- Mini player ---------- */
-#content.has-music { padding-bottom: 112px; }
+#content.has-music { padding-bottom: 122px; }
+/* A card floating over the page's foot, as the Apple app's mini player. */
 #music-bar {
-  position: absolute; left: 0; right: 0; bottom: 0;
+  position: absolute; left: 12px; right: 12px; bottom: 10px;
   height: 68px;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
   z-index: 70;
   display: flex; align-items: center; gap: 14px;
   padding: 0 16px;
   /* Follows the theme, unlike the video bar: nothing sits behind it but
      the page. */
   background: var(--bg-raised);
-  border-top: 1px solid var(--border);
+  border: 1px solid var(--border);
   color: var(--text);
 }
 #music-bar.hidden { display: none; }
-.mb-progress { position: absolute; left: 0; right: 0; top: -1px; height: 3px; background: var(--track-empty); cursor: pointer; }
-.mb-progress:hover { height: 5px; top: -2px; }
+.mb-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--track-empty); cursor: pointer; }
+.mb-progress:hover { height: 5px; }
 .mb-progress-fill { height: 100%; background: var(--accent); }
 .mb-cover { position: relative; width: 46px; height: 46px; border-radius: 6px; overflow: hidden; flex-shrink: 0; background: var(--bg-hover); }
 .mb-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -296,18 +306,44 @@
   will-change: transform;
 }
 .np-close { position: absolute; top: 18px; left: 20px; z-index: 2; }
+/* One column, as the Apple app's: cover (or lyrics, or chapters), the song,
+   the scrubber, the transport, the extras and a foot row. */
 .np-body {
   position: relative; z-index: 1;
   height: 100%;
-  display: grid;
-  grid-template-columns: minmax(360px, 1fr) minmax(320px, 440px);
-  gap: 40px;
-  padding: 56px 48px 32px;
+  overflow-y: auto;
+  padding: 56px 24px 28px;
 }
-.np-left { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; gap: 18px; }
+.np-column {
+  max-width: 600px; min-height: 100%; margin: 0 auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+}
+.np-stage { width: 100%; display: flex; justify-content: center; }
+.np-stage > .np-panel {
+  width: 100%; height: min(40vh, 440px);
+  overflow-y: auto; padding: 6px 10px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-raised) 60%, transparent);
+}
+.np-foot { display: flex; gap: 8px; justify-content: center; }
+.np-foot .np-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 99px; font-weight: 600; font-size: var(--fs-sm); color: var(--text-dim); }
+.np-foot .np-tab:hover { color: var(--text); background: var(--bg-hover); }
+.np-foot .np-tab.active { color: var(--accent); background: var(--accent-soft); }
+/* Up Next: a card over the column, from below the close button. */
+.np-sheet {
+  position: absolute; top: 62px; bottom: 16px;
+  left: 50%; transform: translateX(-50%);
+  width: min(600px, calc(100% - 32px));
+  display: flex; flex-direction: column;
+  border-radius: 16px; border: 1px solid var(--border);
+  background: var(--bg-raised);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
+  z-index: 3;
+}
+.np-sheet > .np-panel { flex: 1; overflow-y: auto; padding: 10px; }
 .np-cover {
   position: relative;
-  width: min(48vh, 440px); aspect-ratio: 1;
+  width: min(40vh, 440px); aspect-ratio: 1;
   border-radius: 14px; overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
   background: var(--bg-hover);
@@ -327,10 +363,6 @@
 .np-toggle.on { color: var(--accent); background: var(--accent-soft); }
 .np-extras { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .np-sc.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.np-right { display: flex; flex-direction: column; min-height: 0; background: color-mix(in srgb, var(--bg-raised) 75%, transparent); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-.np-tabs { display: flex; border-bottom: 1px solid var(--border); }
-.np-tab { flex: 1; padding: 12px; font-weight: 700; font-size: var(--fs-sm); color: var(--text-dim); border-bottom: 2px solid transparent; }
-.np-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 .np-panel { flex: 1; overflow-y: auto; padding: 10px; }
 .np-empty { color: var(--text-dim); padding: 20px 10px; line-height: var(--lh-body); }
 .np-queue-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 10px; color: var(--text-dim); font-size: var(--fs-xs); font-weight: 600; }
@@ -357,10 +389,7 @@
 .np-chapter-row:hover { background: var(--bg-hover); }
 .np-chapter-row.current { color: var(--accent); font-weight: 700; }
 .np-chapter-time { color: var(--text-dim); font-variant-numeric: tabular-nums; }
-@media (max-width: 1000px) {
-  .np-body { grid-template-columns: 1fr; overflow-y: auto; }
-  .np-right { min-height: 420px; }
-}
+
 
 /* ---------- Downloads, on-device pages, clamped text ---------- */
 /* The mark is always in the row and fills in when the file is here, so a
@@ -379,3 +408,34 @@
 .mu-about-box { max-width: 820px; }
 .mu-about.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .mu-about-more { display: inline-block; margin-top: 6px; font-size: var(--fs-sm); cursor: pointer; }
+
+/* ---------- Library landing page and its doors ---------- */
+.mu-tabs-wrap .mu-tabs { margin-bottom: 10px; }
+.mu-subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
+.mu-subtab {
+  padding: 5px 12px; border-radius: 99px;
+  color: var(--text-dim); text-decoration: none; font-size: var(--fs-sm); font-weight: 600;
+  background: var(--bg-raised); border: 1px solid var(--border);
+}
+.mu-subtab:hover { color: var(--text); }
+.mu-subtab.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.mu-doors {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px;
+  margin-bottom: 28px;
+}
+.mu-door {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; border-radius: 12px;
+  background: var(--bg-raised); border: 1px solid var(--border);
+  color: var(--text); text-decoration: none; font-weight: 600;
+}
+.mu-door:hover { background: var(--bg-hover); }
+.mu-door .ico { width: 22px; height: 22px; color: var(--accent); }
+
+/* The station's "What's leading in the mix" sheet (musicPlayer.ts). */
+.np-queue-buttons { display: flex; gap: 6px; }
+.np-lead { list-style: none; margin: 4px 0 12px; padding: 0; }
+.np-lead li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.np-lead-kind { color: var(--text-dim); font-size: var(--fs-xs); }
+.mu-shelf-row:has(> .mu-station) { grid-auto-columns: 280px; }
+.np-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 0; font-weight: 700; }

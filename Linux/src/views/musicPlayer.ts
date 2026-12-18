@@ -6,10 +6,11 @@
 // Nothing here animates on its own: the scrubber and the lyric highlight move
 // when a status tick arrives (once a second) and not in between, so a page
 // left playing costs a repaint a second rather than one a frame.
+import { setMusicFavorite } from "../musicOffline";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
-import { el, clear, art, toast, openActionMenu, type MenuAction } from "../ui";
+import { el, clear, art, toast, openActionMenu, openDialog, type MenuAction } from "../ui";
 import { mi, iconButton, musicActions, showSongInfo, instantMixFromCurrent, type MusicIcon } from "./musicCommon";
 import { openMixDialog } from "./music";
 
@@ -160,16 +161,20 @@ function buildBar(): HTMLElement {
 
 // ---------- Now Playing ----------
 
-let npTab: "queue" | "lyrics" | "chapters" = "queue";
+/** What Now Playing shows besides its controls: the cover, lyrics or
+ *  chapters in the cover's place, or Up Next sliding over from the top. */
+let npTab: "cover" | "queue" | "lyrics" | "chapters" = "cover";
 let lyricsFor = "";
 let lyricLines: m.LyricLine[] | null = null;
 let queueSig = "";
 
-export function openNowPlaying(tab?: "queue" | "lyrics" | "chapters" | MouseEvent): void {
+export function openNowPlaying(tab?: "cover" | "queue" | "lyrics" | "chapters" | MouseEvent): void {
   const book = audio.queueState().book;
   if (typeof tab === "string") npTab = tab;
-  // A book opens on its chapters; music on Up Next unless lyrics were up.
-  else npTab = book ? "chapters" : npTab === "chapters" ? "queue" : npTab;
+  // Music opens on the cover, or on lyrics if they were up; Up Next was a
+  // passing look and is put away.
+  // A book always opens on its chapters.
+  else npTab = book ? "chapters" : npTab === "queue" || npTab === "chapters" ? "cover" : npTab;
   if (!np) {
     np = buildNowPlaying();
     document.getElementById("app")?.append(np);
@@ -203,8 +208,9 @@ function buildNowPlaying(): HTMLElement {
     if (!item) return;
     const fav = !item.UserData?.IsFavorite;
     try {
-      await api.setFavorite(item.Id, fav);
+      const how = await setMusicFavorite(item.Id, fav);
       item.UserData = { ...(item.UserData ?? {}), IsFavorite: fav };
+      if (how === "queued") toast(`${fav ? "Added to" : "Removed from"} favorites here. The server hears of it once it's back.`, "ok");
       sync();
     } catch (e) {
       report(e);
@@ -239,21 +245,32 @@ function buildNowPlaying(): HTMLElement {
       { label: "Stop", icon: "close", run: () => { void audio.stop(); closeNowPlaying(); } },
     ], { fixed: true });
   });
-  const tabs = el("div", { class: "np-tabs", role: "tablist" });
+  const tabs = el("div", { class: "np-foot", role: "group", "aria-label": "Show" });
   const panel = el("div", { class: "np-panel" });
+  // Lyrics and chapters take the cover's place; Up Next is a card over the
+  // column, below the close button.
+  const stage = el("div", { class: "np-stage" }, [cover]);
+  const sheet = el("div", { class: "np-sheet", hidden: "" }, [
+    // The card covers the foot row's Up Next, so it closes itself (as Esc does).
+    el("div", { class: "np-sheet-head" }, [
+      el("span", {}, ["Up Next"]),
+      el("button", { class: "btn small np-sheet-done", onClick: () => { npTab = "cover"; queueSig = ""; drawPanel(true); } }, ["Done"]),
+    ]),
+  ]);
   const closeBtn = iconButton("down", "Close (Esc)", closeNowPlaying, "np-close");
 
-  const left = el("div", { class: "np-left" }, [
-    cover,
+  const column = el("div", { class: "np-column" }, [
+    stage,
     el("div", { class: "np-meta" }, [title, sub, chapter]),
     el("div", { class: "np-scrub" }, [scrub.root, el("div", { class: "np-times" }, [tPos, tLeft])]),
     el("div", { class: "np-transport" }, [shuffle, prev, prevCh, back, playBtn, fwd, nextCh, next, repeat]),
     el("div", { class: "np-extras" }, [favBtn, vol.root, speed, soundCheck, mixBtn, sleepBtn, more]),
+    tabs,
   ]);
   const root = el("div", { id: "now-playing", class: "hidden", role: "dialog", "aria-label": "Now Playing" }, [
     backdrop,
     closeBtn,
-    el("div", { class: "np-body" }, [left, el("div", { class: "np-right" }, [tabs, panel])]),
+    el("div", { class: "np-body" }, [column, sheet]),
   ]);
 
   // Up Next keeps its scroll and drag state across ticks; it is rebuilt only
@@ -262,25 +279,32 @@ function buildNowPlaying(): HTMLElement {
     const q = audio.queueState();
     const item = audio.current();
     const book = q.book;
-    const want = book && npTab === "lyrics" ? "chapters" : !book && npTab === "chapters" ? "queue" : npTab;
+    const want = book && npTab === "lyrics" ? "chapters" : !book && npTab === "chapters" ? "cover" : npTab;
     if (want !== npTab) npTab = want;
-    const tabList: [typeof npTab, string][] = book ? [["chapters", "Chapters"], ["queue", "Up Next"]] : [["queue", "Up Next"], ["lyrics", "Lyrics"]];
+    const tabList: [typeof npTab, string][] = book ? [["chapters", "Chapters"], ["queue", "Up Next"]] : [["lyrics", "Lyrics"], ["queue", "Up Next"]];
     clear(tabs);
     for (const [k, label] of tabList) {
       tabs.append(el("button", {
         class: `np-tab${npTab === k ? " active" : ""}`,
-        role: "tab",
-        "aria-selected": npTab === k ? "true" : "false",
-        onClick: () => { npTab = k; queueSig = ""; drawPanel(true); },
-      }, [label]));
+        "aria-pressed": npTab === k ? "true" : "false",
+        // A second press puts it away, back to the cover.
+        onClick: () => { npTab = npTab === k ? "cover" : k; queueSig = ""; drawPanel(true); },
+      }, [mi(k === "queue" ? "queue" : k === "lyrics" ? "lyrics" : "book", 16), label]));
     }
+    const inStage = npTab === "lyrics" || npTab === "chapters";
+    cover.hidden = inStage;
+    sheet.hidden = npTab !== "queue";
+    root.classList.toggle("sheet-open", npTab === "queue");
+    if (inStage && panel.parentElement !== stage) stage.append(panel);
+    if (npTab === "queue" && panel.parentElement !== sheet) sheet.append(panel);
+    if (npTab === "cover") panel.remove();
     const sig = `${npTab}|${q.offlineMix}|${q.index}|${q.items.map((i) => i.Id).join(",")}|${item?.Id}|${lyricLines ? lyricLines.length : -1}`;
     if (!force && sig === queueSig) return;
     queueSig = sig;
     clear(panel);
     if (npTab === "queue") panel.append(upNextList());
     else if (npTab === "lyrics") panel.append(lyricsView());
-    else panel.append(chaptersView());
+    else if (npTab === "chapters") panel.append(chaptersView());
     highlight();
   };
 
@@ -332,7 +356,7 @@ function buildNowPlaying(): HTMLElement {
       if (!book && lyricsFor !== item.Id) {
         lyricsFor = item.Id;
         lyricLines = null;
-        void m.lyrics(item.Id).then((l) => {
+        void m.lyrics(item.Id, !!item.__localPath).then((l) => {
           if (lyricsFor === item.Id) {
             lyricLines = l ?? [];
             drawPanel();
@@ -375,7 +399,12 @@ function buildNowPlaying(): HTMLElement {
     if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
-      closeNowPlaying();
+      // Up Next's card goes first, then Now Playing.
+      if (npTab === "queue") {
+        npTab = "cover";
+        queueSig = "";
+        drawPanel(true);
+      } else closeNowPlaying();
     }
   });
   return root;
@@ -390,7 +419,10 @@ function upNextList(): HTMLElement {
       el("span", {}, [q.source ? `${q.title} · keeps going` : q.title ? `Playing from ${q.title}` : "Up Next"]),
       q.offlineMix ? el("span", { class: "np-offline-mix" }, ["Offline — mixed from your downloads"]) : null,
     ]),
-    upcoming.length ? el("button", { class: "btn small", onClick: () => void audio.clearUpNext() }, ["Clear"]) : null,
+    el("div", { class: "np-queue-buttons" }, [
+      audio.stationLeading() ? el("button", { class: "btn small", onClick: openLeading }, ["What's Leading"]) : null,
+      upcoming.length ? el("button", { class: "btn small", onClick: () => void audio.clearUpNext() }, ["Clear"]) : null,
+    ]),
   ]));
   if (!upcoming.length) {
     wrap.append(el("p", { class: "np-empty" }, [q.repeat === "all" ? "The queue starts again after this." : "Nothing after this. Play Next and Play Later add songs here."]));
@@ -517,5 +549,31 @@ export async function wireMusicPlayer(): Promise<void> {
       ev.preventDefault();
       void audio.skip(audio.queueState().book ? 30 : 10);
     }
+  });
+}
+
+/**
+ * "What's leading in the mix": what the station has learned this session
+ * from the songs finished, skipped and removed (stations.ts's StationSession),
+ * as the Apple app's sheet shows it.
+ */
+export function openLeading(): void {
+  const lead = audio.stationLeading();
+  if (!lead) return;
+  const line = (l: { kind: string; name: string }) =>
+    el("li", {}, [el("span", { class: "np-lead-name" }, [l.name]), el("span", { class: "np-lead-kind" }, [l.kind === "artist" ? "Artist" : "Genre"])]);
+  const part = (title: string, list: { kind: string; name: string }[]) =>
+    list.length ? [el("h4", {}, [title]), el("ul", { class: "np-lead" }, list.map(line))] : [];
+  const nothing = !lead.toward.length && !lead.away.length;
+  openDialog({
+    title: "What's leading in the mix",
+    body: nothing
+      ? ["Nothing yet. As you finish, skip or remove songs, the station leans toward what you keep and away from what you pass over, and the songs after the next one are dealt again."]
+      : [
+          el("p", {}, ["What you've finished, skipped and removed since this station started. The songs after the next one follow it."]),
+          ...part("More of", lead.toward),
+          ...part("Less of", lead.away),
+        ],
+    actions: [{ label: "Done", primary: true }],
   });
 }

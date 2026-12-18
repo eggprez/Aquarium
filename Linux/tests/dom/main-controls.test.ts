@@ -340,6 +340,9 @@ describe("playback keys", () => {
     expect(text("pb-state")).toBe("Audio delay -50 ms");
     // Any other Ctrl key is not the player's.
     expect(key("s", { ctrlKey: true }).defaultPrevented).toBe(false);
+    // And while something plays they are not the grids' poster size.
+    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).not.toBe("1.15");
+    expect(localStorage.getItem("aquarium.thumb-size")).toBeNull();
     expect(shell.api.getConfig().audio_delay).toBe(-0.05);
   });
 
@@ -355,6 +358,15 @@ describe("playback keys", () => {
     expect($("pb-info").classList.contains("on")).toBe(false);
     key("i", { ctrlKey: true });
     expect(document.querySelector("#player-cards .pb-card[data-card=info]")).not.toBeNull();
+  });
+
+  it("Ctrl+. stops playback, as ⌘. does on the Mac; a bare . does not", async () => {
+    await startPlaying();
+    expect(key(".").defaultPrevented).toBe(false);
+    expect(invokeCalls("player_stop")).toHaveLength(0);
+    expect(key(".", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(invokeCalls("player_stop")).toHaveLength(1);
+    expect($("pb-stop").getAttribute("title")).toBe("Stop (Ctrl+.)");
   });
 
   it("c turns subtitles off, then back on with the same track", async () => {
@@ -669,3 +681,48 @@ describe("input relayed from the picture", () => {
     expect(mpvCommands().filter((c) => c[0] === "script-message-to")).toHaveLength(0);
   });
 });
+
+describe("no picture in the stream", () => {
+  it("says what the stream holds on a card above the bar, and Dismiss takes it away", async () => {
+    await startPlaying();
+    const detail = { text: "There is no video track in it: the source is sending sound only." };
+    document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail }));
+    const card = document.querySelector<HTMLElement>("#player-cards .pb-card[data-card=nopicture]")!;
+    expect(card.querySelector("h4")?.textContent).toBe("No picture in this stream");
+    expect(card.querySelector(".pb-card-note")?.textContent).toBe(detail.text);
+    // Said once, not stacked or toggled away by a second report.
+    document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail }));
+    expect(document.querySelectorAll("#player-cards .pb-card")).toHaveLength(1);
+    click([...card.querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Dismiss")!);
+    await flush();
+    expect(document.querySelector(".pb-card")).toBeNull();
+  });
+});
+
+describe("the audio sync test's card", () => {
+  it("shows the delay with buttons that move it as the clip plays, the code for the iPhone, and Stop Test", async () => {
+    await startPlaying();
+    onInvoke("player_mpv_command", null);
+    document.dispatchEvent(new CustomEvent("aquarium-sync-test", { detail: { fps: 24 } }));
+    const card = (): HTMLElement => document.querySelector<HTMLElement>("#player-cards .pb-card[data-card=synctest]")!;
+    expect(card().querySelector("h4")?.textContent).toBe("Audio sync · 24 fps");
+    expect(card().textContent).toContain("In step (0 ms)");
+    expect(card().textContent).toContain("24 fps, delay 0 ms (AQSYNC:1:24:0)");
+    const chip = (t: string) => [...card().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === t)!;
+    click(chip("+50 ms"));
+    click(chip("+10 ms"));
+    expect(card().textContent).toContain("Sound 60 ms later");
+    expect(card().textContent).toContain("(AQSYNC:1:24:60)");
+    const sets = invokeCalls("player_mpv_command").map((c) => c.args.cmd).filter((c) => c[1] === "audio-delay");
+    expect(sets.map((c) => c[2])).toEqual([0.05, 0.06]);
+    click(chip("−50 ms"));
+    click(chip("−50 ms"));
+    expect(card().textContent).toContain("Sound 40 ms earlier");
+    click([...card().querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Reset to 0")!);
+    expect(card().textContent).toContain("In step (0 ms)");
+    click([...card().querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Stop Test")!);
+    await flush();
+    expect(invokeCalls("player_stop").length).toBeGreaterThan(0);
+  });
+});
+

@@ -107,6 +107,8 @@ export interface ServerCfg {
   episodes?: Record<string, Answer>;
   /** POST/DELETE on `/UserPlayedItems` and `/UserFavoriteItems`. */
   userData?: Answer;
+  /** `/Items/<id>/LocalTrailers` — the trailer files, a bare array. */
+  localTrailers?: Answer;
 }
 
 const answer = async (v: Answer, a: JfArgs): Promise<any> => (typeof v === "function" ? await v(a) : v);
@@ -118,6 +120,7 @@ const items = (v: any): any => (isStatus(v) ? v : { Items: v ?? [] });
 export function server(cfg: ServerCfg): void {
   mockJellyfin([
     [/^\/Items\/[^/?]+\/Similar/, async (a: JfArgs) => items(await answer(cfg.similar ?? [], a))],
+    [/^\/Items\/[^/?]+\/LocalTrailers/, (a: JfArgs) => answer(cfg.localTrailers ?? [], a)],
     [/^\/Items\/[^/?]+\?/, (a: JfArgs) => answer(cfg.item, a)],
     [
       "/Shows/NextUp",

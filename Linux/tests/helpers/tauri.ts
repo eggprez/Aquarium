@@ -53,12 +53,18 @@ export const emit = vi.fn(async (event: string, payload?: any): Promise<void> =>
   emitEvent(event, payload);
 });
 
+/** `emitTo(label, …)`: one jsdom is one window, so it reaches every listener
+ *  here; the call is recorded so a test can see which window it was meant for. */
+export const emitTo = vi.fn(async (_target: string, event: string, payload?: any): Promise<void> => {
+  emitEvent(event, payload);
+});
+
 export const convertFileSrc = vi.fn(
   (path: string, protocol = "asset") => `${protocol}://localhost/${encodeURIComponent(path)}`
 );
 
 export const coreModule = { invoke, convertFileSrc, isTauri: () => true };
-export const eventModule = { listen, once, emit };
+export const eventModule = { listen, once, emit, emitTo };
 
 /** Answer a command. A function gets the args object; anything else is returned as is. */
 export function onInvoke(cmd: string, handler: InvokeHandler | unknown): void {
@@ -175,6 +181,7 @@ export function resetTauri(): void {
   listen.mockClear();
   once.mockClear();
   emit.mockClear();
+  emitTo.mockClear();
   convertFileSrc.mockClear();
 }
 

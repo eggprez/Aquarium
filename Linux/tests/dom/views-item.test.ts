@@ -3,7 +3,7 @@
 // against painting a page the user has already left. Series pages are in
 // views-item-series.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { flush, jfPaths, invokeCalls, waitFor } from "../helpers/tauri";
+import { emitEvent, flush, invokeCalls, jfPaths, onInvoke, waitFor } from "../helpers/tauri";
 import {
   $,
   $$,
@@ -231,14 +231,12 @@ describe("film page: the hero", () => {
     expect($(".detail-crew", root)!.textContent).toBe("Written by W1");
   });
 
-  it("loads the poster eagerly and puts the backdrop in its own clipping frame", async () => {
+  it("loads the poster eagerly (the wash behind it: views-item-wash.test.ts)", async () => {
     const { view, root } = await mount({ item: movie() });
     await view.renderItem(root, "m1");
     const poster = $<HTMLImageElement>(".detail-poster img", root)!;
     expect(poster.getAttribute("src")).toBe("http://jf.test:8096/Items/m1/Images/Primary?maxWidth=500&tag=p1&quality=90");
     expect(poster.hasAttribute("loading")).toBe(false);
-    // The clip is on a wrapper, not the hero: the hero's dropdowns open inside it.
-    expect($(".detail-hero > .detail-backdrop-clip > .detail-backdrop", root)).not.toBeNull();
   });
 
   it("sets the title in the studio's logo art when the film has one, keeping the text underneath", async () => {
@@ -381,6 +379,50 @@ describe("film page: download", () => {
     expect(toasts()).toEqual([`Downloading again · ${q.label}`]);
   });
 
+  it("the button says Download, Downloaded, Downloading… or Download Failed, as the Apple app's does", async () => {
+    const { view, root } = await mount({ item: movie() });
+    const records: any[] = [];
+    onInvoke("downloads_list", () => records);
+    await view.renderItem(root, "m1");
+    const btn = (): HTMLElement => $("#item-download", root)!;
+    await waitFor(() => btn().dataset.state === "none");
+    expect(btn().textContent).toBe("Download");
+    // Another title's file is not this one's.
+    records.push({ item_id: "other", status: "complete", path: "/x" });
+    document.dispatchEvent(new CustomEvent("aquarium-download-queue"));
+    await new Promise((r) => setTimeout(r, 350));
+    expect(btn().textContent).toBe("Download");
+    records.push({ item_id: "m1", status: "error" });
+    emitEvent("download-progress", { item_id: "m1", state: "error" });
+    await waitFor(() => btn().dataset.state === "failed");
+    expect(btn().textContent).toBe("Download Failed");
+    records[1] = { item_id: "m1", status: "complete", path: "/m1.mkv" };
+    emitEvent("download-progress", { item_id: "m1", state: "complete" });
+    await waitFor(() => btn().dataset.state === "done");
+    expect(btn().textContent).toBe("Downloaded");
+  });
+
+  it("the button says Downloading… while the title is queued, whatever is on disk", async () => {
+    const { view, root, playback } = await mount({ item: movie() });
+    onInvoke("downloads_list", () => [{ item_id: "m1", status: "complete", path: "/m1.mkv" }]);
+    (playback.isDownloadArriving as Mock).mockImplementation((id: string) => id === "m1");
+    await view.renderItem(root, "m1");
+    await waitFor(() => $("#item-download", root)!.dataset.state === "busy");
+    expect($("#item-download", root)!.textContent).toBe("Downloading…");
+  });
+
+  it("downloadButtonState: queued beats a file, a file beats a failure, paused is still on its way", async () => {
+    const { view } = await mount({ item: movie() });
+    const done = { item_id: "a", status: "complete", path: "/a" };
+    expect(view.downloadButtonState("a", [], false)).toBeNull();
+    expect(view.downloadButtonState("a", [done], true)).toBe("busy");
+    expect(view.downloadButtonState("a", [done, { item_id: "a", status: "error" }], false)).toBe("done");
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "paused" }], false)).toBe("busy");
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "error" }], false)).toBe("failed");
+    // Complete with no file left is not a download.
+    expect(view.downloadButtonState("a", [{ item_id: "a", status: "complete" }], false)).toBeNull();
+  });
+
   it("Stop Downloading stops it and says so", async () => {
     const { view, root, playback } = await mount({ item: movie() });
     (playback.isDownloadArriving as Mock).mockReturnValue(true);
@@ -412,6 +454,61 @@ describe("film page: download", () => {
     button("Original quality", menu()).click();
     await waitFor(() => toasts().length > 0);
     expect(toasts()).toEqual(["Download failed to start: nope"]);
+  });
+});
+
+describe("film page: trailer", () => {
+  const yt = "https://www.youtube.com/watch?v=abc";
+
+  it("has no Trailer button for a film with none", async () => {
+    const { view, root } = await mount({ item: movie({ RemoteTrailers: [{ Url: "javascript:alert(1)" }], LocalTrailerCount: 0 }) });
+    await view.renderItem(root, "m1");
+    expect(hasButton("Trailer", $(".detail-actions", root)!)).toBe(false);
+  });
+
+  it("plays a trailer file the server has, from the start, as a stream", async () => {
+    const trailer = { Id: "t1", Type: "Trailer", Name: "Teaser" };
+    const { view, root, playback } = await mount({ item: movie({ LocalTrailerCount: 1, RemoteTrailers: [{ Url: yt }] }), localTrailers: [trailer] });
+    await view.renderItem(root, "m1");
+    const b = button("Trailer", $(".detail-actions", root)!);
+    expect(b.title).toBe("Play the trailer");
+    b.click();
+    await waitFor(() => (playback.playItem as Mock).mock.calls.length > 0);
+    expect(playback.playItem).toHaveBeenCalledWith(trailer, { resume: false }, { stream: true });
+    expect(jfPaths().some((p) => p.startsWith("/Items/m1/LocalTrailers?userId=user-1"))).toBe(true);
+    expect(invokeCalls("open_web_link")).toHaveLength(0);
+  });
+
+  it("opens a web trailer in the browser, skipping addresses that aren't http(s)", async () => {
+    const { view, root, playback } = await mount({ item: movie({ RemoteTrailers: [{ Url: "ftp://x/y" }, { Name: "no url" }, { Url: yt }] }) });
+    await view.renderItem(root, "m1");
+    const b = button("Trailer", $(".detail-actions", root)!);
+    expect(b.title).toBe("Open the trailer in your browser");
+    b.click();
+    await waitFor(() => invokeCalls("open_web_link").length > 0);
+    expect(invokeCalls("open_web_link")[0]!.args).toEqual({ url: yt });
+    expect(playback.playItem).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the web trailer when the file can't be had, and says when nothing opens", async () => {
+    const { view, root } = await mount({ item: movie({ LocalTrailerCount: 1, RemoteTrailers: [{ Url: yt }] }), localTrailers: { __status: 500 } });
+    onInvoke("open_web_link", () => {
+      throw new Error("Couldn't open a browser: no xdg-open");
+    });
+    await view.renderItem(root, "m1");
+    button("Trailer", $(".detail-actions", root)!).click();
+    await waitFor(() => toasts().length > 0);
+    expect(invokeCalls("open_web_link")[0]!.args).toEqual({ url: yt });
+    expect(toasts()).toEqual(["Couldn't open a browser: no xdg-open"]);
+  });
+
+  it("hasTrailer and remoteTrailer: films and shows only", async () => {
+    const { view } = await mount({ item: movie() });
+    expect(view.hasTrailer({ Type: "Episode", LocalTrailerCount: 2 })).toBe(false);
+    expect(view.hasTrailer({ Type: "Series", RemoteTrailers: [{ Url: yt }] })).toBe(true);
+    expect(view.hasTrailer({ Type: "Movie", LocalTrailerCount: 1 })).toBe(true);
+    expect(view.remoteTrailer({ RemoteTrailers: [{ Url: " http://h/x " }] })).toBe("http://h/x");
+    expect(view.remoteTrailer({})).toBeNull();
   });
 });
 
@@ -698,22 +795,6 @@ describe("episode page", () => {
     expect($("img", h1)).toBeNull();
   });
 
-  it("borrows the series' backdrop when the episode has none of its own", async () => {
-    const { view, root } = await mount({ item: ep() });
-    await view.renderItem(root, "ep1");
-    // The layer only takes its image once it has loaded, which jsdom never
-    // does; that the layer exists says a backdrop URL was found.
-    expect($(".detail-backdrop", root)).not.toBeNull();
-  });
-
-  it("has no backdrop layer when neither the episode nor its series has one", async () => {
-    const { view, root } = await mount({
-      item: ep({ ParentBackdropItemId: undefined, ParentBackdropImageTags: undefined }),
-    });
-    await view.renderItem(root, "ep1");
-    expect($(".detail-backdrop", root)).toBeNull();
-  });
-
   it("gets the same play, queue, quality, download and watched bar as a film, and offers Go to series", async () => {
     const e = ep();
     const { view, root, playback } = await mount({ item: e });
@@ -884,66 +965,5 @@ describe("stale-page guards (a response that arrives after the user moved on mus
     await flush(30);
     expect($$(".detail-title .title-text", root).map((t) => t.textContent)).toEqual(["Second Film"]);
     expect(similarRequests()).toEqual([expect.stringContaining("/Items/m2/Similar")]);
-  });
-});
-
-describe("backdrop parallax", () => {
-  const scrollTo = (y: number): void => {
-    const content = document.getElementById("content")!;
-    Object.defineProperty(content, "scrollTop", { value: y, configurable: true });
-    content.dispatchEvent(new Event("scroll"));
-  };
-
-  it("moves the backdrop at 0.4 of the scroll, and no further than the hero is tall", async () => {
-    const { view, root } = await mount({ item: movie() });
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    expect(layer.style.transform).toBe("translate3d(0, 0.0px, 0)");
-    scrollTo(100);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-    scrollTo(5000);
-    expect(layer.style.transform).toBe("translate3d(0, 104.0px, 0)");
-  });
-
-  it("stops listening once its hero has left the page", async () => {
-    const { view, root } = await mount({ item: movie() });
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    scrollTo(100);
-    const content = document.getElementById("content")!;
-    const removed = vi.spyOn(content, "removeEventListener");
-    root.textContent = "";
-    scrollTo(200);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-    expect(removed).toHaveBeenCalledWith("scroll", expect.any(Function));
-    scrollTo(250);
-    expect(layer.style.transform).toBe("translate3d(0, 40.0px, 0)");
-  });
-
-  it("holds the backdrop still when the desktop asks for reduced motion", async () => {
-    const { view, root } = await mount({ item: movie() });
-    vi.spyOn(window, "matchMedia").mockImplementation(
-      (q: string) => ({ matches: q.includes("prefers-reduced-motion"), media: q }) as any
-    );
-    await view.renderItem(root, "m1");
-    const layer = $(".detail-backdrop", root)!;
-    scrollTo(100);
-    expect(layer.style.transform).toBe("");
-    vi.restoreAllMocks();
-  });
-
-  it("does nothing on a page with no backdrop, or outside the app shell's scroller", async () => {
-    const { view, root } = await mount({ item: movie({ BackdropImageTags: [] }) });
-    await view.renderItem(root, "m1");
-    expect($(".detail-backdrop", root)).toBeNull();
-    scrollTo(100); // nothing listening, nothing thrown
-
-    // No #content at all: the page still renders.
-    vi.resetModules();
-    const again = await mount({ item: movie() });
-    const loose = document.createElement("div");
-    document.body.replaceChildren(document.getElementById("toasts")!, loose);
-    await again.view.renderItem(loose, "m1");
-    expect($(".detail-backdrop", loose)!.style.transform).toBe("");
   });
 });

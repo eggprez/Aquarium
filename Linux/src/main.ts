@@ -48,6 +48,7 @@ import {
   AUDIO_DELAY_STEP,
   getStreamSource,
   getNowPlayingFull,
+  syncCode,
 } from "./playback";
 import {
   el,
@@ -63,6 +64,7 @@ import {
   clearRecentSearches,
   icon,
   art,
+  attachContextMenu,
 } from "./ui";
 import { registerAdaptiveQuality } from "./adaptive";
 import { wireSmoothScroll } from "./scroll";
@@ -72,9 +74,13 @@ import { fillChannelsPanel, liveTitleLines, stepChannel } from "./channels-panel
 import { preloadLineup, nowNextSync } from "./lineup";
 import { wirePrefetch } from "./prefetch";
 import { clearCache, hydrateCache, getCached, setCached } from "./cache";
+import { closeBrowseWindows, isBrowseWindow, openInNewWindow, openingRoute, serveBrowseWindows } from "./windows";
+import { browseCalls } from "./browseServe";
 import { renderLogin } from "./views/login";
+import { openIntro, shouldShowIntro } from "./views/intro";
 import { renderHome } from "./views/home";
-import { renderLibrary, renderSearch } from "./views/library";
+import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
+import * as thumbs from "./thumbSize";
 import { renderPerson } from "./views/person";
 import { startDesktopIntegration } from "./desktop";
 import { renderFavorites } from "./views/favorites";
@@ -84,6 +90,7 @@ import { renderDownloads, updateDownloadProgress } from "./views/downloads";
 import { renderSettings } from "./views/settings";
 import { renderRequests, renderRequestTitle } from "./views/requests";
 import * as seerr from "./seerr";
+import * as libraryCopy from "./libraryCopy";
 import { renderMusic } from "./views/music";
 import { renderBooks } from "./views/books";
 import { wireMusicPlayer } from "./views/musicPlayer";
@@ -324,6 +331,7 @@ function reflectCoverage(): void {
 }
 
 function reflectPip(): void {
+  paintSidebarNow();
   const bar = document.getElementById("player-bar");
   bar?.classList.toggle("pip", videoPip);
   reflectCoverage();
@@ -459,7 +467,9 @@ async function route(): Promise<void> {
 
   // Music and audiobooks answer for themselves with no server: their views
   // show what is downloaded instead.
-  if (api.isOffline() && SERVER_PAGES.includes(page || "home") && page !== "music" && page !== "books") {
+  // A library grid answers from the Library Copy when there is one.
+  const fromCopy = page === "lib" && libraryCopy.status().ready;
+  if (api.isOffline() && SERVER_PAGES.includes(page || "home") && page !== "music" && page !== "books" && !fromCopy) {
     renderOffline(content);
     settleScroll(content, 0);
     return;
@@ -523,6 +533,8 @@ async function buildNav(): Promise<void> {
   } else {
     if (!cached || viewsSignature(cached) !== viewsSignature(views)) paintNav(views);
     setCached(VIEWS_CACHE_KEY, views);
+    // The server answered: a good moment for the Library Copy to catch up.
+    if (libraryCopy.isStale()) void api.syncLibraryCopy();
   }
 }
 
@@ -547,6 +559,7 @@ function paintNav(views: any[] | null): void {
     const b = el("button", { class: "nav-item", "data-route": route, title: tip, html: icon });
     b.append(el("span", { class: "nav-label" }, [label]));
     b.addEventListener("click", () => (location.hash = route));
+    attachContextMenu(b, label, () => navRowMenu(route));
     nav.append(b);
   };
   const group = (title: string | null, rows: Row[]) => {
@@ -570,7 +583,13 @@ function paintNav(views: any[] | null): void {
     // Only what works with no server: what is on this computer, and the two
     // sections whose views show their downloaded content offline.
     group(null, [downloads]);
-    group("Libraries", listening);
+    // The video libraries the Library Copy holds still open.
+    const kept: Row[] = (libraryCopy.status().ready ? libraryCopy.views() ?? [] : []).map((v) => [
+      `#/lib/${v.Id}`,
+      v.Name,
+      v.CollectionType === "movies" ? ICONS.movies : v.CollectionType === "tvshows" ? ICONS.tv : ICONS.folder,
+    ]);
+    group("Libraries", [...kept, ...listening]);
   } else {
     group(null, [["#/home", "Home", ICONS.home]]);
     if (views) {
@@ -605,6 +624,97 @@ function paintNav(views: any[] | null): void {
 
   paintDownloadsBadge();
   highlightNav();
+}
+
+/**
+ * A sidebar row's menu, as the Mac's: a fresh answer from the server where
+ * that makes sense. Home is Refresh, a library (and Favourites) Refresh
+ * Library, Live TV Refresh Guide; the rest have no menu. Opens the row first
+ * when it isn't the one on screen, then asks the server again.
+ */
+function navRowMenu(route: string): { label: string; run: () => void }[] {
+  const refresh = (): void => {
+    if (location.hash === route) refreshPage();
+    else location.hash = route;
+    // The Library Copy is brought up to date along with the page, as the Mac does.
+    if (route !== "#/livetv") void api.syncLibraryCopy();
+  };
+  if (route === "#/home") return [{ label: "Refresh", run: refresh }];
+  // A library (Collections among them) or Favorites in a window of its own,
+  // as the Mac's row menu has it (`MacSidebarRows.windowRoute`).
+  if (route.startsWith("#/lib/") || route === "#/favorites") {
+    return [
+      { label: "Open in New Window", run: () => void openRouteWindow(route) },
+      { label: "Refresh Library", run: refresh },
+    ];
+  }
+  if (route === "#/livetv") return [{ label: "Refresh Guide", run: refresh }];
+  return [];
+}
+
+/** Open `route` in a browse window, named after the sidebar row that leads there. */
+async function openRouteWindow(route: string): Promise<void> {
+  const row = document.querySelector<HTMLElement>(`#nav .nav-item[data-route="${CSS.escape(route)}"] .nav-label`);
+  try {
+    await openInNewWindow(route, row?.textContent || undefined);
+  } catch (e: any) {
+    toast(e?.message ?? "Couldn't open a new window", "error");
+  }
+}
+
+/**
+ * "Now Playing" at the foot of the sidebar while the picture is in its corner
+ * window: its title, play/pause, and a click to bring it back. The Mac's
+ * strip, for when the player window is elsewhere; on Linux the picture is only
+ * elsewhere in picture in picture (otherwise it fills the window).
+ */
+function paintSidebarNow(): void {
+  const side = document.getElementById("sidebar");
+  if (!side) return;
+  let strip = document.getElementById("sidebar-now");
+  const st = lastBarStatus;
+  if (!(playerActive && videoPip && st)) {
+    strip?.remove();
+    return;
+  }
+  const title = st.title || document.getElementById("pb-title")?.textContent || "";
+  const paused = !!st.paused;
+  if (!strip) {
+    strip = el("div", {
+      id: "sidebar-now",
+      class: "sidebar-now",
+      role: "button",
+      tabindex: "0",
+      title: "Bring the video back into the window",
+    });
+    const back = (): void => void setVideoPip(false);
+    strip.addEventListener("click", (ev) => {
+      if (!(ev.target as Element).closest("button")) back();
+    });
+    strip.addEventListener("keydown", (ev) => {
+      if (ev.target === strip && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        back();
+      }
+    });
+    side.insertBefore(strip, document.getElementById("sidebar-footer"));
+  }
+  const key = `${title}\n${paused}`;
+  if (strip.dataset.key === key) return;
+  strip.dataset.key = key;
+  clear(strip);
+  strip.append(
+    el("div", { class: "sidebar-now-text" }, [
+      el("span", { class: "sidebar-now-label" }, ["Now Playing"]),
+      el("span", { class: "sidebar-now-title", title }, [title]),
+    ]),
+    el("button", {
+      class: "icon-btn sidebar-now-play",
+      title: paused ? "Play" : "Pause",
+      "aria-label": paused ? "Play" : "Pause",
+      onClick: () => void playerCtl.pauseToggle(),
+    }, [icon(paused ? "play" : "pause", 16)])
+  );
 }
 
 /** The count on the Downloads row while anything is in flight or queued. The
@@ -818,6 +928,9 @@ function cacheOwner(): string | null {
   return s ? `${s.server}|${s.userId}` : null;
 }
 
+/** This run started at the login screen (no saved account), for the intro. */
+let signedInFromLogin = false;
+
 async function showShell(): Promise<void> {
   // The last run's screens come back from disk before anything is routed, so
   // the first page of this run paints the way a revisit does — instantly, and
@@ -827,6 +940,18 @@ async function showShell(): Promise<void> {
   if (owner) await hydrateCache(owner);
   $("login-root").classList.add("hidden");
   $("shell").classList.remove("hidden");
+  // A browse window (windows.ts) opens where it was asked to, and leaves
+  // everything that exists once per app to the main window: the music
+  // player, the intro, the offline-progress push, the download queue, the
+  // line-up and the desktop's launcher actions.
+  if (isBrowseWindow()) {
+    buildNav();
+    updateOfflineStrip();
+    const opening = openingRoute();
+    if (!location.hash && opening) history.replaceState(null, "", opening);
+    route();
+    return;
+  }
   void wireMusicPlayer();
   buildNav();
   updateOfflineStrip();
@@ -844,6 +969,8 @@ async function showShell(): Promise<void> {
     location.hash = "#/downloads";
   }
   route();
+  // Once per computer: basic or advanced, then the few settings worth making.
+  if (shouldShowIntro(api.getConfig()) && !api.isOffline()) void openIntro({ newcomer: signedInFromLogin });
   // Push any offline watch progress accumulated while away.
   syncOfflineProgress(false);
   // Pick the season-download queue back up where the last run left it.
@@ -861,9 +988,16 @@ function showLogin(): void {
   clearCache();
   // Nor anything of the Seerr server the last account asked through.
   seerr.forgetStatus();
+  // The second windows browse as the account that just went.
+  closeBrowseWindows();
   $("shell").classList.add("hidden");
   $("login-root").classList.remove("hidden");
-  renderLogin($("login-root"), showShell);
+  renderLogin($("login-root"), () => {
+    // Signed in from the login screen: someone new to this computer, as far
+    // as the intro is concerned (Intro.swift's `intro_newcomer`).
+    signedInFromLogin = true;
+    return showShell();
+  });
 }
 
 /**
@@ -892,6 +1026,7 @@ async function enterAccount(): Promise<void> {
   if (playerActive) await playerCtl.stop().catch(() => {});
   clearCache();
   seerr.forgetStatus();
+  closeBrowseWindows();
   history.replaceState(null, "", "#/home");
   const s = api.getSession();
   await showShell();
@@ -2488,7 +2623,7 @@ function buildPlayerBar(): void {
         pbButton("pb-back", skipIcon(false, skipInterval()), `Back ${skipInterval()}s (←)`, () => playerCtl.seek(-skipInterval(), false)),
         pbButton("pb-playpause", PB_ICONS.pause, "Play/Pause (Space)", () => playerCtl.pauseToggle()),
         pbButton("pb-fwd", skipIcon(true, skipInterval()), `Forward ${skipInterval()}s (→)`, () => playerCtl.seek(skipInterval(), false)),
-        pbButton("pb-stop", PB_ICONS.stop, "Stop", () => playerCtl.stop()),
+        pbButton("pb-stop", PB_ICONS.stop, "Stop (Ctrl+.)", () => playerCtl.stop()),
       ]),
       skip,
       el("div", { class: "pb-pills" }, [
@@ -2564,9 +2699,57 @@ function barNoteShowing(): boolean {
   return barNote.showing;
 }
 
-function showBarNote(text: string): void {
+/** The move Auto just made, while its note is up: the signal meter. */
+let barMeter: { text: string; up: boolean; short: string } | null = null;
+/** Steps of the meter still to light. One-shot timers, never a loop. */
+let meterTimers: number[] = [];
+
+/**
+ * Write the state badge. Every write goes through here, so the signal meter
+ * stays put (and doesn't restart) while the move it shows is the note up.
+ * Four bars filling 2 → 3 → 4 going up, emptying 4 → 3 → 2 going down, then
+ * the quality's short name: the Apple app's notice, in the bar.
+ */
+function paintState(text: string): void {
   const state = document.getElementById("pb-state");
-  if (state) state.textContent = text;
+  if (!state) return;
+  const m = barMeter && barNoteShowing() && barNote.text === barMeter.text ? barMeter : null;
+  if (m) {
+    const key = `${m.up}:${m.short}:${m.text}`;
+    if (state.dataset.meter === key) return;
+    state.dataset.meter = key;
+    meterTimers.forEach((t) => clearTimeout(t));
+    clear(state);
+    state.classList.add("meter");
+    state.classList.toggle("down", !m.up);
+    state.title = m.text;
+    state.setAttribute("aria-label", `Quality ${m.up ? "up" : "down"}, ${m.short}`);
+    const bars = [0, 1, 2, 3].map(() => el("i"));
+    state.append(el("span", { class: "pb-meter", "aria-hidden": "true" }, bars), el("span", {}, [m.short]));
+    const light = (n: number): void => bars.forEach((b, i) => b.classList.toggle("lit", i < n));
+    const [first, second, last] = m.up ? [2, 3, 4] : [4, 3, 2];
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      light(last);
+    } else {
+      light(first);
+      meterTimers = [window.setTimeout(() => light(second), 350), window.setTimeout(() => light(last), 650)];
+    }
+    return;
+  }
+  if (state.dataset.meter) {
+    delete state.dataset.meter;
+    meterTimers.forEach((t) => clearTimeout(t));
+    meterTimers = [];
+    state.classList.remove("meter", "down");
+    state.removeAttribute("title");
+    state.removeAttribute("aria-label");
+    state.textContent = "";
+  }
+  if (state.textContent !== text) state.textContent = text;
+}
+
+function showBarNote(text: string): void {
+  paintState(text);
   if (videoFullscreen) fsPokeControls();
 }
 
@@ -2583,12 +2766,78 @@ document.addEventListener("aquarium-player-note", (e) => {
   const detail = (e as CustomEvent).detail;
   if (detail && typeof detail === "object" && detail.hold === "move") {
     barNote.holdForMove(String(detail.text ?? ""));
+    barMeter = typeof detail.short === "string" ? { text: barNote.text, up: !!detail.up, short: detail.short } : null;
     showBarNote(barNote.text);
   } else {
     flashBarNote(String(detail ?? ""));
   }
 });
 document.addEventListener("aquarium-player-started", () => barNote.streamStarted());
+
+/**
+ * No picture in what is playing (playback.ts's `onNoPicture`): said on a card
+ * above the bar, since nothing can be drawn over the video. At the top of the
+ * picture on the Apple app; here the band is the one place above the bar.
+ * Nothing has failed, so it is not the error card: the sound plays on.
+ */
+document.addEventListener("aquarium-no-picture", (ev) => {
+  const text = (ev as CustomEvent).detail?.text ?? "";
+  if (openCard?.name === "nopicture") return;
+  toggleBarCard("nopicture", "No picture in this stream", PB_ICONS.audio, "pb-title", (card) => {
+    card.note(text);
+    card.row({ title: "Dismiss" });
+  });
+});
+
+/**
+ * The audio sync test's card (playSyncTest in playback.ts), under the
+ * picture: the delay in force with buttons that move it as the clip plays,
+ * and the rate and delay for the iPhone's Measure page, whose fields take
+ * them when it can't read a code off the screen (Linux draws none over the
+ * video). One delay on Linux, where the Apple app keeps one per rate.
+ */
+function openSyncTestCard(fps: number): void {
+  const delayMs = (): number => Math.round(Number(api.getConfig()?.audio_delay ?? 0) * 1000);
+  const say = (ms: number): string => (ms === 0 ? "In step (0 ms)" : ms > 0 ? `Sound ${ms} ms later` : `Sound ${-ms} ms earlier`);
+  const draw = (card: BarCard): void => {
+    card.body.replaceChildren();
+    card.note("Where the line is on the ruler when you hear the beep is how far out the sound is. Move it until the beep comes as the line crosses 0.");
+    card.section(say(delayMs()));
+    card.chips(
+      [
+        [-50, "−50 ms"],
+        [-10, "−10 ms"],
+        [10, "+10 ms"],
+        [50, "+50 ms"],
+      ].map(([step, text]) => ({
+        text: text as string,
+        onClick: () => {
+          void playerCtl.setAudioDelay((delayMs() + (step as number)) / 1000).catch(() => {});
+          draw(card);
+        },
+      }))
+    );
+    card.row({
+      title: "Reset to 0",
+      keepOpen: true,
+      disabled: delayMs() === 0,
+      onClick: () => {
+        void playerCtl.setAudioDelay(0).catch(() => {});
+        draw(card);
+      },
+    });
+    card.section("For the iPhone's Measure page");
+    card.note(`${fps} fps, delay ${delayMs()} ms (${syncCode(fps, delayMs() / 1000)})`);
+    card.row({ title: "Stop Test", onClick: () => void playerCtl.stop().catch(() => {}) });
+  };
+  if (openCard?.name === "synctest") closeBarCard();
+  toggleBarCard("synctest", `Audio sync · ${fps} fps`, PB_ICONS.audio, "pb-title", draw);
+}
+
+document.addEventListener("aquarium-sync-test", (ev) => {
+  const fps = Number((ev as CustomEvent).detail?.fps);
+  if (fps) openSyncTestCard(fps);
+});
 
 /** The subtitle track `c` brings back after turning subtitles off. */
 let lastSubTrack: { id: number; lang?: string } | null = null;
@@ -2834,13 +3083,14 @@ function barOutOfSight(): boolean {
 
 function updatePlayerBar(st: any): void {
   lastBarStatus = st.active ? st : null;
+  paintSidebarNow();
   barNote.status(st);
   const bar = $("player-bar");
   const content = $("content");
   if (!st.active) {
     if (isAutoplayPending()) {
       // The next episode is being fetched — keep the bar (and fullscreen) up.
-      ($("pb-state") as HTMLElement).textContent = "Loading next episode…";
+      paintState("Loading next episode…");
       return;
     }
     resetMediaExtras(null);
@@ -2911,13 +3161,13 @@ function updatePlayerBar(st: any): void {
   // Only the states worth interrupting for get the badge — the play/pause
   // button already says "Playing", so repeating it here under a title that's
   // otherwise silent is exactly the noise "Buffering…" needs to cut through.
-  ($("pb-state") as HTMLElement).textContent = barNoteShowing()
+  paintState(barNoteShowing()
     ? barNote.text
     : st.paused
       ? "Paused"
       : st.buffering
         ? "Buffering…"
-        : "";
+        : "");
   ($("pb-playpause") as HTMLElement).innerHTML = st.paused ? PB_ICONS.play : PB_ICONS.pause;
   const range = $("pb-range") as HTMLInputElement;
   // A channel has no position of its own, but the programme on it does: how
@@ -3004,7 +3254,7 @@ function syncAudioState(st: any): void {
   // A speed other than 1× is easy to forget you set; say so next to the title.
   const state = document.getElementById("pb-state");
   if (state && Math.abs(pbState.speed - 1) > 0.001 && !st.paused && !barNoteShowing()) {
-    state.textContent = `${pbState.speed}× speed`;
+    paintState(`${pbState.speed}× speed`);
   }
   ($("player-bar").querySelector(".pb-panel") as BarPanel | null)?.sync?.(pbState);
   openCard?.sync?.(pbState);
@@ -3096,6 +3346,8 @@ function wireSearch(): void {
       // Only a committed search joins the recent list.
       rememberSearch(term);
       hidePanel();
+      // A title called exactly this opens, now or once the results land.
+      openExactMatch(term);
       gotoSearch(term);
     } else if (ev.key === "Escape") {
       hidePanel();
@@ -3190,6 +3442,21 @@ function shellShortcut(ev: KeyboardEvent): boolean {
     }
     case ",":
       return go("#/settings");
+    // The grids' poster size, the Mac's ⌘= / ⌘− / ⌘0. While something plays
+    // these are the player's audio delay, which its own handler takes.
+    case "=":
+    case "+":
+      if (playerActive) return false;
+      thumbs.bigger();
+      return true;
+    case "-":
+      if (playerActive) return false;
+      thumbs.smaller();
+      return true;
+    case "0":
+      if (playerActive) return false;
+      thumbs.actualSize();
+      return true;
   }
   return false;
 }
@@ -3246,12 +3513,15 @@ const SHORTCUTS: { group: string; rows: [string[], string][] }[] = [
       [["Ctrl", "Alt", "J"], "Downloads"],
       [["Ctrl", ","], "Settings"],
       [["Ctrl", "R"], "Refresh the page (also F5)"],
+      [["Ctrl", "=", "−"], "Bigger / smaller posters in grids (Ctrl+0 resets; not while playing)"],
+      [["Ctrl", "A"], "Select every title in a library (Ctrl-click or Shift-click for some; Esc lets go)"],
     ],
   },
   {
     group: "Playback",
     rows: [
       [["Space"], "Play / pause"],
+      [["Ctrl", "."], "Stop"],
       [["Enter"], "Play the next episode (while Up next is showing)"],
       [["←", "→"], "Skip back / forward (the interval in Settings)"],
       [["↑", "↓"], "Volume"],
@@ -3395,6 +3665,8 @@ const LAST_ROUTE_KEY = "aquarium.last-route";
 const RESUMABLE = ["home", "lib", "favorites", "livetv", "downloads", "settings"];
 
 function rememberRoute(): void {
+  // Where a second window is is not where the app should reopen.
+  if (isBrowseWindow()) return;
   const hash = location.hash || "#/home";
   const page = hash.match(/^#\/([^/]*)/)?.[1] ?? "home";
   if (!RESUMABLE.includes(page)) return;
@@ -3423,6 +3695,9 @@ async function boot(): Promise<void> {
     console.error("config load failed:", e);
   }
   await initTheme();
+  // The grids' poster size, as left last time.
+  thumbs.applyThumbSize();
+  if (isBrowseWindow()) return bootBrowseWindow();
   buildPlayerBar();
   try {
     await registerPlayerBridge();
@@ -3433,6 +3708,17 @@ async function boot(): Promise<void> {
     await registerAdaptiveQuality();
   } catch (e) {
     console.error("adaptive quality failed:", e);
+  }
+  // Plays, queues and downloads asked for from a browse window run here,
+  // where the player and the queues are.
+  try {
+    await serveBrowseWindows(
+      browseCalls(() => {
+        getCurrentWindow().setFocus().catch(() => {});
+      })
+    );
+  } catch (e) {
+    console.error("browse-window bridge failed:", e);
   }
 
   // `bg-idle` freezes the finite loading animations (skeleton sweep, spinner)
@@ -3610,7 +3896,12 @@ async function boot(): Promise<void> {
   // Coming back to the window is the other cue that the network may have
   // changed while nobody was looking.
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden || !api.getSession() || !api.isOffline()) return;
+    if (document.hidden || !api.getSession()) return;
+    if (!api.isOffline()) {
+      // Back at the window after a while: the Library Copy catches up.
+      if (libraryCopy.isStale()) void api.syncLibraryCopy();
+      return;
+    }
     scheduleServerRetry(0);
   });
 
@@ -3758,7 +4049,8 @@ async function boot(): Promise<void> {
     if (!playerActive) return;
     const t = ev.target as HTMLElement;
     if (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
-    // Audio delay on mpv's own Ctrl++ / Ctrl+−, and Ctrl+I for stream info.
+    // Audio delay on mpv's own Ctrl++ / Ctrl+−, Ctrl+I for stream info, and
+    // Ctrl+. to stop.
     if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
       switch (ev.key) {
         case "=":
@@ -3778,6 +4070,11 @@ async function boot(): Promise<void> {
         case "I":
           ev.preventDefault();
           openInfo();
+          break;
+        // Stop, the Mac's ⌘. on Ctrl.
+        case ".":
+          ev.preventDefault();
+          playerCtl.stop();
           break;
       }
       return;
@@ -3881,6 +4178,88 @@ async function boot(): Promise<void> {
     await showShell();
   } else {
     showLogin();
+  }
+}
+
+/**
+ * A browse window's start (windows.ts): the page, its navigation and its
+ * search, and none of the main window's player, download, MPRIS, music or
+ * desktop wiring. Playing anything here goes to the main window through the
+ * guards at the top of playback.ts's and audio.ts's entry points.
+ */
+async function bootBrowseWindow(): Promise<void> {
+  document.body.classList.add("browse-window");
+  document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("bg-idle", document.hidden);
+  });
+  // The main window owns the account. A session that ran out, or a server
+  // that changed identity, is its to deal with; this window just goes.
+  const leave = (): void => {
+    getCurrentWindow().close().catch(() => {});
+  };
+  document.addEventListener("aquarium-auth-expired", leave);
+  document.addEventListener("aquarium-server-identity", leave);
+  // Settings changed in the main window reach this one when it is next used:
+  // each window holds its own copy of the config, and saves only what it changed.
+  window.addEventListener("focus", () => {
+    api.loadConfig().catch(() => {});
+  });
+  document.addEventListener("aquarium-connectivity", () => {
+    updateOfflineStrip();
+    route();
+  });
+  $("offline-retry").addEventListener("click", () => void retryServerNow());
+  document.addEventListener("aquarium-nav-refresh", () => void buildNav());
+  await listen("download-progress", (ev) => updateDownloadProgress(ev.payload, $("content")));
+
+  wireSearch();
+  wireGlobalKeys();
+  wireSpatialNav(
+    () => !!document.querySelector(".menu") || !!document.querySelector(".dialog-scrim") || isTyping(document.activeElement)
+  );
+  wirePrefetch();
+  {
+    const content = $("content");
+    const topbar = $("topbar");
+    wireSmoothScroll(content);
+    content.addEventListener(
+      "scroll",
+      () => {
+        topbar.classList.toggle("scrolled", content.scrollTop > 4);
+        scrollMemory.set(location.hash || "#/home", content.scrollTop);
+      },
+      { passive: true }
+    );
+  }
+  // Its own trail: Back goes back through this window's pages, and the page
+  // it opened on is where the trail starts.
+  window.addEventListener("hashchange", (ev) => {
+    if (navigatingBack) {
+      navigatingBack = false;
+    } else {
+      const from = hashOf((ev as HashChangeEvent).oldURL);
+      if (from !== (location.hash || "#/home")) navStack.push(from);
+    }
+    if (location.hash === openingRoute()) navStack.length = 0;
+    updateBackButton();
+    route();
+  });
+  $("back-btn").addEventListener("click", goBack);
+  window.addEventListener("mouseup", (ev) => {
+    if (ev.button === 3) {
+      ev.preventDefault();
+      goBack();
+    }
+  });
+
+  if (api.getSession()) {
+    const owner = cacheOwner();
+    if (owner) void hydrateCache(owner);
+    await api.checkOnline();
+    await showShell();
+  } else {
+    // Signed out since the window was asked for: nothing to browse.
+    leave();
   }
 }
 

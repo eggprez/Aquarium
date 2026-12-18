@@ -3,7 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./api";
 import { iptvUserAgent } from "./iptv";
+import { expectsPicture, noPictureDetail, NoPictureWatch } from "./noPicture";
 import { el, openDialog, toast } from "./ui";
+import { callMain, isBrowseWindow } from "./windows";
 
 // ---------- Audio level ----------
 // mpv starts every session at 100% and forgets what came before, so the level
@@ -81,7 +83,7 @@ export interface StartMeta {
 }
 
 // What's currently playing, for the in-player quality/episode menus.
-let nowPlaying: {
+type NowPlaying = {
   /** The Jellyfin item when streaming; the download's meta.json record when
    *  playing from disk. */
   item: any;
@@ -97,7 +99,8 @@ let nowPlaying: {
   download: any | null;
   /** How the server is sending it, for the stream info panel. */
   source?: api.PlaybackSource;
-} | null = null;
+};
+let nowPlaying: NowPlaying | null = null;
 let lastPosition = 0;
 // Set synchronously when a finished playback is about to autoplay its next
 // episode, so the player bar/fullscreen stay up instead of tearing down.
@@ -200,6 +203,7 @@ async function queueable(items: any[]): Promise<any[]> {
 }
 
 export async function queueNext(items: any[]): Promise<number> {
+  if (isBrowseWindow()) return callMain("queueNext", items);
   const fresh = await queueable(items);
   if (!fresh.length) return 0;
   userQueue = [...fresh, ...userQueue.filter((q) => !fresh.some((f) => f.Id === q.Id))];
@@ -209,6 +213,7 @@ export async function queueNext(items: any[]): Promise<number> {
 }
 
 export async function queueLater(items: any[]): Promise<number> {
+  if (isBrowseWindow()) return callMain("queueLater", items);
   const fresh = await queueable(items);
   if (!fresh.length) return 0;
   userQueue = [...userQueue.filter((q) => !fresh.some((f) => f.Id === q.Id)), ...fresh];
@@ -230,6 +235,7 @@ export function clearQueue(): void {
 
 /** Play one queued title now; the ones ahead of it are passed over. */
 export async function playQueued(id: string): Promise<void> {
+  if (isBrowseWindow()) return callMain("playQueued", id);
   const i = userQueue.findIndex((q) => q.Id === id);
   if (i < 0) return;
   const next = userQueue[i];
@@ -461,6 +467,28 @@ let tracksApplied = false;
  *  player bar's audio/subtitle panels read to show the language in one click
  *  rather than opening uosc's own overlay. */
 let lastTracks: any[] = [];
+
+/** The no-picture watch for the playback in `nowPlaying`. */
+let pictureWatch: { np: NowPlaying; watch: NoPictureWatch } | null = null;
+
+/**
+ * A video playing with sound and no picture (see `noPicture.ts`). A server
+ * stream that isn't already a transcode is asked for again as one, quietly,
+ * as the Apple app does: the server can send a version that plays. Anything
+ * else is told what the stream holds, on a card above the bar.
+ */
+export function onNoPicture(np: NowPlaying | null, position: number): void {
+  if (!np) return;
+  invoke("ui_log", { msg: `no picture after ${position.toFixed(1)} s (${np.source?.playMethod ?? (np.isLocal ? "local" : "live")})` }).catch(() => {});
+  const canTranscode = !np.isLocal && !np.opts.live && !!np.item?.Id && np.source?.playMethod !== "Transcode";
+  if (canTranscode) {
+    const top = QUALITY_CHOICES.map((q) => q.maxBitrate).find((b): b is number => typeof b === "number");
+    toast("No picture in this stream — asking the server for one that plays");
+    void playItem(np.item, { ...np.opts, maxBitrate: np.opts.maxBitrate ?? top, startSeconds: position }, { stream: true }).catch(() => {});
+    return;
+  }
+  document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail: { text: noPictureDetail(lastTracks) } }));
+}
 
 export function getTracks(): any[] {
   return lastTracks;
@@ -798,6 +826,7 @@ export async function playItem(
   opts: StreamOptions = {},
   meta: StartMeta = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playItem", item, opts, meta);
   const s = api.getSession();
   if (!s) throw new Error("Not logged in");
   // Shuffle only ever covers downloaded files; streaming anything ends it.
@@ -914,6 +943,37 @@ export async function playItem(
   }
 }
 
+/** The frame rates the audio sync clips come in (mpv.rs SYNC_TEST_RATES). */
+export const SYNC_TEST_RATES = [24, 25, 30, 50, 60] as const;
+
+/** What the iPhone's Measure page reads for a clip: the rate on test and the
+ *  delay in force, in mpv's sign (positive plays the sound later). The Apple
+ *  app's `SyncCode`. */
+export function syncCode(fps: number, delaySeconds: number): string {
+  return `AQSYNC:1:${fps}:${Math.round(delaySeconds * 1000)}`;
+}
+
+/**
+ * Settings › Audio › Test audio sync: one of the Apple app's sync clips (a
+ * millisecond ruler whose line crosses 0 as the beep starts), looping, with
+ * the card under the picture that moves the audio delay (main.ts).
+ */
+export async function playSyncTest(fps: number): Promise<void> {
+  if (isBrowseWindow()) return callMain("playSyncTest", fps);
+  shuffleState = null;
+  const path = await invoke<string>("sync_test_clip", { fps });
+  const item = { Id: `aquarium-sync-test-${fps}`, Name: `Audio sync test · ${fps} fps`, Type: "Video", __syncTest: fps };
+  nowPlaying = { item, opts: {}, isLocal: true, queue: null, serverItem: null, download: null };
+  autoplayCancelled = false;
+  nextPeek = null;
+  tracksApplied = false;
+  // No ctx: nothing is reported to the server or kept as progress.
+  await invoke("player_play", { req: { url: path, title: item.Name, start_seconds: null, volume } });
+  await mpvCommand(["set_property", "loop-file", "inf"]).catch(() => {});
+  document.dispatchEvent(new CustomEvent("aquarium-player-started", { detail: { inherited: false, continuation: false } }));
+  document.dispatchEvent(new CustomEvent("aquarium-sync-test", { detail: { fps } }));
+}
+
 /**
  * Play a channel from a custom M3U playlist: mpv is pointed straight at the
  * provider's URL with no server in between.
@@ -927,8 +987,10 @@ export async function playChannelUrl(
   ch: any,
   opts: { quiet?: boolean; continuation?: boolean } = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playChannelUrl", ch, opts);
   shuffleState = null;
   nowPlaying = { item: ch, opts: { live: true }, isLocal: false, queue: null, serverItem: null, download: null };
+  const started = nowPlaying;
   autoplayCancelled = false;
   nextPeek = null;
   tracksApplied = false;
@@ -973,7 +1035,8 @@ export async function playChannelUrl(
   } catch (e: any) {
     clearTimeout(slow);
     invoke("ui_log", { msg: `playChannelUrl FAILED: ${e?.message ?? e}` }).catch(() => {});
-    toast(`Playback failed: ${e?.message ?? e}`, "error");
+    if (nowPlaying === started) showPlaybackError(e?.message ?? String(e), started, 0);
+    else toast(`Playback failed: ${e?.message ?? e}`, "error");
     throw e;
   }
 }
@@ -991,6 +1054,7 @@ export async function playLocal(
     startSeconds?: number;
   } = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playLocal", dl, opts);
   // Deliberately playing one item ends an in-progress shuffle; only the
   // shuffle's own draws (and its first episode) keep it alive.
   if (!opts.keepShuffle) shuffleState = null;
@@ -1007,6 +1071,7 @@ export async function playLocal(
     serverItem: opts.serverItem ?? null,
     download: dl,
   };
+  const started = nowPlaying;
   autoplayCancelled = false;
   nextPeek = null;
   tracksApplied = false;
@@ -1041,7 +1106,9 @@ export async function playLocal(
       })
     );
   } catch (e: any) {
-    toast(`Playback failed: ${e.message ?? e}`, "error");
+    // The same card as a stream: Try Again reopens the file where it was.
+    if (nowPlaying === started) showPlaybackError(e?.message ?? String(e), started, resumeTicks / 10_000_000);
+    else toast(`Playback failed: ${e.message ?? e}`, "error");
   }
 }
 
@@ -1118,6 +1185,7 @@ export function isShuffling(): boolean {
  * downloaded — there's no completeness requirement.
  */
 export async function startLocalShuffle(eps: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("startLocalShuffle", eps);
   const pool = eps.filter((e) => e.status === "complete" && e.path);
   if (!pool.length) {
     toast("Nothing to shuffle — no playable downloads", "error");
@@ -1341,6 +1409,7 @@ async function resolveSpace(
  * all hold for it too; with nothing in the way it starts at once.
  */
 export async function startDownload(item: any, q: api.DownloadQuality): Promise<void> {
+  if (isBrowseWindow()) return callMain("startDownload", item, q);
   ensureQueueBridge();
   if (dlActive.has(item.Id) || dlQueue.some((e) => entryId(e) === item.Id)) {
     toast(`“${item.Name}” is already in the download queue`);
@@ -1764,6 +1833,7 @@ export async function redownload(
   items: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult & { restarted: number }> {
+  if (isBrowseWindow()) return callMain("redownload", items, q);
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
   const done = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
@@ -2051,6 +2121,7 @@ export async function downloadSeason(
   episodes: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult> {
+  if (isBrowseWindow()) return callMain("downloadSeason", episodes, q);
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => []);
   const existingIds = new Set(existing.map((d: any) => d.item_id));
@@ -2176,6 +2247,8 @@ export async function restoreDownloadQueue(): Promise<void> {
 export interface QualityChoice {
   label: string;
   maxBitrate?: number;
+  /** The word the bar's signal meter shows ("1080p", "Original"). */
+  short: string;
 }
 
 /**
@@ -2195,12 +2268,12 @@ export interface QualityChoice {
  * reach a bitrate it can actually hold.
  */
 export const QUALITY_CHOICES: QualityChoice[] = [
-  { label: "Direct Play (original)" },
-  { label: "35 Mbps · 4K", maxBitrate: 35_000_000 },
-  { label: "18 Mbps · 1440p", maxBitrate: 18_000_000 },
-  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000 },
-  { label: "5 Mbps · 720p", maxBitrate: 5_000_000 },
-  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000 },
+  { label: "Direct Play (original)", short: "Original" },
+  { label: "35 Mbps · 4K", maxBitrate: 35_000_000, short: "4K" },
+  { label: "18 Mbps · 1440p", maxBitrate: 18_000_000, short: "1440p" },
+  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000, short: "1080p" },
+  { label: "5 Mbps · 720p", maxBitrate: 5_000_000, short: "720p" },
+  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000, short: "480p" },
 ];
 
 /** Quality of the current stream, for menus. Null when nothing is playing. */
@@ -2593,6 +2666,12 @@ export async function registerPlayerBridge(): Promise<void> {
     if (st.active && typeof st.position === "number") lastPosition = st.position;
     notePause(st);
     if (st.active) void maybePrefetch(st);
+    if (st.active && nowPlaying) {
+      if (pictureWatch?.np !== nowPlaying) {
+        pictureWatch = { np: nowPlaying, watch: new NoPictureWatch(expectsPicture(nowPlaying.serverItem ?? nowPlaying.item)) };
+      }
+      if (pictureWatch.watch.feed(st)) onNoPicture(nowPlaying, lastPosition);
+    }
     if (!st.active) {
       prefetchTriedFor = null;
       // mpv couldn't open what it was given, or the stream died under it.

@@ -7,6 +7,7 @@
 // credential to steal and no way to reach an outside host anyway — the window
 // holds no HTTP permission and the CSP forbids it.
 import { invoke } from "@tauri-apps/api/core";
+import * as libraryCopy from "./libraryCopy";
 
 export interface Session {
   server: string;
@@ -490,6 +491,18 @@ const DETAIL_FIELDS = `${ITEM_FIELDS},People,Studios,Taglines,ProviderIds`;
  * audiobooks too), Music, Photos and the rest don't. Untyped means a mixed
  * library, which is kept and has its non-video items filtered out instead.
  */
+/** Bring the Library Copy up to date (when it is on). */
+export function syncLibraryCopy(): Promise<void> {
+  if (!session || offline) return Promise.resolve();
+  return libraryCopy.sync((path) => api(path), session.userId, VIDEO_COLLECTION_TYPES);
+}
+
+/** Turn the Library Copy on (and fill it) or off (and delete it). */
+export function setLibraryCopy(on: boolean): Promise<void> {
+  if (!session) return Promise.resolve();
+  return libraryCopy.setEnabled(on, (path) => api(path), session.userId, VIDEO_COLLECTION_TYPES);
+}
+
 export const VIDEO_COLLECTION_TYPES: (string | null | undefined)[] = [
   "movies", "tvshows", "homevideos", "musicvideos", "folders", null, undefined,
 ];
@@ -580,6 +593,26 @@ async function nextUpQuery(limit: number, cutoff: Date | null, light = false): P
 export const NOT_PLAYED_DATE = "0001-01-01T00:00:00Z";
 
 /** Whether the server has a real last-played date for an item. */
+/** The trailer files that sit beside a film or show on the server. */
+export async function localTrailers(itemId: string): Promise<any[]> {
+  const s = session!;
+  const r = await api(`/Items/${itemId}/LocalTrailers?userId=${s.userId}`);
+  return Array.isArray(r) ? r : r?.Items ?? [];
+}
+
+/**
+ * Have the server forget where an item was stopped, leaving it unwatched: what
+ * takes it out of Continue Watching. The Apple app's `clearProgress`; the
+ * `/UserItems` route is there on every server this app supports (10.9 on).
+ */
+export async function clearProgress(itemId: string): Promise<void> {
+  const s = session!;
+  await api(`/UserItems/${itemId}/UserData?userId=${s.userId}`, {
+    method: "POST",
+    body: { PlaybackPositionTicks: 0 },
+  });
+}
+
 export function hasPlayedDate(item: any): boolean {
   const raw = item?.UserData?.LastPlayedDate;
   if (!raw) return false;
@@ -917,7 +950,11 @@ export async function getLibraryItems(
   if (opts.favorites) p.set("IsFavorite", "true");
   if (opts.genre) p.set("Genres", opts.genre);
   if (opts.searchTerm) p.set("SearchTerm", opts.searchTerm);
-  return api(`/Items?${p}`);
+  return api(`/Items?${p}`).catch((e) => {
+    const kept = libraryCopy.libraryItems(parentId, opts);
+    if (kept) return kept;
+    throw e;
+  });
 }
 
 /**
@@ -993,7 +1030,11 @@ export async function getGenres(parentId: string, includeTypes: string): Promise
 
 export async function getItem(itemId: string): Promise<any> {
   const s = session!;
-  return api(`/Items/${itemId}?userId=${s.userId}&Fields=${DETAIL_FIELDS}`);
+  return api(`/Items/${itemId}?userId=${s.userId}&Fields=${DETAIL_FIELDS}`).catch((e) => {
+    const kept = libraryCopy.item(itemId);
+    if (kept) return kept;
+    throw e;
+  });
 }
 
 /**
@@ -1010,7 +1051,11 @@ export async function getSimilar(itemId: string, limit = 12): Promise<any[]> {
 
 export async function getSeasons(seriesId: string): Promise<any[]> {
   const s = session!;
-  const r = await api(`/Shows/${seriesId}/Seasons?userId=${s.userId}&Fields=${ITEM_FIELDS}`);
+  const r = await api(`/Shows/${seriesId}/Seasons?userId=${s.userId}&Fields=${ITEM_FIELDS}`).catch((e) => {
+    const kept = libraryCopy.seasons(seriesId);
+    if (kept) return { Items: kept };
+    throw e;
+  });
   return r.Items ?? [];
 }
 
@@ -1018,7 +1063,11 @@ export async function getEpisodes(seriesId: string, seasonId: string): Promise<a
   const s = session!;
   const r = await api(
     `/Shows/${seriesId}/Episodes?userId=${s.userId}&seasonId=${seasonId}&Fields=${ITEM_FIELDS}`
-  );
+  ).catch((e) => {
+    const kept = libraryCopy.episodes(seriesId, seasonId);
+    if (kept) return { Items: kept };
+    throw e;
+  });
   return r.Items ?? [];
 }
 

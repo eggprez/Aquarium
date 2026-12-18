@@ -16,6 +16,7 @@ vi.mock("../../src/playback", async (importOriginal) => {
     defaultBitrate: vi.fn(() => undefined),
     setLiveSetting: vi.fn(),
     downloadPrefsChanged: vi.fn(),
+    playSyncTest: vi.fn(async () => {}),
     playerCtl: { ...real.playerCtl, setProp: vi.fn(async () => {}) },
   };
 });
@@ -199,14 +200,14 @@ describe("page", () => {
     expect([...root.querySelectorAll(".settings-pane")].map((p) => p.id)).toEqual(
       ["general", "account", "video", "audio", "subtitles", "music", "livetv", "storage"].map((id) => `settings-pane-${id}`)
     );
-    expect(blockTitles("general")).toEqual(["Appearance", "Home", "Next Up", "Keyboard", "About"]);
+    expect(blockTitles("general")).toEqual(["Appearance", "Home", "Next Up", "Keyboard", "About", "Mode"]);
     expect(blockTitles("account")).toEqual(["Accounts", "Server", "Requests", "Quick Connect", "Sign out"]);
     expect(blockTitles("video")).toEqual(["Quality", "Picture", "Player", "Playing"]);
     expect(blockTitles("audio")).toEqual(["Language", "Output"]);
     expect(blockTitles("subtitles")).toEqual(["Language", "Appearance"]);
     expect(blockTitles("music")).toEqual(["Playing", "Mixes", "Stations"]);
     expect(blockTitles("livetv")).toEqual(["Source"]);
-    expect(blockTitles("storage")).toEqual(["Downloads"]);
+    expect(blockTitles("storage")).toEqual(["Downloads", "Library Copy"]);
     // Every block is in a pane.
     expect(root.querySelectorAll(".settings-block")).toHaveLength(root.querySelectorAll(".settings-pane > .settings-block").length);
     // Where downloads are kept is a row of the Downloads block.
@@ -231,7 +232,7 @@ describe("page", () => {
       "Sign-in saved in",
       "Status",
     ]);
-    expect(labels("audio")).toEqual(["Audio language", "Output device", "Convert surround to stereo", "Audio delay", "Night mode"]);
+    expect(labels("audio")).toEqual(["Audio language", "Output device", "Convert surround to stereo", "Audio delay", "Test audio sync", "Night mode"]);
     expect(labels("subtitles")).toEqual(["Language", "Forced subtitles only", "Text size", "Position", "Background"]);
     expect(options("Language").slice(0, 3)).toEqual(["File's choice", "Never", "Forced only"]);
     expect(labels("music")).toEqual(["Sound check", "Keep playing when the queue ends", "Mixes made by", "Station names in Latin letters", "Station mix"]);
@@ -676,6 +677,18 @@ describe("appearance and Next Up", () => {
     flip(sw, true);
     await settle();
     expect(saved().at(-1)).toEqual({ hide_continue_shows: true });
+  });
+
+  it("has Clear old unfinished episodes under Home, off until switched on, saved as home_clear_abandoned", async () => {
+    await mount({ config: {} });
+    const sw = switchIn("Clear old unfinished episodes");
+    expect(sw.checked).toBe(false);
+    expect(rowNamed("Clear old unfinished episodes").querySelector(".sub")!.textContent).toContain("haven't touched it for a month");
+    flip(sw, true);
+    await settle();
+    expect(saved().at(-1)).toEqual({ home_clear_abandoned: true });
+    await mount({ config: { home_clear_abandoned: true } });
+    expect(switchIn("Clear old unfinished episodes").checked).toBe(true);
   });
 
   it("starts both Continue Watching switches on for someone who had hidden the whole row (regression: split into movies and TV shows)", async () => {
@@ -1320,3 +1333,113 @@ describe("downloads", () => {
     expect(rowNamed("Download quality", pane("storage")).querySelector("select")!.value).toBe(api.DOWNLOAD_QUALITIES[0]!.label);
   });
 });
+
+describe("Library Copy", () => {
+  it("the switch starts a sync and says how it went; Delete Copy asks first, then empties it", async () => {
+    localStorage.removeItem("aquarium.library-copy");
+    await mount();
+    onInvoke("jf_request", (a: any) => ({
+      status: 200,
+      body: String(a.path).startsWith("/UserViews")
+        ? { Items: [{ Id: "m", Name: "Films", CollectionType: "movies" }] }
+        : { Items: [{ Id: "m1", Name: "Brazil", Type: "Movie" }], TotalRecordCount: 1 },
+    }));
+    const row = rowNamed("Keep a copy of my library");
+    const sw = row.querySelector<HTMLInputElement>("input[role=switch]")!;
+    expect(sw.checked).toBe(false);
+    const status = () => rowNamed("Kept on this computer").querySelector(".lib-copy-status")!.textContent;
+    expect(status()).toBe("Off: library pages need the server.");
+    const btn = (label: string) =>
+      [...rowNamed("Kept on this computer").querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
+    expect(btn("Sync Now").disabled).toBe(true);
+    sw.checked = true;
+    sw.dispatchEvent(new Event("change"));
+    await flush();
+    await flush();
+    expect(localStorage.getItem("aquarium.library-copy")).toBe("on");
+    expect(status()).toBe("1 item · Synced just now");
+    expect(btn("Delete Copy…").disabled).toBe(false);
+    btn("Delete Copy…").click();
+    expect(document.querySelector(".dialog-scrim h2, .dialog-scrim h3")?.textContent).toBe("Delete the library copy?");
+    [...document.querySelectorAll<HTMLButtonElement>(".dialog-scrim button")].find((b) => b.textContent === "Delete Copy")!.click();
+    await flush();
+    expect(status()).toBe("Not synced yet.");
+    localStorage.removeItem("aquarium.library-copy");
+  });
+});
+
+describe("basic and advanced modes (the Apple app's SettingsMode)", () => {
+  it("advanced by default: every row in its place, and the switch on at the foot of General", async () => {
+    await mount();
+    const sw = rowNamed("Advanced mode", pane("general")).querySelector<HTMLInputElement>("input")!;
+    expect(sw.checked).toBe(true);
+    expect(root.querySelector(".settings-advanced")).toBeNull();
+    expect(rowNamed("Hardware decoding").classList.contains("held")).toBe(false);
+  });
+
+  it("basic: each pane's advanced rows sit greyed and fixed under Advanced at its foot", async () => {
+    await mount({ config: { settings_advanced_mode: false } });
+    const video = pane("video");
+    const adv = video.querySelector<HTMLDetailsElement>("details.settings-advanced")!;
+    expect(adv.open).toBe(false);
+    expect(adv.querySelector("summary")?.textContent).toBe("Advanced");
+    expect(adv.querySelector("p.sub")?.textContent).toMatch(/^Aquarium sets these for you in basic mode/);
+    expect(video.lastElementChild).toBe(adv);
+    const hw = rowNamed("Hardware decoding", video);
+    expect(adv.contains(hw)).toBe(true);
+    expect(hw.classList.contains("held")).toBe(true);
+    expect(hw.querySelector("select")!.disabled).toBe(true);
+    expect(adv.contains(rowNamed("Streaming quality", video))).toBe(true);
+    // Basic rows stay where they were.
+    expect(adv.contains(rowNamed("Advanced mode", pane("general")))).toBe(false);
+    expect(pane("audio").querySelector(".settings-advanced")!.contains(rowNamed("Night mode"))).toBe(true);
+    expect(pane("storage").querySelector(".settings-advanced")!.contains(rowNamed("Keep a copy of my library"))).toBe(true);
+  });
+
+  it("turning advanced off keeps the person's values and sets the basics; on again brings them back", async () => {
+    const api = await signIn({ hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2 });
+    onInvoke("jf_request", { status: 200, body: { Items: [], TotalRecordCount: 0 } });
+    const mode = await import("../../src/settingsMode");
+    const pb = await import("../../src/playback");
+    // playback.ts is mocked in this file: Auto reads as off, and turning it on is a call.
+    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(false);
+    vi.mocked(pb.setAdaptiveEnabled).mockClear();
+    await mode.setAdvancedMode(false);
+    let cfg = api.getConfig();
+    expect(cfg.settings_advanced_mode).toBe(false);
+    expect(cfg.hwdec).toBeNull();
+    expect(cfg.music_mix_source).toBe("jellyfin");
+    expect(cfg.subs_forced_only).toBe(true);
+    expect(cfg.settings_own_advanced).toMatchObject({ hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2, __adaptive: false });
+    expect(vi.mocked(pb.setAdaptiveEnabled).mock.calls).toEqual([[true]]);
+    // The patch sent deletes the advanced keys (null) rather than writing values of its own.
+    expect(invokeCalls("config_save").at(-1)!.args.cfg).toMatchObject({ hwdec: null, night_mode: null });
+    await mode.setAdvancedMode(true);
+    cfg = api.getConfig();
+    expect(cfg).toMatchObject({ settings_advanced_mode: true, hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2, settings_own_advanced: null });
+    expect(vi.mocked(pb.setAdaptiveEnabled).mock.calls.at(-1)).toEqual([false]);
+    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(true);
+    localStorage.removeItem("aquarium.library-copy");
+  });
+});
+
+describe("Audio › Test audio sync", () => {
+  it("offers each of the clips' frame rates and plays the one picked", async () => {
+    await mount();
+    const r = rowNamed("Test audio sync", pane("audio"));
+    const buttons = [...r.querySelectorAll<HTMLButtonElement>(".sync-rates button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["24", "25", "30", "50", "60"]);
+    expect(buttons[2].getAttribute("aria-label")).toBe("Test audio sync at 30 fps");
+    buttons[2].click();
+    expect(pb.playSyncTest).toHaveBeenCalledWith(30);
+  });
+
+  it("says why when the clip won't play", async () => {
+    await mount();
+    pb.playSyncTest.mockRejectedValueOnce(new Error("No sync clip for 24 fps is installed"));
+    rowNamed("Test audio sync", pane("audio")).querySelector<HTMLButtonElement>(".sync-rates button")!.click();
+    await settle();
+    expect(document.querySelector("#toasts")?.textContent ?? document.body.textContent).toContain("No sync clip for 24 fps is installed");
+  });
+});
+

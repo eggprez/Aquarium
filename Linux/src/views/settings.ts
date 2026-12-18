@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import * as api from "../api";
 import * as audio from "../audio";
 import * as iptv from "../iptv";
+import * as libraryCopy from "../libraryCopy";
+import * as settingsMode from "../settingsMode";
 import { cachedLineup, loadLineup, refreshNow as refreshLineup } from "../lineup";
 import { getMixPoints, presetName } from "../stations";
 import { el, clear, toast, openDialog, wordmark } from "../ui";
@@ -19,10 +21,12 @@ import {
   getDownloadConcurrency,
   setDownloadConcurrency,
   MAX_DOWNLOAD_CONCURRENCY,
+  playSyncTest,
+  SYNC_TEST_RATES,
 } from "../playback";
 import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
-import { continueWatchingHides } from "../continueWatching";
+import { clearsAbandoned, continueWatchingHides } from "../continueWatching";
 import { seerrSettingsBlock } from "./seerrSettings";
 
 // ---------- Panes ----------
@@ -80,7 +84,7 @@ let rowSeq = 0;
  * row's name rather than as "switch, on". `extra` goes under the sentence: a
  * status line the row's own button fills in.
  */
-function row(label: string, explain: string, control: Node | null, extra: Node | null = null): HTMLElement {
+export function row(label: string, explain: string, control: Node | null, extra: Node | null = null): HTMLElement {
   const id = `set-${++rowSeq}`;
   const lbl = el("div", { class: "lbl", id: `${id}-l` }, [label]);
   const sub = explain ? el("div", { class: "sub", id: `${id}-s` }, [explain]) : null;
@@ -110,7 +114,7 @@ function saveFailed(): void {
 }
 
 /** A `<select>` bound to one config key, saved the moment it changes. */
-function choice(
+export function choice(
   cfg: any,
   key: string,
   options: [value: string, label: string][],
@@ -148,7 +152,7 @@ function batteryRenderChoice(cfg: any): HTMLSelectElement {
  * An on/off switch: a real checkbox, so Space flips it and Tab reaches it,
  * drawn as a track and a thumb.
  */
-function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElement {
+export function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElement {
   const input = el("input", { type: "checkbox", role: "switch", class: "switch-input" }) as HTMLInputElement;
   input.checked = on;
   input.addEventListener("change", () => onChange(input.checked));
@@ -156,7 +160,7 @@ function switchControl(on: boolean, onChange: (on: boolean) => void): HTMLElemen
 }
 
 /** A switch bound to one true/false config key. */
-function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTMLElement {
+export function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTMLElement {
   return switchControl(cfg[key] === true, (on) => {
     void api.saveConfig({ [key]: on }).catch(saveFailed);
     onPicked?.(on);
@@ -167,7 +171,7 @@ function toggle(cfg: any, key: string, onPicked?: (value: boolean) => void): HTM
  * A choice between a few things that are all worth seeing at once. Radio
  * buttons underneath, so the arrow keys move along it.
  */
-function segmented<T extends string>(
+export function segmented<T extends string>(
   options: [value: T, label: string][],
   current: T,
   onPicked: (value: T) => void
@@ -248,7 +252,7 @@ function slider(
  * and files in the wild use either, so both are listed — mpv takes a preference
  * list and stops at the first track that matches any entry.
  */
-const LANGUAGES: [code: string, name: string][] = [
+export const LANGUAGES: [code: string, name: string][] = [
   ["eng", "English"],
   ["spa", "Spanish"],
   ["fre,fra", "French"],
@@ -387,6 +391,77 @@ const SUB_FONT_BASE = 38;
 /** How downloads behave on this laptop: how many at once, the network they
  *  use, the server's encoder, whether the machine stays up for them, and
  *  where they are kept. */
+/** "Synced 5 min ago". */
+function syncedAgo(at: number, now = Date.now()): string {
+  const min = Math.round((now - at) / 60_000);
+  if (min < 1) return "Synced just now";
+  if (min < 60) return `Synced ${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `Synced ${h} hour${h === 1 ? "" : "s"} ago`;
+  const d = Math.round(h / 24);
+  return `Synced ${d} day${d === 1 ? "" : "s"} ago`;
+}
+
+/** What the copy holds and where its sync has got to, in a line. */
+export function libraryCopyLine(st: libraryCopy.CopyStatus, now = Date.now()): string {
+  if (!st.enabled) return "Off: library pages need the server.";
+  if (st.syncing) {
+    return st.progress?.library
+      ? `Syncing ${st.progress.library}… ${st.progress.done.toLocaleString()} items`
+      : "Syncing…";
+  }
+  if (st.error && !st.ready) return `Couldn't sync: ${st.error}`;
+  if (!st.ready) return "Not synced yet.";
+  const parts = [`${st.items.toLocaleString()} item${st.items === 1 ? "" : "s"}`, syncedAgo(st.syncedAt!, now)];
+  if (st.error) parts.push(`last try failed: ${st.error}`);
+  return parts.join(" · ");
+}
+
+/**
+ * The Library Copy (libraryCopy.ts), as the Apple app's Settings has it: the
+ * switch, what is kept, Sync Now and Delete.
+ */
+function libraryCopyBlock(): HTMLElement {
+  const line = el("div", { class: "sub lib-copy-status" }, [""]);
+  const syncBtn = el("button", { class: "btn small", onClick: () => void api.syncLibraryCopy() }, ["Sync Now"]) as HTMLButtonElement;
+  const deleteBtn = el("button", {
+    class: "btn small danger",
+    onClick: () =>
+      openDialog({
+        title: "Delete the library copy?",
+        body: [el("p", {}, ["Library pages go back to needing the server until the next sync."])],
+        actions: [
+          { label: "Cancel" },
+          { label: "Delete Copy", danger: true, run: () => libraryCopy.wipe() },
+        ],
+      }),
+  }, ["Delete Copy…"]) as HTMLButtonElement;
+  const sw = switchControl(libraryCopy.isEnabled(), (on) => void api.setLibraryCopy(on));
+  const paint = (): void => {
+    const st = libraryCopy.status();
+    line.textContent = libraryCopyLine(st);
+    syncBtn.disabled = !st.enabled || st.syncing || api.isOffline();
+    deleteBtn.disabled = !st.ready || st.syncing;
+  };
+  const onChange = (): void => {
+    if (!document.contains(line)) {
+      document.removeEventListener("aquarium-library-copy", onChange);
+      return;
+    }
+    paint();
+  };
+  document.addEventListener("aquarium-library-copy", onChange);
+  paint();
+  return block("Library Copy", [
+    row(
+      "Keep a copy of my library",
+      "Every film, show, season and episode is kept on this computer, so library pages open with the server out of reach. After the first sync only what changed is fetched.",
+      sw
+    ),
+    row("Kept on this computer", "", el("div", { class: "row-actions" }, [syncBtn, deleteBtn]), line),
+  ]);
+}
+
 function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
   const changed = (): void => downloadPrefsChanged();
   const parallel = el("select", {
@@ -570,6 +645,11 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Hide TV shows in Continue Watching",
         "Leaves episodes off the row. Next Up still has your shows.",
         toggle({ hide_continue_shows: continueWatchingHides("shows", cfg) }, "hide_continue_shows")
+      ),
+      row(
+        "Clear old unfinished episodes",
+        "Forgets where you stopped in an episode once you're more than one episode past it and haven't touched it for a month. It stays unwatched.",
+        toggle({ home_clear_abandoned: clearsAbandoned(cfg) }, "home_clear_abandoned")
       ),
     ]),
     // Next Up: what the server's Next Up offers, and for how long. Sent with
@@ -1402,7 +1482,7 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
   );
 
   // ---------- Storage ----------
-  into("storage", downloadsBlock(cfg, info.downloads_dir ?? ""));
+  into("storage", downloadsBlock(cfg, info.downloads_dir ?? ""), libraryCopyBlock());
 
   // ---------- Audio ----------
   // Last, because it waits on mpv for the list of outputs and nothing else
@@ -1456,6 +1536,17 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         audioDelayChoice(cfg)
       ),
       row(
+        "Test audio sync",
+        "Plays a test clip at a frame rate: a ruler whose line crosses 0 as the beep starts, so where the line is when you hear it is how far out the sound is. Loud, and it flashes. The card under the picture moves the delay as it plays.",
+        el("div", { class: "sync-rates" }, SYNC_TEST_RATES.map((fps) =>
+          el("button", {
+            class: "btn small",
+            "aria-label": `Test audio sync at ${fps} fps`,
+            onClick: () => void playSyncTest(fps).catch((e) => toast(String(e?.message ?? e), "error")),
+          }, [`${fps}`])
+        ))
+      ),
+      row(
         "Night mode",
         "Brings quiet dialogue and loud effects closer together. Films and episodes only, from the next one that starts.",
         toggle(cfg, "night_mode")
@@ -1465,6 +1556,68 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       ),
     ])
   );
+
+  // ---------- Basic or advanced ----------
+  // The last block of General, as on the Apple app; then, in basic mode,
+  // each pane's advanced rows go greyed under "Advanced" at its foot.
+  into(
+    "general",
+    block("Mode", [
+      row(
+        "Advanced mode",
+        "Off, each page shows the basics, and its other settings are under Advanced at the foot of the page, set for you. Your own choices are kept and come back when you turn this on.",
+        switchControl(settingsMode.isAdvanced(cfg), (on) => {
+          void settingsMode
+            .setAdvancedMode(on)
+            .then(() => renderSettings(root, onLogout, "general"))
+            .catch(saveFailed);
+        })
+      ),
+      row(
+        "Run Setup Again",
+        "The first-run screens, with what is set now filled in.",
+        el("button", {
+          class: "btn small",
+          onClick: () =>
+            void import("./intro").then(({ openIntro }) =>
+              openIntro({ newcomer: false }).then(() => renderSettings(root, onLogout, "general"))
+            ),
+        }, ["Run Setup Again…"])
+      ),
+    ])
+  );
+  if (!settingsMode.isAdvanced(cfg)) holdAdvancedRows(panels);
+}
+
+/**
+ * Basic mode: move every advanced row (settingsMode.ADVANCED_ROWS) of each
+ * pane into a closed "Advanced" section at the pane's foot, greyed and not
+ * to be changed, with a line saying where they can be. A block left with
+ * nothing in it goes.
+ */
+export function holdAdvancedRows(panels: Map<string, HTMLElement>): void {
+  for (const panel of panels.values()) {
+    const rows = [...panel.querySelectorAll<HTMLElement>(".settings-row")].filter((r) =>
+      settingsMode.ADVANCED_ROWS.includes(r.querySelector(".lbl")?.textContent ?? "")
+    );
+    if (!rows.length) continue;
+    const blocks = new Set(rows.map((r) => r.closest(".settings-block")));
+    for (const r of rows) {
+      r.classList.add("held");
+      r.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement | HTMLTextAreaElement>(
+        "input, select, button, textarea"
+      ).forEach((c) => (c.disabled = true));
+    }
+    const section = el("details", { class: "settings-block settings-advanced" }, [
+      el("summary", {}, ["Advanced"]),
+      el("p", { class: "sub" }, [settingsMode.BASIC_NOTE]),
+      ...rows,
+    ]);
+    for (const b of blocks) {
+      if (b && !b.querySelector(".settings-row")) b.remove();
+    }
+    panel.append(section);
+  }
 }
 
 /**

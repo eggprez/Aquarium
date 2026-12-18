@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./api";
 import { artistLine, coverUrl, secondsOf, streamUrl } from "./musicApi";
+import { callMain, isBrowseWindow } from "./windows";
 
 export type Repeat = "off" | "all" | "one";
 
@@ -31,6 +32,53 @@ export interface QueueSource {
   title: string;
   /** More songs to follow `history`. Empty when it has nothing left. */
   more(history: any[], count: number): Promise<any[]>;
+  /** How a song it dealt went (a station that learns: stations.ts). */
+  react?(song: any, kind: "finished" | "heardMost" | "skippedMid" | "skippedEarly" | "removed"): void;
+  /** What it leans toward and away from now. */
+  leading?(): { toward: { kind: string; name: string; weight: number }[]; away: { kind: string; name: string; weight: number }[] };
+}
+
+/** The songs a station dealt, as against ones the listener put in the queue:
+ *  only these are re-dealt when it learns. */
+const dealt = new WeakSet<object>();
+
+/** What a skip at `position` of `duration` seconds says (stations.ts's rule). */
+function skipReaction(position: number, duration: number): "heardMost" | "skippedMid" | "skippedEarly" {
+  const frac = duration > 0 ? position / duration : 0;
+  if (frac >= 0.8) return "heardMost";
+  if (position < 30 || frac < 0.25) return "skippedEarly";
+  return "skippedMid";
+}
+
+/**
+ * Tell the station how a song it dealt went, then deal again: the songs it
+ * dealt after the next one (mpv already holds that) go, and fresh ones
+ * follow, leaning the way it now does.
+ */
+async function learn(song: any, kind: "finished" | "heardMost" | "skippedMid" | "skippedEarly" | "removed"): Promise<void> {
+  const src = q.source;
+  if (!src?.react || !song || !dealt.has(song)) return;
+  src.react(song, kind);
+  if (kind === "finished" || kind === "heardMost") return;
+  await restation();
+}
+
+async function restation(): Promise<void> {
+  if (!q.source || extending) return;
+  const keepTo = q.index + 2;
+  const before = q.items.length;
+  q.items = q.items.filter((it, n) => n < keepTo || !dealt.has(it));
+  if (q.original) q.original = q.original.filter((it) => q.items.includes(it));
+  if (q.items.length !== before) {
+    publishQueue();
+    changed();
+  }
+  await topUp();
+}
+
+/** Learning stations only: what is leading the mix now. */
+export function stationLeading(): ReturnType<NonNullable<QueueSource["leading"]>> | null {
+  return q.source?.leading ? q.source.leading() : null;
 }
 
 interface Queue {
@@ -209,7 +257,11 @@ function publishQueue(): void {
 async function startAt(index: number, startSeconds?: number): Promise<void> {
   const item = q.items[index];
   if (!item) return;
+  // Moving on from a song before it ended is a skip, for a station that learns.
+  const leaving = q.index >= 0 && index > q.index && status.active ? q.items[q.index] : null;
+  const heard = { position: status.position ?? 0, duration: status.duration ?? 0 };
   q.index = index;
+  if (leaving) void learn(leaving, skipReaction(heard.position, heard.duration));
   const s = api.getSession();
   const nextIdx = followingIndex();
   const next = nextIdx != null && sleepMode !== "track" ? q.items[nextIdx] : null;
@@ -323,6 +375,7 @@ async function topUp(): Promise<void> {
     const more = await q.source.more(q.items, 20);
     const have = new Set(q.items.slice(Math.max(0, q.index - 50)).map((i) => i.Id));
     const fresh = more.filter((m) => !have.has(m.Id));
+    for (const f of fresh) if (f && typeof f === "object") dealt.add(f);
     if (fresh.length) {
       q.items.push(...fresh);
       if (q.original) q.original.push(...fresh);
@@ -366,6 +419,7 @@ export interface PlayOptions {
 
 /** Play `items` from `start`, replacing the queue. */
 export async function play(items: any[], start = 0, opts: PlayOptions = {}): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.play", items, start, opts);
   const list = items.filter((i) => i && i.Id);
   if (!list.length) return;
   await attachLocal(list);
@@ -374,6 +428,9 @@ export async function play(items: any[], start = 0, opts: PlayOptions = {}): Pro
   q.source = opts.source ?? null;
   q.book = opts.book ?? list[0].Type === "AudioBook";
   q.offlineMix = !!opts.offlineMix;
+  // A new queue: nothing in it is being left, so nothing is a skip.
+  q.index = -1;
+  if (q.source) for (const it of list.slice(1)) dealt.add(it);
   if (opts.shuffle) {
     const first = list[Math.max(0, Math.min(start, list.length - 1))];
     const rest = shuffled(list.filter((i) => i !== first));
@@ -392,6 +449,7 @@ export async function play(items: any[], start = 0, opts: PlayOptions = {}): Pro
 /** Keep the current item playing and replace everything after it with
  *  `items` — an Instant Mix from the song that's on. */
 export async function replaceUpNext(items: any[], opts: { title?: string; source?: QueueSource | null; offlineMix?: boolean } = {}): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.replaceUpNext", items, opts);
   if (!isActive()) return play(items, 0, opts);
   const list = items.filter((i) => i && i.Id && i.Id !== q.items[q.index]?.Id);
   await attachLocal(list);
@@ -400,6 +458,7 @@ export async function replaceUpNext(items: any[], opts: { title?: string; source
   q.title = opts.title ?? q.title;
   q.source = opts.source ?? null;
   q.offlineMix = !!opts.offlineMix;
+  if (q.source) for (const it of list) dealt.add(it);
   publishQueue();
   changed();
   await handDownNext();
@@ -408,6 +467,7 @@ export async function replaceUpNext(items: any[], opts: { title?: string; source
 
 /** Put items straight after the current one. */
 export async function playNext(items: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.playNext", items);
   if (!isActive()) return play(items);
   await attachLocal(items);
   q.items.splice(q.index + 1, 0, ...items);
@@ -419,6 +479,7 @@ export async function playNext(items: any[]): Promise<void> {
 
 /** Put items at the end of the queue. */
 export async function playLater(items: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("audio.playLater", items);
   if (!isActive()) return play(items);
   await attachLocal(items);
   q.items.push(...items);
@@ -478,6 +539,7 @@ export async function removeAt(index: number): Promise<void> {
   publishQueue();
   changed();
   await handDownNext();
+  await learn(gone, "removed");
 }
 
 /** Move an Up Next entry from one place to another (whole-queue indices). */
@@ -668,6 +730,7 @@ export async function wireAudio(onError: (msg: string) => void): Promise<void> {
     if (!id) return;
     const echo = playEcho === id;
     if (echo) playEcho = null;
+    const prevIdx = q.index;
     const nextIdx = followingIndex();
     if (q.items[q.index]?.Id === id) {
       // The same song again is a move only when it is not the echo of `play`
@@ -681,6 +744,8 @@ export async function wireAudio(onError: (msg: string) => void): Promise<void> {
       if (at >= 0) q.index = at;
     }
     queuedNext = undefined;
+    // mpv moved on by itself: the one before was heard to the end.
+    if (!echo && prevIdx >= 0 && prevIdx !== q.index) void learn(q.items[prevIdx], "finished");
     status = { ...status, position: 0, item_id: id, duration: secondsOf(q.items[q.index]?.RunTimeTicks) };
     publishQueue();
     changed();

@@ -129,6 +129,44 @@ pub async fn fetch_subtitles(item_id: &str, original: bool) {
     crate::debug_log_line(&format!("subtitles for {item_id}: {} file(s)", entries.len()));
 }
 
+/// A downloaded song's lyrics, as the server's `/Audio/{id}/Lyrics` answers
+/// them, kept beside the file. A song with none gets `{"none": true}`, so it
+/// isn't asked again; a failure writes nothing, so a later call tries again.
+pub const LYRICS_FILE: &str = "lyrics.json";
+
+/// What to keep for a song from the server's answer to its lyrics request.
+pub fn lyrics_to_keep(status: u64, body: &Value) -> Option<Value> {
+    match status {
+        200 if body["Lyrics"].as_array().is_some_and(|l| !l.is_empty()) => Some(json!({ "Lyrics": body["Lyrics"] })),
+        200 | 404 => Some(json!({ "none": true })),
+        _ => None,
+    }
+}
+
+/// Fetch a downloaded song's lyrics into its folder, once.
+pub async fn fetch_lyrics(item_id: &str) {
+    let Ok(dir) = downloads::item_dir(item_id) else { return };
+    let path = dir.join(LYRICS_FILE);
+    if path.exists() {
+        return;
+    }
+    let Ok(v) = crate::server::request(&format!("/Audio/{item_id}/Lyrics"), None, None).await else { return };
+    let Some(keep) = lyrics_to_keep(v["status"].as_u64().unwrap_or(0), &v["body"]) else { return };
+    // Deleted while this ran: nothing to write into.
+    if !dir.exists() {
+        return;
+    }
+    if let Ok(s) = serde_json::to_string(&keep) {
+        let _ = std::fs::write(&path, s);
+    }
+}
+
+/// A downloaded song's saved lyrics: the server's shape, `{"none": true}`
+/// when it has none, or None when they were never fetched.
+pub fn saved_lyrics(item_id: &str) -> Option<Value> {
+    read_json(&downloads::item_dir(item_id).ok()?.join(LYRICS_FILE))
+}
+
 /// The subtitle files beside a download that are actually there, for
 /// `downloads_list` and from there the player.
 pub fn local_subtitles(dir: &Path) -> Vec<Value> {
@@ -371,6 +409,16 @@ pub fn reveal(item_ids: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lyrics_are_kept_or_marked_none_and_a_failure_keeps_nothing() {
+        let body = json!({ "Lyrics": [{ "Text": "Hi", "Start": 0 }], "Metadata": {} });
+        assert_eq!(lyrics_to_keep(200, &body), Some(json!({ "Lyrics": [{ "Text": "Hi", "Start": 0 }] })));
+        assert_eq!(lyrics_to_keep(200, &json!({ "Lyrics": [] })), Some(json!({ "none": true })));
+        assert_eq!(lyrics_to_keep(404, &Value::Null), Some(json!({ "none": true })));
+        assert_eq!(lyrics_to_keep(500, &Value::Null), None);
+        assert_eq!(lyrics_to_keep(0, &Value::Null), None);
+    }
 
     #[test]
     fn subtitle_names_carry_language_and_forced() {

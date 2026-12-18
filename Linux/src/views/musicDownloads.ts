@@ -18,6 +18,7 @@ import * as m from "../musicApi";
 import * as audio from "../audio";
 import { downloadSeason, getQueuedDownloads, stopDownloads } from "../playback";
 import { el, clear, toast, emptyState, openActionMenu, type MenuAction } from "../ui";
+import { savedPlaylists } from "../musicOffline";
 import { songList, grid, musicCard, shelf, pageHeader, link, markPlaying, iconButton, mi } from "./musicCommon";
 
 const META_KEY = "aquarium.music-downloads";
@@ -377,6 +378,45 @@ function localArtists(songs: any[]): LocalGroup[] {
   return [...groups.values()].sort(byName);
 }
 
+/** The genres the downloaded songs carry, each with its songs. */
+function localGenres(songs: any[]): LocalGroup[] {
+  const groups = new Map<string, LocalGroup>();
+  for (const s of songs) {
+    for (const name of (s.Genres ?? []) as string[]) {
+      const key = fold(name);
+      let g = groups.get(key);
+      if (!g) {
+        g = { item: { Id: `name:${name}`, Name: name, Type: "MusicGenre", ImageTags: {} }, songs: [] };
+        groups.set(key, g);
+      }
+      g.songs.push(s);
+    }
+  }
+  for (const g of groups.values()) g.songs = inLibraryOrder(g.songs);
+  return [...groups.values()].sort(byName);
+}
+
+/** The saved playlists (musicOffline.ts) with any song downloaded, in the
+ *  playlist's own order and holding only what is on the device. */
+function localPlaylists(songs: any[]): LocalGroup[] {
+  const byId = new Map(songs.map((s) => [s.Id, s]));
+  return savedPlaylists()
+    .map((p) => ({
+      item: { Id: p.Id, Name: p.Name, Type: "Playlist", ImageTags: {} },
+      songs: p.ids.map((id) => byId.get(id)).filter(Boolean),
+    }))
+    .filter((g) => g.songs.length)
+    .sort(byName);
+}
+
+export function localGenreRoute(name: string): string {
+  return `#/music/downloaded/genre/${encodeURIComponent(name)}`;
+}
+
+export function localPlaylistRoute(id: string): string {
+  return `#/music/downloaded/playlist/${encodeURIComponent(id)}`;
+}
+
 /** Artist, then album, then the sleeve's order. */
 function inLibraryOrder(songs: any[]): any[] {
   return m.sortedByTrack(songs).sort((a, b) =>
@@ -440,6 +480,16 @@ export function downloadedSections(items: any[], query = "", title = "Downloaded
   if (artistShelf) out.push(artistShelf);
   const albumShelf = shelf("Albums", albums.map((g) => localCard(g, g.item.AlbumArtist, localAlbumRoute(g.songs[0]))));
   if (albumShelf) out.push(albumShelf);
+  const playlists = localPlaylists(allSongs).filter((g) => holds(g.item.Name));
+  const playlistShelf = shelf("Playlists", playlists.map((g) => localCard(g, countOf(g.songs.length), localPlaylistRoute(g.item.Id))));
+  if (playlistShelf) out.push(playlistShelf);
+  const genres = localGenres(allSongs).filter((g) => holds(g.item.Name));
+  if (genres.length) {
+    out.push(
+      el("h2", { class: "mu-sub-head" }, ["Genres"]),
+      el("div", { class: "mu-genres" }, genres.map((g) => el("a", { class: "mu-genre", href: localGenreRoute(g.item.Name) }, [g.item.Name])))
+    );
+  }
   if (songs.length) {
     out.push(
       el("div", { class: "mu-page-head" }, [
@@ -472,6 +522,7 @@ function redrawOnChange(root: HTMLElement, load: () => void): void {
 export async function renderDownloaded(root: HTMLElement, tabs?: HTMLElement, sub = ""): Promise<void> {
   const [kind, ...rest] = sub.split("/");
   if (kind === "album" || kind === "artist") return renderLocalCollection(root, kind, rest.join("/"));
+  if (kind === "genre" || kind === "playlist") return renderLocalList(root, kind, decodeURIComponent(rest.join("/")));
   root.append(el("h1", { class: "page-title" }, ["Downloaded Music & Books"]));
   if (tabs) root.append(tabs);
   if (api.isOffline()) root.append(el("p", { class: "mu-search-note mu-offline-note" }, ["The server can't be reached. Everything here plays from this device."]));
@@ -561,6 +612,46 @@ async function renderLocalCollection(root: HTMLElement, kind: "album" | "artist"
       root.append(songList(g.songs, { lead: "art", showAlbum: true, showArtist: false, title }));
     }
     root.append(el("p", { class: "mu-footnote" }, [`${countOf(g.songs.length)} on this device${secs ? `, ${m.longDuration(secs)}` : ""}`]));
+  };
+  await load();
+  redrawOnChange(root, () => void load());
+}
+
+/** A genre or a saved playlist, from the downloaded songs alone. */
+async function renderLocalList(root: HTMLElement, kind: "genre" | "playlist", key: string): Promise<void> {
+  const isGenre = kind === "genre";
+  const load = async () => {
+    const all = (await downloadedItems()).filter((i) => i.Type === "Audio");
+    if (!root.isConnected) return;
+    const g = isGenre
+      ? localGenres(all).find((x) => fold(x.item.Name) === fold(key))
+      : localPlaylists(all).find((x) => x.item.Id === key);
+    clear(root);
+    if (!g) {
+      root.append(emptyState({
+        icon: "disk",
+        title: "Not on this device",
+        body: isGenre
+          ? "No downloaded song is in this genre."
+          : "None of this playlist's songs are downloaded, or it hasn't been saved here yet. It opens as usual once you're back online.",
+      }));
+      return;
+    }
+    const title = g.item.Name ?? "";
+    const saved = isGenre ? null : savedPlaylists().find((p) => p.Id === key);
+    const missing = saved ? saved.ids.length - g.songs.length : 0;
+    root.append(pageHeader({
+      item: g.item,
+      cover: m.coverUrl(g.songs[0], 600),
+      eyebrow: isGenre ? "Genre · Downloaded" : "Playlist · Downloaded",
+      title,
+      lines: [missing > 0 ? `${countOf(g.songs.length)} on this device, ${missing} not downloaded` : countOf(g.songs.length)],
+      buttons: [
+        ...playShuffle(g.songs, title),
+        !api.isOffline() ? el("a", { class: "btn", href: isGenre ? "#/music/library/genres" : `#/music/playlist/${g.item.Id}` }, ["Open in Library"]) : null,
+      ],
+    }));
+    root.append(songList(g.songs, isGenre ? { lead: "art", showAlbum: true, title } : { lead: "number", showAlbum: true, title }));
   };
   await load();
   redrawOnChange(root, () => void load());

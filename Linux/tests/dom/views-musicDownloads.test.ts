@@ -320,7 +320,7 @@ describe("renderDownloaded (Library → Downloaded)", () => {
     localStorage.setItem(META_KEY, JSON.stringify(m));
     await boot({}, [...Object.keys(m).map((id) => ({ item_id: id, status: "complete", path: `/d/${id}`, position_ticks: id === "b1" ? 600_000_000 : 0 }))]);
     await md.renderDownloaded(root);
-    expect(texts(root, "h2.mu-sub-head")).toEqual(["Audiobooks", "Songs (6)"]);
+    expect(texts(root, "h2.mu-sub-head")).toEqual(["Audiobooks", "Genres", "Songs (6)"]);
     expect(texts(root, ".mu-shelf h2")).toEqual(["Artists", "Albums"]);
     const shelfCards = (title: string) =>
       Array.from(byText(root, ".mu-shelf h2", title)!.closest(".mu-shelf")!.querySelectorAll(".mu-card")).map((c) => [
@@ -357,5 +357,76 @@ describe("renderDownloaded (Library → Downloaded)", () => {
     expect(texts(root, "h2.mu-sub-head")).toEqual(["Audiobooks"]);
     click(root.querySelector(".mu-card .mu-cover-play"));
     expect((audio.play as any).mock.calls[0][2].startSeconds).toBeUndefined();
+  });
+});
+
+describe("offline genres and playlists (musicOffline.ts)", () => {
+  const PL_KEY = "aquarium.music-saved-playlists";
+  const downloadsOf = (ids: string[]) => ids.map((id) => ({ item_id: id, status: "complete", path: `/d/${id}` }));
+
+  beforeEach(() => {
+    localStorage.removeItem(PL_KEY);
+    localStorage.removeItem("aquarium.music-fav-pending");
+  });
+
+  it("the Downloaded page lists the saved playlists that have a song here, and the genres the songs carry", async () => {
+    localStorage.setItem(META_KEY, JSON.stringify({
+      s1: song("s1", { Genres: ["Jazz", "Soul"] }),
+      s2: song("s2", { Genres: ["jazz"] }),
+    }));
+    localStorage.setItem(PL_KEY, JSON.stringify({ at: 1, lists: [
+      { Id: "pl1", Name: "Road Trip", ids: ["s9", "s2", "s1"] },
+      { Id: "pl2", Name: "Nothing Here", ids: ["s9"] },
+    ] }));
+    await boot({}, downloadsOf(["s1", "s2"]));
+    await md.renderDownloaded(root);
+    expect(texts(root, ".mu-shelf h2")).toEqual(["Artists", "Albums", "Playlists"]);
+    expect(texts(root, ".mu-genre")).toEqual(["Jazz", "Soul"]);
+    expect(root.querySelector(".mu-genre")!.getAttribute("href")).toBe("#/music/downloaded/genre/Jazz");
+  });
+
+  it("a saved playlist's page plays its downloaded songs in the playlist's order and counts the rest", async () => {
+    localStorage.setItem(META_KEY, JSON.stringify({ s1: song("s1"), s2: song("s2") }));
+    localStorage.setItem(PL_KEY, JSON.stringify({ at: 1, lists: [{ Id: "pl1", Name: "Road Trip", ids: ["s9", "s2", "s1"] }] }));
+    await boot({}, downloadsOf(["s1", "s2"]));
+    await md.renderDownloaded(root, undefined, "playlist/pl1");
+    expect(root.querySelector("h1")!.textContent).toBe("Road Trip");
+    expect(root.textContent).toContain("2 songs on this device, 1 not downloaded");
+    expect(Array.from(root.querySelectorAll<HTMLElement>(".mu-song")).map((r) => r.dataset.id)).toEqual(["s2", "s1"]);
+    await md.renderDownloaded((root = mountShell()), undefined, "genre/nope");
+    expect(root.querySelector(".state h3")!.textContent).toBe("Not on this device");
+  });
+
+  it("saves the playlists at most every six hours, and a favourite set offline waits for the server", async () => {
+    let lists = 0;
+    await boot({
+      items: (q) => {
+        if (q.get("IncludeItemTypes") === "Playlist") {
+          lists++;
+          return [{ Id: "pl1", Name: "Mix", Type: "Playlist" }];
+        }
+        if (q.get("ParentId") === "pl1") return [song("s1"), song("s2")];
+        return [];
+      },
+      extra: [[/^\/UserFavoriteItems\//, {}]],
+    });
+    const off = await import("../../src/musicOffline");
+    await off.snapshotPlaylists(false, 1_000_000_000_000);
+    expect(off.savedPlaylists()).toEqual([{ Id: "pl1", Name: "Mix", ids: ["s1", "s2"] }]);
+    await off.snapshotPlaylists(false, 1_000_000_000_000 + 60_000);
+    expect(lists).toBe(1);
+    await off.snapshotPlaylists(false, 1_000_000_000_000 + off.SNAPSHOT_EVERY_MS);
+    expect(lists).toBe(2);
+
+    const api = await import("../../src/api");
+    onInvoke("jf_ping", false);
+    await api.checkOnline();
+    expect(await off.setMusicFavorite("s1", true)).toBe("queued");
+    expect(off.pendingFavorites()).toEqual({ s1: true });
+    onInvoke("jf_ping", true);
+    await api.checkOnline();
+    expect(await off.flushFavorites()).toBe(1);
+    expect(off.pendingFavorites()).toEqual({});
+    expect(jfPaths().filter((p) => p.startsWith("/UserFavoriteItems/s1"))).toHaveLength(1);
   });
 });

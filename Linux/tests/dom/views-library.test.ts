@@ -23,6 +23,8 @@ interface Srv {
   items?: (q: URLSearchParams) => any;
   genres?: any;
   search?: (q: URLSearchParams) => any;
+  /** Watched and favourite changes asked for, as "POST /UserPlayedItems/f1". */
+  writes?: string[];
 }
 let srv: Srv;
 
@@ -49,6 +51,7 @@ afterEach(() => {
 
 function route(): void {
   mockJellyfin([
+    [/^\/User(Played|Favorite)Items\//, (a: JfArgs) => ((srv.writes ??= []).push(`${a.method} ${a.path.split("?")[0]}`), {})],
     [/^\/Items\/Filters\?/, () => srv.genres ?? { Genres: [] }],
     [/^\/Items\/lib1\?/, () => srv.meta ?? { Id: "lib1", Name: "Films", CollectionType: "movies" }],
     [
@@ -207,6 +210,199 @@ describe("a library", () => {
     await lib.renderLibrary(root, "lib1");
     expect(root.querySelector(".lib-count")!.textContent).toBe("");
     expect(root.querySelector(".state h3")!.textContent).toBe("This library is empty");
+  });
+});
+
+describe("the header and the poster size (the Apple app's sticky header, the Mac's Bigger / Smaller)", () => {
+  const sizeOf = (): string => document.documentElement.style.getPropertyValue("--thumb-scale");
+
+  it("keeps the name, the count and the filter bar together in the sticky header, the grid after it", async () => {
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const sticky = root.querySelector(".lib-sticky")!;
+    expect(sticky.querySelector("h1.page-title")).not.toBeNull();
+    expect(sticky.querySelector(".lib-count")).not.toBeNull();
+    expect(sticky.querySelector(".filter-bar")).not.toBeNull();
+    expect(sticky.nextElementSibling!.classList.contains("card-grid")).toBe(true);
+    expect(root.querySelector(".card-grid .card")).not.toBeNull();
+  });
+
+  it("Smaller, the slider and Bigger set the size, saved, and stop at the ends", async () => {
+    localStorage.removeItem("aquarium.thumb-size");
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const ctl = root.querySelector(".filter-bar .thumb-size")!;
+    const [smaller, slider, bigger] = [...ctl.children] as [HTMLButtonElement, HTMLInputElement, HTMLButtonElement];
+    expect(smaller.getAttribute("aria-label")).toBe("Smaller");
+    expect(bigger.getAttribute("aria-label")).toBe("Bigger");
+    expect(slider.getAttribute("aria-label")).toBe("Thumbnail size");
+    expect(slider.value).toBe("1");
+    click(bigger);
+    expect(slider.value).toBe("1.15");
+    expect(sizeOf()).toBe("1.15");
+    expect(localStorage.getItem("aquarium.thumb-size")).toBe("1.15");
+    slider.value = "0.6";
+    slider.dispatchEvent(new Event("input"));
+    expect(sizeOf()).toBe("0.6");
+    expect(smaller.disabled).toBe(true);
+    expect(bigger.disabled).toBe(false);
+    slider.value = "1.6";
+    slider.dispatchEvent(new Event("input"));
+    expect(bigger.disabled).toBe(true);
+    click(smaller);
+    expect(slider.value).toBe("1.45");
+  });
+
+  it("follows a size set elsewhere (the keys), and lets go of the page once it is gone", async () => {
+    srv.items = paged(2);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    const slider = root.querySelector<HTMLInputElement>(".thumb-size input")!;
+    const thumbs = await import("../../src/thumbSize");
+    thumbs.setThumbSize(0.9);
+    expect(slider.value).toBe("0.9");
+    root.textContent = "";
+    // Detached: a later change reaches nothing and throws nothing.
+    expect(() => thumbs.setThumbSize(1.2)).not.toThrow();
+    expect(slider.value).toBe("0.9");
+  });
+});
+
+describe("as a list (the Mac's LibraryTable) and several at once (its selection menu)", () => {
+  const rows = () => texts(root, ".lib-list .lib-row .lib-name");
+  const heading = (label: string) => byText<HTMLButtonElement>(root, ".lib-list-head .lib-col", label)!;
+  const layoutBtn = (which: string) => root.querySelector<HTMLButtonElement>(`.lib-layout [data-layout="${which}"]`)!;
+  const ctrlClick = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
+    n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const keyDown = (key: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    document.body.dispatchEvent(ev);
+    return ev;
+  };
+  const selBtn = () => root.querySelector<HTMLButtonElement>(".lib-selected")!;
+  const menuLabels = () => texts(document, ".menu .menu-item, .menu button").filter(Boolean);
+
+  beforeEach(() => localStorage.removeItem("aquarium.lib-layout"));
+
+  it("View as list draws a row a title with its year, runtime, rating, score and watched state, and is kept", async () => {
+    srv.items = () => ({
+      Items: [
+        film("f1", { ProductionYear: 1999, RunTimeTicks: 81_000_000_000, OfficialRating: "R", CommunityRating: 8.71, UserData: { Played: true, IsFavorite: true } }),
+        film("f2", { RunTimeTicks: 60_000_000_000, UserData: { PlaybackPositionTicks: 30_000_000_000 } }),
+      ],
+      TotalRecordCount: 2,
+    });
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(layoutBtn("grid").getAttribute("aria-pressed")).toBe("true");
+    click(layoutBtn("list"));
+    expect(localStorage.getItem("aquarium.lib-layout")).toBe("list");
+    expect(root.querySelector(".card-grid")).toBeNull();
+    expect(rows()).toEqual(["Film f1", "Film f2"]);
+    // The poster size means nothing in a list.
+    expect(root.querySelector<HTMLElement>(".thumb-size")!.hidden).toBe(true);
+    const first = root.querySelector(".lib-row")!;
+    expect(texts(first, ".lib-cell").slice(1)).toEqual(["1999", "2h 15m", "R", "8.7", ""]);
+    expect(first.querySelector(".lib-fav")).not.toBeNull();
+    expect(first.querySelector(".lib-watched")).not.toBeNull();
+    const second = root.querySelectorAll(".lib-row")[1]!;
+    expect(texts(second, ".lib-cell").slice(1, 5)).toEqual(["—", "1h 40m", "", "—"]);
+    expect(second.querySelector<HTMLElement>(".lib-progress span")!.style.width).toBe("50%");
+    // The headings sit in the sticky header, Title sorting A–Z.
+    expect(root.querySelector(".lib-sticky .lib-list-head")).not.toBeNull();
+    expect(heading("Title").getAttribute("aria-sort")).toBe("ascending");
+    click(root.querySelector<HTMLElement>(".lib-row")!);
+    expect(location.hash).toBe("#/item/f1");
+
+    // Back again, and a new visit opens as a list.
+    location.hash = "";
+    await lib.renderLibrary(root, "lib1");
+    expect(rows()).toEqual(["Film f1", "Film f2"]);
+    click(layoutBtn("grid"));
+    expect(cards()).toEqual(["Film f1", "Film f2"]);
+    expect(root.querySelector(".lib-list-head")).toBeNull();
+  });
+
+  it("a heading sorts by asking the server again; the same heading turns it round", async () => {
+    const seen: URLSearchParams[] = [];
+    srv.items = paged(3, seen);
+    localStorage.setItem("aquarium.lib-layout", "list");
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    click(heading("Year"));
+    await settle();
+    expect(seen.at(-1)!.get("SortBy")).toBe("PremiereDate");
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Descending");
+    expect(selects()[0]!.value).toBe("PremiereDate|Descending");
+    expect(heading("Year").getAttribute("aria-sort")).toBe("descending");
+    click(heading("Year"));
+    await settle();
+    expect(seen.at(-1)!.get("SortOrder")).toBe("Ascending");
+    expect(chip("Reverse").classList.contains("active")).toBe(true);
+    expect(heading("Year").getAttribute("aria-sort")).toBe("ascending");
+    // Rated isn't a sort.
+    expect(root.querySelector(".lib-list-head button.c-rated")).toBeNull();
+  });
+
+  it("Ctrl-click selects without opening, and the menu marks them all watched, one call each", async () => {
+    srv.items = () => ({ Items: [film("f1"), film("f2", { UserData: { Played: true } }), film("f3")], TotalRecordCount: 3 });
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(selBtn().hidden).toBe(true);
+    const all = root.querySelectorAll(".card-grid .card");
+    ctrlClick(all[0]!);
+    ctrlClick(all[2]!, { shiftKey: true });
+    expect(location.hash).toBe("");
+    expect(root.querySelectorAll(".card.selected").length).toBe(3);
+    expect(selBtn().hidden).toBe(false);
+    expect(selBtn().textContent).toBe("3 Selected");
+    click(selBtn());
+    expect(menuLabels()).toEqual(expect.arrayContaining(["Mark as Watched", "Mark as Unwatched", "Add to Favorites", "Clear Selection"]));
+    click(byText<HTMLElement>(document, ".menu .menu-item, .menu button", "Mark as Watched")!);
+    await settle();
+    expect(srv.writes).toEqual(["POST /UserPlayedItems/f1", "POST /UserPlayedItems/f3"]);
+    // Drawn again with the tick, still selected.
+    expect(root.querySelectorAll(".card .badge.played").length).toBe(3);
+    expect(root.querySelectorAll(".card.selected").length).toBe(3);
+  });
+
+  it("Ctrl+A takes everything, Esc lets go; a right-click on one of several acts on them all", async () => {
+    srv.items = () => ({ Items: [film("f1"), film("f2"), film("f3", { UserData: { IsFavorite: true } })], TotalRecordCount: 3 });
+    localStorage.setItem("aquarium.lib-layout", "list");
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    expect(keyDown("a", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(root.querySelectorAll(".lib-row.selected").length).toBe(3);
+    root.querySelector(".lib-row")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    expect(menuLabels()).toEqual(expect.arrayContaining(["Add to Favorites", "Remove from Favorites"]));
+    expect(menuLabels()).not.toContain("Play");
+    click(byText<HTMLElement>(document, ".menu .menu-item, .menu button", "Add to Favorites")!);
+    await settle();
+    expect(srv.writes).toEqual(["POST /UserFavoriteItems/f1", "POST /UserFavoriteItems/f2"]);
+    expect(root.querySelectorAll(".lib-row .lib-fav").length).toBe(3);
+    expect(keyDown("Escape").defaultPrevented).toBe(true);
+    expect(root.querySelectorAll(".lib-row.selected").length).toBe(0);
+    expect(selBtn().hidden).toBe(true);
+    // Nothing selected: Esc is someone else's, and Ctrl+A in the filter field selects its text.
+    expect(keyDown("Escape").defaultPrevented).toBe(false);
+    const field = root.querySelector<HTMLInputElement>(".lib-filter")!;
+    const ev = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    field.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  });
+
+  it("a sort or filter change lets go of the selection", async () => {
+    srv.items = paged(4);
+    await boot();
+    await lib.renderLibrary(root, "lib1");
+    ctrlClick(root.querySelector(".card-grid .card")!);
+    expect(selBtn().hidden).toBe(false);
+    click(chip("Unwatched"));
+    await settle();
+    expect(selBtn().hidden).toBe(true);
+    expect(root.querySelectorAll(".card.selected").length).toBe(0);
   });
 });
 
@@ -556,6 +752,78 @@ describe("search", () => {
     click(byText(root, ".state button", "Try again"));
     await settle();
     expect(texts(root, ".card-title")).toEqual(["Movie 1"]);
+  });
+
+  it("ranks each page like a search: the title itself, then a whole word at the start, then inside, films before episodes (Apple SearchView.ranked)", async () => {
+    const named = (id: string, Type: string, Name: string) => ({ ...item(id, Type), Name });
+    srv.search = () => ({
+      Items: [
+        named("e", "Episode", "Starvin' Marvin"),
+        named("c", "Movie", "Lone Star"),
+        named("w", "Episode", "Star"),
+        named("s", "Movie", "Starship Troopers"),
+        named("b", "Movie", "Star Wars"),
+        named("x", "Series", "Firefly"),
+        named("a", "Movie", "Star"),
+      ],
+      TotalRecordCount: 7,
+    });
+    await boot();
+    await lib.renderSearch(root, "star");
+    const order = lib.rankSearch(
+      ["Starvin' Marvin", "Lone Star", "Star", "Starship Troopers", "Star Wars", "Firefly", "Star"].map((Name, i) => ({ Id: String(i), Type: i === 2 || i === 0 ? "Episode" : "Movie", Name })),
+      "Star"
+    ).map((i) => i.Name);
+    // Exact (film, then episode), start as a word, word inside, start of a
+    // word (film then episode), then whatever the server matched otherwise.
+    expect(order).toEqual(["Star", "Star", "Star Wars", "Lone Star", "Starship Troopers", "Starvin' Marvin", "Firefly"]);
+    expect(texts(byText(root, ".section", "Movies")!, ".card-title")).toEqual(["Star", "Star Wars", "Lone Star", "Starship Troopers"]);
+  });
+
+  it("exactMatch: one title called the term, in any case; none when two are", async () => {
+    await boot();
+    const a = { Id: "a", Name: "Dune" }, b = { Id: "b", Name: "dune" }, c = { Id: "c", Name: "Dune: Part Two" };
+    expect(lib.exactMatch([c, a], " DUNE ")).toBe(a);
+    expect(lib.exactMatch([a, b, c], "dune")).toBeNull();
+    expect(lib.exactMatch([c], "dune")).toBeNull();
+    expect(lib.exactMatch([a], "")).toBeNull();
+  });
+
+  it("Return opens the one exact match once the results land, and at once when they are already up", async () => {
+    srv.search = () => ({ Items: [{ ...item("2", "Movie"), Name: "Dune: Part Two" }, { ...item("1", "Movie"), Name: "Dune" }], TotalRecordCount: 2 });
+    await boot();
+    location.hash = "#/search/dune";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/item/1");
+    location.hash = "#/search/dune";
+    await lib.renderSearch(root, "dune");
+    // Rendered without a Return: stays on the results.
+    expect(location.hash).toBe("#/search/dune");
+    lib.openExactMatch("dune");
+    expect(location.hash).toBe("#/item/1");
+  });
+
+  it("Return leaves the results up when nothing, or more than one thing, is called the term", async () => {
+    srv.search = () => ({ Items: [{ ...item("1", "Movie"), Name: "Dune" }, { ...item("2", "Movie"), Name: "Dune" }], TotalRecordCount: 2 });
+    await boot();
+    location.hash = "#/search/dune";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/search/dune");
+    lib.openExactMatch("dun");
+    await lib.renderSearch(root, "dun");
+    expect(location.hash).toBe("#/search/dune");
+  });
+
+  it("a Return for an old term does not open a match on a later search", async () => {
+    srv.search = () => ({ Items: [{ ...item("1", "Movie"), Name: "Dune" }], TotalRecordCount: 1 });
+    await boot();
+    location.hash = "#/search/x";
+    lib.openExactMatch("dune");
+    await lib.renderSearch(root, "something else");
+    await lib.renderSearch(root, "dune");
+    expect(location.hash).toBe("#/search/x");
   });
 
   it("draws nothing when a newer search has taken the page", async () => {

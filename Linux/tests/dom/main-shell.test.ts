@@ -423,6 +423,40 @@ describe("going offline and coming back", () => {
     expect(navEntries()).toEqual(whole);
   });
 
+  it("with the Library Copy on, keeps the video libraries in the sidebar and their pages open offline", async () => {
+    localStorage.setItem("aquarium.library-copy", "on");
+    let up = true;
+    const shell = await bootShell({
+      ping: () => up,
+      libraries: [
+        { Id: "m", Name: "Films", CollectionType: "movies" },
+        { Id: "mu", Name: "Music", CollectionType: "music" },
+      ],
+    });
+    await settle();
+    // The server answered the sidebar, so the copy synced.
+    const libCopy = await import("../../src/libraryCopy");
+    expect(libCopy.status().ready).toBe(true);
+    expect(invokeCalls("jf_request").some((c) => String(c.args.path).includes("ParentId=m&Recursive=true&IncludeItemTypes=Movie,Series,Season,Episode"))).toBe(true);
+    up = false;
+    await shell.api.checkOnline();
+    await settle();
+    expect(navEntries()).toEqual([
+      "Downloads #/downloads",
+      "— Libraries",
+      "Films #/lib/m",
+      "Listen Now #/music/discover",
+      "Library #/music/library",
+    ]);
+    location.hash = "#/lib/m";
+    await settle();
+    expect($("content").querySelector(".offline-screen")).toBeNull();
+    location.hash = "#/home";
+    await settle();
+    expect($("content").querySelector(".offline-screen")).not.toBeNull();
+    localStorage.removeItem("aquarium.library-copy");
+  });
+
   it("draws only Downloads for a launch with no server and no remembered libraries", async () => {
     await bootShell({ ping: false });
     expect(navEntries()).toEqual(["Downloads #/downloads"]);
@@ -668,12 +702,14 @@ describe("search", () => {
   });
 
   it("Enter searches now and remembers the term; an empty Enter does nothing", async () => {
-    await bootShell();
+    const shell = await bootShell();
     const input = type("  heat ");
     key("Enter", {}, input);
     await settle();
     expect(location.hash).toBe("#/search/heat");
     expect(JSON.parse(localStorage.getItem("aquarium.recent-searches")!)).toEqual(["heat"]);
+    // Return also asks for the title called exactly that (views/library.ts).
+    expect(shell.views.exactMatch).toHaveBeenCalledWith("heat");
     // The same search again is not a navigation.
     key("Enter", {}, input);
     await settle();
@@ -770,6 +806,37 @@ describe("search", () => {
     Object.defineProperty(editable, "isContentEditable", { value: true });
     document.body.append(editable);
     expect(key("/", {}, editable).defaultPrevented).toBe(false);
+  });
+});
+
+describe("the grids' poster size on the keyboard (the Mac's ⌘= / ⌘− / ⌘0)", () => {
+  it("Ctrl+= and Ctrl+− step it, Ctrl+0 puts it back, and the sheet lists them", async () => {
+    localStorage.removeItem("aquarium.thumb-size");
+    await bootShell();
+    const size = (): string => document.documentElement.style.getPropertyValue("--thumb-scale");
+    expect(key("=", { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(size()).toBe("1.15");
+    key("+", { ctrlKey: true });
+    expect(size()).toBe("1.3");
+    key("-", { ctrlKey: true });
+    expect(size()).toBe("1.15");
+    key("0", { ctrlKey: true });
+    expect(size()).toBe("1");
+    // Not while typing in a field.
+    const input = $("search-input") as HTMLInputElement;
+    expect(key("=", { ctrlKey: true }, input).defaultPrevented).toBe(false);
+    expect(size()).toBe("1");
+    key("?");
+    const rows = [...document.querySelectorAll(".dialog .shortcut-row")].map((r) => r.textContent ?? "");
+    expect(rows.some((r) => r.includes("Bigger / smaller posters in grids"))).toBe(true);
+    expect(rows.some((r) => r.includes("Select every title in a library"))).toBe(true);
+  });
+
+  it("puts the saved size on the page at start", async () => {
+    localStorage.setItem("aquarium.thumb-size", "0.75");
+    await bootShell();
+    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).toBe("0.75");
+    localStorage.removeItem("aquarium.thumb-size");
   });
 });
 
@@ -973,5 +1040,67 @@ describe("a narrow (tiled) window", () => {
     }
     expect($("account-btn").getAttribute("title")).toBeTruthy();
     expect($("account-btn").querySelector(".avatar")).not.toBeNull();
+  });
+});
+
+describe("the sidebar rows' menus (the Mac's)", () => {
+  it("opens a library or Favourites in a window of its own, named after the row", async () => {
+    await bootShell({ libraries: [{ Id: "m", Name: "Films", CollectionType: "movies" }] });
+    const pick = (route: string, label: string): void => {
+      document.querySelectorAll(".menu").forEach((m) => m.remove());
+      document
+        .querySelector<HTMLElement>(`.nav-item[data-route="${route}"]`)!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }));
+      [...document.querySelectorAll<HTMLElement>(".menu button")].find((b) => b.textContent === label)!.click();
+    };
+    const before = location.hash;
+    pick("#/lib/m", "Open in New Window");
+    pick("#/favorites", "Open in New Window");
+    await settle();
+    expect(invokeCalls("open_route_window").map((c) => c.args)).toEqual([
+      { route: "#/lib/m", title: "Films" },
+      { route: "#/favorites", title: "Favorites" },
+    ]);
+    // This window stays where it was.
+    expect(location.hash).toBe(before);
+  });
+
+  it("Home refreshes, a library and Favourites refresh the library, Live TV the guide; others have none", async () => {
+    await bootShell({
+      libraries: [
+        { Id: "m", Name: "Films", CollectionType: "movies" },
+        { Id: "l", Name: "Live", CollectionType: "livetv" },
+      ],
+    });
+    const row = (route: string) => document.querySelector<HTMLElement>(`.nav-item[data-route="${route}"]`)!;
+    const labels = (route: string): string[] => {
+      document.querySelectorAll(".menu").forEach((m) => m.remove());
+      row(route).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }));
+      return [...document.querySelectorAll<HTMLElement>(".menu button")].map((b) => b.textContent ?? "").filter(Boolean);
+    };
+    expect(labels("#/home")).toEqual(["Refresh"]);
+    const lib = document.querySelector<HTMLElement>('.nav-item[data-route^="#/lib/"]')!.dataset.route!;
+    expect(labels(lib)).toEqual(["Open in New Window", "Refresh Library"]);
+    expect(labels("#/favorites")).toEqual(["Open in New Window", "Refresh Library"]);
+    expect(labels("#/livetv")).toEqual(["Refresh Guide"]);
+    expect(labels("#/downloads")).toEqual([]);
+    // From another page, Refresh Library opens the library.
+    location.hash = "#/home";
+    labels(lib);
+    [...document.querySelectorAll<HTMLElement>(".menu button")].find((b) => b.textContent === "Refresh Library")!.click();
+    expect(location.hash).toBe(lib);
+  });
+});
+
+describe("the first-run intro", () => {
+  it("opens over the shell once per computer, and not again once done", async () => {
+    let views = (await bootShell({})).views;
+    await settle();
+    // Someone already signed in when the intro arrived is updating, not new.
+    expect(views.intro.mock.calls).toEqual([[{ newcomer: false }]]);
+    teardownShell();
+    views = (await bootShell({ config: { intro_done: true } })).views;
+    await settle();
+    expect(views.intro).not.toHaveBeenCalled();
   });
 });
