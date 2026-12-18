@@ -136,7 +136,7 @@ async function open(opts: { keepTab?: boolean } = {}): Promise<void> {
 
 /** The page's section headings, in order: Downloading, Up next, Failed, Shows, Films. */
 function sections(): string[] {
-  return texts(root, ".dl-page > .dl-section > .season-group, .dl-page > .dl-section > .dl-group-head .season-group, .dl-page .dl-queue .season-group");
+  return texts(root, ".dl-tiles > .dl-section > .season-group, .dl-tiles .dl-queue .season-group");
 }
 
 function card(title: string): HTMLElement {
@@ -454,7 +454,7 @@ describe("TV tab", () => {
     expect(card("Gamma").querySelector(".noart")?.textContent).toBe("G");
   });
 
-  it("drills from series to seasons to episodes and back by the breadcrumb", async () => {
+  it("opens a show as one list of its episodes under season headers (the Mac's), and back by the breadcrumb", async () => {
     list = [
       ep("a2", "Alpha", 1, 2),
       ep("a1", "Alpha", 1, 1, { overview: "It begins." }),
@@ -464,18 +464,18 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    expect(texts(root, ".card-title")).toEqual(["Episodes", "Season 1", "Season 2"]);
     expect(root.querySelector(".lib-crumb")?.textContent).toContain("All shows");
-    expect(card("Season 1").querySelector(".card-sub")?.textContent).toBe("2 episodes · 2.00 GiB");
-
-    click(card("Season 1"));
-    expect(texts(root, ".dl-row h4")).toEqual(["1. Part 1", "2. Part 2"]);
-    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("Alpha · Season 1");
+    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("Alpha");
+    expect(texts(root, ".card-title")).toEqual([]);
+    expect(texts(root, ".dl-season-head h3")).toEqual(["Episodes", "Season 1", "Season 2"]);
+    expect(texts(root, ".dl-season-head .dl-season-size")).toEqual(["1 episode · 1.00 GiB", "2 episodes · 2.00 GiB", "1 episode · 1.00 GiB"]);
+    // Three headers and four rows, in one list.
+    expect(root.querySelectorAll(".dl-episodes > *")).toHaveLength(7);
+    expect(texts(root, ".dl-row h4")).toEqual(["9. Part 9", "1. Part 1", "2. Part 2", "1. Part 1"]);
+    expect(root.querySelector(".dl-summary")?.textContent).toMatch(/4 unwatched$/);
     expect(row("1. Part 1").querySelector(".dl-overview")?.textContent).toBe("It begins.");
     expect(row("2. Part 2").querySelector(".dl-overview")).toBeNull();
 
-    click(byText(root, ".lib-crumb a", "Seasons"));
-    expect(texts(root, ".card-title")).toEqual(["Episodes", "Season 1", "Season 2"]);
     click(byText(root, ".lib-crumb a", "All shows"));
     expect(texts(root, ".card-title")).toEqual(["Alpha"]);
   });
@@ -488,15 +488,11 @@ describe("TV tab", () => {
     expect(series.getAttribute("role")).toBe("button");
     expect(series.getAttribute("tabindex")).toBe("0");
     expect(key(series, "Enter").defaultPrevented).toBe(true);
-    expect(texts(root, ".card-title")).toEqual(["Season 1", "Season 2"]);
-    key(card("Season 2"), " ");
-    expect(texts(root, ".dl-row h4")).toEqual(["1. Part 1"]);
-    const up = byText(root, ".lib-crumb a", "Seasons")!;
+    expect(texts(root, ".dl-row h4")).toEqual(["1. Part 1", "1. Part 1"]);
+    const up = byText(root, ".lib-crumb a", "All shows")!;
     expect(up.getAttribute("role")).toBe("button");
     expect(up.getAttribute("tabindex")).toBe("0");
-    key(up, "Enter");
-    expect(texts(root, ".card-title")).toEqual(["Season 1", "Season 2"]);
-    key(byText(root, ".lib-crumb a", "All shows"), " ");
+    key(up, " ");
     expect(texts(root, ".card-title")).toEqual(["Alpha"]);
     // Any other key leaves the card alone.
     expect(key(card("Alpha"), "a").defaultPrevented).toBe(false);
@@ -521,7 +517,6 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     expect(row("1. Part 1").querySelector(".dl-sub")?.textContent).toBe("720p · 4.5 Mbps · 1.00 GiB · watched");
     expect(row("2. Part 2").querySelector(".dl-sub")?.textContent).toBe("720p · 4.5 Mbps · 1.00 GiB · resume at 12m");
     expect(row("3. Part 3").querySelector(".dl-sub")?.textContent).toBe("");
@@ -538,7 +533,6 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     click(button(row("Part 1"), "Play"));
     await flush();
     expect(played()).toHaveLength(1);
@@ -552,7 +546,6 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     expect(byText(row("Part 1"), "button", "Play")).toBeNull();
     expect(byText(row("Part 1"), "button", "Delete")).not.toBeNull();
   });
@@ -562,7 +555,6 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     expect(button(row("Part 1"), "Delete").textContent).toBe("Delete…");
     click(button(row("Part 1"), "Delete…"));
     expect(dialogTitle()).toBe("Delete “Part 1”?");
@@ -580,17 +572,16 @@ describe("TV tab", () => {
     expect(texts(root, ".dl-row h4")).toEqual(["2. Part 2"]);
   });
 
-  it("climbs back up when the season, then the series, being looked at is gone", async () => {
+  it("drops an emptied season's header, then goes back to the page when the show is gone", async () => {
     list = [ep("a1", "Alpha", 1, 1), ep("a2", "Alpha", 2, 1), ep("b1", "Beta", 1, 1)];
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     click(button(row("Part 1"), "Delete…"));
     await pickDialog("Delete");
     await settle();
-    // Season 1 is empty now: back at Alpha's seasons.
-    expect(texts(root, ".card-title")).toEqual(["Season 2"]);
+    // Season 1 is empty now: only Season 2 is left on Alpha's list.
+    expect(texts(root, ".dl-season-head h3")).toEqual(["Season 2"]);
     list = list.filter((d) => d.series !== "Alpha");
     await open({ keepTab: true });
     expect(texts(root, ".card-title")).toEqual(["Beta"]);
@@ -601,7 +592,7 @@ describe("TV tab", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    expect(texts(root, ".card-title")).toEqual(["Season 1"]);
+    expect(texts(root, ".dl-season-head h3")).toEqual(["Season 1"]);
     list = [movie("m1", "Arrival")];
     await open({ keepTab: true });
     expect(root.querySelector(".lib-crumb")).toBeNull();
@@ -648,7 +639,6 @@ describe("Play Next", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     const crumb = root.querySelector(".lib-crumb")!;
     expect(byText(crumb, "button", "Play Next")).toBeNull();
     const btn = button(crumb, "Play");
@@ -667,7 +657,7 @@ describe("Play Next", () => {
     const crumb = root.querySelector(".lib-crumb")!;
     expect(byText(crumb, "button", "Play Next")).toBeNull();
     expect(byText(crumb, "button", /^Play$/)).toBeNull();
-    rightClick(card("Season 1"));
+    rightClick(seasonHead(1));
     expect(menuLabels()).toEqual(["Mark season watched", "Delete season…"]);
   });
 
@@ -717,8 +707,7 @@ describe("series and season actions", () => {
     click(shuffleAll);
     await flush();
     expect(played()[0].url).toBe("/dl/e3.mkv");
-    click(card("Season 1"));
-    click(button(root.querySelector(".lib-crumb")!, "Shuffle this season"));
+    click(seasonHead(1).querySelector<HTMLElement>('[aria-label="Shuffle Season 1"]')!);
     await flush();
     expect(played()[1].url).toBe("/dl/e2.mkv");
     expect(toasts()).toContain("Shuffling Alpha · 2 episodes");
@@ -740,11 +729,11 @@ describe("series and season actions", () => {
     click(button(root.querySelector(".lib-crumb")!, "Show in Files"));
     await flush();
     expect(invokeCalls("downloads_reveal")[0]!.args).toEqual({ itemIds: ["e1", "e2", "e3"] });
-    click(card("Season 2"));
     onInvoke("downloads_reveal", () => {
       throw new Error("no file manager");
     });
-    click(button(root.querySelector(".lib-crumb")!, "Show in Files"));
+    rightClick(seasonHead(2));
+    await pickMenu("Show in Files");
     await flush();
     expect(invokeCalls("downloads_reveal")[1]!.args).toEqual({ itemIds: ["e3"] });
     expect(lastToast()).toBe("Couldn't show that in Files: Error: no file manager");
@@ -777,9 +766,8 @@ describe("series and season actions", () => {
 
   it("Delete season… names the season and counts one episode in the singular", async () => {
     click(card("Alpha"));
-    click(card("Season 2"));
-    expect(root.querySelector(".dl-summary")?.textContent).toBe("Season 2 — 1 episode · 1.00 GiB");
-    const btn = button(root.querySelector(".lib-crumb")!, "Delete season");
+    expect(seasonHead(2).querySelector(".dl-season-size")?.textContent).toBe("1 episode · 1.00 GiB");
+    const btn = button(seasonHead(2), "Delete season");
     expect(btn.textContent).toBe("Delete season…");
     click(btn);
     expect(dialogTitle()).toBe("Delete 1 episode of Season 2 (1.00 GiB)?");
@@ -804,9 +792,9 @@ describe("series and season actions", () => {
     ]);
   });
 
-  it("a season card's menu is titled with the series and says season", async () => {
+  it("a season header's menu is titled with the series and says season", async () => {
     click(card("Alpha"));
-    rightClick(card("Season 1"));
+    rightClick(seasonHead(1));
     expect(menuTitle()).toBe("Alpha · Season 1");
     expect(menuLabels()).toEqual([
       "Play Next (E2)",
@@ -818,7 +806,7 @@ describe("series and season actions", () => {
     ]);
     await pickMenu("Shuffle this season");
     expect(["/dl/e1.mkv", "/dl/e2.mkv"]).toContain(played()[0].url);
-    rightClick(card("Season 1"));
+    rightClick(seasonHead(1));
     await pickMenu("Show in Files");
     expect(invokeCalls("downloads_reveal")[0]!.args).toEqual({ itemIds: ["e1", "e2"] });
   });
@@ -904,7 +892,6 @@ describe("one download's menu", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     rightClick(row("Part 1"));
     expect(menuTitle()).toBe("Part 1");
     expect(menuLabels()).toEqual([
@@ -927,7 +914,6 @@ describe("one download's menu", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     rightClick(row("Part 1"));
     expect(menuLabels().slice(0, 2)).toEqual(["Play", "Mark unwatched"]);
     await pickMenu("Play");
@@ -939,7 +925,6 @@ describe("one download's menu", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     let queueEvents = 0;
     const onQueue = (): void => void queueEvents++;
     document.addEventListener("aquarium-progress-queue", onQueue);
@@ -965,7 +950,6 @@ describe("one download's menu", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     onInvoke("progress_store_local", () => {
       throw new Error("disk full");
     });
@@ -981,7 +965,6 @@ describe("one download's menu", () => {
     await boot();
     await open();
     click(card("Alpha"));
-    click(card("Season 1"));
     rightClick(row("Part 1"));
     await pickMenu("Show details");
     expect(location.hash).toBe("#/item/e1");
@@ -1054,6 +1037,12 @@ describe("Movies tab", () => {
 
 // ---------------------------------------------------------------------------
 
+const seasonHead = (n: number): HTMLElement => {
+  const h = root.querySelector<HTMLElement>(`.dl-season-head[data-season="${n}"]`);
+  if (!h) throw new Error(`no header for season ${n}`);
+  return h;
+};
+
 describe("several tiles at once (the Mac's tile selection)", () => {
   const ctrl = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
     n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
@@ -1124,6 +1113,64 @@ describe("several tiles at once (the Mac's tile selection)", () => {
   });
 });
 
+describe("an opened show's episodes, several at once (the Mac's list selection)", () => {
+  const ctrl = (n: Element, init: MouseEventInit = { ctrlKey: true }) =>
+    n.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const selBtn = () => root.querySelector<HTMLButtonElement>(".lib-crumb .lib-selected")!;
+
+  beforeEach(async () => {
+    list = [ep("e1", "Alpha", 1, 1), ep("e2", "Alpha", 1, 2), ep("e3", "Alpha", 2, 1, { played: true })];
+    await boot();
+    await open();
+    click(card("Alpha"));
+  });
+
+  it("Ctrl-click and Shift-click pick rows across seasons; the menu offers one watched verb for them all", async () => {
+    expect(selBtn().hidden).toBe(true);
+    ctrl(row("Part 2"));
+    ctrl(root.querySelectorAll<HTMLElement>(".dl-row")[2], { shiftKey: true });
+    expect(played()).toHaveLength(0);
+    expect(root.querySelectorAll(".dl-row.selected")).toHaveLength(2);
+    expect(selBtn().textContent).toBe("2 Selected");
+    click(selBtn());
+    expect(menuLabels()).toEqual(["Mark Watched", "Show in Files", "Delete 2 Episodes…", "Clear Selection"]);
+    await pickMenu("Mark Watched");
+    await settle();
+    expect(invokeCalls("progress_store_local").map((c) => [c.args.itemId, c.args.played])).toEqual([
+      ["e2", true],
+      ["e3", true],
+    ]);
+  });
+
+  it("one selected row offers Play, and Mark Unwatched once all are watched", () => {
+    ctrl(root.querySelectorAll<HTMLElement>(".dl-row")[2]);
+    click(selBtn());
+    expect(menuLabels()).toEqual(["Play", "Mark Unwatched", "Show in Files", "Delete 1 Episode…", "Clear Selection"]);
+  });
+
+  it("the Delete key and a right-click on the selection act on every chosen row", async () => {
+    ctrl(row("Part 1"));
+    ctrl(row("Part 2"));
+    row("Part 2").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+    expect(menuTitle()).toBe("2 Selected");
+    await pickMenu("Delete 2 Episodes…");
+    // The two are the whole of Season 1, so the question says so.
+    expect(dialogTitle()).toBe("Delete 2 episodes of Season 1 (2.00 GiB)?");
+    await pickDialog("Cancel");
+    key(document.body, "Delete");
+    expect(dialogTitle()).toBe("Delete 2 episodes of Season 1 (2.00 GiB)?");
+    await pickDialog("Delete 2 Episodes");
+    await settle();
+    expect(deleted()).toEqual(["e1", "e2"]);
+    expect(texts(root, ".dl-season-head h3")).toEqual(["Season 2"]);
+  });
+
+  it("a double-click on a row plays it", () => {
+    row("Part 1").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(played()[0].url).toBe("/dl/e1.mkv");
+  });
+});
+
 describe("the Delete key (f0902f2)", () => {
   beforeEach(async () => {
     list = [ep("e1", "Alpha", 1, 1), ep("e2", "Alpha", 1, 2), ep("b1", "Beta", 1, 1), movie("m1", "Arrival")];
@@ -1156,14 +1203,12 @@ describe("the Delete key (f0902f2)", () => {
     await pickDialog("Cancel");
 
     click(card("Alpha"));
-    card("Season 1").focus();
-    key(document.activeElement, "Delete");
+    click(button(seasonHead(1), "Delete season"));
     expect(dialogTitle()).toBe("Delete 2 episodes of Season 1 (2.00 GiB)?");
     expect(dialogEl()!.querySelector("p")?.textContent).toBe("Season 1 of “Alpha” will be removed from this computer.");
     expect(dialogButtons()).toEqual(["Cancel", "Delete 2 Episodes"]);
     await pickDialog("Cancel");
 
-    click(card("Season 1"));
     row("Part 2").focus();
     key(document.activeElement, "Delete");
     expect(dialogTitle()).toBe("Delete “Part 2”?");
@@ -1191,7 +1236,6 @@ describe("the Delete key (f0902f2)", () => {
 
   it("episode rows can take focus so they can be selected", async () => {
     click(card("Alpha"));
-    click(card("Season 1"));
     expect(row("Part 1").tabIndex).toBe(0);
     // The marker the stylesheet and the key handler look for; what the key
     // does is held with the row, not in the attribute.
@@ -1880,7 +1924,6 @@ describe("details refresh (f0902f2)", () => {
     expect(call.seriesPosterUrl).toBeNull();
     expect(jfPaths().some((p) => p.includes("Fields=Overview,ProductionYear"))).toBe(true);
     click(card("Alpha"));
-    click(card("Season 1"));
     expect(texts(root, ".dl-row h4")).toEqual(["1. Renamed"]);
     expect(row("Renamed").querySelector(".dl-overview")?.textContent).toBe("Now with words.");
   });

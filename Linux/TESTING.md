@@ -407,6 +407,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     Delete: one dialog with the file count and size; Cancel. Right-click one of them: the same
     menu, and Show in Files selects every file. Ctrl+A takes every tile, Esc lets go.
 
+39. **Parity batch 8 (2026-12-17).** Open a downloaded show with two seasons: one list,
+    each season under a header with its size, Shuffle and Delete season…; no season tiles.
+    The rows alternate subtly and a double-click plays. Ctrl-click rows in both seasons:
+    "N Selected" in the breadcrumb; its menu offers Mark Watched (or Unwatched when all
+    are), Show in Files and Delete. Select all of one season and press Delete: the dialog
+    names the season.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2295,3 +2302,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | tile selection: Selection on the page, the "N Selected" menu, right-click over a selection, Ctrl+A / Esc, Delete key | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
 | deleteTiles | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
 | updateDownloadProgress drawing an unseen download once per id (`healed`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Parity batch 8 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| renderTvTab opened show: one list under season headers (`.dl-season-head`) | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| episodeRow | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+| episodeSelectionActions | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |

@@ -1565,6 +1565,13 @@ img.art.has-ph {
 .dl-pane .dl-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dl-pane .dl-group-head:first-child .season-group { margin-top: 0; }
 .dl-pane .dl-group-head .season-group { flex: 1; }
+/* A downloaded show as one list: each season's header carries its size and its
+   own Shuffle and Delete, like the Mac's section headers. */
+.dl-season-head { display: flex; align-items: center; gap: 10px; margin: 22px 0 8px; }
+.dl-season-head:first-child { margin-top: 0; }
+.dl-pane .dl-season-head .season-group { margin: 0; flex: 0 1 auto; }
+.dl-season-size { flex: 1; font-size: var(--fs-sm); color: var(--text-dim); }
+.dl-episodes .dl-row.selected { background: var(--accent-soft); }
 .lib-crumb { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: var(--fs-md); font-weight: 600; }
 .lib-crumb a { color: var(--accent); cursor: pointer; }
 .queue-pos { font-size: var(--fs-xs); color: var(--text-dim); align-self: center; }

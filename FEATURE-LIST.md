@@ -411,8 +411,7 @@ release years, downloading again or stopping while a download runs.
   mini player; offline genre and playlist pages, saved playlists and
   favourites queued for sync.
 - Downloads: picture subtitles burned into a transcode
-  (`download_extras.rs` leaves them out); a downloaded show's episodes as
-  one list under season headers (Linux still opens season by season).
+  (`download_extras.rs` leaves them out).
 - Shell: the Library Copy; separate windows; sidebar row menus; a
   now-playing strip in the sidebar.
 
@@ -503,6 +502,12 @@ already had. Shows and films can be selected together (Ctrl-click,
 Shift-click, Ctrl+A, Esc); the "N Selected" menu, a right-click on the
 selection and the Delete key delete them after one confirmation with the
 files and bytes, or show them in Files.
+
+**Parity batch 8, built 2026-12-17** (`Linux/TESTING.md` manual item 39): a
+downloaded show opens as one list of its episodes under season headers (size,
+Shuffle, Delete season…), as on the Mac, instead of a grid of seasons to open.
+Rows can be selected across seasons; the menu has one watched verb for the
+lot, Show in Files and Delete, and the Delete key asks once.
 
 Left out on purpose: the A–Z index. On the Apple app it is iPhone and iPad
 only (`Views/LetterIndex.swift`: "The Mac has a keyboard"), and the Linux
