@@ -82,8 +82,23 @@ interface DiscoverData {
   favAlbums: any[];
   favArtists: any[];
   random: any[];
-  stations: { title: string; sub: string; seed: any }[];
+  stations: StationPick[];
 }
+
+/** A station card on Listen Now: an ordinary station from its seed, or one of
+ *  the two that play a list (Rediscover, Deep Cuts). */
+interface StationPick {
+  title: string;
+  /** Why it's offered. */
+  sub: string;
+  seed: any;
+  /** What its card shows. */
+  cover?: any;
+  kind?: "station" | "rediscover" | "deepcuts";
+}
+
+/** Favourites not played in this long are Rediscover's. */
+export const REDISCOVER_AFTER_DAYS = 42;
 
 function discoverSig(d: DiscoverData): string {
   return [d.recent, d.top, d.added, d.favAlbums, d.favArtists].map(itemSignature).join("#") +
@@ -101,37 +116,67 @@ async function genreByName(name: string): Promise<any | null> {
 
 async function fetchDiscover(): Promise<DiscoverData> {
   const none = { Items: [] as any[], TotalRecordCount: 0 };
-  const [recentSongs, top, added, favAlbums, favArtists, random] = await Promise.all([
+  const [recentSongs, top, added, favAlbums, favArtists, random, favSongs] = await Promise.all([
     m.recentlyPlayedSongs(60).catch(() => []),
     m.mostPlayedSongs(40).catch(() => []),
     m.music({ types: "MusicAlbum", sort: "added", limit: 24 }).catch(() => none),
     m.music({ types: "MusicAlbum", sort: "name", favorites: true, limit: 24 }).catch(() => none),
     m.artists({ favorites: true, limit: 24 }).catch(() => none),
     m.music({ types: "MusicAlbum", sort: "random", limit: 16 }).catch(() => none),
+    m.music({ types: "Audio", favorites: true, sort: "random", limit: 200 }).catch(() => none),
   ]);
-  // Stations from the artists and genres played most: what the Apple app's
-  // "Your Stations" row is built from.
-  const artistCount = new Map<string, { n: number; a: any }>();
-  const genreCount = new Map<string, number>();
-  for (const s of [...top, ...recentSongs]) {
-    const a = s.AlbumArtists?.[0] ?? s.ArtistItems?.[0];
-    if (a?.Id) artistCount.set(a.Id, { n: (artistCount.get(a.Id)?.n ?? 0) + 1, a });
-    for (const g of s.Genres ?? []) genreCount.set(g, (genreCount.get(g) ?? 0) + 1);
-  }
-  const stations: DiscoverData["stations"] = [];
-  // A compilation's billing isn't an artist to build a station from.
+  // The Apple app's station kinds, in its order: the artists played most,
+  // then recently, then favourites, then the genres played most, then
+  // Rediscover and Deep Cuts.
   const notAnArtist = /^(various( artists)?|va|unknown artist|soundtrack)$/i;
-  const stationArtists = [...artistCount.values()].filter(({ a }) => !notAnArtist.test(String(a.Name ?? "").trim())).sort((x, y) => y.n - x.n).slice(0, 4);
+  const artistOf = (s: any) => s.AlbumArtists?.[0] ?? s.ArtistItems?.[0];
+  const tally = (songs: any[]) => {
+    const count = new Map<string, { n: number; a: any; song: any }>();
+    for (const s of songs) {
+      const a = artistOf(s);
+      if (!a?.Id || notAnArtist.test(String(a.Name ?? "").trim())) continue;
+      count.set(a.Id, { n: (count.get(a.Id)?.n ?? 0) + 1, a, song: count.get(a.Id)?.song ?? s });
+    }
+    return [...count.values()].sort((x, y) => y.n - x.n);
+  };
+  const picked: { a: any; song: any; sub: string }[] = [];
+  const has = (id: string) => picked.some((p) => p.a.Id === id);
+  for (const { a, song } of tally(top).slice(0, 3)) picked.push({ a, song, sub: "Because you play them a lot" });
+  for (const { a, song } of tally(recentSongs)) {
+    if (picked.length >= 5) break;
+    if (!has(a.Id)) picked.push({ a, song, sub: "From your recent listening" });
+  }
+  for (const a of favArtists.Items) {
+    if (picked.length >= 7) break;
+    if (a?.Id && !has(a.Id) && !notAnArtist.test(String(a.Name ?? "").trim())) picked.push({ a, song: a, sub: "A favourite of yours" });
+  }
   // Named in Latin letters where a fair name can be had (Settings → Music →
   // Station names in Latin letters). The station and its queue carry that name too.
-  const sortNames = await artistSortNames(stationArtists.map(({ a }) => a));
-  for (const { a } of stationArtists) {
+  const sortNames = await artistSortNames(picked.map(({ a }) => a));
+  const stations: StationPick[] = picked.map(({ a, song, sub }) => {
     const name = artistName(String(a.Name ?? ""), sortNames.get(a.Id));
-    stations.push({ title: `${name} Station`, sub: "Built from an artist you play", seed: { Id: a.Id, Name: name, Type: "MusicArtist", ImageTags: {} } });
+    return { title: `${name} Station`, sub, seed: { Id: a.Id, Name: name, Type: "MusicArtist", ImageTags: a.ImageTags ?? {} }, cover: song };
+  });
+  const genreCount = new Map<string, { n: number; song: any }>();
+  for (const s of [...top, ...recentSongs]) {
+    for (const g of s.Genres ?? []) genreCount.set(g, { n: (genreCount.get(g)?.n ?? 0) + 1, song: genreCount.get(g)?.song ?? s });
   }
-  for (const [name] of [...genreCount.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3)) {
+  for (const [name, { song }] of [...genreCount.entries()].sort((x, y) => y[1].n - x[1].n)) {
+    if (stations.length >= 9) break;
     const g = await genreByName(name);
-    if (g) stations.push({ title: `${g.Name} Station`, sub: "Built from a genre you play", seed: g });
+    if (g && !stations.some((st) => st.seed.Id === g.Id)) stations.push({ title: `${g.Name} Mix`, sub: "Songs like the ones you play", seed: g, cover: song });
+  }
+  const longAgo = Date.now() - REDISCOVER_AFTER_DAYS * 86_400_000;
+  const forgotten = favSongs.Items.filter((s: any) => {
+    const at = Date.parse(s.UserData?.LastPlayedDate ?? "");
+    return !Number.isFinite(at) || at < longAgo;
+  });
+  if (forgotten.length >= 5) {
+    stations.push({ title: "Rediscover", sub: "Favourites you haven't played lately", seed: { Id: "rediscover" }, cover: forgotten[0], kind: "rediscover" });
+  }
+  const loved = tally([...top, ...recentSongs]).slice(0, 6).map(({ a }) => a.Id);
+  if (loved.length) {
+    stations.push({ title: "Deep Cuts", sub: "Songs you haven't heard by artists you love", seed: { Id: "deepcuts", artistIds: loved }, cover: top[0] ?? recentSongs[0], kind: "deepcuts" });
   }
   return {
     recent: m.albumsInOrder(recentSongs).slice(0, 20),
@@ -170,12 +215,40 @@ async function artistSortNames(artists: any[]): Promise<Map<string, string>> {
   return out;
 }
 
-function stationTile(s: { title: string; sub: string; seed: any }): HTMLElement {
-  return el("button", { class: "mu-station", onClick: () => void startStation(s.seed) }, [
-    el("div", { class: "mu-station-art" }, [mi("station", 34)]),
-    el("div", { class: "mu-card-title" }, [s.title]),
-    el("div", { class: "mu-card-sub" }, [s.sub]),
+/** A station card: the seed's cover beside a "Station" eyebrow, its name and
+ *  why it's offered (the Apple app's 280 × 92 cards). */
+function stationTile(s: StationPick): HTMLElement {
+  const url = s.cover ? m.coverUrl(s.cover, 200) : null;
+  return el("button", { class: "mu-station", onClick: () => void playStation(s) }, [
+    el("div", { class: "mu-station-art" }, [url ? el("img", { src: url, alt: "", loading: "lazy" }) : mi("station", 34)]),
+    el("div", { class: "mu-station-text" }, [
+      el("div", { class: "mu-station-eyebrow" }, ["Station"]),
+      el("div", { class: "mu-card-title" }, [s.title]),
+      el("div", { class: "mu-card-sub" }, [s.sub]),
+    ]),
   ]);
+}
+
+/** Start what a station card offers. Rediscover and Deep Cuts are lists
+ *  asked for when played, so they're never stale. */
+async function playStation(s: StationPick): Promise<void> {
+  if (!s.kind || s.kind === "station") return startStation(s.seed);
+  try {
+    let songs: any[];
+    if (s.kind === "rediscover") {
+      const longAgo = Date.now() - REDISCOVER_AFTER_DAYS * 86_400_000;
+      songs = (await m.music({ types: "Audio", favorites: true, sort: "random", limit: 300 })).Items.filter((x) => {
+        const at = Date.parse(x.UserData?.LastPlayedDate ?? "");
+        return !Number.isFinite(at) || at < longAgo;
+      });
+    } else {
+      songs = (await m.music({ types: "Audio", artistIds: s.seed.artistIds, played: false, sort: "random", limit: 100 })).Items;
+    }
+    if (!songs.length) throw new Error(s.kind === "rediscover" ? "Every favourite has been played lately" : "You've heard everything by them");
+    await audio.play(songs.slice(0, 100), 0, { title: s.title });
+  } catch (e) {
+    report(e);
+  }
 }
 
 /** The Apple app's Listen Now title: the time of day, not the page's name. */

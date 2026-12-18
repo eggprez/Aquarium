@@ -470,6 +470,31 @@ describe("Now Playing", () => {
     expect(np().querySelector(".np-queue .np-empty")!.textContent).toBe("The queue starts again after this.");
   });
 
+  it("a learning station offers What's Leading, which lists what it leans toward and away from", async () => {
+    await boot();
+    let lead = { toward: [] as any[], away: [] as any[] };
+    audio.__playing([s1(), s2()], 0, { title: "Ann Station", source: { title: "x", leading: () => lead } });
+    mp.openNowPlaying();
+    click(byText(np(), ".np-queue-head button", "What's Leading"));
+    let dlg = document.querySelector<HTMLElement>('.dialog[aria-label="What\'s leading in the mix"]')!;
+    expect(dlg.textContent).toContain("Nothing yet.");
+    click(byText(dlg, "button", "Done"));
+    lead = {
+      toward: [{ kind: "artist", name: "Ann", weight: 1 }, { kind: "genre", name: "Jazz", weight: 0.5 }],
+      away: [{ kind: "artist", name: "Bob", weight: -1 }],
+    };
+    click(byText(np(), ".np-queue-head button", "What's Leading"));
+    dlg = document.querySelector<HTMLElement>('.dialog[aria-label="What\'s leading in the mix"]')!;
+    expect(texts(dlg, "h4")).toEqual(["More of", "Less of"]);
+    expect(texts(dlg, ".np-lead-name")).toEqual(["Ann", "Jazz", "Bob"]);
+    expect(texts(dlg, ".np-lead-kind")).toEqual(["Artist", "Genre", "Artist"]);
+    click(byText(dlg, "button", "Done"));
+    // A station that doesn't learn, or no station, has no such button.
+    audio.__playing([s1(), s2()], 0, { title: "Mix", source: { title: "x" } });
+    mp.openNowPlaying();
+    expect(byText(np(), ".np-queue-head button", "What's Leading")).toBeFalsy();
+  });
+
   it("drives the transport, shuffle and repeat, and shows their state", async () => {
     await boot();
     audio.__playing([s1(), s2()]);

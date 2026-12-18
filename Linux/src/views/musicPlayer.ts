@@ -10,7 +10,7 @@ import { setMusicFavorite } from "../musicOffline";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
-import { el, clear, art, toast, openActionMenu, type MenuAction } from "../ui";
+import { el, clear, art, toast, openActionMenu, openDialog, type MenuAction } from "../ui";
 import { mi, iconButton, musicActions, showSongInfo, instantMixFromCurrent, type MusicIcon } from "./musicCommon";
 import { openMixDialog } from "./music";
 
@@ -392,7 +392,10 @@ function upNextList(): HTMLElement {
       el("span", {}, [q.source ? `${q.title} · keeps going` : q.title ? `Playing from ${q.title}` : "Up Next"]),
       q.offlineMix ? el("span", { class: "np-offline-mix" }, ["Offline — mixed from your downloads"]) : null,
     ]),
-    upcoming.length ? el("button", { class: "btn small", onClick: () => void audio.clearUpNext() }, ["Clear"]) : null,
+    el("div", { class: "np-queue-buttons" }, [
+      audio.stationLeading() ? el("button", { class: "btn small", onClick: openLeading }, ["What's Leading"]) : null,
+      upcoming.length ? el("button", { class: "btn small", onClick: () => void audio.clearUpNext() }, ["Clear"]) : null,
+    ]),
   ]));
   if (!upcoming.length) {
     wrap.append(el("p", { class: "np-empty" }, [q.repeat === "all" ? "The queue starts again after this." : "Nothing after this. Play Next and Play Later add songs here."]));
@@ -519,5 +522,31 @@ export async function wireMusicPlayer(): Promise<void> {
       ev.preventDefault();
       void audio.skip(audio.queueState().book ? 30 : 10);
     }
+  });
+}
+
+/**
+ * "What's leading in the mix": what the station has learned this session
+ * from the songs finished, skipped and removed (stations.ts's StationSession),
+ * as the Apple app's sheet shows it.
+ */
+export function openLeading(): void {
+  const lead = audio.stationLeading();
+  if (!lead) return;
+  const line = (l: { kind: string; name: string }) =>
+    el("li", {}, [el("span", { class: "np-lead-name" }, [l.name]), el("span", { class: "np-lead-kind" }, [l.kind === "artist" ? "Artist" : "Genre"])]);
+  const part = (title: string, list: { kind: string; name: string }[]) =>
+    list.length ? [el("h4", {}, [title]), el("ul", { class: "np-lead" }, list.map(line))] : [];
+  const nothing = !lead.toward.length && !lead.away.length;
+  openDialog({
+    title: "What's leading in the mix",
+    body: nothing
+      ? ["Nothing yet. As you finish, skip or remove songs, the station leans toward what you keep and away from what you pass over, and the songs after the next one are dealt again."]
+      : [
+          el("p", {}, ["What you've finished, skipped and removed since this station started. The songs after the next one follow it."]),
+          ...part("More of", lead.toward),
+          ...part("Less of", lead.away),
+        ],
+    actions: [{ label: "Done", primary: true }],
   });
 }

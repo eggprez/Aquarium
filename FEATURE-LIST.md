@@ -565,6 +565,15 @@ open as on-device pages, and a favourite set offline is queued and sent
 when the server is back (`Linux/src/musicOffline.ts`). Offline Listen Now
 and stations from downloads are still Apple-only.
 
+**Parity batch 17, built 2026-12-17** (`Linux/TESTING.md` manual item 48):
+stations learn during a session (finished, heard most, skipped mid-way or
+early, removed; each fading the ones before) and re-deal what they dealt
+after the next song, with Up Next's "What's leading in the mix" sheet; Listen
+Now's station kinds in the Apple app's order (artists played most, recent,
+favourites, genre mixes, Rediscover, Deep Cuts) on 280 × 92 cards with the
+seed's cover and a reason. Surprise Me's mood memory was removed from the
+Apple app (77b0f7c), so there is nothing to match.
+
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
 over the picture with the centre cluster, and a larger scrub preview floating

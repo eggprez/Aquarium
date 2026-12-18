@@ -630,3 +630,35 @@ describe("buildOfflineMix", () => {
     expect(st.buildOfflineMix({ Type: "MusicAlbum", Id: only.AlbumId }, [only]).first).toHaveLength(1);
   });
 });
+
+describe("StationSession: learning while it plays", () => {
+  const tune = (id: string, artist: string, genres: string[]) => ({ Id: id, Type: "Audio", Name: id, AlbumArtist: artist, Genres: genres });
+
+  it("calls a stop by how much was heard", async () => {
+    const { reactionFor } = await import("../../src/stations");
+    expect(reactionFor(10, 200)).toBe("skippedEarly");
+    expect(reactionFor(40, 200)).toBe("skippedEarly");
+    expect(reactionFor(100, 200)).toBe("skippedMid");
+    expect(reactionFor(170, 200)).toBe("heardMost");
+    expect(reactionFor(0, 0)).toBe("skippedEarly");
+  });
+
+  it("leans toward what is finished and away from what is skipped, by artist and genre, fading older reactions", async () => {
+    const { StationSession, SESSION_DECAY } = await import("../../src/stations");
+    const s = new StationSession();
+    const liked = tune("a", "Ann", ["Jazz"]);
+    const skipped = tune("b", "Bob", ["Metal"]);
+    s.react(liked, "finished");
+    expect(s.lean(liked)).toBeCloseTo(3 * Math.tanh(0.5) + 2 * Math.tanh(0.25), 5);
+    s.react(skipped, "skippedEarly");
+    // Ann's 1 faded once.
+    expect(s.artists.get("ann")).toBeCloseTo(SESSION_DECAY, 5);
+    expect(s.lean(skipped)).toBeLessThan(0);
+    expect(s.lean(tune("c", "Ann", ["Jazz"]))).toBeGreaterThan(0);
+    // Someone it knows nothing of is left alone.
+    expect(s.lean(tune("d", "Cy", ["Folk"]))).toBe(0);
+    const lead = s.leading();
+    expect(lead.toward.map((l) => [l.kind, l.name])).toEqual([["artist", "Ann"], ["genre", "Jazz"]]);
+    expect(lead.away.map((l) => [l.kind, l.name])).toEqual([["artist", "Bob"], ["genre", "Metal"]]);
+  });
+});

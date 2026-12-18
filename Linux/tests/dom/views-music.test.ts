@@ -160,6 +160,9 @@ interface Disc {
   favArtists?: any[];
   random?: any[];
   genres?: any[];
+  /** Favourite songs (Rediscover); unplayed songs by given artists (Deep Cuts). */
+  favSongs?: any[];
+  unheard?: any[];
   fail?: boolean;
 }
 
@@ -173,6 +176,8 @@ function discoverServer(d: Disc): [Items, [string | RegExp, any][]] {
     if (type === "MusicAlbum" && sort?.startsWith("DateCreated")) return d.added ?? [];
     if (type === "MusicAlbum" && q.get("Filters") === "IsFavorite") return d.favAlbums ?? [];
     if (type === "MusicAlbum" && sort === "Random") return d.random ?? [];
+    if (type === "Audio" && q.get("Filters") === "IsFavorite") return d.favSongs ?? [];
+    if (type === "Audio" && q.get("Filters") === "IsUnplayed" && q.get("ArtistIds")) return d.unheard ?? [];
     return [];
   };
   return [
@@ -212,7 +217,7 @@ describe("Listen Now", () => {
       return items(q, a);
     }, extra);
     await music.renderMusic(content, "discover");
-    expect(texts(page(), ".mu-station .mu-card-title").sort()).toEqual(["Ann Station", "Hikaru Utada Station", "Kino Station"]);
+    expect(texts(page(), ".mu-station .mu-card-title").filter((t) => t.endsWith(" Station")).sort()).toEqual(["Ann Station", "Hikaru Utada Station", "Kino Station"]);
     // One request, for the two names that aren't Latin already.
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/^\/Items\?userId=user-1&Ids=(k,u|u,k)&Fields=SortName/);
@@ -227,7 +232,7 @@ describe("Listen Now", () => {
       return items(q, a);
     }, extra, { music_romanize: false });
     await music.renderMusic(content, "discover");
-    expect(texts(page(), ".mu-station .mu-card-title")).toEqual(["Кино Station"]);
+    expect(texts(page(), ".mu-station .mu-card-title")).toEqual(["Кино Station", "Deep Cuts"]);
     expect(asked).toBe(0);
   });
 
@@ -267,9 +272,15 @@ describe("Listen Now", () => {
     expect(texts(recentShelf, ".mu-card-title")).toEqual(["X1", "X2"]);
     // Bob (2 plays) before Ann (2 plays) is a tie; the compilation is no station.
     const stationTitles = texts(page(), ".mu-station .mu-card-title");
-    expect(stationTitles).toEqual(expect.arrayContaining(["Ann Station", "Bob Station", "jazz Station", "Pop Station"]));
+    // The artists played most, then recently, then favourites; then genres as
+    // mixes; then Deep Cuts (no favourite songs here, so no Rediscover).
+    expect(stationTitles).toEqual(["Bob Station", "Ann Station", "Artist fa1 Station", "jazz Mix", "Pop Mix", "Deep Cuts"]);
+    expect(texts(page(), ".mu-station .mu-card-sub")).toEqual([
+      "Because you play them a lot", "From your recent listening", "A favourite of yours",
+      "Songs like the ones you play", "Songs like the ones you play", "Songs you haven't heard by artists you love",
+    ]);
+    expect(texts(page(), ".mu-station-eyebrow")[0]).toBe("Station");
     expect(stationTitles).not.toContain("Various Artists Station");
-    expect(stationTitles).toHaveLength(4);
     expect(byText(page(), ".mu-shelf", "Your Top Songs")!.querySelector(".mu-songs.columns")).not.toBeNull();
     expect(paths(/^\/MusicGenres\?userId=user-1/)).toHaveLength(1);
     // See all.
@@ -279,6 +290,35 @@ describe("Listen Now", () => {
     expect(location.hash).toBe("#/music/songs/top");
     click(byText(byText(page(), ".mu-shelf", "New in Your Library")!, ".see-all", "See all"));
     expect(location.hash).toBe("#/music/library/albums?sort=added");
+  });
+
+  it("offers Rediscover for favourites not played in six weeks and Deep Cuts for unheard songs by the artists played most, each played as a list", async () => {
+    const ann = { Id: "a1", Name: "Ann" };
+    const old = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const fresh = new Date().toISOString();
+    const favSongs = [
+      ...["f1", "f2", "f3", "f4", "f5"].map((id) => song(id, { UserData: { IsFavorite: true, LastPlayedDate: old } })),
+      song("f6", { UserData: { IsFavorite: true, LastPlayedDate: fresh } }),
+    ];
+    await boot(...discoverServer({
+      recent: [song("r1", { AlbumArtists: [ann] })],
+      favSongs,
+      unheard: [song("u1"), song("u2")],
+    }));
+    await music.renderMusic(content, "discover");
+    const card = (t: string) => [...page().querySelectorAll<HTMLElement>(".mu-station")].find((c) => c.querySelector(".mu-card-title")!.textContent === t)!;
+    expect(card("Rediscover").querySelector(".mu-card-sub")!.textContent).toBe("Favourites you haven't played lately");
+    click(card("Rediscover"));
+    await settle();
+    let [items, , opts] = (audio.play as any).mock.calls.at(-1);
+    expect(items.map((i: any) => i.Id).sort()).toEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(opts).toEqual({ title: "Rediscover" });
+    click(card("Deep Cuts"));
+    await settle();
+    [items, , opts] = (audio.play as any).mock.calls.at(-1);
+    expect(items.map((i: any) => i.Id)).toEqual(["u1", "u2"]);
+    expect(opts).toEqual({ title: "Deep Cuts" });
+    expect(paths(/Filters=IsUnplayed/).some((p) => /ArtistIds=a1/.test(p))).toBe(true);
   });
 
   it("starts a station from its tile", async () => {

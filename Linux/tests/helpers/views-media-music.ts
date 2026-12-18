@@ -90,6 +90,8 @@ export function fakeAudioModule() {
     current: () => st.q.items[st.q.index] ?? null,
     queueState: () => st.q,
     upNext: () => st.q.items.slice(st.q.index + 1),
+    /** A learning station's leanings: whatever the queue's source says. */
+    stationLeading: () => ((st.q as any).source?.leading ? (st.q as any).source.leading() : null),
     isShuffled: () => st.q.original != null,
     currentChapter: () => st.chapter,
     play: cmd(),

@@ -1539,3 +1539,68 @@ describe("events from the backend", () => {
     expect(seen).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a station that learns (stations.ts's StationSession)", () => {
+  /** A source that records reactions and deals `next` songs when asked. */
+  function learner(deal: () => any[]) {
+    const reactions: [string, string][] = [];
+    const source = {
+      title: "Ann Station",
+      more: vi.fn(async () => deal()),
+      react: vi.fn((s: any, kind: string) => void reactions.push([s.Id, kind])),
+      leading: () => ({ toward: [], away: [] }),
+    };
+    return { source, reactions };
+  }
+
+  it("hears a skip early, mid-way or near the end, and a song that ended by itself as finished", async () => {
+    await load();
+    await audio.wireAudio(() => {});
+    let n = 0;
+    const { source, reactions } = learner(() => [song(`x${++n}`), song(`x${++n}`), song(`x${++n}`)]);
+    await audio.play(songs("abcdefgh"), 0, { source });
+    // The first song was picked, not dealt: nothing is learned from it.
+    emitEvent("audio-status", { position: 10, duration: 180 });
+    await audio.next();
+    emitEvent("audio-status", { position: 10, duration: 180 });
+    await audio.next();
+    emitEvent("audio-status", { position: 90, duration: 180 });
+    await audio.next();
+    emitEvent("audio-status", { position: 170, duration: 180 });
+    await audio.next();
+    // mpv moves on to the next song by itself.
+    const playing = audio.current().Id;
+    emitEvent("audio-track", { item_id: audio.upNext()[0].Id });
+    await flush();
+    expect(reactions.map(([, k]) => k)).toEqual(["skippedEarly", "skippedMid", "heardMost", "finished"]);
+    expect(reactions[0][0]).toBe("b");
+    expect(reactions[3][0]).toBe(playing);
+  });
+
+  it("re-deals what it dealt after the next song once it learns from a skip or a removal, and keeps what the listener added", async () => {
+    await load();
+    await audio.wireAudio(() => {});
+    let round = 0;
+    const { source, reactions } = learner(() => (round++ === 0 ? [] : [song("n1"), song("n2")]));
+    await audio.play(songs("abcd"), 0, { source });
+    await audio.playLater([song("mine")]);
+    await flush();
+    expect(ids()).toBe("abcdmine");
+    await audio.removeAt(2);
+    await flush();
+    expect(reactions).toEqual([["c", "removed"]]);
+    // b (mpv has it next) stays, d (dealt) goes, the listener's song stays,
+    // and fresh songs follow.
+    expect(ids()).toBe("abminen1n2");
+  });
+
+  it("says what leads the mix only for a station that learns", async () => {
+    await load();
+    expect(audio.stationLeading()).toBeNull();
+    await audio.play(songs("ab"), 0, { source: { title: "s", more: async () => [] } });
+    expect(audio.stationLeading()).toBeNull();
+    const { source } = learner(() => []);
+    await audio.play(songs("ab"), 0, { source });
+    expect(audio.stationLeading()).toEqual({ toward: [], away: [] });
+  });
+});

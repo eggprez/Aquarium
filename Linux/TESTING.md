@@ -466,6 +466,14 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     offline: the toast says the server hears of it later; start the server and the star is on
     the server within a few seconds of the offline strip going.
 
+48. **Parity batch 17 (2026-12-17).** Listen Now's stations are 280 × 92 cards with the seed's
+    cover and "STATION" over the name and a reason; after the artists come "<Genre> Mix"
+    cards, then Rediscover (with favourites unplayed for six weeks) and Deep Cuts, both
+    playing a list. Start an artist's station and skip two songs in their first seconds:
+    Up Next after the next song is dealt again, leaning away from that artist; Up Next's
+    What's Leading shows them under "Less of". Finishing songs puts their artist under
+    "More of". Songs added with Play Later stay where they were.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2427,3 +2435,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | snapshotPlaylists, savedPlaylists, setMusicFavorite, flushFavorites | src/musicOffline.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
 | localGenres, localPlaylists, renderLocalList, Downloaded page shelves | src/views/musicDownloads.ts | tests/dom/views-musicDownloads.test.ts | DOM | tested |
 | offline playlist route to its saved copy | src/views/music.ts | — | DOM | manual (item 47) |
+
+### Parity batch 17 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| StationSession (react, lean, leading), reactionFor | src/stations.ts | tests/unit/stations.test.ts | unit | tested |
+| learn, restation, stationLeading, dealt songs | src/audio.ts | tests/unit/audio.test.ts | unit | tested |
+| Station.more leaning by the session | src/stations.ts | — | unit | manual (item 48) |
+| openLeading and the What's Leading button | src/views/musicPlayer.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| station kinds, stationTile, playStation (Rediscover, Deep Cuts) | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |

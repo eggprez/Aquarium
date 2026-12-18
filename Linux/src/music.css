@@ -90,22 +90,28 @@
 .mu-card-sub { font-size: var(--fs-xs); color: var(--text-dim); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mu-card.artist { text-align: center; }
 
+/* A station card, 280 × 92: the seed's cover beside "Station", its name and
+   why it's offered. */
 .mu-station {
-  text-align: left;
-  cursor: pointer;
-  min-width: 0;
+  flex: 0 0 280px; width: 280px; height: 92px;
+  display: flex; align-items: center; gap: 12px;
+  padding: 0 14px 0 0; overflow: hidden;
+  text-align: left; cursor: pointer; min-width: 0;
+  border-radius: 12px;
+  background: var(--bg-raised); border: 1px solid var(--border); color: var(--text);
 }
+.mu-station:hover { background: var(--bg-hover); }
 .mu-station-art {
-  aspect-ratio: 1;
-  border-radius: 10px;
+  flex: 0 0 92px; width: 92px; height: 92px;
   display: grid; place-items: center;
   color: #fff;
   background: linear-gradient(140deg, var(--accent-strong), #2c6ea8);
-  transition: transform 0.2s ease;
 }
+.mu-station-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mu-station:nth-child(3n+2) .mu-station-art { background: linear-gradient(140deg, #b4436c, #6b3fa0); }
 .mu-station:nth-child(3n+3) .mu-station-art { background: linear-gradient(140deg, #1f8f7a, #2c4aa8); }
-.mu-station:hover .mu-station-art { transform: translateY(-3px); }
+.mu-station-text { min-width: 0; }
+.mu-station-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
 
 .mu-genres { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .mu-genre, .mu-author {
@@ -406,3 +412,10 @@
 }
 .mu-door:hover { background: var(--bg-hover); }
 .mu-door .ico { width: 22px; height: 22px; color: var(--accent); }
+
+/* The station's "What's leading in the mix" sheet (musicPlayer.ts). */
+.np-queue-buttons { display: flex; gap: 6px; }
+.np-lead { list-style: none; margin: 4px 0 12px; padding: 0; }
+.np-lead li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.np-lead-kind { color: var(--text-dim); font-size: var(--fs-xs); }
+.mu-shelf-row:has(> .mu-station) { grid-auto-columns: 280px; }
