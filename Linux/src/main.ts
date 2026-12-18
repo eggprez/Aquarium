@@ -48,6 +48,7 @@ import {
   AUDIO_DELAY_STEP,
   getStreamSource,
   getNowPlayingFull,
+  syncCode,
 } from "./playback";
 import {
   el,
@@ -2752,6 +2753,56 @@ document.addEventListener("aquarium-no-picture", (ev) => {
     card.note(text);
     card.row({ title: "Dismiss" });
   });
+});
+
+/**
+ * The audio sync test's card (playSyncTest in playback.ts), under the
+ * picture: the delay in force with buttons that move it as the clip plays,
+ * and the rate and delay for the iPhone's Measure page, whose fields take
+ * them when it can't read a code off the screen (Linux draws none over the
+ * video). One delay on Linux, where the Apple app keeps one per rate.
+ */
+function openSyncTestCard(fps: number): void {
+  const delayMs = (): number => Math.round(Number(api.getConfig()?.audio_delay ?? 0) * 1000);
+  const say = (ms: number): string => (ms === 0 ? "In step (0 ms)" : ms > 0 ? `Sound ${ms} ms later` : `Sound ${-ms} ms earlier`);
+  const draw = (card: BarCard): void => {
+    card.body.replaceChildren();
+    card.note("Where the line is on the ruler when you hear the beep is how far out the sound is. Move it until the beep comes as the line crosses 0.");
+    card.section(say(delayMs()));
+    card.chips(
+      [
+        [-50, "−50 ms"],
+        [-10, "−10 ms"],
+        [10, "+10 ms"],
+        [50, "+50 ms"],
+      ].map(([step, text]) => ({
+        text: text as string,
+        onClick: () => {
+          void playerCtl.setAudioDelay((delayMs() + (step as number)) / 1000).catch(() => {});
+          draw(card);
+        },
+      }))
+    );
+    card.row({
+      title: "Reset to 0",
+      keepOpen: true,
+      disabled: delayMs() === 0,
+      onClick: () => {
+        void playerCtl.setAudioDelay(0).catch(() => {});
+        draw(card);
+      },
+    });
+    card.section("For the iPhone's Measure page");
+    card.note(`${fps} fps, delay ${delayMs()} ms (${syncCode(fps, delayMs() / 1000)})`);
+    card.row({ title: "Stop Test", onClick: () => void playerCtl.stop().catch(() => {}) });
+  };
+  if (openCard?.name === "synctest") closeBarCard();
+  toggleBarCard("synctest", `Audio sync · ${fps} fps`, PB_ICONS.audio, "pb-title", draw);
+}
+
+document.addEventListener("aquarium-sync-test", (ev) => {
+  const fps = Number((ev as CustomEvent).detail?.fps);
+  if (fps) openSyncTestCard(fps);
 });
 
 /** The subtitle track `c` brings back after turning subtitles off. */

@@ -64,6 +64,7 @@ export const ADVANCED_ROWS = [
   "Background",
   "Convert surround to stereo",
   "Audio delay",
+  "Test audio sync",
   "Night mode",
   "Mixes made by",
   "Station names in Latin letters",

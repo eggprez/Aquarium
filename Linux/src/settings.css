@@ -159,3 +159,4 @@
 .settings-advanced > summary { cursor: pointer; font-weight: 600; color: var(--text-dim); padding: 4px 0; }
 .settings-advanced > p.sub { margin: 6px 0 10px; }
 .settings-row.held { opacity: .55; }
+.sync-rates { display: flex; gap: 6px; flex-wrap: wrap; }

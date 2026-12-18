@@ -52,7 +52,12 @@
         "files": {
           "/usr/share/aquarium/mpv": "mpv-config",
           "/usr/share/gnome-shell/search-providers/dev.aquarium.app.search-provider.ini": "desktop/search-provider.ini",
-          "/usr/share/dbus-1/services/dev.aquarium.app.SearchProvider.service": "desktop/search-provider.service"
+          "/usr/share/dbus-1/services/dev.aquarium.app.SearchProvider.service": "desktop/search-provider.service",
+          "/usr/share/aquarium/sync/SyncTest-24.mov": "../../Aquarium/Aquarium/Player/TV/SyncTest-24.mov",
+          "/usr/share/aquarium/sync/SyncTest-25.mov": "../../Aquarium/Aquarium/Player/TV/SyncTest-25.mov",
+          "/usr/share/aquarium/sync/SyncTest-30.mov": "../../Aquarium/Aquarium/Player/TV/SyncTest-30.mov",
+          "/usr/share/aquarium/sync/SyncTest-50.mov": "../../Aquarium/Aquarium/Player/TV/SyncTest-50.mov",
+          "/usr/share/aquarium/sync/SyncTest-60.mov": "../../Aquarium/Aquarium/Player/TV/SyncTest-60.mov"
         },
         "desktopTemplate": "desktop/aquarium.desktop"
       }

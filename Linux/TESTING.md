@@ -481,6 +481,15 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     foot row is in view. Download a song that has lyrics, stop the server and play it: its
     lyrics show (`lyrics.json` is in its download folder).
 
+50. **Parity batch 19 (2026-12-17).** Install the new .deb: `/usr/share/aquarium/sync/` holds
+    SyncTest-24/25/30/50/60.mov. Settings › Audio › Test audio sync › 24: the clip plays on a
+    loop (ruler, sweeping line, a flash and a beep once a second, beep from the centre
+    channel) and the card under the picture says "In step (0 ms)". +50 ms makes the beep come
+    later at once and the card says "Sound 50 ms later" and `AQSYNC:1:24:50`; Settings shows
+    the same Audio delay afterwards. On the iPhone's Measure page, enter 24 fps and the delay
+    in its manual fields with the phone pointed at the screen; its answer, set here, puts the
+    beep on 0. Stop Test ends it; nothing appears in the server's activity or Continue Watching.
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2461,3 +2470,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | lyrics(itemId, downloaded) reads the saved copy first | src/musicApi.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
 | lyrics_to_keep, fetch_lyrics, saved_lyrics, lyrics.json reserved | src-tauri/src/download_extras.rs, downloads.rs | cargo test (download_extras, downloads) | Rust unit | tested |
 | downloads_lyrics command | src-tauri/src/lib.rs | — | Rust | manual (item 49) |
+
+### Parity batch 19 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| sync_test_clip, sync_clip_from, SYNC_TEST_RATES | src-tauri/src/mpv.rs, lib.rs | cargo test (mpv) | Rust unit | tested |
+| syncCode, playSyncTest | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
+| openSyncTestCard | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
+| Test audio sync row | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
+| clips in the .deb | src-tauri/tauri.conf.json | — | packaging | manual (item 50) |

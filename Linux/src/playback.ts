@@ -938,6 +938,36 @@ export async function playItem(
   }
 }
 
+/** The frame rates the audio sync clips come in (mpv.rs SYNC_TEST_RATES). */
+export const SYNC_TEST_RATES = [24, 25, 30, 50, 60] as const;
+
+/** What the iPhone's Measure page reads for a clip: the rate on test and the
+ *  delay in force, in mpv's sign (positive plays the sound later). The Apple
+ *  app's `SyncCode`. */
+export function syncCode(fps: number, delaySeconds: number): string {
+  return `AQSYNC:1:${fps}:${Math.round(delaySeconds * 1000)}`;
+}
+
+/**
+ * Settings › Audio › Test audio sync: one of the Apple app's sync clips (a
+ * millisecond ruler whose line crosses 0 as the beep starts), looping, with
+ * the card under the picture that moves the audio delay (main.ts).
+ */
+export async function playSyncTest(fps: number): Promise<void> {
+  shuffleState = null;
+  const path = await invoke<string>("sync_test_clip", { fps });
+  const item = { Id: `aquarium-sync-test-${fps}`, Name: `Audio sync test · ${fps} fps`, Type: "Video", __syncTest: fps };
+  nowPlaying = { item, opts: {}, isLocal: true, queue: null, serverItem: null, download: null };
+  autoplayCancelled = false;
+  nextPeek = null;
+  tracksApplied = false;
+  // No ctx: nothing is reported to the server or kept as progress.
+  await invoke("player_play", { req: { url: path, title: item.Name, start_seconds: null, volume } });
+  await mpvCommand(["set_property", "loop-file", "inf"]).catch(() => {});
+  document.dispatchEvent(new CustomEvent("aquarium-player-started", { detail: { inherited: false, continuation: false } }));
+  document.dispatchEvent(new CustomEvent("aquarium-sync-test", { detail: { fps } }));
+}
+
 /**
  * Play a channel from a custom M3U playlist: mpv is pointed straight at the
  * provider's URL with no server in between.

@@ -1228,3 +1228,37 @@ describe("a stream with sound and no picture (the Apple app's onNoPicture)", () 
     expect(seen).toHaveLength(0);
   });
 });
+
+describe("the audio sync test (Settings › Audio › Test audio sync)", () => {
+  it("writes the code the iPhone's Measure page reads, in mpv's sign and whole milliseconds", async () => {
+    const { pb } = await boot();
+    expect(pb.syncCode(24, -0.12)).toBe("AQSYNC:1:24:-120");
+    expect(pb.syncCode(60, 0.0504)).toBe("AQSYNC:1:60:50");
+    expect(pb.syncCode(25, 0)).toBe("AQSYNC:1:25:0");
+  });
+
+  it("plays the rate's clip on a loop, reporting nothing to the server, and says so for the card", async () => {
+    const { pb } = await boot();
+    onInvoke("sync_test_clip", (a: any) => `/usr/share/aquarium/sync/SyncTest-${a.fps}.mov`);
+    onInvoke("player_mpv_command", null);
+    const seen = recordEvents("aquarium-player-started", "aquarium-sync-test");
+    await pb.playSyncTest(30);
+    const req = lastPlay();
+    expect(req).toMatchObject({ url: "/usr/share/aquarium/sync/SyncTest-30.mov", title: "Audio sync test · 30 fps" });
+    expect(req.ctx).toBeUndefined();
+    expect(invokeCalls("player_mpv_command").map((c) => c.args.cmd)).toContainEqual(["set_property", "loop-file", "inf"]);
+    expect(seen.map((e) => e.type)).toEqual(["aquarium-player-started", "aquarium-sync-test"]);
+    expect(seen[1].detail).toEqual({ fps: 30 });
+    // No next episode is looked for after a test clip.
+    expect(await pb.peekNextEpisode()).toBeNull();
+  });
+
+  it("fails with the backend's word when a clip isn't installed", async () => {
+    const { pb } = await boot();
+    onInvoke("sync_test_clip", () => {
+      throw "No sync clip for 30 fps is installed";
+    });
+    await expect(pb.playSyncTest(30)).rejects.toBe("No sync clip for 30 fps is installed");
+    expect(plays()).toHaveLength(0);
+  });
+});

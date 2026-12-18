@@ -21,6 +21,8 @@ import {
   getDownloadConcurrency,
   setDownloadConcurrency,
   MAX_DOWNLOAD_CONCURRENCY,
+  playSyncTest,
+  SYNC_TEST_RATES,
 } from "../playback";
 import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
@@ -1532,6 +1534,17 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
         "Audio delay",
         "Corrects the lip-sync lag a television, soundbar or wireless headset adds. Not used for music or audiobooks.",
         audioDelayChoice(cfg)
+      ),
+      row(
+        "Test audio sync",
+        "Plays a test clip at a frame rate: a ruler whose line crosses 0 as the beep starts, so where the line is when you hear it is how far out the sound is. Loud, and it flashes. The card under the picture moves the delay as it plays.",
+        el("div", { class: "sync-rates" }, SYNC_TEST_RATES.map((fps) =>
+          el("button", {
+            class: "btn small",
+            "aria-label": `Test audio sync at ${fps} fps`,
+            onClick: () => void playSyncTest(fps).catch((e) => toast(String(e?.message ?? e), "error")),
+          }, [`${fps}`])
+        ))
       ),
       row(
         "Night mode",

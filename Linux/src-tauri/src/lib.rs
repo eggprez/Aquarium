@@ -891,6 +891,14 @@ async fn download_fetch_subtitles(item_id: String) {
     download_extras::fetch_subtitles(&item_id, original).await;
 }
 
+/// The audio sync clip for a frame rate (Settings › Audio › Test audio sync).
+#[tauri::command]
+fn sync_test_clip(fps: u32) -> Result<String, String> {
+    mpv::sync_test_clip(fps)
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("No sync clip for {fps} fps is installed"))
+}
+
 /// A downloaded song's lyrics: the saved file, fetched first if it isn't
 /// there yet and the server can be asked.
 #[tauri::command]
@@ -1386,6 +1394,7 @@ pub fn run() {
             network_metered,
             download_fetch_subtitles,
             downloads_lyrics,
+            sync_test_clip,
             download_update_details,
             downloads_reveal,
             download_delete,

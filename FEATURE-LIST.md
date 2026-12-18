@@ -416,10 +416,11 @@ release years, downloading again or stopping while a download runs.
 dashboard (all five phases; planned that way), SyncPlay, and the launch splash (not on the Mac either, so likely not wanted).
 
 **Apple work that landed after this was written** (pulled 2026-12-17): the
-audio-sync calibration
-(centre-channel beep, measured at the seat) are not on Linux. The picture
-controls' removal (184d6e9) and Auto as transcode-only (8ec2633) already
-reached both apps; the signal meter is parity batch 12, the modes batch 13, the first-run intro batch 14.
+first-run intro, Settings' basic and advanced modes, the audio-sync
+calibration, the picture controls' removal and Auto as transcode-only with
+a signal meter. The removal (184d6e9) and transcode-only Auto (8ec2633)
+were already on Linux; the meter is parity batch 12, the modes batch 13,
+the intro batch 14 and the sync test batch 19.
 
 **Parity batch 1, built 2026-12-17** (`Linux/TESTING.md`
 manual item 32):
@@ -580,6 +581,16 @@ Next as a card sliding over; a downloaded song's lyrics kept beside its
 file (`lyrics.json`) and read from there. Still Apple-only in music: the
 A–Z index, the "Downloading N songs" banner, offline Listen Now and
 stations from downloads beyond the offline mix.
+
+**Parity batch 19, built 2026-12-17** (`Linux/TESTING.md` manual item 50):
+the audio sync test. Settings › Audio › Test audio sync plays the Apple
+app's own sync clips (24, 25, 30, 50, 60 fps; shipped in the .deb under
+`/usr/share/aquarium/sync`, about 12 MB) on a loop, with a card under the
+picture that moves the audio delay as it plays and gives the rate and delay
+for the iPhone's Measure page. Differences, both from the invariant or the
+platform: the code is written in the card, not drawn over the clip as a
+picture code, so the phone takes it in its manual fields; and Linux keeps
+one audio delay where the Apple TV keeps one per rate.
 
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls

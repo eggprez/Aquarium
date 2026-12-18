@@ -16,6 +16,7 @@ vi.mock("../../src/playback", async (importOriginal) => {
     defaultBitrate: vi.fn(() => undefined),
     setLiveSetting: vi.fn(),
     downloadPrefsChanged: vi.fn(),
+    playSyncTest: vi.fn(async () => {}),
     playerCtl: { ...real.playerCtl, setProp: vi.fn(async () => {}) },
   };
 });
@@ -231,7 +232,7 @@ describe("page", () => {
       "Sign-in saved in",
       "Status",
     ]);
-    expect(labels("audio")).toEqual(["Audio language", "Output device", "Convert surround to stereo", "Audio delay", "Night mode"]);
+    expect(labels("audio")).toEqual(["Audio language", "Output device", "Convert surround to stereo", "Audio delay", "Test audio sync", "Night mode"]);
     expect(labels("subtitles")).toEqual(["Language", "Forced subtitles only", "Text size", "Position", "Background"]);
     expect(options("Language").slice(0, 3)).toEqual(["File's choice", "Never", "Forced only"]);
     expect(labels("music")).toEqual(["Sound check", "Keep playing when the queue ends", "Mixes made by", "Station names in Latin letters", "Station mix"]);
@@ -1421,3 +1422,24 @@ describe("basic and advanced modes (the Apple app's SettingsMode)", () => {
     localStorage.removeItem("aquarium.library-copy");
   });
 });
+
+describe("Audio › Test audio sync", () => {
+  it("offers each of the clips' frame rates and plays the one picked", async () => {
+    await mount();
+    const r = rowNamed("Test audio sync", pane("audio"));
+    const buttons = [...r.querySelectorAll<HTMLButtonElement>(".sync-rates button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(["24", "25", "30", "50", "60"]);
+    expect(buttons[2].getAttribute("aria-label")).toBe("Test audio sync at 30 fps");
+    buttons[2].click();
+    expect(pb.playSyncTest).toHaveBeenCalledWith(30);
+  });
+
+  it("says why when the clip won't play", async () => {
+    await mount();
+    pb.playSyncTest.mockRejectedValueOnce(new Error("No sync clip for 24 fps is installed"));
+    rowNamed("Test audio sync", pane("audio")).querySelector<HTMLButtonElement>(".sync-rates button")!.click();
+    await settle();
+    expect(document.querySelector("#toasts")?.textContent ?? document.body.textContent).toContain("No sync clip for 24 fps is installed");
+  });
+});
+

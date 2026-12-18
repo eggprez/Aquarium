@@ -698,3 +698,31 @@ describe("no picture in the stream", () => {
     expect(document.querySelector(".pb-card")).toBeNull();
   });
 });
+
+describe("the audio sync test's card", () => {
+  it("shows the delay with buttons that move it as the clip plays, the code for the iPhone, and Stop Test", async () => {
+    await startPlaying();
+    onInvoke("player_mpv_command", null);
+    document.dispatchEvent(new CustomEvent("aquarium-sync-test", { detail: { fps: 24 } }));
+    const card = (): HTMLElement => document.querySelector<HTMLElement>("#player-cards .pb-card[data-card=synctest]")!;
+    expect(card().querySelector("h4")?.textContent).toBe("Audio sync · 24 fps");
+    expect(card().textContent).toContain("In step (0 ms)");
+    expect(card().textContent).toContain("24 fps, delay 0 ms (AQSYNC:1:24:0)");
+    const chip = (t: string) => [...card().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === t)!;
+    click(chip("+50 ms"));
+    click(chip("+10 ms"));
+    expect(card().textContent).toContain("Sound 60 ms later");
+    expect(card().textContent).toContain("(AQSYNC:1:24:60)");
+    const sets = invokeCalls("player_mpv_command").map((c) => c.args.cmd).filter((c) => c[1] === "audio-delay");
+    expect(sets.map((c) => c[2])).toEqual([0.05, 0.06]);
+    click(chip("−50 ms"));
+    click(chip("−50 ms"));
+    expect(card().textContent).toContain("Sound 40 ms earlier");
+    click([...card().querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Reset to 0")!);
+    expect(card().textContent).toContain("In step (0 ms)");
+    click([...card().querySelectorAll<HTMLElement>(".pb-card-row")].find((b) => b.textContent === "Stop Test")!);
+    await flush();
+    expect(invokeCalls("player_stop").length).toBeGreaterThan(0);
+  });
+});
+
