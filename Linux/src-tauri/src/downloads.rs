@@ -83,8 +83,8 @@ pub(crate) fn item_dir(item_id: &str) -> Result<PathBuf, String> {
 
 /// Files in an item's folder that the app owns. A title called "meta" in a
 /// "json" container would otherwise replace the record with the server's bytes.
-const RESERVED_FILE_NAMES: [&str; 4] =
-    ["meta.json", "poster.jpg", "series_poster.jpg", "season_poster.jpg"];
+const RESERVED_FILE_NAMES: [&str; 5] =
+    ["meta.json", "poster.jpg", "series_poster.jpg", "season_poster.jpg", crate::download_extras::LYRICS_FILE];
 
 /// Fields of a record that `list` works out from the folder each time. Whatever
 /// is stored under these names is ignored: `path` goes straight to mpv.
@@ -322,8 +322,14 @@ impl DlManager {
                     // subtitles is still a download.
                     let original = is_original_url(&req.url);
                     let item_id = req.item_id.clone();
+                    let song = meta["type"] == "Audio";
                     tauri::async_runtime::spawn(async move {
-                        crate::download_extras::fetch_subtitles(&item_id, original).await;
+                        if song {
+                            // A song's words, so they show with no server.
+                            crate::download_extras::fetch_lyrics(&item_id).await;
+                        } else {
+                            crate::download_extras::fetch_subtitles(&item_id, original).await;
+                        }
                     });
                 }
                 Err(e) if e == "canceled" => {
@@ -1017,6 +1023,7 @@ mod tests {
         assert!(check_file_name("dir/a.mkv").is_err());
         // Only the exact reserved names: a film called "meta.json.mkv" is fine.
         assert!(check_file_name("meta.json.mkv").is_ok());
+        assert!(check_file_name("lyrics.json").is_err());
         assert!(check_file_name("..mkv").is_ok());
     }
 

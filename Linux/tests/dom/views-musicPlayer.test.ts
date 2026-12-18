@@ -2,7 +2,7 @@
 // the stand-in audio.ts: what they draw for a song and for a book, and that
 // every control asks audio.ts for the right thing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flush, mockJellyfin, signIn } from "../helpers/tauri";
+import { flush, jfPaths, mockJellyfin, onInvoke, signIn } from "../helpers/tauri";
 import {
   byText,
   click,
@@ -232,7 +232,7 @@ describe("keyboard", () => {
     document.body.append(role);
     key(role, " ");
     expect(audio.togglePause).toHaveBeenCalledTimes(1);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     key(document.body, "ArrowLeft");
     key(document.body, "ArrowRight");
     key(document.body, "x");
@@ -245,12 +245,20 @@ describe("keyboard", () => {
 });
 
 describe("Now Playing", () => {
-  it("opens on Up Next for music with the play button focused, and shows what plays and from where", async () => {
+  it("opens on the cover for music, one column, with the play button focused, and shows what plays and from where", async () => {
     await boot();
     audio.__playing([s1(), s2(), s3()], 0, { title: "The Album" }, { position: 30, duration: 200 });
     mp.openNowPlaying();
-    expect(texts(np(), ".np-tab")).toEqual(["Up Next", "Lyrics"]);
-    expect(np().querySelector(".np-tab.active")!.getAttribute("aria-selected")).toBe("true");
+    expect(texts(np(), ".np-foot .np-tab")).toEqual(["Lyrics", "Up Next"]);
+    expect(np().querySelector(".np-tab.active")).toBeNull();
+    expect(np().querySelector(".np-cover")!.hasAttribute("hidden")).toBe(false);
+    expect(np().querySelector<HTMLElement>(".np-sheet")!.hidden).toBe(true);
+    expect(np().querySelector(".np-right")).toBeNull();
+    // Up Next slides over as a card; pressed again (or Esc) it goes.
+    click(byText(np(), ".np-tab", "Up Next"));
+    expect(np().querySelector<HTMLElement>(".np-sheet")!.hidden).toBe(false);
+    expect(np().querySelector(".np-sheet .np-queue")).not.toBeNull();
+    expect(np().querySelector(".np-tab.active")!.getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(np().querySelector(".np-play"));
     expect(np().querySelector(".np-title")!.textContent).toBe("First");
     expect(np().querySelector(".np-sub")!.textContent).toBe("The Band — The Album");
@@ -260,6 +268,18 @@ describe("Now Playing", () => {
     expect(np().querySelector<HTMLInputElement>(".mu-scrub")!.value).toBe("150");
     expect(texts(np(), ".np-qrow .mu-song-title")).toEqual(["Second", "Third"]);
     expect(np().querySelector(".np-queue-title")!.textContent).toBe("Playing from The Album");
+    key(np(), "Escape");
+    expect(np().classList.contains("hidden")).toBe(false);
+    expect(np().querySelector<HTMLElement>(".np-sheet")!.hidden).toBe(true);
+    click(byText(np(), ".np-tab", "Up Next"));
+    click(np().querySelector(".np-sheet-done"));
+    expect(np().querySelector<HTMLElement>(".np-sheet")!.hidden).toBe(true);
+    click(byText(np(), ".np-tab", "Lyrics"));
+    // Lyrics take the cover's place.
+    expect(np().querySelector(".np-cover")!.hasAttribute("hidden")).toBe(true);
+    expect(np().querySelector(".np-stage .np-lyrics")).not.toBeNull();
+    click(byText(np(), ".np-tab", "Lyrics"));
+    expect(np().querySelector(".np-cover")!.hasAttribute("hidden")).toBe(false);
     // The links close the view on the way out.
     click(np().querySelector(".np-sub a[href='#/music/artist/ar1']"));
     expect(np().classList.contains("hidden")).toBe(true);
@@ -268,7 +288,7 @@ describe("Now Playing", () => {
   it("has no links for a song without an artist id or album, and no time left without a length", async () => {
     await boot();
     audio.__playing([song("x", { AlbumArtists: [], ArtistItems: [], AlbumId: undefined, Album: undefined, AlbumArtist: "Someone" })], 0, {}, { duration: 0 });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     expect(np().querySelector(".np-sub a")).toBeNull();
     expect(np().querySelector(".np-sub")!.textContent).toBe("Someone");
     expect(texts(np(), ".np-times span")[1]).toBe("");
@@ -306,17 +326,18 @@ describe("Now Playing", () => {
     expect(np().querySelector(".np-lyrics")).toBeNull();
   });
 
-  it("says when a book has no chapter marks, and puts music back on Up Next after a book", async () => {
+  it("says when a book has no chapter marks, and puts music back on the cover after a book", async () => {
     await boot();
     audio.__playing([book("b1")], 0, { book: true });
     mp.openNowPlaying();
     expect(np().querySelector(".np-chapters .np-empty")!.textContent).toBe("This book has no chapter marks.");
     audio.__playing([s1()], 0, { book: false });
     mp.openNowPlaying();
-    expect(np().querySelector(".np-tab.active")!.textContent).toBe("Up Next");
-    // A book's Chapters tab asked of music lands on Up Next.
+    expect(np().querySelector(".np-tab.active")).toBeNull();
+    // A book's Chapters asked of music lands on the cover.
     mp.openNowPlaying("chapters");
-    expect(np().querySelector(".np-tab.active")!.textContent).toBe("Up Next");
+    expect(np().querySelector(".np-tab.active")).toBeNull();
+    expect(np().querySelector(".np-chapters")).toBeNull();
   });
 
   it("finds timed lyrics, highlights the line being sung and seeks to a line clicked", async () => {
@@ -339,6 +360,20 @@ describe("Now Playing", () => {
     expect(np().querySelector(".np-lyrics")).toBeNull();
     click(byText(np(), ".np-tab", "Lyrics"));
     expect(np().querySelector(".np-lyrics")).not.toBeNull();
+  });
+
+  it("reads a downloaded song's lyrics from beside its file, and knows when it has none, without asking the server", async () => {
+    lyrics = { Lyrics: [{ Text: "From the server" }] };
+    await boot();
+    onInvoke("downloads_lyrics", (a: any) => (a.itemId === "s1" ? { Lyrics: [{ Text: "Kept here", Start: 0 }] } : { none: true }));
+    audio.__playing([{ ...s1(), __localPath: "/d/s1" }], 0);
+    mp.openNowPlaying("lyrics");
+    await settle();
+    expect(texts(np(), ".np-lyric")).toEqual(["Kept here"]);
+    audio.__playing([{ ...s2(), __localPath: "/d/s2" }], 0);
+    await settle();
+    expect(np().querySelector(".np-lyric")).toBeNull();
+    expect(jfPaths().filter((p) => /\/Lyrics/.test(p))).toHaveLength(0);
   });
 
   it("shows plain lyrics as text, and says when a song has none", async () => {
@@ -374,7 +409,7 @@ describe("Now Playing", () => {
   it("keeps Up Next in place across ticks and rebuilds it only when the queue changes", async () => {
     await boot();
     audio.__playing([s1(), s2(), s3()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const list = np().querySelector(".np-queue");
     audio.__st.status.position = 12;
     audio.__emit();
@@ -388,7 +423,7 @@ describe("Now Playing", () => {
   it("works each Up Next row: double-click and Enter play, Delete and × remove, Alt+arrows and drops move", async () => {
     await boot();
     audio.__playing([s1(), s2(), s3()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const rows = () => Array.from(np().querySelectorAll<HTMLElement>(".np-qrow"));
     dblclick(rows()[1]);
     key(rows()[0], "Enter");
@@ -425,7 +460,7 @@ describe("Now Playing", () => {
     await boot();
     mockJellyfin([[/^\/Items\/s3\?/, song("s3")], [/Lyrics/, { __status: 404 }]]);
     audio.__playing([s1(), s2(), s3()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const row = () => np().querySelectorAll<HTMLElement>(".np-qrow")[1]!;
     rightClick(row());
     expect(menuTitle()).toBe("Third");
@@ -455,7 +490,7 @@ describe("Now Playing", () => {
   it("titles Up Next by where it came from, notes an offline mix, and clears it", async () => {
     await boot();
     audio.__playing([s1(), s2()], 0, { title: "Jazz Station", source: { title: "x" }, offlineMix: true });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     expect(np().querySelector(".np-queue-title span")!.textContent).toBe("Jazz Station · keeps going");
     expect(np().querySelector(".np-offline-mix")!.textContent).toBe("Offline — mixed from your downloads");
     click(byText(np(), ".np-queue-head button", "Clear"));
@@ -466,7 +501,7 @@ describe("Now Playing", () => {
     expect(np().querySelector(".np-queue .np-empty")!.textContent).toBe("Nothing after this. Play Next and Play Later add songs here.");
     audio.__st.q.repeat = "all";
     audio.__st.q.items = [s1()];
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     expect(np().querySelector(".np-queue .np-empty")!.textContent).toBe("The queue starts again after this.");
   });
 
@@ -474,7 +509,7 @@ describe("Now Playing", () => {
     await boot();
     let lead = { toward: [] as any[], away: [] as any[] };
     audio.__playing([s1(), s2()], 0, { title: "Ann Station", source: { title: "x", leading: () => lead } });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     click(byText(np(), ".np-queue-head button", "What's Leading"));
     let dlg = document.querySelector<HTMLElement>('.dialog[aria-label="What\'s leading in the mix"]')!;
     expect(dlg.textContent).toContain("Nothing yet.");
@@ -491,14 +526,14 @@ describe("Now Playing", () => {
     click(byText(dlg, "button", "Done"));
     // A station that doesn't learn, or no station, has no such button.
     audio.__playing([s1(), s2()], 0, { title: "Mix", source: { title: "x" } });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     expect(byText(np(), ".np-queue-head button", "What's Leading")).toBeFalsy();
   });
 
   it("drives the transport, shuffle and repeat, and shows their state", async () => {
     await boot();
     audio.__playing([s1(), s2()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const repeat = () => np().querySelector<HTMLButtonElement>(".np-transport button[title^='Repeat']")!;
     expect(repeat().title).toBe("Repeat: off");
     click(btn(np(), "Shuffle"));
@@ -529,7 +564,7 @@ describe("Now Playing", () => {
   it("seeks from the scrubber when it's let go, holding still while dragged", async () => {
     await boot();
     audio.__playing([s1()], 0, {}, { position: 0, duration: 200 });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const scrub = np().querySelector<HTMLInputElement>(".mu-scrub")!;
     scrub.value = "500";
     scrub.dispatchEvent(new Event("input"));
@@ -551,7 +586,7 @@ describe("Now Playing", () => {
   it("sets a book's speed from its menu", async () => {
     await boot();
     audio.__playing([book("b1")], 0, { book: true });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     click(np().querySelector(".np-speed"));
     expect(menuTitle()).toBe("Speed");
     expect(menuLabels()).toContain("1×  ✓");
@@ -564,7 +599,7 @@ describe("Now Playing", () => {
   it("turns Sound Check on and off and shows which", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const sc = np().querySelector<HTMLButtonElement>(".np-sc")!;
     expect(sc.hasAttribute("hidden")).toBe(false);
     click(sc);
@@ -580,7 +615,7 @@ describe("Now Playing", () => {
   it("sets a sleep timer, says how long is left, and turns it off", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const sleep = btn(np(), "Sleep timer");
     click(sleep);
     expect(menuTitle()).toBe("Sleep Timer");
@@ -616,7 +651,7 @@ describe("Now Playing", () => {
   it("Instant Mix is held down while the mix is built, and only offered for a song", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     const mix = btn(np(), "Instant Mix");
     expect(mix.hasAttribute("hidden")).toBe(false);
     click(mix);
@@ -630,7 +665,7 @@ describe("Now Playing", () => {
   it("More offers the song's menu without the Play entries, Station Mix and Stop", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     click(btn(np(), "More"));
     expect(menuTitle()).toBe("First");
     const labels = menuLabels();
@@ -650,7 +685,7 @@ describe("Now Playing", () => {
   it("More on a book goes to its Details page", async () => {
     await boot();
     audio.__playing([book("b1")], 0, { book: true });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     click(btn(np(), "More"));
     await pickMenu("Details");
     expect(location.hash).toBe("#/books/book/b1");
@@ -660,7 +695,7 @@ describe("Now Playing", () => {
   it("More does nothing with nothing playing, and the view closes itself when playback ends", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     audio.__st.q.index = -1;
     click(btn(np(), "More"));
     expect(document.querySelector(".menu")).toBeNull();
@@ -670,7 +705,7 @@ describe("Now Playing", () => {
     // With the item gone but playback still said to be on, it stays as it was.
     audio.__st.status.active = true;
     audio.__st.q.index = 0;
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     audio.__st.q.index = 5;
     audio.__emit();
     expect(np().classList.contains("hidden")).toBe(false);
@@ -679,7 +714,7 @@ describe("Now Playing", () => {
   it("other keys inside Now Playing are left alone", async () => {
     await boot();
     audio.__playing([s1()]);
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     expect(key(np(), "a").defaultPrevented).toBe(false);
     expect(np().classList.contains("hidden")).toBe(false);
   });
@@ -687,7 +722,7 @@ describe("Now Playing", () => {
   it("nothing on the persistent mini player or Now Playing animates forever (Linux/CLAUDE.md)", async () => {
     await boot();
     audio.__playing([s1(), s2()], 0, {}, { position: 1, duration: 200 });
-    mp.openNowPlaying();
+    mp.openNowPlaying("queue");
     await flush();
     expect(foreverAnimated(document)).toEqual([]);
   });

@@ -574,6 +574,13 @@ favourites, genre mixes, Rediscover, Deep Cuts) on 280 × 92 cards with the
 seed's cover and a reason. Surprise Me's mood memory was removed from the
 Apple app (77b0f7c), so there is nothing to match.
 
+**Parity batch 18, built 2026-12-17** (`Linux/TESTING.md` manual item 49):
+Now Playing as one column, lyrics and chapters in the cover's place and Up
+Next as a card sliding over; a downloaded song's lyrics kept beside its
+file (`lyrics.json`) and read from there. Still Apple-only in music: the
+A–Z index, the "Downloading N songs" banner, offline Listen Now and
+stations from downloads beyond the offline mix.
+
 Left out on purpose, because nothing can be drawn over the video on Linux
 (the video surface sits above the webview; see `Linux/CLAUDE.md`): controls
 over the picture with the centre cluster, and a larger scrub preview floating

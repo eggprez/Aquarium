@@ -474,6 +474,13 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     What's Leading shows them under "Less of". Finishing songs puts their artist under
     "More of". Songs added with Play Later stay where they were.
 
+49. **Parity batch 18 (2026-12-17).** Now Playing is one column (max 600 px): the cover, the
+    song, scrubber, transport, extras and a foot row with Lyrics and Up Next. Lyrics take the
+    cover's place; Up Next is a card over the column from 62 px down, closed by Done, Esc or
+    its button. A book opens on its chapters in the cover's place. At a 760 px tall window the
+    foot row is in view. Download a song that has lyrics, stop the server and play it: its
+    lyrics show (`lyrics.json` is in its download folder).
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2445,3 +2452,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Station.more leaning by the session | src/stations.ts | — | unit | manual (item 48) |
 | openLeading and the What's Leading button | src/views/musicPlayer.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
 | station kinds, stationTile, playStation (Rediscover, Deep Cuts) | src/views/music.ts | tests/dom/views-music.test.ts | DOM | tested |
+
+### Parity batch 18 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| one-column Now Playing (stage, foot toggles, Up Next sheet, Esc and Done) | src/views/musicPlayer.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| lyrics(itemId, downloaded) reads the saved copy first | src/musicApi.ts | tests/dom/views-musicPlayer.test.ts | DOM | tested |
+| lyrics_to_keep, fetch_lyrics, saved_lyrics, lyrics.json reserved | src-tauri/src/download_extras.rs, downloads.rs | cargo test (download_extras, downloads) | Rust unit | tested |
+| downloads_lyrics command | src-tauri/src/lib.rs | — | Rust | manual (item 49) |

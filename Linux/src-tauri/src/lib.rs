@@ -891,6 +891,21 @@ async fn download_fetch_subtitles(item_id: String) {
     download_extras::fetch_subtitles(&item_id, original).await;
 }
 
+/// A downloaded song's lyrics: the saved file, fetched first if it isn't
+/// there yet and the server can be asked.
+#[tauri::command]
+async fn downloads_lyrics(item_id: String) -> Option<Value> {
+    if let Some(v) = download_extras::saved_lyrics(&item_id) {
+        return Some(v);
+    }
+    // Not downloaded: nothing of its own to keep them in.
+    if !downloads::item_dir(&item_id).is_ok_and(|d| d.exists()) {
+        return None;
+    }
+    download_extras::fetch_lyrics(&item_id).await;
+    download_extras::saved_lyrics(&item_id)
+}
+
 #[tauri::command]
 async fn download_update_details(
     item_id: String,
@@ -1370,6 +1385,7 @@ pub fn run() {
             downloads_sync_keep_awake,
             network_metered,
             download_fetch_subtitles,
+            downloads_lyrics,
             download_update_details,
             downloads_reveal,
             download_delete,
