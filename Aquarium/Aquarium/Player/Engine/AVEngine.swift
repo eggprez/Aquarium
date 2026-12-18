@@ -678,6 +678,9 @@ final class AVEngine: PlaybackEngine {
             }
         }
 
+        /// Since when the old picture has been asked to play and isn't.
+        var notPlayingSince: Date?
+
         while stillMine(), Date() < deadline {
             if candidate.status == .failed || parking.failed || request.isAbandoned?() == true { return false }
             let paused = isPaused()
@@ -686,8 +689,13 @@ final class AVEngine: PlaybackEngine {
             let now = player.currentTime().seconds
             guard now.isFinite else { return false }
             let rate = max(wantedRate, 0.1)
-            let stopped = !paused && !holding && player.timeControlStatus != .playing
             let outgoingLeft = Self.loaded(outgoing, from: now)
+            let notPlaying = !paused && !holding && player.timeControlStatus != .playing
+            notPlayingSince = notPlaying ? notPlayingSince ?? Date() : nil
+            let starting = notPlaying && Self.isOnlyStarting(
+                for: notPlayingSince.map { Date().timeIntervalSince($0) } ?? 0,
+                left: outgoingLeft, held: heldForHandOver)
+            let stopped = notPlaying && !starting
 
             // 1. The playlist has to be readable before anything can be
             //    asked of it; 2. then the candidate is parked at the point
@@ -802,6 +810,12 @@ final class AVEngine: PlaybackEngine {
                 _ = await wake.next()
                 continue
             }
+            //    Play was pressed this moment: the picture is about to move,
+            //    and the change is still made at the point.
+            if starting {
+                _ = await wake.next()
+                continue
+            }
             //    A picture out of buffer will not reach the point: the
             //    change is made where it stands.
             guard player.timeControlStatus == .playing, !holding else {
@@ -888,6 +902,17 @@ final class AVEngine: PlaybackEngine {
             return true
         }
         return false
+    }
+
+    /// A player told to play says it is waiting for a moment before it says
+    /// it is playing, with plenty in hand. Read as a picture out of buffer,
+    /// that moment had the new stream moved back to where the picture stood,
+    /// and a change waiting under a pause was made a second early
+    /// (2026-12-18). One that has stopped for want of anything to play has
+    /// next to nothing left, and one that stays stopped is stuck whatever
+    /// it holds. Held for the hand-over, it is stopped on purpose.
+    static func isOnlyStarting(for waited: TimeInterval, left: Double, held: Bool) -> Bool {
+        !held && left > 0.5 && waited < 1
     }
 
     /// How far ahead of the picture a change missed once is tried again:

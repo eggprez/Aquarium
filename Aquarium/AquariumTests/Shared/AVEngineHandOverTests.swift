@@ -148,6 +148,18 @@ final class AVEngineHandOverTests: XCTestCase {
         XCTAssertEqual(engine.transport, .playing)
     }
 
+    /// Play pressed a moment ago is not a picture out of buffer. Taken for
+    /// one, the change was made a second short of its point (2026-12-18);
+    /// the player only says "waiting" for an instant, so the test above
+    /// met it about one full run in ten.
+    func testAPictureAboutToMoveIsNotTakenForOneThatRanOut() {
+        XCTAssertTrue(AVEngine.isOnlyStarting(for: 0, left: 30, held: false), "play was just pressed")
+        XCTAssertTrue(AVEngine.isOnlyStarting(for: 0.5, left: 3, held: false))
+        XCTAssertFalse(AVEngine.isOnlyStarting(for: 0, left: 0.2, held: false), "nothing left to play")
+        XCTAssertFalse(AVEngine.isOnlyStarting(for: 1.5, left: 30, held: false), "stuck, whatever it holds")
+        XCTAssertFalse(AVEngine.isOnlyStarting(for: 0, left: 1.5, held: true), "stopped for the change itself")
+    }
+
     /// The pause that comes while a change is being lined up, from the
     /// viewer and from the system, which tells the player and not the engine.
     func testAPauseDuringTheLineUpIsKept() async throws {

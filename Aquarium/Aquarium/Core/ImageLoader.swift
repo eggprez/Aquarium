@@ -109,7 +109,7 @@ actor ImageLoader {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
         ) { _ in
-            Task { await ImageLoader.shared.purge() }
+            Task { await ImageLoader.shared.memoryIsShort() }
         }
         #else
         // A Mac has no memory warning notification; the kernel's pressure
@@ -117,7 +117,7 @@ actor ImageLoader {
         // critical the app is already being swapped.
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
         source.setEventHandler {
-            Task { await ImageLoader.shared.purge() }
+            Task { await ImageLoader.shared.memoryIsShort() }
         }
         source.resume()
         memoryPressure = source
@@ -202,7 +202,7 @@ actor ImageLoader {
     }
 
     func cached(_ url: URL) -> PlatformImage? {
-        if let hit = cache.object(forKey: url as NSURL) { return hit }
+        if let hit = held(url) { return hit }
         return widerCopy(of: url)
     }
 
@@ -211,14 +211,24 @@ actor ImageLoader {
         guard let key = Self.diskKey(url), key.width > 0,
               let held = widestInMemory[key.slot], held.tag == key.tag, held.width >= key.width
         else { return nil }
-        guard let image = cache.object(forKey: held.url as NSURL) else {
+        guard let image = self.held(held.url) else {
             widestInMemory[key.slot] = nil
             return nil
         }
         return image
     }
 
+    private func held(_ url: URL) -> PlatformImage? {
+        #if DEBUG
+        if let pinned { return pinned[url] }
+        #endif
+        return cache.object(forKey: url as NSURL)
+    }
+
     private func remember(_ image: PlatformImage, for url: URL) {
+        #if DEBUG
+        pinned?[url] = image
+        #endif
         cache.setObject(image, forKey: url as NSURL, cost: estimatedCost(image))
         guard let key = Self.diskKey(url), key.width > 0 else { return }
         if let held = widestInMemory[key.slot], held.tag == key.tag, held.width >= key.width { return }
@@ -669,6 +679,9 @@ actor ImageLoader {
     /// the next request simply reads the file again.
     func forget(_ url: URL) {
         cache.removeObject(forKey: url as NSURL)
+        #if DEBUG
+        pinned?[url] = nil
+        #endif
     }
 
     /// Every address under `prefix` that was remembered as having no picture
@@ -690,7 +703,28 @@ actor ImageLoader {
     func purge() {
         cache.removeAllObjects()
         widestInMemory = [:]
+        #if DEBUG
+        if pinned != nil { pinned = [:] }
+        #endif
     }
+
+    /// The system's word that memory is short: all of it goes back.
+    func memoryIsShort() {
+        #if DEBUG
+        if pinned != nil { return }
+        #endif
+        purge()
+    }
+
+    #if DEBUG
+    /// For tests of what is held: pictures are kept whatever the machine's
+    /// memory is doing. Both the pressure warning above and `NSCache` itself
+    /// drop them the moment a busy Mac runs short, and a test that asked for
+    /// a picture just fetched failed for it (2026-12-01, 2026-12-18).
+    private var pinned: [URL: PlatformImage]?
+
+    func pinPictures(_ on: Bool) { pinned = on ? [:] : nil }
+    #endif
 }
 
 /// Cached remote artwork with a BlurHash placeholder beneath it.

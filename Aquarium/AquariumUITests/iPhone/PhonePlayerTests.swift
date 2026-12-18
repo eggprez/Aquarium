@@ -70,9 +70,18 @@ class PhonePlayerTestCase: PhoneUITestCase {
             }
             return
         }
-        waitUntilPlaying(file: file, line: line)
-        app.button(TestID.Player.playPause).tap()
-        XCTAssertTrue(wait(for: app.button(TestID.Player.playPause), "label == 'Play'", timeout: 10), file: file, line: line)
+        // The controls go 4 s after the last touch, and take no taps from
+        // 0.6 s later. Read as up just before that and tapped just after,
+        // the tap brought them back and paused nothing (2026-12-18). Then
+        // they are fresh, and the next one counts. That a tap during the
+        // fade does count is testControlsTakeTouchesWhileFading's to say.
+        let button = app.button(TestID.Player.playPause)
+        for _ in 0..<3 {
+            waitUntilPlaying(file: file, line: line)
+            button.tap()
+            if wait(for: button, "label == 'Play'", timeout: 3) { return }
+        }
+        XCTFail("the tap on Pause did not pause: \(button.label)", file: file, line: line)
     }
 
     /// The position the scrubber reads, in seconds.

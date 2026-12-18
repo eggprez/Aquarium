@@ -20,11 +20,13 @@ final class ImageLoaderTests: XCTestCase {
         itemId = "img" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         picture = CorePicture.png(width: 60, height: 90)
         servePictures()
+        await loader.pinPictures(true)
     }
 
     override func tearDown() async throws {
         await loader.forgetDiskArtwork(for: [itemId, itemId + "b"])
         await loader.setDiskEnabled(false)
+        await loader.pinPictures(false)
         server.stop()
     }
 
@@ -170,6 +172,18 @@ final class ImageLoaderTests: XCTestCase {
         let afterPurge = await loader.cached(url)
         XCTAssertNil(afterPurge)
         XCTAssertEqual(server.requests.count, 2)
+    }
+
+    /// What a memory warning does, with the pictures held the ordinary way.
+    func testShortOfMemoryThePicturesAreGivenBack() async {
+        await loader.pinPictures(false)
+        let url = artwork(400)
+        _ = await fetch(url)
+        await loader.memoryIsShort()
+        let after = await loader.cached(url)
+        XCTAssertNil(after)
+        let again = await fetch(url)
+        XCTAssertEqual(again, "image", "and fetched again when next asked for")
     }
 
     func testNoPictureThereIsRememberedAndNotAskedAgain() async {
