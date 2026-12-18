@@ -226,6 +226,10 @@ button {
 
 /* ---------- Shell layout ---------- */
 #shell { flex: 1; display: flex; min-height: 0; }
+/* A second window ("Open in New Window", windows.ts) is one page and its own
+   trail, as the Mac's title and library windows are: no sidebar, no player. */
+body.browse-window #sidebar,
+body.browse-window #player-bar { display: none; }
 
 #sidebar {
   width: var(--sidebar-w);

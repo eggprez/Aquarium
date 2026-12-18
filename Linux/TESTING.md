@@ -490,6 +490,19 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     in its manual fields with the phone pointed at the screen; its answer, set here, puts the
     beep on 0. Stop Test ends it; nothing appears in the server's activity or Continue Watching.
 
+51. **Parity batch 20 (2026-12-17).** Right-click a library in the sidebar › Open in New
+    Window: a second window titled "<library> — Aquarium" opens on that library, with no sidebar
+    or player bar; the main window stays on its page. Open a title from it, then Back: back to
+    the library, and Back is hidden there. Right-click a tile in either window › Open in New
+    Window: a third window on the title. Play an episode from the second window: it plays in
+    the main window, which comes to the front; the second window shows no bar. Play an album
+    or a song from a second window on Music: the music player in the main window has it.
+    Download a film from a second window: the main window's Downloads lists it. Close the
+    second window: the main window keeps playing, untouched. Close the main window (with a
+    second one open): both go and the process exits. Sign out with a second window open: it
+    closes. Change the theme in the main window's Settings, then click into the second
+    window: nothing is lost from either's settings (config.json keeps both windows' keys).
+
 ## Function inventory
 
 One row per function, method, Tauri command and constant with logic. Kind: `unit`, `dom`,
@@ -2479,5 +2492,20 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | syncCode, playSyncTest | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
 | openSyncTestCard | src/main.ts | tests/dom/main-controls.test.ts | DOM | tested |
 | Test audio sync row | src/views/settings.ts | tests/dom/views-settings.test.ts | DOM | tested |
-| check_play_target lets the sync clips through (is_sync_clip) | src-tauri/src/player.rs | cargo test (player play_target_tests) | Rust unit | tested |
 | clips in the .deb | src-tauri/tauri.conf.json | — | packaging | manual (item 50) |
+
+### Parity batch 20 (added 2026-12-17)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| windowLabel, isBrowseWindow, openingRoute, openInNewWindow, closeBrowseWindows | src/windows.ts | tests/unit/windows.test.ts | unit | tested |
+| wireSafe, callMain, serveBrowseWindows | src/windows.ts | tests/unit/windows.test.ts | unit | tested |
+| browseCalls (every guarded entry point is served) | src/browseServe.ts | tests/unit/windows.test.ts | unit | tested |
+| browse-window guards in playItem, queueNext, audio.play, startStation, … | src/playback.ts, src/audio.ts, src/views/musicCommon.ts | tests/unit/windows.test.ts, tests/dom/main-browse.test.ts | unit, DOM | tested |
+| bootBrowseWindow, showShell's browse branch, rememberRoute skip | src/main.ts | tests/dom/main-browse.test.ts | DOM | tested |
+| Open in New Window on sidebar rows (navRowMenu, openRouteWindow) | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| Open in New Window in itemActions | src/ui.ts | tests/dom/ui.test.ts | DOM | tested |
+| closing browse windows on sign-out and account change | src/main.ts | tests/dom/main-browse.test.ts | DOM | tested |
+| browse_route_ok, browse_window_title, is_browse_window | src-tauri/src/lib.rs | cargo test (tests::browse_windows_*) | Rust unit | tested |
+| open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
+| is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |

@@ -4,7 +4,7 @@
 // a menu's behalf; everything else in api.ts is real, signed in to the mock
 // bridge so image URLs resolve.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { signIn } from "../helpers/tauri";
+import { flush, invokeCalls, onInvoke, signIn } from "../helpers/tauri";
 
 vi.mock("../../src/playback", () => ({
   playItem: vi.fn(async () => {}),
@@ -1279,18 +1279,49 @@ describe("itemActions", () => {
     expect(acts[0]!.label).toBe("Play");
     await acts[0]!.run!();
     expect(pb.playItem).toHaveBeenCalledWith(movie, { resume: false });
-    expect(labels(acts)).toEqual(["Play", "Play Next", "Play Later", "Download", "Mark watched", "Add to favorites"]);
+    expect(labels(acts)).toEqual([
+      "Play",
+      "Play Next",
+      "Play Later",
+      "Download",
+      "Mark watched",
+      "Add to favorites",
+      "Open in New Window",
+    ]);
     expect(labels(ui.itemActions({ Id: "s", Type: "Series" }))).toEqual([
       "Play Next Episode",
       "Download series",
       "Mark watched",
       "Add to favorites",
       "Add to Next Up…",
+      "Open in New Window",
     ]);
     expect(labels(ui.itemActions({ Id: "se", Type: "Season", SeriesId: "s" })).slice(0, 2)).toEqual([
       "Play Next Episode",
       "Play Season Next",
     ]);
+  });
+
+  it("opens a title in a window of its own, named after it (the Mac's Open in New Window)", async () => {
+    onInvoke("open_route_window", () => "browse-1");
+    const ep = { Id: "e9", Type: "Episode", Name: "Pilot", SeriesName: "The Show" };
+    const acts = ui.itemActions(ep, { includeDetails: true });
+    const open = acts.find((a) => a.label === "Open in New Window")!;
+    // After Show details, before the red Delete.
+    expect(labels(acts).indexOf("Open in New Window")).toBe(labels(acts).indexOf("Show details") + 1);
+    await open.run!();
+    expect(invokeCalls("open_route_window").map((c) => c.args)).toEqual([
+      { route: "#/item/e9", title: "The Show — Pilot" },
+    ]);
+  });
+
+  it("says so when the window can't be opened", async () => {
+    onInvoke("open_route_window", () => {
+      throw new Error("Couldn't open a new window: no display");
+    });
+    await ui.itemActions({ Id: "m", Type: "Movie", Name: "Film" }).find((a) => a.label === "Open in New Window")!.run!();
+    await flush();
+    expect(document.getElementById("toasts")?.textContent ?? document.body.textContent).toContain("no display");
   });
 
   describe("Play Next Episode", () => {

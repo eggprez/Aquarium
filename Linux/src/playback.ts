@@ -5,6 +5,7 @@ import * as api from "./api";
 import { iptvUserAgent } from "./iptv";
 import { expectsPicture, noPictureDetail, NoPictureWatch } from "./noPicture";
 import { el, openDialog, toast } from "./ui";
+import { callMain, isBrowseWindow } from "./windows";
 
 // ---------- Audio level ----------
 // mpv starts every session at 100% and forgets what came before, so the level
@@ -202,6 +203,7 @@ async function queueable(items: any[]): Promise<any[]> {
 }
 
 export async function queueNext(items: any[]): Promise<number> {
+  if (isBrowseWindow()) return callMain("queueNext", items);
   const fresh = await queueable(items);
   if (!fresh.length) return 0;
   userQueue = [...fresh, ...userQueue.filter((q) => !fresh.some((f) => f.Id === q.Id))];
@@ -211,6 +213,7 @@ export async function queueNext(items: any[]): Promise<number> {
 }
 
 export async function queueLater(items: any[]): Promise<number> {
+  if (isBrowseWindow()) return callMain("queueLater", items);
   const fresh = await queueable(items);
   if (!fresh.length) return 0;
   userQueue = [...userQueue.filter((q) => !fresh.some((f) => f.Id === q.Id)), ...fresh];
@@ -232,6 +235,7 @@ export function clearQueue(): void {
 
 /** Play one queued title now; the ones ahead of it are passed over. */
 export async function playQueued(id: string): Promise<void> {
+  if (isBrowseWindow()) return callMain("playQueued", id);
   const i = userQueue.findIndex((q) => q.Id === id);
   if (i < 0) return;
   const next = userQueue[i];
@@ -822,6 +826,7 @@ export async function playItem(
   opts: StreamOptions = {},
   meta: StartMeta = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playItem", item, opts, meta);
   const s = api.getSession();
   if (!s) throw new Error("Not logged in");
   // Shuffle only ever covers downloaded files; streaming anything ends it.
@@ -954,6 +959,7 @@ export function syncCode(fps: number, delaySeconds: number): string {
  * the card under the picture that moves the audio delay (main.ts).
  */
 export async function playSyncTest(fps: number): Promise<void> {
+  if (isBrowseWindow()) return callMain("playSyncTest", fps);
   shuffleState = null;
   const path = await invoke<string>("sync_test_clip", { fps });
   const item = { Id: `aquarium-sync-test-${fps}`, Name: `Audio sync test · ${fps} fps`, Type: "Video", __syncTest: fps };
@@ -981,6 +987,7 @@ export async function playChannelUrl(
   ch: any,
   opts: { quiet?: boolean; continuation?: boolean } = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playChannelUrl", ch, opts);
   shuffleState = null;
   nowPlaying = { item: ch, opts: { live: true }, isLocal: false, queue: null, serverItem: null, download: null };
   const started = nowPlaying;
@@ -1047,6 +1054,7 @@ export async function playLocal(
     startSeconds?: number;
   } = {}
 ): Promise<void> {
+  if (isBrowseWindow()) return callMain("playLocal", dl, opts);
   // Deliberately playing one item ends an in-progress shuffle; only the
   // shuffle's own draws (and its first episode) keep it alive.
   if (!opts.keepShuffle) shuffleState = null;
@@ -1177,6 +1185,7 @@ export function isShuffling(): boolean {
  * downloaded — there's no completeness requirement.
  */
 export async function startLocalShuffle(eps: any[]): Promise<void> {
+  if (isBrowseWindow()) return callMain("startLocalShuffle", eps);
   const pool = eps.filter((e) => e.status === "complete" && e.path);
   if (!pool.length) {
     toast("Nothing to shuffle — no playable downloads", "error");
@@ -1400,6 +1409,7 @@ async function resolveSpace(
  * all hold for it too; with nothing in the way it starts at once.
  */
 export async function startDownload(item: any, q: api.DownloadQuality): Promise<void> {
+  if (isBrowseWindow()) return callMain("startDownload", item, q);
   ensureQueueBridge();
   if (dlActive.has(item.Id) || dlQueue.some((e) => entryId(e) === item.Id)) {
     toast(`“${item.Name}” is already in the download queue`);
@@ -1823,6 +1833,7 @@ export async function redownload(
   items: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult & { restarted: number }> {
+  if (isBrowseWindow()) return callMain("redownload", items, q);
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
   const done = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
@@ -2110,6 +2121,7 @@ export async function downloadSeason(
   episodes: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult> {
+  if (isBrowseWindow()) return callMain("downloadSeason", episodes, q);
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => []);
   const existingIds = new Set(existing.map((d: any) => d.item_id));

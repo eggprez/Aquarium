@@ -3,6 +3,7 @@ import * as api from "./api";
 import { blurhashUrl } from "./blurhash";
 import { icon, iconSvg, type IconName } from "./icons";
 import { playItem, startDownload, downloadSeries, queueNext, queueLater } from "./playback";
+import { openInNewWindow } from "./windows";
 import * as seerr from "./seerr";
 
 export { icon, type IconName } from "./icons";
@@ -1220,6 +1221,18 @@ export function itemActions(
       icon: "library",
       run: () => {
         location.hash = `#/item/${item.Id}`;
+      },
+    });
+  }
+  // Its own window, with its own Back, as the Mac's item menu has it.
+  if (item.Id) {
+    out.push({
+      label: "Open in New Window",
+      run: () => {
+        const title = item.Type === "Episode" && item.SeriesName ? `${item.SeriesName} — ${item.Name ?? ""}` : item.Name;
+        openInNewWindow(`#/item/${item.Id}`, title).catch((e: any) =>
+          toast(e?.message ?? "Couldn't open a new window", "error")
+        );
       },
     });
   }

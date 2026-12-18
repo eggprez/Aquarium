@@ -8,6 +8,7 @@ import * as m from "../musicApi";
 import * as audio from "../audio";
 import { buildStation, buildInstantMix, buildOfflineMix, getMixSource } from "../stations";
 import { smartPlaylistSongs, getSmartPlaylists } from "../smartPlaylists";
+import { callMain, isBrowseWindow } from "../windows";
 import { downloadActions, downloadMark, downloadedItems, localAlbumRoute, localArtistRoute } from "./musicDownloads";
 import { el, art, toast, openDialog, attachContextMenu, openActionMenu, type MenuAction, noart } from "../ui";
 
@@ -168,6 +169,7 @@ audio.setAutoplayer(async (last) => {
 });
 
 export async function startStation(item: any): Promise<void> {
+  if (isBrowseWindow()) return callMain("music.startStation", item);
   try {
     toast(`Starting a mix from ${item.Name ?? "that"}…`);
     const mix = await buildMix(item);

@@ -1044,6 +1044,27 @@ describe("a narrow (tiled) window", () => {
 });
 
 describe("the sidebar rows' menus (the Mac's)", () => {
+  it("opens a library or Favourites in a window of its own, named after the row", async () => {
+    await bootShell({ libraries: [{ Id: "m", Name: "Films", CollectionType: "movies" }] });
+    const pick = (route: string, label: string): void => {
+      document.querySelectorAll(".menu").forEach((m) => m.remove());
+      document
+        .querySelector<HTMLElement>(`.nav-item[data-route="${route}"]`)!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }));
+      [...document.querySelectorAll<HTMLElement>(".menu button")].find((b) => b.textContent === label)!.click();
+    };
+    const before = location.hash;
+    pick("#/lib/m", "Open in New Window");
+    pick("#/favorites", "Open in New Window");
+    await settle();
+    expect(invokeCalls("open_route_window").map((c) => c.args)).toEqual([
+      { route: "#/lib/m", title: "Films" },
+      { route: "#/favorites", title: "Favorites" },
+    ]);
+    // This window stays where it was.
+    expect(location.hash).toBe(before);
+  });
+
   it("Home refreshes, a library and Favourites refresh the library, Live TV the guide; others have none", async () => {
     await bootShell({
       libraries: [
@@ -1059,8 +1080,8 @@ describe("the sidebar rows' menus (the Mac's)", () => {
     };
     expect(labels("#/home")).toEqual(["Refresh"]);
     const lib = document.querySelector<HTMLElement>('.nav-item[data-route^="#/lib/"]')!.dataset.route!;
-    expect(labels(lib)).toEqual(["Refresh Library"]);
-    expect(labels("#/favorites")).toEqual(["Refresh Library"]);
+    expect(labels(lib)).toEqual(["Open in New Window", "Refresh Library"]);
+    expect(labels("#/favorites")).toEqual(["Open in New Window", "Refresh Library"]);
     expect(labels("#/livetv")).toEqual(["Refresh Guide"]);
     expect(labels("#/downloads")).toEqual([]);
     // From another page, Refresh Library opens the library.
