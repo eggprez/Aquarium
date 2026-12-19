@@ -7,49 +7,9 @@ import XCTest
 final class StreamSeamsTests: XCTestCase {
     // MARK: Building a package
 
-    private func box(_ type: String, _ body: [UInt8]) -> [UInt8] {
-        be32(UInt32(body.count + 8)) + Array(type.utf8) + body
-    }
-    private func be32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
-    private func be64(_ v: Int64) -> [UInt8] {
-        let u = UInt64(bitPattern: v)
-        return be32(UInt32(u >> 32)) + be32(UInt32(u & 0xFFFF_FFFF))
-    }
-
-    private func track(id: UInt32, handler: String, timescale: UInt32) -> [UInt8] {
-        box("trak",
-            box("tkhd", be32(0) + be32(0) + be32(0) + be32(id) + [UInt8](repeating: 0, count: 60))
-            + box("mdia",
-                  box("mdhd", be32(0) + be32(0) + be32(0) + be32(timescale) + be32(0) + be32(0))
-                  + box("hdlr", be32(0) + be32(0) + Array(handler.utf8) + [UInt8](repeating: 0, count: 13))))
-    }
-
-    /// Video on track 1, 48 kHz sound on track 2, as the server writes it.
-    private var initSegment: [UInt8] {
-        box("ftyp", Array("iso5".utf8) + be32(0))
-        + box("moov",
-              track(id: 1, handler: "vide", timescale: 16000)
-              + track(id: 2, handler: "soun", timescale: 48000)
-              + box("mvex", box("trex", be32(0) + be32(1) + be32(1) + be32(0) + be32(0) + be32(0))
-                          + box("trex", be32(0) + be32(2) + be32(1) + be32(0) + be32(0) + be32(0))))
-    }
-
-    /// A segment whose audio starts at `start` (in 1/48000 s) and runs for
-    /// `frames` AAC frames, behind a video fragment and some media to skip.
+    private var initSegment: [UInt8] { StreamPackageFixture.initSegment }
     private func segment(audioStart start: Int64, frames: UInt32) -> [UInt8] {
-        let video = box("traf",
-                        box("tfhd", be32(0x02_0000) + be32(1))
-                        + box("tfdt", be32(0x0100_0000) + be64(0))
-                        + box("trun", be32(0x100) + be32(1) + be32(48048)))
-        // Per-sample durations, each beside a size, the way ffmpeg writes them.
-        var samples: [UInt8] = []
-        for _ in 0..<frames { samples += be32(1024) + be32(300) }
-        let audio = box("traf",
-                        box("tfhd", be32(0x02_0000) + be32(2))
-                        + box("tfdt", be32(0x0100_0000) + be64(start))
-                        + box("trun", be32(0x301) + be32(frames) + be32(0) + samples))
-        return box("moof", box("mfhd", be32(0) + be32(1)) + video + audio)
-            + box("mdat", [UInt8](repeating: 7, count: 4096))
+        StreamPackageFixture.segment(audioStart: start, frames: frames)
     }
 
     private func package(_ segments: [[UInt8]]) throws -> URL {
@@ -255,5 +215,48 @@ final class StreamSeamsTests: XCTestCase {
         // Nothing left lying in the package for the player to trip on.
         let names = try FileManager.default.contentsOfDirectory(atPath: stream.path)
         XCTAssertEqual(names.filter { $0.hasPrefix(".mending") }, [])
+    }
+
+    func testASegmentShortAtItsFrontIsReplacedByOneThatStartsWhereItShould() throws {
+        // What a restarted encode leaves: its first segment has the picture
+        // from the start and the sound from half a second in.
+        let length = Int64(141 * 1024), lost = Int64(21 * 1024)
+        let made = try package([
+            segment(audioStart: 0, frames: 141),
+            segment(audioStart: length + lost, frames: 120),
+            segment(audioStart: length * 2, frames: 141),
+        ])
+        let stream = made.appendingPathComponent("0-4000000-ABC")
+        try index.write(to: stream.appendingPathComponent(PackageIndex.fileName), atomically: true, encoding: .utf8)
+        let hole = try XCTUnwrap(StreamSeams.cutShort(in: made).first)
+        XCTAssertEqual(hole.file.lastPathComponent, "(0)_(0)_(3.003).frag")
+        XCTAssertEqual(hole.next.lastPathComponent, "(3)_(0)_(3.003).frag")
+        XCTAssertNil(hole.leadIn, "nothing ahead of the first segment")
+
+        // The segment before it was whole all along.
+        XCTAssertFalse(StreamSeams.replace(hole, with: Data(segment(audioStart: 0, frames: 141))))
+        // A copy short in the same way, and one that gives up its end.
+        XCTAssertFalse(StreamSeams.replaceNext(hole, with: Data(segment(audioStart: length + lost, frames: 120))))
+        XCTAssertFalse(StreamSeams.replaceNext(hole, with: Data(segment(audioStart: length, frames: 100))))
+        XCTAssertEqual(StreamSeams.reread(hole), hole, "and nothing changed")
+
+        XCTAssertTrue(StreamSeams.replaceNext(hole, with: Data(segment(audioStart: length, frames: 141))))
+        XCTAssertNil(StreamSeams.reread(hole))
+        XCTAssertEqual(StreamSeams.cutShort(in: made), [])
+    }
+
+    func testACopyShortAtItsOwnFrontDoesNotReplaceTheSegmentBeforeAHole() throws {
+        // It runs on into the hole, and would open another behind it.
+        let length = Int64(141 * 1024)
+        let made = try package([
+            segment(audioStart: 0, frames: 141),
+            segment(audioStart: length, frames: 60),
+            segment(audioStart: length * 2, frames: 141),
+        ])
+        try index.write(to: made.appendingPathComponent("0-4000000-ABC").appendingPathComponent(PackageIndex.fileName),
+                        atomically: true, encoding: .utf8)
+        let hole = try XCTUnwrap(StreamSeams.cutShort(in: made).first)
+        XCTAssertEqual(hole.leadIn?.lastPathComponent, "(0)_(0)_(3.003).frag")
+        XCTAssertFalse(StreamSeams.replace(hole, with: Data(segment(audioStart: length + 21 * 1024, frames: 120))))
     }
 }

@@ -8,14 +8,25 @@
 //  `AVAssetDownloadTask` gives no say in any of it; the segments are fetched
 //  by the system, out of this process, and it takes whatever it is served.
 //
-//  What it leaves behind can be mended, though. A package keeps an index of
-//  its segments (`StreamInfoBoot.xml`): for each, the file it was saved as,
-//  how long that file is, and the address it came from. A segment asked for
-//  again, on its own, comes back whole — the server starts an encode at it
-//  and nothing stops that one half-way — and put in place of the short one,
-//  with its length corrected in the index, the package plays straight
-//  through. Tried by hand first on a download with a 2.9 s hole: the three
-//  seconds came back, on time, and it played to its end.
+//  There is a second way to a hole, and the two look alike from outside. A
+//  restarted encode that copies the picture and encodes the sound — every
+//  "Original quality" download the device can't open as a file — is started
+//  by the server half a second past the segment's first picture, so that the
+//  seek lands on the right keyframe. The picture is carried from the keyframe;
+//  the sound only from the half second. Here it is the segment *after* the
+//  hole that is short, at its front, and every restart leaves one. Measured
+//  against a Jellyfin server: sound missing from 120.12 to 120.58 s in the
+//  first segment of the new encode, and nothing missing in the ones after it.
+//
+//  What either leaves behind can be mended. A package keeps an index of its
+//  segments (`StreamInfoBoot.xml`): for each, the file it was saved as, how
+//  long that file is, and the address it came from. Asked for again, in
+//  order, from an encode that nothing stops half-way, they come back whole —
+//  all but the first, which is short at its front for the reason above. So
+//  the asking starts one segment early, with one that is thrown away, and
+//  goes on across the hole: the segment before it and the segment after.
+//  Whichever is the better copy is put in place of the one there, with its
+//  length corrected in the index, and the package plays straight through.
 //
 //  The mended spot still has a seam either side — the new segment is from a
 //  different encode than its neighbours — but those are overlaps of a few
@@ -90,21 +101,28 @@ enum PackageIndex {
 // MARK: - Finding and mending
 
 extension StreamSeams {
-    /// A segment that stops short of the one after it.
+    /// A hole between one segment's sound and the next one's.
     struct CutShort: Equatable {
+        /// The segment before the hole, and where its audio runs from and to.
         var file: URL
-        /// Where its audio runs to now, and from.
         var start: Double
         var end: Double
         /// How much is missing after it, in seconds.
         var missing: Double
+        /// The segment after the hole, and the same of it.
+        var next: URL
+        var nextStart: Double
+        var nextEnd: Double
+        /// The segment ahead of `file`, which the server is asked for first
+        /// and whose copy is not used; nil at the start of the stream.
+        var leadIn: URL?
     }
 
     /// Less than this is a frame or two at an encoder's edge, which a fresh
     /// copy of the segment would not bring back.
     static let smallestRepair = 0.1
 
-    /// The segments of a package that were handed over unfinished.
+    /// The holes in a package's sound, in playing order.
     static func cutShort(in package: URL) -> [CutShort] {
         guard let spans = audioSpans(fragmentFiles(in: package)) else { return [] }
         return cutShort(spans)
@@ -112,45 +130,80 @@ extension StreamSeams {
 
     static func cutShort(_ spans: [(file: URL, span: (start: Double, end: Double)?)]) -> [CutShort] {
         var found: [CutShort] = []
-        for (earlier, later) in zip(spans, spans.dropFirst()) {
+        for (n, (earlier, later)) in zip(spans, spans.dropFirst()).enumerated() {
             guard let a = earlier.span, let b = later.span else { continue }
             let missing = b.start - a.end
             if (smallestRepair...largestHole).contains(missing) {
-                found.append(CutShort(file: earlier.file, start: a.start, end: a.end, missing: missing))
+                found.append(CutShort(
+                    file: earlier.file, start: a.start, end: a.end, missing: missing,
+                    next: later.file, nextStart: b.start, nextEnd: b.end,
+                    leadIn: n > 0 ? spans[n - 1].file : nil))
             }
         }
         return found
     }
 
-    /// Put a freshly fetched copy of a segment in place of the short one,
-    /// and its length in the package's index. False, and nothing changed, if
-    /// the copy is no better than what is there.
-    static func replace(_ short: CutShort, with data: Data) -> Bool {
-        let folder = short.file.deletingLastPathComponent()
-        let indexFile = folder.appendingPathComponent(PackageIndex.fileName)
-        let name = short.file.lastPathComponent
+    /// The same hole as it is now, after a segment beside it was replaced;
+    /// nil once there is none.
+    static func reread(_ short: CutShort) -> CutShort? {
+        guard let track = track(in: short.file.deletingLastPathComponent()) else { return short }
+        let spans = [short.file, short.next].map { ($0, audioSpan(ofSegment: $0, track: track)) }
+        guard spans.allSatisfy({ $0.1 != nil }) else { return short }
+        var now = cutShort(spans).first
+        now?.leadIn = short.leadIn
+        return now
+    }
+
+    private static func track(in folder: URL) -> AudioTrack? {
         guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil),
               let initSegment = files.first(where: { $0.pathExtension == "initfrag" }),
-              let initData = try? Data(contentsOf: initSegment),
-              let track = audioTrack(inInitSegment: initData),
+              let initData = try? Data(contentsOf: initSegment)
+        else { return nil }
+        return audioTrack(inInitSegment: initData)
+    }
+
+    /// Put a freshly fetched copy of the segment before a hole in place of the
+    /// one there, if it runs on into the hole. False, and nothing changed, if
+    /// the copy is no better than what is there.
+    static func replace(_ short: CutShort, with data: Data) -> Bool {
+        replace(short.file, with: data) { span in
+            // It has to start where the short one did — a copy short at its
+            // own front would only move the hole — and run on past where
+            // that one stopped.
+            (short.start - largestOverlap...short.start + smallestRepair).contains(span.start)
+                && span.end >= short.end + short.missing / 2
+        }
+    }
+
+    /// The same for the segment after the hole, if the copy starts further
+    /// back into it and gives up nothing at its end.
+    static func replaceNext(_ short: CutShort, with data: Data) -> Bool {
+        replace(short.next, with: data) { span in
+            span.start >= short.end - largestOverlap
+                && span.start <= short.nextStart - short.missing / 2
+                && span.end >= short.nextEnd - smallestRepair
+        }
+    }
+
+    private static func replace(_ file: URL, with data: Data, if better: ((start: Double, end: Double)) -> Bool) -> Bool {
+        let folder = file.deletingLastPathComponent()
+        let indexFile = folder.appendingPathComponent(PackageIndex.fileName)
+        guard let track = track(in: folder),
               let index = try? String(contentsOf: indexFile, encoding: .utf8),
-              let changed = PackageIndex.index(index, settingLengthOf: name, to: data.count)
+              let changed = PackageIndex.index(index, settingLengthOf: file.lastPathComponent, to: data.count)
         else { return false }
 
-        // Read as a segment before it is trusted as one: it has to start
-        // where the short one did and run on past where that one stopped.
+        // Read as a segment before it is trusted as one.
         let fresh = folder.appendingPathComponent(".mending-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: fresh) }
         guard (try? data.write(to: fresh)) != nil,
-              let span = audioSpan(ofSegment: fresh, track: track),
-              abs(span.start - short.start) < 0.5,
-              span.end >= short.end + short.missing / 2
+              let span = audioSpan(ofSegment: fresh, track: track), better(span)
         else { return false }
 
-        // The file, then the index. Between the two the index gives the old,
-        // shorter length for a longer file, which reads as the short segment
-        // did; the other order would promise bytes that are not there.
-        guard (try? FileManager.default.replaceItemAt(short.file, withItemAt: fresh)) != nil else { return false }
+        // The file, then the index. Between the two the index gives the old
+        // length for a longer file, which reads as the short segment did; the
+        // other order would promise bytes that are not there.
+        guard (try? FileManager.default.replaceItemAt(file, withItemAt: fresh)) != nil else { return false }
         try? changed.write(to: indexFile, atomically: true, encoding: .utf8)
         return true
     }
@@ -184,10 +237,17 @@ enum DownloadRepair {
         /// Only a segment the server could not be asked for is worth asking
         /// for again, and only a few times.
         var worthAnotherTry: Bool { left > noBetter && tries < Self.maxTries }
+
+        /// Nothing more to do for this download. One that was found whole, or
+        /// mended, stays so; one left with a hole by an older way of mending
+        /// is looked over again by the present one.
+        var isSettled: Bool { left == 0 || (version == DownloadRepair.version && !worthAnotherTry) }
     }
 
     static let fileName = "repair.json"
-    static let version = 1
+    /// Bumped when the mending gets better at it. 1 only ever asked for the
+    /// segment before a hole.
+    nonisolated static let version = 2
 
     static func note(in folder: URL) -> Note? {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(fileName)) else { return nil }
@@ -212,7 +272,7 @@ enum DownloadRepair {
                 // asked for again: every ask is an encode started at that
                 // spot and stopped, and the answer does not change. Asked on
                 // every launch, that was two encodes thrown away each time.
-                if let note = note(in: folder), note.version == version, !note.worthAnotherTry { continue }
+                if let note = note(in: folder), note.isSettled { continue }
                 guard await mend(record.itemId) != nil else { return }
             }
         }
@@ -220,8 +280,23 @@ enum DownloadRepair {
 
     /// Mend one download. Nil when it could not be looked at now — offline,
     /// another account's, something playing — and is worth another try.
+    ///
+    /// One at a time for a download: it is asked for as the download finishes
+    /// and by the sweep, and the two came together — the same segments
+    /// fetched twice, from two encodes side by side. The second to ask waits
+    /// for the first and gets its answer.
     @discardableResult
     static func mend(_ itemId: String) async -> Note? {
+        if let running = underWay[itemId] { return await running.value }
+        let work = Task { await lookOver(itemId) }
+        underWay[itemId] = work
+        defer { underWay[itemId] = nil }
+        return await work.value
+    }
+
+    private static var underWay: [String: Task<Note?, Never>] = [:]
+
+    private static func lookOver(_ itemId: String) async -> Note? {
         let manager = DownloadManager.shared
         let client = JellyfinClient.shared
         guard let record = manager.record(for: itemId), record.status == .complete,
@@ -238,25 +313,55 @@ enum DownloadRepair {
             keep(note, in: folder)
             return note
         }
-        log.notice("\(itemId, privacy: .public): \(short.count, privacy: .public) segments cut short, \(short.reduce(0) { $0 + $1.missing }, format: .fixed(precision: 1), privacy: .public) s missing; fetching them again")
+        log.notice("\(itemId, privacy: .public): \(short.count, privacy: .public) holes, \(short.reduce(0) { $0 + $1.missing }, format: .fixed(precision: 1), privacy: .public) s of sound missing; fetching the segments around them again")
 
         // An encode of its own, so stopping it afterwards stops nothing else.
         let session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        var mended = 0, noBetter = 0
-        for segment in short {
+        var mended = 0, noBetter = 0, changed = false
+        // The last few segments fetched. Two holes side by side — the usual
+        // case, one encode after another refused — share theirs, and asking
+        // for one a second time would have the server start over at it.
+        var recent: [(file: URL, data: Data)] = []
+        func fresh(_ file: URL) async -> Data? {
+            if let kept = recent.first(where: { $0.file == file }) { return kept.data }
+            guard let data = await fetch(file, session: session) else { return nil }
+            recent = recent.suffix(2) + [(file, data)]
+            return data
+        }
+        for found in short {
             // Not under a player: it has the old file open and its length in mind.
-            guard !client.isOffline, PlayerActions.active == nil,
-                  manager.record(for: itemId)?.hlsPath == path
-            else { break }
-            guard let data = await fetch(segment, session: session) else { continue }
-            if await Task.detached(priority: .utility, operation: { StreamSeams.replace(segment, with: data) }).value {
+            func mayGoOn() -> Bool {
+                !client.isOffline && PlayerActions.active == nil && manager.record(for: itemId)?.hlsPath == path
+            }
+            guard mayGoOn() else { break }
+            // The hole before this one may have been mended by replacing a
+            // segment this one is measured from.
+            guard let hole = await Task.detached(priority: .utility, operation: { StreamSeams.reread(found) }).value else {
+                mended += 1
+                continue
+            }
+            // In order, from one segment early — see the top of the file.
+            if let leadIn = hole.leadIn, await fresh(leadIn) == nil { continue }
+            guard let before = await fresh(hole.file), mayGoOn() else { continue }
+            if await Task.detached(priority: .utility, operation: { StreamSeams.replace(hole, with: before) }).value {
+                changed = true
+            }
+            guard let rest = await Task.detached(priority: .utility, operation: { StreamSeams.reread(hole) }).value else {
+                mended += 1
+                continue
+            }
+            guard let after = await fresh(hole.next), mayGoOn() else { continue }
+            if await Task.detached(priority: .utility, operation: { StreamSeams.replaceNext(rest, with: after) }).value {
+                changed = true
+            }
+            if await Task.detached(priority: .utility, operation: { StreamSeams.reread(rest) }).value == nil {
                 mended += 1
             } else {
                 noBetter += 1
             }
         }
         await client.stopTranscode(playSessionId: session)
-        if mended > 0 { StreamSeams.forget(package: package) }
+        if changed { StreamSeams.forget(package: package) }
 
         let note = Note(version: version, mended: mended, left: short.count - mended,
                         noBetter: noBetter, tries: earlier + 1)
@@ -268,11 +373,11 @@ enum DownloadRepair {
     /// The segment again, from where the package says it came from — as this
     /// session, not with the token it was first fetched with, which the
     /// package wrote down and may have outlived.
-    private static func fetch(_ segment: StreamSeams.CutShort, session: String) async -> Data? {
+    private static func fetch(_ file: URL, session: String) async -> Data? {
         let client = JellyfinClient.shared
-        let indexFile = segment.file.deletingLastPathComponent().appendingPathComponent(PackageIndex.fileName)
+        let indexFile = file.deletingLastPathComponent().appendingPathComponent(PackageIndex.fileName)
         guard let index = try? String(contentsOf: indexFile, encoding: .utf8),
-              let entry = PackageIndex.entry(for: segment.file.lastPathComponent, in: index),
+              let entry = PackageIndex.entry(for: file.lastPathComponent, in: index),
               client.isSessionOrigin(entry.url),
               var parts = URLComponents(url: entry.url, resolvingAgainstBaseURL: false)
         else { return nil }

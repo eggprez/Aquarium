@@ -426,7 +426,7 @@ final class DownloadSidecarTests: DownloadTestCase {
         XCTAssertEqual(note.left, 0)
         let kept = try XCTUnwrap(DownloadRepair.note(in: folder), "kept beside it, so it is looked over once")
         XCTAssertEqual(kept.left, 0)
-        XCTAssertEqual(kept.version, 1)
+        XCTAssertEqual(kept.version, DownloadRepair.version)
         XCTAssertTrue(names(in: folder).contains(DownloadRepair.fileName))
     }
 
@@ -493,7 +493,7 @@ final class DownloadSidecarTests: DownloadTestCase {
         }
         let folder = DownloadManager.folderPath(for: givenUp)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"version":1,"mended":0,"left":1}"#.utf8)
+        try Data(#"{"version":\#(DownloadRepair.version),"mended":0,"left":1,"noBetter":1,"tries":1}"#.utf8)
             .write(to: folder.appendingPathComponent(DownloadRepair.fileName))
         DownloadRepair.sweep()
         await waitUntil("the other stream has been looked over") {
@@ -503,6 +503,128 @@ final class DownloadSidecarTests: DownloadTestCase {
         // Looked over again, the empty package would have been noted as whole.
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(DownloadRepair.note(in: folder)?.left, 1, "not asked for again")
+    }
+
+    func testAHoleLeftByTheOlderMendingIsLookedOverAgainAndAWholeStreamIsNot() throws {
+        func note(_ json: String) throws -> DownloadRepair.Note {
+            try JSONDecoder().decode(DownloadRepair.Note.self, from: Data(json.utf8))
+        }
+        XCTAssertFalse(try note(#"{"version":1,"mended":0,"left":2,"noBetter":2,"tries":1}"#).isSettled,
+                       "version 1 only asked for the segment before the hole")
+        XCTAssertTrue(try note(#"{"version":1,"mended":0,"left":0,"noBetter":0,"tries":1}"#).isSettled)
+        let now = DownloadRepair.version
+        XCTAssertTrue(try note(#"{"version":\#(now),"mended":0,"left":2,"noBetter":2,"tries":1}"#).isSettled)
+        XCTAssertFalse(try note(#"{"version":\#(now),"mended":0,"left":2,"noBetter":0,"tries":1}"#).isSettled)
+    }
+}
+
+// MARK: - Mended from the server
+
+/// The whole of a mend: what is asked for, in what order, and what the
+/// package holds afterwards. The server here answers as Jellyfin was measured
+/// to: the first segment of an encode has no sound for its first half second,
+/// the ones after it are whole.
+@MainActor
+final class DownloadRepairServerTests: DownloadTestCase {
+    override var signedIn: Bool { true }
+
+    private static let length = Int64(141 * 1024)
+    private static let lost = Int64(21 * 1024)
+
+    override func setUp() async throws {
+        try await super.setUp()
+        // The mend fetches through the shared session, like any file.
+        URLProtocol.registerClass(StubURLProtocol.self)
+    }
+
+    override func tearDown() async throws {
+        URLProtocol.unregisterClass(StubURLProtocol.self)
+        try await super.tearDown()
+    }
+
+    private func segment(_ n: Int, short: Bool) -> Data {
+        let start = Int64(n) * Self.length
+        return Data(short ? StreamPackageFixture.segment(audioStart: start + Self.lost, frames: 120)
+                          : StreamPackageFixture.segment(audioStart: start, frames: 141))
+    }
+
+    /// A finished download of `count` segments, those in `short` the first of
+    /// a restarted encode, from the server the test is signed in to.
+    private func download(_ count: Int, short: Set<Int>) throws -> (id: String, package: URL) {
+        let package = AppDirectory.url(.cachesDirectory)
+            .appendingPathComponent("DownloadRepairServerTests-\(UUID().uuidString).movpkg", isDirectory: true)
+        let stream = package.appendingPathComponent("0-4000000-ABC")
+        try FileManager.default.createDirectory(at: stream, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: package) }
+        try Data(StreamPackageFixture.initSegment).write(to: stream.appendingPathComponent("(ABC)_(0).initfrag"))
+        let server = try XCTUnwrap(prefs.session?.server)
+        var index = "<StreamInfo><MediaSegments>"
+        for n in 0..<count {
+            let data = segment(n, short: short.contains(n)), name = "(\(n * 3))_(0)_(3.003).frag"
+            try data.write(to: stream.appendingPathComponent(name))
+            index += #"<SEG Dur="3.0" Len="\#(data.count)" Off="0" PATH="\#(name)" SeqNum="\#(n)" URL="\#(server)/hls1/main/\#(n).mp4?PlaySessionId=old&amp;api_key=old"></SEG>"#
+        }
+        try (index + "</MediaSegments></StreamInfo>")
+            .write(to: stream.appendingPathComponent(PackageIndex.fileName), atomically: true, encoding: .utf8)
+        let id = newId()
+        seed(id, .complete) {
+            $0.transport = .hls
+            $0.hlsPath = DownloadManager.homeRelativePath(package)
+        }
+        return (id, package)
+    }
+
+    private func serve(_ range: ClosedRange<Int>) {
+        for n in range {
+            StubURLProtocol.stub("/hls1/main/\(n).mp4", .init(body: segment(n, short: n == range.lowerBound)))
+        }
+    }
+
+    private var asked: [String] {
+        StubURLProtocol.requests.compactMap { $0.url?.path }.filter { $0.hasPrefix("/hls1/") }
+            .map { String($0.dropFirst("/hls1/main/".count).dropLast(".mp4".count)) }
+    }
+
+    func testTwoRestartsInARowAreMendedFromOneEncodeStartedASegmentEarly() async throws {
+        // "Dad Weed", 2026-12-18: killed at one segment, refused at the next.
+        let (id, package) = try download(7, short: [3, 4])
+        XCTAssertEqual(StreamSeams.cutShort(in: package).count, 2)
+        serve(1...4)
+        let mended = await DownloadRepair.mend(id)
+        let note = try XCTUnwrap(mended)
+        XCTAssertEqual(note.mended, 2)
+        XCTAssertEqual(note.left, 0)
+        XCTAssertEqual(StreamSeams.cutShort(in: package), [])
+        XCTAssertEqual(asked, ["1", "2", "3", "4"], "in order, each once, from a segment before the one that may be short")
+        let sessions = Set(StubURLProtocol.requests.filter { $0.url?.path.hasPrefix("/hls1/") == true }.compactMap {
+            URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems?
+                .first { $0.name == "PlaySessionId" }?.value
+        })
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertFalse(sessions.contains("old"))
+    }
+
+    func testFinishingAndTheSweepTogetherMendItOnce() async throws {
+        let (id, _) = try download(5, short: [3])
+        serve(1...3)
+        async let first = DownloadRepair.mend(id)
+        async let second = DownloadRepair.mend(id)
+        DownloadRepair.sweep()
+        let notes = await [first, second]
+        XCTAssertEqual(notes.compactMap { $0?.tries }, [1, 1], "one look, and both told of it")
+        XCTAssertEqual(notes.compactMap { $0?.mended }, [1, 1])
+        await letCallbacksLand()
+        XCTAssertEqual(asked, ["1", "2", "3"])
+    }
+
+    func testAServerThatCannotBeAskedLeavesItForAnotherTry() async throws {
+        let (id, package) = try download(5, short: [3])
+        let mended = await DownloadRepair.mend(id)
+        let note = try XCTUnwrap(mended)
+        XCTAssertEqual(note.left, 1)
+        XCTAssertEqual(note.noBetter, 0)
+        XCTAssertFalse(note.isSettled)
+        XCTAssertEqual(StreamSeams.cutShort(in: package).count, 1, "and the package is as it was")
     }
 }
 #endif

@@ -949,7 +949,10 @@ final class DownloadManager: NSObject {
         NotificationCenter.default.addObserver(
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { DownloadManager.shared.handOffBeforeBackground() }
+            MainActor.assumeIsolated {
+                DownloadManager.shared.handOffBeforeBackground()
+                DownloadManager.shared.stayAwakeForStreams()
+            }
         }
         #endif
         // Everything downloaded before artwork was kept locally, filled in the
@@ -1954,6 +1957,14 @@ final class DownloadManager: NSObject {
         // the phone was unlocked. What keeps six songs from crawling along
         // together is the session's connection limit — see `session` —
         // which has the system run them a few at a time without the app.
+        //
+        // An "Original quality" video that the server has to rewrap goes with
+        // the files, though it is a job on the server too. Held back, it would
+        // be started from behind, where a stream is demoted and sits at its
+        // playlist until the app is opened; handed over, the system runs a
+        // few at a time by itself (three running and five more handed over,
+        // 2026-12-18: never more than three on the server at once), and a
+        // copied picture costs the server little.
         while started.count < Self.handOffLimit,
               let i = queue.firstIndex(where: {
                   $0.isDue(at: now) && !waitsForTranscode($0)
@@ -3136,6 +3147,9 @@ final class DownloadManager: NSObject {
         streamMeasurer = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
+                #if os(iOS)
+                self.reportToContinuation()
+                #endif
                 let targets: [(itemId: String, path: String)] = self.records.compactMap { rec in
                     guard rec.status == .downloading, rec.transport != .file,
                           let path = rec.partialPath ?? rec.hlsPath else { return nil }
@@ -3160,9 +3174,40 @@ final class DownloadManager: NSObject {
                 self.keepEncodesAlive()
                 try? await Task.sleep(for: .seconds(Self.streamMeasureInterval))
             }
+            // Cancelled is the app coming forward, which starts another.
+            guard !Task.isCancelled else { return }
             self?.streamMeasurer = nil
+            #if os(iOS)
+            self?.reportToContinuation()
+            #endif
         }
     }
+
+    #if os(iOS)
+    /// The app is leaving the front: ask for the time to go on pinging the
+    /// server while a stream is arriving. After the hand-off, so what it
+    /// started counts. See `DownloadContinuation`.
+    func stayAwakeForStreams(_ continuation: DownloadContinuation = .shared) {
+        continuation.appIsLeaving(arriving, streaming: isStreaming)
+    }
+
+    private func reportToContinuation() {
+        DownloadContinuation.shared.update(arriving, streaming: isStreaming)
+    }
+
+    /// Whether a stream is arriving, or is being looked up to start.
+    private var isStreaming: Bool {
+        !resolving.isEmpty || records.contains { $0.status == .downloading && $0.transport != .file }
+    }
+
+    /// Everything running or waiting, by how much of it has arrived.
+    private var arriving: [String: Double] {
+        var out: [String: Double] = [:]
+        for entry in queue { out[entry.itemId] = 0 }
+        for id in active { out[id] = record(for: id).flatMap { live($0).loadedFraction } ?? 0 }
+        return out
+    }
+    #endif
 
     /// Ping the server for every running stream download, every so often.
     ///

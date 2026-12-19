@@ -49,6 +49,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>scottai.FellyJin.watchrelay.catchup</string>
+		<string>scottai.FellyJin.downloads.continue.*</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

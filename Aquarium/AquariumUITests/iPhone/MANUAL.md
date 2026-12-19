@@ -172,6 +172,24 @@ iOS cancels every background download when the app is swiped away; a
    10, 30, then 60 s between goes ("Up next" shows the wait), and is never
    marked failed for it (`interruptionDelay`).
 
+### Time behind for stream downloads (`DownloadContinuation`, 2026-12-18)
+
+Only a real iPhone or iPad on iOS 26 or later shows whether the system grants
+it. Not yet run on one. Use MKV episodes at Original quality.
+
+1. Queue six, lock the phone for five minutes. A card "Downloading 6 items"
+   counts up beside iOS's own download card. The server's log has no "kill
+   timer stopped" line for them, and the diagnostic log has "time behind
+   granted for downloads".
+2. Every episode arrives without opening the app, the last ones included;
+   the card goes when the last has landed.
+3. With it running, pull down Control Centre and open and leave the app a few
+   times: still one card.
+4. Stop the card: the downloads carry on, and leaving the app again puts up
+   no new one until they are done.
+5. Queue four *transcoded* episodes with one transcode at a time and lock:
+   note whether the second starts, or sits at 0% until the app is opened.
+
 ## Thermal behaviour
 
 - Play a 4K HEVC title for 20 minutes on a warm phone: when the thermal

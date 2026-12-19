@@ -31,6 +31,10 @@
 //  field is a download carrying on in the background, where nothing pings
 //  the server and it reaps the encode a minute later.
 //
+//  A third kind is a hole too, with nothing cut short: an encode that copies
+//  the picture and restarts has no sound for its first half second. See
+//  `DownloadRepair`, which mends both kinds of hole.
+//
 //  So the seams are found here, from the timestamps in the package itself,
 //  and `AVEngine` re-anchors as playback crosses them. Reading the package
 //  rather than remembering the restarts as they happen is what reaches a

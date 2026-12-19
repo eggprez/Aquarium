@@ -113,6 +113,9 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 | A sign-in the server ended says whose and where | PlayerSignInPortTests (shared) | unit | pass 2026-11-28 |
 | `StreamPlan` / direct play decisions | StreamPlanTests (shared) | unit | pass |
 | `StreamSeams`, `DownloadRepair` | StreamSeamsTests (shared) | unit | pass |
+| A hole a server restart leaves in a download's sound is mended from either side, from one encode started a segment early; the finish and the sweep mend it once; one the older mending gave up on is looked at again | DownloadRepairServerTests, DownloadSidecarTests, StreamSeamsTests (shared) | unit | pass 2026-12-18 |
+| Time behind for stream downloads: asked for only with a stream arriving, one card, its count, refused, taken away, given back | DownloadContinuationTests (shared) | unit | pass 2026-12-18 (the system's half: MANUAL) |
+| Original quality videos are all handed to the system on the way out | DownloadPumpTests.testHandOffHoldsBackNoOriginalQualityVideo (shared) | unit | pass 2026-12-18 |
 | `SubtitleCues.parse/text` | SubtitleCuesTests (shared) | unit | pass |
 | `TrackPreference` | TrackPreferenceTests (shared) | unit | pass |
 | `ServerDiscovery.accepts` | ServerDiscoveryTests (shared) | unit | pass |

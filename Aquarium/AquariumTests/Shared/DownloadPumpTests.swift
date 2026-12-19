@@ -397,6 +397,18 @@ final class DownloadPumpTests: DownloadTestCase {
         await allAnswered(films + songs)
     }
 
+    func testHandOffHoldsBackNoOriginalQualityVideo() async {
+        // One the server has to rewrap is a job there too, but held back it
+        // would be started from behind, where a stream sits at nothing until
+        // the app is opened.
+        let episodes = (0..<5).map { _ in newId() }
+        queueHeld(episodes, type: "Episode")
+        manager.setPaused(false)
+        manager.handOffBeforeBackground()
+        XCTAssertEqual(episodes.filter(isDownloading), episodes)
+        await allAnswered(episodes)
+    }
+
     func testHandOffRunsAsManyTranscodesAsParallelDownloads() async {
         prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
         prefs.downloadConcurrency = 2
