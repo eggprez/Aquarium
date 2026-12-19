@@ -52,6 +52,8 @@ final class AVEngine: PlaybackEngine {
     /// it is, and says so through `onPlayerChanged`.
     var player: AVPlayer { players[front] }
     private var standby: AVPlayer { players[1 - front] }
+    /// The picture is on a television over AirPlay, not on this screen.
+    var isPlayingExternally: Bool { player.isExternalPlaybackActive }
     /// The playing player is another one from now.
     var onPlayerChanged: (@MainActor () -> Void)?
     /// Whether something is tied to the playing player that a change of

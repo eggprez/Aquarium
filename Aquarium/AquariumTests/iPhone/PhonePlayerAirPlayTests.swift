@@ -7,6 +7,7 @@
 
 #if os(iOS)
 import AVFoundation
+import UIKit
 import XCTest
 @testable import Aquarium
 
@@ -78,6 +79,43 @@ final class PhonePlayerAirPlayTests: PhoneUnitTestCase {
         XCTAssertTrue(PlayerModel.sessionNeedsVideoCategory(category: .playback, mode: .moviePlayback, policy: .longFormAudio))
         XCTAssertTrue(PlayerModel.sessionNeedsVideoCategory(category: .playback, mode: .default, policy: .default))
         XCTAssertTrue(PlayerModel.sessionNeedsVideoCategory(category: .ambient, mode: .moviePlayback, policy: .default))
+    }
+
+    /// Activating the session can hold the main thread for most of a second
+    /// as the player opens. Only mpv has to be waited for.
+    func testOnlyMPVWaitsForTheSession() {
+        XCTAssertTrue(PlayerModel.activatesSessionOffMain(.apple))
+        XCTAssertFalse(PlayerModel.activatesSessionOffMain(.mpv))
+        XCTAssertFalse(PlayerModel.activatesSessionOffMain(nil))
+    }
+
+    // MARK: The screen
+
+    /// The screen dimmed during a film on AVPlayer (2026-12-19), which was
+    /// left to hold it on by itself.
+    func testTheScreenIsHeldOnWhileAVideoPlays() {
+        func on(active: Bool = true, paused: Bool = false, failed: Bool = false, elsewhere: Bool = false) -> Bool {
+            PlayerModel.keepsScreenOn(active: active, paused: paused, failed: failed, pictureElsewhere: elsewhere)
+        }
+        XCTAssertTrue(on())
+        XCTAssertFalse(on(active: false))
+        XCTAssertFalse(on(paused: true))
+        XCTAssertFalse(on(failed: true))
+        XCTAssertFalse(on(elsewhere: true), "the picture is on the television")
+    }
+
+    /// The flag itself, with AVPlayer the engine.
+    func testAVPlayerHoldsTheScreenOn() throws {
+        let player = PlayerModel.shared
+        try XCTSkipIf(player.isActive, "something is playing in the host")
+        _ = try XCTUnwrap(player.makeEngine(.apple))
+        let wasPaused = player.isPaused
+        defer { player.isActive = false; player.isPaused = wasPaused }
+        player.isPaused = false
+        player.isActive = true
+        XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled)
+        player.isPaused = true
+        XCTAssertFalse(UIApplication.shared.isIdleTimerDisabled)
     }
 }
 #endif

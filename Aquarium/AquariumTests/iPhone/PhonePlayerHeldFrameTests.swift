@@ -74,5 +74,32 @@ final class PhonePlayerHeldFrameTests: PhoneUnitTestCase {
         XCTAssertEqual(PlayerMetrics.chromeFade(reduceMotion: false), 0.25)
         XCTAssertLessThan(PlayerMetrics.chromeFade(reduceMotion: true), PlayerMetrics.chromeFade(reduceMotion: false))
     }
+
+    /// Turned with the controls away and turned back: each way up has its own.
+    func testEachWayUpKeepsItsOwnFrame() {
+        typealias Held = PlayerScreen.HeldFrame
+        let left = Held(screen: screen, orientation: .landscapeLeft, insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 84))
+        let right = Held(screen: screen, orientation: .landscapeRight, insets: EdgeInsets(top: 0, leading: 84, bottom: 0, trailing: 0))
+        var frames = Held.keeping(right, in: Held.keeping(left, in: []))
+        XCTAssertEqual(Held.matching(frames, screen: screen, orientation: .landscapeLeft), left)
+        XCTAssertEqual(Held.matching(frames, screen: screen, orientation: .landscapeRight), right)
+        XCTAssertNil(Held.matching(frames, screen: screen, orientation: .portrait))
+        let newer = Held(screen: screen, orientation: .landscapeLeft, insets: EdgeInsets())
+        frames = Held.keeping(newer, in: frames)
+        XCTAssertEqual(frames.count, 2, "replaced, not added")
+        XCTAssertEqual(Held.matching(frames, screen: screen, orientation: .landscapeLeft), newer)
+    }
+
+    /// What the log says of a fade: the longest wait, the first included.
+    func testTheWorstGapInAFade() throws {
+        let smooth = try XCTUnwrap(FadeWatch.worstGap(from: 0, ticks: [0.016, 0.032, 0.048]))
+        XCTAssertLessThan(smooth.gap, FadeWatch.lateAfter)
+        let first = try XCTUnwrap(FadeWatch.worstGap(from: 0, ticks: [0.08, 0.096]))
+        XCTAssertEqual(first.gap, 0.08, accuracy: 0.0001)
+        XCTAssertEqual(first.at, 0, accuracy: 0.0001)
+        let middle = try XCTUnwrap(FadeWatch.worstGap(from: 0, ticks: [0.016, 0.1, 0.116]))
+        XCTAssertEqual(middle.at, 0.016, accuracy: 0.0001)
+        XCTAssertNil(FadeWatch.worstGap(from: 0, ticks: []))
+    }
 }
 #endif

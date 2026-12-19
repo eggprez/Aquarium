@@ -40,7 +40,9 @@ struct PlayerScreen: View {
     @Environment(\.devicePose) private var pose
     /// The frame the chrome was laid out in while the status bar was up —
     /// see `framed`.
-    @State private var heldFrame: HeldFrame?
+    /// One for each screen and way up it has been seen, so that turning the
+    /// phone with the controls away and back doesn't lose them.
+    @State private var heldFrames: [HeldFrame] = []
     /// The bar has been asked back and the system may not have put its
     /// column back yet — see `framed`.
     @State private var barReturning = false
@@ -132,7 +134,8 @@ struct PlayerScreen: View {
                 // row was laid out 56 points too wide and jumped in partway
                 // through the fade, which read as a stutter. So the held
                 // frame is kept a little past the bar's return as well.
-                let insets = HeldFrame.insets(live: live, held: heldFrame, screen: screen, orientation: orientation,
+                let insets = HeldFrame.insets(live: live, held: HeldFrame.matching(heldFrames, screen: screen, orientation: orientation),
+                                              screen: screen, orientation: orientation,
                                               barHidden: statusBarHidden, barReturning: barReturning)
                 // The front screen reports no top inset — its clock is in
                 // the column down the trailing edge — yet the top 24 points
@@ -184,7 +187,7 @@ struct PlayerScreen: View {
                 .background(Color.black)
                 .ignoresSafeArea()
                 .onChange(of: frame, initial: true) { _, frame in
-                    if !statusBarHidden { heldFrame = frame }
+                    if !statusBarHidden { heldFrames = HeldFrame.keeping(frame, in: heldFrames) }
                 }
                 // Set while the bar is away, so it is already true in the
                 // pass that asks the bar back; let go once the system has
@@ -220,6 +223,18 @@ struct PlayerScreen: View {
         /// after the fade rather than in it.
         static let barReturn: Duration = .milliseconds(500)
 
+        static func matching(_ frames: [HeldFrame], screen: CGSize, orientation: UIInterfaceOrientation) -> HeldFrame? {
+            frames.first { $0.screen == screen && $0.orientation == orientation }
+        }
+
+        /// The frame in place of the last one for the same screen and way up.
+        /// With only the latest kept, controls hidden, the phone turned and
+        /// turned back or shown in a shape seen before, the title row jumped
+        /// partway through the fade as the clock's column came back.
+        static func keeping(_ frame: HeldFrame, in frames: [HeldFrame]) -> [HeldFrame] {
+            [frame] + frames.filter { $0.screen != frame.screen || $0.orientation != frame.orientation }.prefix(7)
+        }
+
         /// The insets the chrome is laid out to: the held frame's while the
         /// bar is hidden or on its way back, as long as the frame was held
         /// on this screen this way up; otherwise the live ones.
@@ -235,7 +250,7 @@ struct PlayerScreen: View {
     /// Which way the screen is turned, from the scene that is up.
     private static var interfaceOrientation: UIInterfaceOrientation {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        let scene = OneWindow.shared.scene ?? scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         return scene?.effectiveGeometry.interfaceOrientation ?? .unknown
     }
     #endif

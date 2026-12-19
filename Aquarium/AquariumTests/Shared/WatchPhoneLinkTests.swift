@@ -47,6 +47,19 @@ final class WatchPhoneWireTests: XCTestCase {
         }
     }
 
+    /// An unchanged playlist is the same bytes every time, or it is sent
+    /// again with every context (2026-12-19: 1.7 MB, five times in 90 s).
+    func testAnUnchangedListIsTheSameBytes() throws {
+        let songs = try JSONDecoder().decode([BaseItem].self, from: Data(
+            #"[{"Id":"s1","Name":"One","Type":"Audio","Album":"A","RunTimeTicks":10},{"Id":"s2","Name":"Two","Type":"Audio","Album":"B","RunTimeTicks":20}]"#.utf8))
+        var list = WatchPlaylistContents(id: "p", name: "P", imageTag: "t", songs: songs)
+        let first = try WatchLink.comparable(list)
+        for _ in 0..<20 { XCTAssertEqual(try WatchLink.comparable(list), first) }
+        XCTAssertEqual(try JSONDecoder().decode(WatchPlaylistContents.self, from: first).songs.count, 2, "still what the watch reads")
+        list.songs.removeLast()
+        XCTAssertNotEqual(try WatchLink.comparable(list), first, "a change is still seen")
+    }
+
     func testWhatThePhoneSendsTheWatchCanRead() throws {
         let plan = WatchMirrorPlan(bookIds: ["b"], playlistIds: ["p"], wants: [WatchDownloadRequest(kind: .song, id: "s", title: "S")])
         let context = PhoneContext(revision: 1, credentials: WatchCredentials(server: "http://s", userId: "u", userName: "n", serverId: nil, token: "t"), mirror: plan)

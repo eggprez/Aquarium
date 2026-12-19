@@ -220,6 +220,7 @@ struct PlayerChrome: View {
     /// screen fell through to the picture, which only brought the controls
     /// back. See `transportLive`.
     @State private var transportLingers = true
+    @State private var fadeWatch = FadeWatch()
     #endif
 
     /// A phone, or an iPad narrowed to one: the sheet rather than the
@@ -328,6 +329,13 @@ struct PlayerChrome: View {
         mac.noteActivity()
         #endif
         chrome.show(hideContext)
+    }
+
+    private func watchFade(from was: Bool, to showing: Bool) {
+        #if os(iOS)
+        guard was != showing else { return }
+        fadeWatch.begin(showing: showing, length: PlayerMetrics.chromeFade(reduceMotion: reduceMotion))
+        #endif
     }
 
     /// A tap on the picture: with a menu card open it puts the card away
@@ -465,7 +473,8 @@ struct PlayerChrome: View {
             if open == nil { interact() } else if menuHoldsControls { chrome.holdControls() }
         }
         .onChange(of: chrome.scrub) { _, scrub in if scrub == nil { chrome.scheduleHide(hideContext) } }
-        .onChange(of: showsControls, initial: true) { _, raised in
+        .onChange(of: showsControls, initial: true) { was, raised in
+            watchFade(from: was, to: raised)
             player.raiseSubtitles(raised)
             // A jump can be undone for as long as the controls are up.
             if !raised { chrome.returnPoint = nil }

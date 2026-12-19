@@ -504,7 +504,7 @@ extension PlayerModel {
                 self.options.subtitleStreamIndex = burned
                 Self.log.info("the server painted subtitle \(burned) in unasked; taking it as the choice")
             }
-            Self.log.info("opening \(item.Id, privacy: .public) on \(kind.title, privacy: .public): \(src.isTranscode ? "transcode" : "original", privacy: .public), container \(src.mediaSource.Container ?? "none", privacy: .public)")
+            Self.log.notice("opening \(item.Id, privacy: .public) on \(kind.title, privacy: .public): \(src.isTranscode ? "transcode" : "original", privacy: .public), container \(src.mediaSource.Container ?? "none", privacy: .public)")
             #if DEBUG
             let sent = URLComponents(url: src.url, resolvingAgainstBaseURL: false)?.queryItems?
                 .first { $0.name.caseInsensitiveCompare("AudioStreamIndex") == .orderedSame }?.value ?? "none"
@@ -653,7 +653,7 @@ extension PlayerModel {
         }
         let kind = chooseEngine(forLocal: record)
         guard makeEngine(kind) != nil else { return }
-        Self.log.info("opening download \(record.itemId, privacy: .public) on \(kind.title, privacy: .public): \(record.fileName, privacy: .public)")
+        Self.log.notice("opening download \(record.itemId, privacy: .public) on \(kind.title, privacy: .public): \(record.fileName, privacy: .public)")
         MusicPlayer.shared.yield()
         quiesceOutgoingStream()
         coverOutgoingPicture(forNewTitle: localRecordId != record.itemId)
@@ -752,7 +752,7 @@ extension PlayerModel {
         }
         let kind = chooseEngine(forExternal: streamURL)
         guard makeEngine(kind) != nil else { return }
-        Self.log.info("opening external stream on \(kind.title, privacy: .public): \(streamURL.lastPathComponent, privacy: .public)")
+        Self.log.notice("opening external stream on \(kind.title, privacy: .public): \(streamURL.lastPathComponent, privacy: .public)")
         MusicPlayer.shared.yield()
         quiesceOutgoingStream()
         coverOutgoingPicture(forNewTitle: externalChannel?.streamURL != streamURL)

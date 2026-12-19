@@ -244,7 +244,7 @@ final class PlayerModel {
     /// A channel from an M3U playlist rather than Jellyfin: no session on the
     /// other end, so nothing is reported for it.
     var isExternal = false
-    var errorMessage: String?
+    var errorMessage: String? { didSet { holdScreenAwake() } }
 
     var item: BaseItem?
     var artworkURL: URL?
@@ -892,7 +892,7 @@ final class PlayerModel {
     }
 
     private func onFirstFrame() {
-        Self.log.info("first frame on \(self.engine?.kind.title ?? "-", privacy: .public) (was opening: \(self.isOpening, privacy: .public), cover: \(self.pictureIsStale, privacy: .public))")
+        Self.log.notice("first frame on \(self.engine?.kind.title ?? "-", privacy: .public) (was opening: \(self.isOpening, privacy: .public), cover: \(self.pictureIsStale, privacy: .public))")
         if isOpening {
             isOpening = false
             adaptive.noteOpened()

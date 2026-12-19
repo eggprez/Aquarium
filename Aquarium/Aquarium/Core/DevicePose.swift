@@ -228,7 +228,16 @@ final class FoldState {
 
     private init() {}
 
+    /// The window's shape as last laid out, so a turn is logged once.
+    @ObservationIgnored private var loggedSize: CGSize = .zero
+
     func safeAreaResolved(top: CGFloat, size: CGSize) {
+        // In the saved diagnostic log, beside "opening" and "first frame":
+        // when the window turned is what a report of a stuck one needs.
+        if size != loggedSize {
+            loggedSize = size
+            Self.log.notice("window \(size.width, format: .fixed(precision: 0))×\(size.height, format: .fixed(precision: 0)) inner=\(self.usesInnerDisplay)")
+        }
         #if os(iOS)
         // The one report that follows the window to the other display.
         OrientationLock.shared.screenResolved()
@@ -293,7 +302,7 @@ final class FoldState {
             if partSettled { partSettled = false }
         }
         guard new != hinge else { return }
-        Self.log.debug("hinge \(String(describing: new)) at \(angle, format: .fixed(precision: 0))°")
+        Self.log.notice("hinge \(String(describing: new), privacy: .public) at \(angle, format: .fixed(precision: 0))°")
         hinge = new
         #if os(iOS)
         FoldKeyboardGuard.shared.screenChanging()

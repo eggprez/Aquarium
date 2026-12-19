@@ -100,50 +100,58 @@ struct AquariumApp: App {
     }
     #endif
 
+    @ViewBuilder private var mainWindow: some View {
+        RootView()
+            .environment(app)
+            .environment(client)
+            .environment(prefs)
+            .environment(player)
+            .environment(music)
+            // Which way a foldable is being held — see DevicePose.
+            .providesDevicePose()
+            // The icon springing up after the launch screen — see
+            // Views/LaunchSplash.swift. Inside the theme and tint below.
+            .launchSplash()
+            .themed(prefs.theme)
+            // Not on a Mac: there the tint is the accent colour the person
+            // chose in System Settings, and a forced one overrides it on
+            // every control in the app.
+            #if !os(macOS)
+            .tint(Theme.accent)
+            #endif
+            // The Apple TV home screen's top shelf comes back in here —
+            // see AppModel.handle.
+            .onOpenURL { app.handle($0) }
+            #if DEBUG
+            .task { player.playDebugStreamIfAsked() }
+            #endif
+            // A title picked from the system's search, and a film handed
+            // over from another device — see AppModel.continueActivity.
+            #if os(iOS) || os(macOS)
+            .onContinueUserActivity(CSSearchableItemActionType) { app.continueActivity($0) }
+            #endif
+            #if !os(tvOS)
+            .onContinueUserActivity(PlaybackHandoff.activityType) { app.continueActivity($0) }
+            #endif
+            // The smallest the main window is worth drawing at: the page
+            // beside a full-width sidebar as wide as a title window's
+            // smallest (see `RouteWindow`), and tall enough for the hero
+            // and a shelf under it. Left to its content the window had no
+            // floor worth the name, and the Library and Live TV toolbars
+            // ran out of room long before it was reached.
+            #if os(macOS)
+            .frame(minWidth: 960, minHeight: 600)
+            #endif
+    }
+
     var body: some Scene {
         // "main" is `MacMainWindow.id`, which the Mac finds and reopens it by.
         WindowGroup(id: "main") {
-            RootView()
-                .environment(app)
-                .environment(client)
-                .environment(prefs)
-                .environment(player)
-                .environment(music)
-                // Which way a foldable is being held — see DevicePose.
-                .providesDevicePose()
-                // The icon springing up after the launch screen — see
-                // Views/LaunchSplash.swift. Inside the theme and tint below.
-                .launchSplash()
-                .themed(prefs.theme)
-                // Not on a Mac: there the tint is the accent colour the person
-                // chose in System Settings, and a forced one overrides it on
-                // every control in the app.
-                #if !os(macOS)
-                .tint(Theme.accent)
-                #endif
-                // The Apple TV home screen's top shelf comes back in here —
-                // see AppModel.handle.
-                .onOpenURL { app.handle($0) }
-                #if DEBUG
-                .task { player.playDebugStreamIfAsked() }
-                #endif
-                // A title picked from the system's search, and a film handed
-                // over from another device — see AppModel.continueActivity.
-                #if os(iOS) || os(macOS)
-                .onContinueUserActivity(CSSearchableItemActionType) { app.continueActivity($0) }
-                #endif
-                #if !os(tvOS)
-                .onContinueUserActivity(PlaybackHandoff.activityType) { app.continueActivity($0) }
-                #endif
-                // The smallest the main window is worth drawing at: the page
-                // beside a full-width sidebar as wide as a title window's
-                // smallest (see `RouteWindow`), and tall enough for the hero
-                // and a shelf under it. Left to its content the window had no
-                // floor worth the name, and the Library and Live TV toolbars
-                // ran out of room long before it was reached.
-                #if os(macOS)
-                .frame(minWidth: 960, minHeight: 600)
-                #endif
+            #if os(iOS)
+            OnlyInFirstWindow { mainWindow }
+            #else
+            mainWindow
+            #endif
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 780)
@@ -348,19 +356,9 @@ final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        // One window only. The app model, the player and the navigation
-        // paths are single instances, so a second iPad window would only
-        // mirror the first one and present the same player twice. CarPlay's
-        // scene isn't a window scene, so it is never counted here.
-        if session.role == .windowApplication {
-            let others = UIApplication.shared.connectedScenes.filter {
-                $0 !== scene && $0.session.role == .windowApplication
-            }
-            if !others.isEmpty {
-                UIApplication.shared.requestSceneSessionDestruction(session, options: nil)
-                return
-            }
-        }
+        // One window only: a second is closed, and shown nothing meanwhile.
+        // What it was opened for still goes to the app, below.
+        if session.role == .windowApplication { OneWindow.shared.connecting(scene) }
         if let shortcut = connectionOptions.shortcutItem { deliver(shortcut) }
         for context in connectionOptions.urlContexts { deliver(context.url) }
         for activity in connectionOptions.userActivities { deliver(activity) }

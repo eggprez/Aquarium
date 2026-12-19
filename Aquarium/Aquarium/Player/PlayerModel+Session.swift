@@ -37,7 +37,7 @@ extension PlayerModel {
         // what lets AirPlay and the lock-screen transport work at all.
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
         audioSessionConfigured = true
-        if activate { try? session.setActive(true) }
+        if activate { activateAudioSession() }
         #endif
     }
 
@@ -52,9 +52,39 @@ extension PlayerModel {
             configureAudioSession(activate: true)
             return
         }
-        try? session.setActive(true)
+        activateAudioSession()
         #endif
     }
+
+    #if os(iOS) || os(tvOS)
+    /// One at a time, in the order asked.
+    nonisolated private static let sessionQueue = DispatchQueue(label: "aquarium.audio-session", qos: .userInitiated)
+
+    /// Make the session active, off the main thread where the engine allows.
+    ///
+    /// `setActive` waits on the system's media server, and the first one of
+    /// a launch can take most of a second. On the main thread that is a
+    /// second in which the window can't turn and touches die, just as the
+    /// player opens (a Duo held sideways, stuck upright, 2026-12-19).
+    private func activateAudioSession() {
+        if Self.activatesSessionOffMain(engine?.kind) {
+            Self.sessionQueue.async { try? AVAudioSession.sharedInstance().setActive(true) }
+        } else {
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+    }
+
+    /// AVPlayer makes the session active itself before it plays, so nothing
+    /// is lost by not waiting. mpv's audio unit must not start into a
+    /// session that isn't active yet, so for mpv it is waited for.
+    nonisolated static func activatesSessionOffMain(_ kind: PlaybackEngineKind?) -> Bool {
+        #if os(iOS)
+        kind == .apple
+        #else
+        false
+        #endif
+    }
+    #endif
 
     #if os(iOS) || os(tvOS)
     /// Whether the session is no longer the one a video wants. Music takes
@@ -236,16 +266,25 @@ extension PlayerModel {
         holdScreenAwake(reassert: true)
     }
     #elseif os(iOS)
-    /// Keeps the screen from locking while mpv plays. AVPlayer holds it on
-    /// by itself (`preventsDisplaySleepDuringVideoPlayback`); mpv's Metal
-    /// layer is nothing the system counts as video, so the phone dimmed and
-    /// locked through a film. Through `ScreenAwake` so the Downloads page's
-    /// own hold and this one don't let go of each other.
+    /// Keeps the screen from dimming and locking while a video plays, on
+    /// either engine. AVPlayer is meant to hold it on by itself
+    /// (`preventsDisplaySleepDuringVideoPlayback`) and was left to; the
+    /// screen was reported dimming during a film (2026-12-19). Through
+    /// `ScreenAwake` so the Downloads page's own hold and this one don't let
+    /// go of each other.
     func holdScreenAwake(reassert: Bool = false) {
-        ScreenAwake.hold("player", isActive && !isPaused && engine?.kind == .mpv)
+        ScreenAwake.hold("player", Self.keepsScreenOn(
+            active: isActive, paused: isPaused, failed: errorMessage != nil,
+            pictureElsewhere: (engine as? AVEngine)?.isPlayingExternally ?? false))
     }
 
-    /// On every position tick, so a switch of engine mid-stream is caught.
+    /// Not paused, not under an error nobody is there to read, and not while
+    /// the picture is on a television over AirPlay.
+    nonisolated static func keepsScreenOn(active: Bool, paused: Bool, failed: Bool, pictureElsewhere: Bool) -> Bool {
+        active && !paused && !failed && !pictureElsewhere
+    }
+
+    /// On every position tick, so AirPlay starting or ending is caught.
     func keepScreenAwake() { holdScreenAwake() }
     #elseif os(macOS)
     /// The Mac twin: an activity that keeps the display awake while mpv

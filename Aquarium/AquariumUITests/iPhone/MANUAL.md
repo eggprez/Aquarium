@@ -77,6 +77,22 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   they do not snap on ahead of them or cut off as the fade starts
   [2026-12-09: measured frame by frame on the simulator's front screen;
   the inner screen and the device by eye only]. No UI test can see a fade.
+- **One window** (2026-12-19): with a film playing, open a second Aquarium
+  window. It says "Aquarium Is Already Open" and never shows the app; the film
+  plays on in the first. "Show Aquarium" brings the first forward. Close the
+  second: the film still plays. A window left open comes back in the switcher
+  until it is swiped away; the app can't close it on a Duo. (The unit test
+  for this runs on an iPad only, since it would leave a window on a Duo.)
+- **Turning as a film opens** (2026-12-19): open, held sideways, play a
+  download straight after launching. The player turns with no pause. If it
+  sticks, save a diagnostic log: `window`, `orientation`, `opening` and
+  `first frame` lines now say when each happened.
+- **Screen stays bright** (2026-12-19): Auto-Lock at 30 seconds, play a
+  download for five minutes untouched. It doesn't dim. Paused, it does;
+  with the picture on a television over AirPlay, it may.
+- **A stutter is in the log** (2026-12-19): after a fade that caught, save a
+  diagnostic log. A `[…:fade]` line gives how long the main thread was late;
+  no line means the delay was in drawing.
 - **No stutter as the controls fade in**: on the front screen, during a
   playing title, let the controls hide and tap the picture twenty times,
   waiting at least a second each time. Every fade in is even, none catches

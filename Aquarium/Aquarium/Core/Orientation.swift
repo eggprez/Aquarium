@@ -87,7 +87,7 @@ final class OrientationLock {
     /// (the largest is about 440), and the inner screen is 669. See `mask`.
     private static var innerDisplayIsOn: Bool {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let screen = scenes.first?.screen else { return false }
+        guard let screen = (OneWindow.shared.scene ?? scenes.first)?.screen else { return false }
         return min(screen.bounds.width, screen.bounds.height) >= 600
     }
 
@@ -201,7 +201,10 @@ final class OrientationLock {
         // while the app was in the background — it waits for a scene to come
         // back rather than being dropped, which left the phone in whatever
         // orientation it had until something else asked.
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        // The app's own window alone: with a second one open the request
+        // went to whichever came first.
+        let scenes = OneWindow.shared.scene.map { [$0] }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
             ?? scenes.first(where: { $0.activationState == .foregroundInactive })
         else {
@@ -210,11 +213,11 @@ final class OrientationLock {
         }
         lastRequested = wanted
         let asked: UIInterfaceOrientationMask = FoldState.shared.isFoldable ? .all : wanted
-        FoldState.log.debug("orientation mask=\(wanted.rawValue) request=\(turn ? Int(asked.rawValue) : 0) turn=\(turn) now=\(scene.effectiveGeometry.interfaceOrientation.rawValue) bounds=\(scene.coordinateSpace.bounds.width, format: .fixed(precision: 0))×\(scene.coordinateSpace.bounds.height, format: .fixed(precision: 0)) hinge=\(String(describing: FoldState.shared.effectiveHinge))")
+        FoldState.log.notice("orientation mask=\(wanted.rawValue) request=\(turn ? Int(asked.rawValue) : 0) turn=\(turn) now=\(scene.effectiveGeometry.interfaceOrientation.rawValue) bounds=\(scene.coordinateSpace.bounds.width, format: .fixed(precision: 0))×\(scene.coordinateSpace.bounds.height, format: .fixed(precision: 0)) hinge=\(String(describing: FoldState.shared.effectiveHinge), privacy: .public)")
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         guard turn else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: asked)) { error in
-            FoldState.log.debug("orientation request refused: \(error.localizedDescription, privacy: .public)")
+            FoldState.log.notice("orientation request refused: \(error.localizedDescription, privacy: .public)")
         }
     }
 

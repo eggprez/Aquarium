@@ -346,6 +346,27 @@ final class WatchLink: NSObject {
     /// unchanged one isn't sent again with every context.
     private var sentPlaylists: [String: Data] = [:]
     private var sentBooks: Data?
+
+    /// Encoded so that the same contents are always the same bytes. A plain
+    /// `JSONEncoder` writes its keys in a different order each time, so an
+    /// unchanged playlist never matched what was last sent and went over
+    /// again with every context (2026-12-19: 1.7 MB, five times in 90 s).
+    nonisolated static func comparable(_ contents: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(contents)
+    }
+
+    /// Put together and encoded off the main thread: a long playlist is
+    /// megabytes, this runs every minute or so while a film plays, and the
+    /// player's controls fade on the main thread.
+    @concurrent
+    nonisolated private static func packed<T: Encodable & Sendable>(
+        _ make: @Sendable () -> T
+    ) async throws -> (contents: T, data: Data) {
+        let contents = make()
+        return (contents, try comparable(contents))
+    }
     /// Kept playlists Sync Now asked for and that haven't gone over yet:
     /// sent marked, so the watch matches them in full.
     private var forcedPlaylists: Set<String> = []
@@ -363,17 +384,21 @@ final class WatchLink: NSObject {
                 continue
             }
             let named = try? await client.item(id)
-            var contents = WatchPlaylistContents(
-                id: id,
-                name: named?.title ?? "Playlist",
-                imageTag: named?.ImageTags?["Primary"],
-                songs: songs.filter(\.isAudio).map(\.forWatch)
-            )
             // Compared without Sync Now's mark, so a marked list isn't
             // taken for a changed one and sent again unmarked.
-            guard let data = try? JSONEncoder().encode(contents), sentPlaylists[id] != data else { continue }
-            if forcedPlaylists.contains(id) { contents.syncNow = true }
-            guard let marked = try? JSONEncoder().encode(contents) else { continue }
+            let name = named?.title ?? "Playlist", tag = named?.ImageTags?["Primary"]
+            guard let (contents, data) = try? await Self.packed({
+                WatchPlaylistContents(id: id, name: name, imageTag: tag, songs: songs.filter(\.isAudio).map(\.forWatch))
+            }), sentPlaylists[id] != data else { continue }
+            var marked = data
+            if forcedPlaylists.contains(id) {
+                guard let forced = try? await Self.packed({
+                    var forced = contents
+                    forced.syncNow = true
+                    return forced
+                }) else { continue }
+                marked = forced.data
+            }
             guard handOver(marked, metadata: [
                 WatchFileTransfer.kindKey: WatchFileTransfer.playlistKind,
                 WatchFileTransfer.playlistKey: id,
@@ -393,8 +418,9 @@ final class WatchLink: NSObject {
             Self.log.error("books in progress not looked up for the watch")
             return
         }
-        let contents = WatchBooksContents(books: books.filter(\.isAudiobook).map(\.forWatch))
-        guard let data = try? JSONEncoder().encode(contents), sentBooks != data else { return }
+        guard let (contents, data) = try? await Self.packed({
+            WatchBooksContents(books: books.filter(\.isAudiobook).map(\.forWatch))
+        }), sentBooks != data else { return }
         guard handOver(data, metadata: [WatchFileTransfer.kindKey: WatchFileTransfer.booksKind]) else { return }
         sentBooks = data
         Self.log.notice("books in progress sent to the watch: \(contents.books.count), \(data.count) bytes")
