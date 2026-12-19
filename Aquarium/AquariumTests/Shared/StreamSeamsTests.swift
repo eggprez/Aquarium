@@ -129,6 +129,37 @@ final class StreamSeamsTests: XCTestCase {
         XCTAssertEqual(slip.slip, 0.07, accuracy: 0.0001)
     }
 
+    /// The main thread held up across a seam: the look after it is late, the
+    /// step is long, and it is still playback.
+    func testALateLookStillCountsTheSeamItPassed() {
+        var slip = SeamSlip(seams: [StreamSeam(time: 10, overlap: 0.12)])
+        XCTAssertFalse(slip.advance(to: 9.5, played: 0.5))
+        XCTAssertTrue(slip.advance(to: 11.9, played: 2.4), "a stall was taken for a seek, and the slip forgotten")
+        // The same step with no time for it to have been played in is a seek.
+        var jumped = SeamSlip(seams: [StreamSeam(time: 10, overlap: 0.12)])
+        XCTAssertFalse(jumped.advance(to: 9.5, played: 0.5))
+        XCTAssertFalse(jumped.advance(to: 24.5, played: 0.5))
+        XCTAssertEqual(jumped.slip, 0)
+    }
+
+    func testTheJoinsAreListedForTheLog() {
+        XCTAssertEqual(SeamSlip.summary([]), "none")
+        let seams = [StreamSeam(time: 10.2, overlap: 0.12), StreamSeam(time: 99.7, overlap: -2.9)]
+        XCTAssertEqual(SeamSlip.summary(seams), "10s 120 ms, 100s -2900 ms")
+        XCTAssertEqual(SeamSlip.summary(seams, most: 1), "10s 120 ms, and 1 more")
+    }
+
+    /// Paused just past a seam: the correction waits, and isn't dropped.
+    func testACorrectionThatCannotBeMadeYetIsStillDue() {
+        var slip = SeamSlip(seams: [StreamSeam(time: 10, overlap: 0.12)])
+        XCTAssertFalse(slip.advance(to: 10, played: 0.5))
+        XCTAssertTrue(slip.advance(to: 10.4, played: 0.4))
+        XCTAssertTrue(slip.advance(to: 10.4, played: 40), "paused")
+        XCTAssertTrue(slip.advance(to: 10.9, played: 0.5), "playing again")
+        slip.reset()
+        XCTAssertFalse(slip.advance(to: 11.4, played: 0.5))
+    }
+
     func testSoundAheadIsPutRightSoonerThanSoundBehind() {
         // 70 ms late is left alone; 70 ms early is not.
         var slip = SeamSlip(seams: [StreamSeam(time: 10, overlap: -0.07)])

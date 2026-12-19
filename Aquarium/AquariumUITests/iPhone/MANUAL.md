@@ -93,6 +93,11 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
 - **A stutter is in the log** (2026-12-19): after a fade that caught, save a
   diagnostic log. A `[…:fade]` line gives how long the main thread was late;
   no line means the delay was in drawing.
+- **Sound stays with the picture on a download** (2026-12-19): watch a
+  transcoded download for half an hour, pausing and leaving the app now and
+  then. Should the sound come away, note the time, close the player and save a
+  diagnostic log without quitting the app: "download opened with N joins" and any "re-anchoring" or "hole"
+  lines say whether a join did it.
 - **No stutter as the controls fade in**: on the front screen, during a
   playing title, let the controls hide and tap the picture twenty times,
   waiting at least a second each time. Every fade in is even, none catches

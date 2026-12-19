@@ -721,3 +721,4 @@ MANUAL.md.
 | The audio session is activated off the main thread for AVPlayer, waited for on mpv | PhonePlayerAirPlayTests.testOnlyMPVWaitsForTheSession | unit | pass 2026-12-19 |
 | Each way up keeps its own held frame; the worst gap in a fade, for the log (`FadeWatch`) | PhonePlayerHeldFrameTests.testEachWayUpKeepsItsOwnFrame, testTheWorstGapInAFade | unit | pass 2026-12-19 |
 | An unchanged playlist for the watch is the same bytes, so it isn't sent again (`WatchLink.comparable`) | WatchPhoneWireTests.testAnUnchangedListIsTheSameBytes | unit | pass 2026-12-19 |
+| Sound carried off the picture by a join in a download is put right even when the app was held up as it passed, or was paused just after (`SeamSlip`) | StreamSeamsTests.testALateLookStillCountsTheSeamItPassed, testACorrectionThatCannotBeMadeYetIsStillDue | unit, manual for a long watch | new 2026-12-19 |

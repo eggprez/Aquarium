@@ -413,6 +413,15 @@ struct SeamSlip {
     /// slip was back within a second; a quarter of a second in, it stays gone.
     static let settle = 0.25
 
+    /// The joins as a line of the log: where each is and how far it puts the
+    /// sound out (late is positive), so a saved log says what the file is
+    /// like with no need of the file.
+    static func summary(_ seams: [StreamSeam], most: Int = 40) -> String {
+        guard !seams.isEmpty else { return "none" }
+        let shown = seams.prefix(most).map { "\(Int($0.time.rounded()))s \(Int(($0.overlap * 1000).rounded())) ms" }
+        return shown.joined(separator: ", ") + (seams.count > most ? ", and \(seams.count - most) more" : "")
+    }
+
     /// The player was asked to seek, or has just been re-anchored.
     mutating func reset() {
         slip = 0
@@ -421,9 +430,16 @@ struct SeamSlip {
 
     /// Note where the playhead is. True when the sound is far enough off
     /// that the player should be re-anchored — after which, call `reset`.
-    mutating func advance(to time: Double) -> Bool {
+    /// It stays true until then, so one that can't be made yet isn't lost.
+    ///
+    /// `played` is how much could have been played since the last look, by
+    /// the clock. The look itself can come late: with the main thread held
+    /// up for a second, a step as long as the delay is still playback, and
+    /// taken for a seek it dropped the slip of every seam it had passed,
+    /// leaving the sound off until the player was closed (2026-12-19).
+    mutating func advance(to time: Double, played: Double = 0) -> Bool {
         defer { last = time }
-        guard let last, time >= last, time - last <= Self.longestStep else {
+        guard let last, time >= last, time - last <= max(Self.longestStep, played + Self.longestStep / 2) else {
             slip = 0
             return false
         }

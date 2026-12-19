@@ -107,6 +107,8 @@ final class AVEngine: PlaybackEngine {
     /// The restarts in a downloaded stream and how late the sound has run
     /// since the last seek; see `StreamSeams`.
     private var seamSlip = SeamSlip()
+    /// When the playhead was last looked at for it, on the system's clock.
+    private var seamLookedAt: TimeInterval?
     /// Fires as playback reaches a hole in a downloaded stream.
     private var gapObserver: Any?
 
@@ -1822,12 +1824,17 @@ final class AVEngine: PlaybackEngine {
     /// to find in anything but a package on this device.
     private func findSeams(in url: URL) {
         seamSlip = SeamSlip()
+        seamLookedAt = nil
         removeGapObserver()
         guard url.isFileURL, url.pathExtension.lowercased() == "movpkg" else { return }
         let mine = loadGeneration
         Task {
             let seams = await StreamSeams.seams(inPackage: url)
-            guard loadGeneration == mine, !seams.isEmpty else { return }
+            guard loadGeneration == mine else { return }
+            // Said on every opening: without it a log can't tell a download
+            // with no joins from one whose joins were missed.
+            Self.log.notice("download opened with \(seams.count, privacy: .public) joins in its sound: \(SeamSlip.summary(seams), privacy: .public)")
+            guard !seams.isEmpty else { return }
             seamSlip.seams = seams
             watchForGaps()
         }
@@ -1877,10 +1884,24 @@ final class AVEngine: PlaybackEngine {
     /// until the slip is past what reads as in sync rather than spending one
     /// on every seam.
     private func reanchorIfSoundHasSlipped(at time: CMTime) {
-        guard time.seconds.isFinite, seamSlip.advance(to: time.seconds) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let since = seamLookedAt.map { now - $0 } ?? 0
+        seamLookedAt = now
+        if since > SeamSlip.longestStep, player.timeControlStatus == .playing {
+            Self.log.notice("playhead not looked at for \(since, format: .fixed(precision: 1), privacy: .public) s, now \(time.seconds, format: .fixed(precision: 1), privacy: .public)")
+        }
+        let before = seamSlip.slip
+        defer {
+            let slip = seamSlip.slip
+            if slip != before, slip != 0 {
+                Self.log.notice("passed a join at \(time.seconds, format: .fixed(precision: 1), privacy: .public); sound now \(Int((slip * 1000).rounded()), privacy: .public) ms out")
+            }
+        }
+        guard time.seconds.isFinite, seamSlip.advance(to: time.seconds, played: since * max(1, wantedRate)) else { return }
+        // Paused or waiting: it is made at the first look once playing.
+        guard player.timeControlStatus == .playing else { return }
         let slip = seamSlip.slip
         seamSlip.reset()
-        guard player.timeControlStatus == .playing else { return }
         Self.log.notice("sound \(Int((abs(slip) * 1000).rounded()), privacy: .public) ms \(slip > 0 ? "late" : "early", privacy: .public) after seams; re-anchoring at \(time.seconds, format: .fixed(precision: 1), privacy: .public)")
         player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
     }

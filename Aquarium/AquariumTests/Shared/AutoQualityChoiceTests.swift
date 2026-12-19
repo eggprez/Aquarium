@@ -31,7 +31,8 @@ final class AutoQualityChoiceTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        _ = player.stop(reason: "test")
+        // Waited for: left running, it cleared the next test's film.
+        await player.stop(reason: "test").value
         player.isActive = false
         player.item = nil
         player.currentBitrate = nil
