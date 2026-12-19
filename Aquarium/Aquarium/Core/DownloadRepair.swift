@@ -32,6 +32,13 @@
 //  different encode than its neighbours — but those are overlaps of a few
 //  hundredths of a second, which the player already puts right as it passes.
 //
+//  A segment can also be damaged with nothing to show for it at its edges: cut
+//  off part-way through its media, saved with no sound at all, or with the
+//  sound stopping and starting again inside it. The first two were tried on a
+//  Mac (2026-12-19): the player would not start a stream with one ahead of
+//  it. Those are found by reading each file through (`damaged`) and fetched
+//  again the same way, before the holes are looked for.
+//
 //  Run when a stream download finishes, and once for each download made
 //  before this existed, the next time its server is in reach.
 
@@ -143,6 +150,75 @@ extension StreamSeams {
         return found
     }
 
+    /// A segment that is not what the server meant to send.
+    struct Damaged: Equatable {
+        var file: URL
+        /// What its header says it holds, where that can be read.
+        var start: Double?
+        var end: Double?
+        /// Where the sound of the segment before it stops.
+        var previousEnd: Double?
+        /// Asked for first, and not used: see `CutShort.leadIn`.
+        var leadIn: URL?
+    }
+
+    /// The segments of a package that are cut off, have no sound, or lose it
+    /// part-way through. The last one may have no sound: the picture often
+    /// runs on a little past it.
+    static func damaged(in package: URL) -> [Damaged] {
+        let fragments = fragmentFiles(in: package)
+        guard let initData = try? Data(contentsOf: fragments.initSegment),
+              let track = audioTrack(inInitSegment: initData)
+        else { return [] }
+        let files = fragments.segments
+        let pieces = files.map { audioPieces(ofSegment: $0, track: track) }
+        return files.indices.compactMap { n in
+            let silent = pieces[n].isEmpty && n < files.count - 1
+            guard silent || pieces[n].count > 1 || !isWhole(files[n]) else { return nil }
+            return Damaged(file: files[n], start: pieces[n].first?.start, end: pieces[n].last?.end,
+                           previousEnd: n > 0 ? pieces[n - 1].last?.end : nil,
+                           leadIn: n > 0 ? files[n - 1] : nil)
+        }
+    }
+
+    /// Whether a segment's parts run exactly to the end of its file, with
+    /// some media among them. One cut off in transit promises more than the
+    /// file holds.
+    static func isWhole(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return false }
+        var at: UInt64 = 0
+        var media = false
+        while at < size {
+            guard (try? handle.seek(toOffset: at)) != nil,
+                  let read = try? handle.read(upToCount: 16), read.count >= 8 else { return false }
+            let head = [UInt8](read)
+            func number(_ range: Range<Int>) -> UInt64 { head[range].reduce(0) { $0 << 8 | UInt64($1) } }
+            var length = number(0..<4)
+            if length == 1 {
+                guard head.count == 16 else { return false }
+                length = number(8..<16)
+            } else if length == 0 {
+                length = size - at
+            }
+            guard length >= 8, length <= size - at else { return false }
+            if Array(head[4..<8]) == Array("mdat".utf8) { media = true }
+            at += length
+        }
+        return media
+    }
+
+    /// Put a fresh copy in place of a damaged segment, if the copy is whole
+    /// and gives up none of the sound that was there.
+    static func replace(_ damaged: Damaged, with data: Data) -> Bool {
+        replace(damaged.file, with: data, whole: true) { span in
+            if let start = damaged.start ?? damaged.previousEnd, span.start > start + smallestRepair { return false }
+            if let end = damaged.end, span.end < end - smallestRepair { return false }
+            return true
+        }
+    }
+
     /// The same hole as it is now, after a segment beside it was replaced;
     /// nil once there is none.
     static func reread(_ short: CutShort) -> CutShort? {
@@ -185,7 +261,7 @@ extension StreamSeams {
         }
     }
 
-    private static func replace(_ file: URL, with data: Data, if better: ((start: Double, end: Double)) -> Bool) -> Bool {
+    private static func replace(_ file: URL, with data: Data, whole: Bool = false, if better: ((start: Double, end: Double)) -> Bool) -> Bool {
         let folder = file.deletingLastPathComponent()
         let indexFile = folder.appendingPathComponent(PackageIndex.fileName)
         guard let track = track(in: folder),
@@ -197,6 +273,8 @@ extension StreamSeams {
         let fresh = folder.appendingPathComponent(".mending-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: fresh) }
         guard (try? data.write(to: fresh)) != nil,
+              isWhole(fresh),
+              !whole || audioPieces(ofSegment: fresh, track: track).count == 1,
               let span = audioSpan(ofSegment: fresh, track: track), better(span)
         else { return false }
 
@@ -238,16 +316,16 @@ enum DownloadRepair {
         /// for again, and only a few times.
         var worthAnotherTry: Bool { left > noBetter && tries < Self.maxTries }
 
-        /// Nothing more to do for this download. One that was found whole, or
-        /// mended, stays so; one left with a hole by an older way of mending
-        /// is looked over again by the present one.
-        var isSettled: Bool { left == 0 || (version == DownloadRepair.version && !worthAnotherTry) }
+        /// Nothing more to do for this download. One looked over by an older
+        /// way of mending is looked over again by the present one, found
+        /// whole or not: the older way did not know of every kind of damage.
+        var isSettled: Bool { version == DownloadRepair.version && !worthAnotherTry }
     }
 
     static let fileName = "repair.json"
     /// Bumped when the mending gets better at it. 1 only ever asked for the
-    /// segment before a hole.
-    nonisolated static let version = 2
+    /// segment before a hole; 2 only looked at where segments meet.
+    nonisolated static let version = 3
 
     static func note(in folder: URL) -> Note? {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(fileName)) else { return nil }
@@ -307,13 +385,15 @@ enum DownloadRepair {
         let folder = DownloadManager.folder(for: itemId)
 
         let earlier = note(in: folder).flatMap { $0.version == version ? $0.tries : nil } ?? 0
-        let short = await Task.detached(priority: .utility) { StreamSeams.cutShort(in: package) }.value
-        guard !short.isEmpty else {
+        let damaged = await Task.detached(priority: .utility) { StreamSeams.damaged(in: package) }.value
+        var short = await Task.detached(priority: .utility) { StreamSeams.cutShort(in: package) }.value
+        guard !short.isEmpty || !damaged.isEmpty else {
+            log.notice("\(itemId, privacy: .public): checked, every segment whole and joined up")
             let note = Note(version: version, mended: 0, left: 0, tries: earlier + 1)
             keep(note, in: folder)
             return note
         }
-        log.notice("\(itemId, privacy: .public): \(short.count, privacy: .public) holes, \(short.reduce(0) { $0 + $1.missing }, format: .fixed(precision: 1), privacy: .public) s of sound missing; fetching the segments around them again")
+        log.notice("\(itemId, privacy: .public): \(short.count, privacy: .public) holes, \(short.reduce(0) { $0 + $1.missing }, format: .fixed(precision: 1), privacy: .public) s of sound missing, \(damaged.count, privacy: .public) damaged segments; fetching the segments around them again")
 
         // An encode of its own, so stopping it afterwards stops nothing else.
         let session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -328,11 +408,26 @@ enum DownloadRepair {
             recent = recent.suffix(2) + [(file, data)]
             return data
         }
-        for found in short {
-            // Not under a player: it has the old file open and its length in mind.
-            func mayGoOn() -> Bool {
-                !client.isOffline && PlayerActions.active == nil && manager.record(for: itemId)?.hlsPath == path
+        // Not under a player: it has the old file open and its length in mind.
+        func mayGoOn() -> Bool {
+            !client.isOffline && PlayerActions.active == nil && manager.record(for: itemId)?.hlsPath == path
+        }
+        for found in damaged {
+            guard mayGoOn() else { break }
+            if let leadIn = found.leadIn, await fresh(leadIn) == nil { continue }
+            guard let copy = await fresh(found.file), mayGoOn() else { continue }
+            if await Task.detached(priority: .utility, operation: { StreamSeams.replace(found, with: copy) }).value {
+                changed = true
+                mended += 1
+            } else {
+                noBetter += 1
             }
+        }
+        // With those back, the holes beside them may have gone, or only now
+        // have an edge to be measured from.
+        if changed { short = await Task.detached(priority: .utility) { StreamSeams.cutShort(in: package) }.value }
+        let total = damaged.count + short.count
+        for found in short {
             guard mayGoOn() else { break }
             // The hole before this one may have been mended by replacing a
             // segment this one is measured from.
@@ -363,9 +458,9 @@ enum DownloadRepair {
         await client.stopTranscode(playSessionId: session)
         if changed { StreamSeams.forget(package: package) }
 
-        let note = Note(version: version, mended: mended, left: short.count - mended,
+        let note = Note(version: version, mended: mended, left: total - mended,
                         noBetter: noBetter, tries: earlier + 1)
-        log.notice("\(itemId, privacy: .public): mended \(mended, privacy: .public) of \(short.count, privacy: .public), \(noBetter, privacy: .public) no better, try \(note.tries, privacy: .public)")
+        log.notice("\(itemId, privacy: .public): mended \(mended, privacy: .public) of \(total, privacy: .public), \(noBetter, privacy: .public) no better, try \(note.tries, privacy: .public)")
         keep(note, in: folder)
         return note
     }

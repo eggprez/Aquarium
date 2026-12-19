@@ -88,6 +88,49 @@ final class StreamSeamsTests: XCTestCase {
         XCTAssertTrue(seams[0].isGap)
     }
 
+    /// The title itself has no sound for 0.42 s. The segments still meet
+    /// exactly, so a look at their ends alone said nothing was wrong while
+    /// the sound ran 416 ms ahead (The Diplomat, 2026-12-19).
+    func testAHoleInsideASegmentIsFound() throws {
+        let made = try package([
+            segment(audioStart: 0, frames: 141),
+            StreamPackageFixture.segment(audioStart: 141 * 1024, frames: 121, long: (frame: 100, length: 21_008)),
+            segment(audioStart: 261 * 1024 + 21_008, frames: 141),
+        ])
+        let seams = try XCTUnwrap(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)))
+        XCTAssertEqual(seams.count, 1)
+        XCTAssertEqual(seams[0].time, Double(242 * 1024) / 48000, accuracy: 0.0001)
+        XCTAssertEqual(seams[0].overlap, -Double(21_008 - 1024) / 48000, accuracy: 0.0001)
+        var slip = SeamSlip(seams: seams)
+        XCTAssertFalse(slip.advance(to: 5))
+        XCTAssertFalse(slip.advance(to: 5.6), "not before the hole is over")
+        XCTAssertTrue(slip.advance(to: 6.0))
+        XCTAssertEqual(StreamSeams.cutShort(in: made), [], "nothing for the server to send again")
+    }
+
+    /// The picture over a long one is there, so it is played, not skipped;
+    /// and one at the very end of a segment is still seen.
+    func testALongHoleInsideASegmentIsNotSteppedOver() throws {
+        let made = try package([
+            StreamPackageFixture.segment(audioStart: 0, frames: 50, long: (frame: 49, length: 97 * 1024)),
+            segment(audioStart: 146 * 1024, frames: 141),
+        ])
+        let seams = try XCTUnwrap(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)))
+        XCTAssertEqual(seams.count, 1)
+        XCTAssertEqual(seams[0].overlap, -Double(96 * 1024) / 48000, accuracy: 0.0001)
+        XCTAssertFalse(seams[0].isGap)
+        XCTAssertEqual(SeamSlip(seams: seams).gapStarts, [])
+    }
+
+    /// A file timed in milliseconds wavers by a few from frame to frame.
+    func testAFrameALittleLongIsNotAHole() throws {
+        let made = try package([
+            StreamPackageFixture.segment(audioStart: 0, frames: 141, long: (frame: 20, length: 1072)),
+            segment(audioStart: 141 * 1024 + 48, frames: 141),
+        ])
+        XCTAssertEqual(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)), [])
+    }
+
     func testAMissingStretchOrAMisplacedEndIsNotASeam() throws {
         // Twenty seconds of nothing is a segment that isn't there, and five
         // seconds of sound twice is the sliver a restart leaves at the end.

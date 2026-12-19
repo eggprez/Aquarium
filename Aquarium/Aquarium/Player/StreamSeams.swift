@@ -35,6 +35,14 @@
 //  the picture and restarts has no sound for its first half second. See
 //  `DownloadRepair`, which mends both kinds of hole.
 //
+//  And a fourth is in the title itself: a stretch with no sound in the file
+//  the server reads. The encoder writes the frame before it as lasting the
+//  whole stretch, so the segment's own start and end look perfect, and
+//  AVPlayer plays the next frame at once. A 0.4 s stretch in the middle of a
+//  segment put the sound 416 ms ahead for good, with the sound converted or
+//  copied alike (2026-12-19). The picture is all there, so it is played
+//  through, not stepped over.
+//
 //  So the seams are found here, from the timestamps in the package itself,
 //  and `AVEngine` re-anchors as playback crosses them. Reading the package
 //  rather than remembering the restarts as they happen is what reaches a
@@ -53,6 +61,9 @@ struct StreamSeam: Codable, Equatable, Sendable {
     /// after this point is heard once playback has run across it. Negative
     /// for a hole — sound that is missing — after which it is heard early.
     var overlap: Double
+    /// Inside one segment: only the sound is missing, and the picture over
+    /// it is there to be watched.
+    var soundOnly: Bool?
 
     /// Where the later segment's audio starts.
     var resume: Double { time - overlap }
@@ -60,7 +71,7 @@ struct StreamSeam: Codable, Equatable, Sendable {
     /// segment whichever kind of seam it is.
     var farEdge: Double { max(time, resume) }
     /// A hole long enough to step over rather than play across.
-    var isGap: Bool { overlap <= -SeamSlip.gap }
+    var isGap: Bool { overlap <= -SeamSlip.gap && soundOnly != true }
 }
 
 enum StreamSeams {
@@ -78,7 +89,7 @@ enum StreamSeams {
     static let largestHole = 10.0
     /// Bumped when what `scan` finds changes, so a list kept by an older
     /// build is read again: the first one knew nothing of holes.
-    static let version = 2
+    static let version = 3
 
     /// The seams in a downloaded `.movpkg`, in order. Empty for anything
     /// else, and for a package that can't be read.
@@ -165,7 +176,19 @@ enum StreamSeams {
     /// The seams between consecutive segments, or nil if the stream isn't
     /// fragmented MP4 with an audio track this can read.
     static func scan(_ fragments: Fragments) -> [StreamSeam]? {
-        audioSpans(fragments).map { seams(between: $0.map(\.span)) }
+        guard let initData = try? Data(contentsOf: fragments.initSegment),
+              let audio = audioTrack(inInitSegment: initData)
+        else { return nil }
+        let segments = fragments.segments.map { audioPieces(ofSegment: $0, track: audio) }
+        let inside = segments.flatMap { pieces in
+            zip(pieces, pieces.dropFirst()).compactMap { before, after in
+                let overlap = before.end - after.start
+                return overlap <= -smallestSeam
+                    ? StreamSeam(time: before.end, overlap: overlap, soundOnly: true) : nil
+            }
+        }
+        let between = seams(between: segments.map(whole))
+        return (between + inside).sorted { $0.time < $1.time }
     }
 
     /// Where each segment's audio starts and ends, in playing order; nil for
@@ -250,12 +273,23 @@ enum StreamSeams {
     /// and the media itself is skipped over, so a segment costs a few small
     /// reads however large it is.
     static func audioSpan(ofSegment file: URL, track: AudioTrack) -> (start: Double, end: Double)? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        whole(audioPieces(ofSegment: file, track: track))
+    }
+
+    private static func whole(_ pieces: [(start: Double, end: Double)]) -> (start: Double, end: Double)? {
+        guard let first = pieces.first, let end = pieces.map(\.end).max() else { return nil }
+        return (first.start, end)
+    }
+
+    /// The stretches of unbroken sound in one segment: one, unless the sound
+    /// stops and starts again inside it. A segment that ends in such a hole
+    /// ends with an empty piece at the hole's far edge.
+    static func audioPieces(ofSegment file: URL, track: AudioTrack) -> [(start: Double, end: Double)] {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return nil }
+        guard let size = try? handle.seekToEnd() else { return [] }
         var offset: UInt64 = 0
-        var start: Int64?
-        var end = Int64.min
+        var found: [(start: Int64, end: Int64)] = []
         while offset + 8 <= size {
             guard (try? handle.seek(toOffset: offset)) != nil,
                   let header = try? handle.read(upToCount: 16), header.count >= 8
@@ -276,20 +310,23 @@ enum StreamSeams {
                 let bytes = [UInt8](body)
                 for traf in boxes(in: bytes, 0..<bytes.count) where traf.type == "traf" {
                     guard let run = audioRun(in: bytes, traf: traf.body, track: track) else { continue }
-                    if start == nil { start = run.start }
-                    end = max(end, run.start &+ run.duration)
+                    var from = run.start
+                    for hole in run.holes {
+                        found.append((from, hole.start))
+                        from = hole.end
+                    }
+                    found.append((from, run.start &+ run.duration))
                 }
             }
             offset += length
         }
-        guard let start else { return nil }
-        return (Double(start) / track.timescale, Double(end) / track.timescale)
+        return found.map { (Double($0.start) / track.timescale, Double($0.end) / track.timescale) }
     }
 
     /// One track fragment's decode time and length, in the track's timescale,
     /// if it belongs to `track`.
     private static func audioRun(in bytes: [UInt8], traf: Range<Int>, track: AudioTrack)
-        -> (start: Int64, duration: Int64)?
+        -> (start: Int64, duration: Int64, holes: [(start: Int64, end: Int64)])?
     {
         let inTraf = boxes(in: bytes, traf)
         guard let tfhd = inTraf.first(where: { $0.type == "tfhd" }), tfhd.body.count >= 8,
@@ -318,6 +355,7 @@ enum StreamSeams {
         }
 
         var duration: Int64 = 0
+        var samples: [(at: Int64, length: Int64)] = []
         for trun in inTraf where trun.type == "trun" && trun.body.count >= 8 {
             let runFlags = u32(bytes, trun.body.lowerBound) & 0xFF_FFFF
             let count = Int(u32(bytes, trun.body.lowerBound + 4))
@@ -333,9 +371,20 @@ enum StreamSeams {
             let row = 4 + (runFlags & 0x200 != 0 ? 4 : 0) + (runFlags & 0x400 != 0 ? 4 : 0)
                 + (runFlags & 0x800 != 0 ? 4 : 0)
             guard count >= 0, field + count * row <= trun.body.upperBound else { return nil }
-            for i in 0..<count { duration &+= Int64(u32(bytes, field + i * row)) }
+            for i in 0..<count {
+                let length = Int64(u32(bytes, field + i * row))
+                samples.append((start &+ duration, length))
+                duration &+= length
+            }
         }
-        return (start, duration)
+        // Every frame holds the same amount of sound, so one said to last much
+        // longer than the rest is sound and then a hole. Half a frame over is
+        // allowed: a file timed in milliseconds wavers by a few.
+        guard !samples.isEmpty else { return (start, duration, []) }
+        let frame = samples.map(\.length).sorted()[(samples.count - 1) / 2]
+        let holes = samples.filter { frame > 0 && $0.length > frame + frame / 2 }
+            .map { (start: $0.at + frame, end: $0.at + $0.length) }
+        return (start, duration, holes)
     }
 
     // MARK: - Boxes

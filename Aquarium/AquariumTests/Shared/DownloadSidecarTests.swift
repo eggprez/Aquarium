@@ -511,7 +511,8 @@ final class DownloadSidecarTests: DownloadTestCase {
         }
         XCTAssertFalse(try note(#"{"version":1,"mended":0,"left":2,"noBetter":2,"tries":1}"#).isSettled,
                        "version 1 only asked for the segment before the hole")
-        XCTAssertTrue(try note(#"{"version":1,"mended":0,"left":0,"noBetter":0,"tries":1}"#).isSettled)
+        XCTAssertFalse(try note(#"{"version":2,"mended":0,"left":0,"noBetter":0,"tries":1}"#).isSettled,
+                       "called whole by a check that did not read the segments through")
         let now = DownloadRepair.version
         XCTAssertTrue(try note(#"{"version":\#(now),"mended":0,"left":2,"noBetter":2,"tries":1}"#).isSettled)
         XCTAssertFalse(try note(#"{"version":\#(now),"mended":0,"left":2,"noBetter":0,"tries":1}"#).isSettled)
@@ -602,6 +603,44 @@ final class DownloadRepairServerTests: DownloadTestCase {
         })
         XCTAssertEqual(sessions.count, 1)
         XCTAssertFalse(sessions.contains("old"))
+    }
+
+    /// Cut off part-way, and saved with no sound: neither shows where the
+    /// segments meet, and each is fetched again from one segment early.
+    func testDamagedSegmentsAreFetchedAgain() async throws {
+        let (id, package) = try download(9, short: [])
+        let stream = package.appendingPathComponent("0-4000000-ABC")
+        let whole = segment(3, short: false)
+        try whole.prefix(whole.count - 1000).write(to: stream.appendingPathComponent("(9)_(0)_(3.003).frag"))
+        try Data(whole.prefix(40)).write(to: stream.appendingPathComponent("(18)_(0)_(3.003).frag"))
+        XCTAssertEqual(StreamSeams.damaged(in: package).count, 2)
+        XCTAssertEqual(StreamSeams.cutShort(in: package), [], "nothing to see where they meet")
+        serve(2...3)
+        serve(5...6)
+        let mended = await DownloadRepair.mend(id)
+        let note = try XCTUnwrap(mended)
+        XCTAssertEqual(note.mended, 2)
+        XCTAssertEqual(note.left, 0)
+        XCTAssertTrue(note.isSettled)
+        XCTAssertEqual(StreamSeams.damaged(in: package), [])
+        XCTAssertEqual(asked, ["2", "3", "5", "6"])
+    }
+
+    /// The server sends the same damage again: kept as it was, and not asked
+    /// for on every launch.
+    func testADamagedCopyDoesNotReplaceADamagedSegment() async throws {
+        let (id, package) = try download(5, short: [])
+        let file = package.appendingPathComponent("0-4000000-ABC/(9)_(0)_(3.003).frag")
+        let cut = segment(3, short: false).dropLast(1000)
+        try Data(cut).write(to: file)
+        serve(2...2)
+        StubURLProtocol.stub("/hls1/main/3.mp4", .init(body: Data(cut.dropLast(10))))
+        let mended = await DownloadRepair.mend(id)
+        let note = try XCTUnwrap(mended)
+        XCTAssertEqual(note.left, 1)
+        XCTAssertEqual(note.noBetter, 1)
+        XCTAssertTrue(note.isSettled)
+        XCTAssertEqual(try Data(contentsOf: file), Data(cut))
     }
 
     func testFinishingAndTheSweepTogetherMendItOnce() async throws {

@@ -33,14 +33,17 @@ enum StreamPackageFixture {
 
     /// A segment whose audio starts at `start` (in 1/48000 s) and runs for
     /// `frames` AAC frames, behind a video fragment and some media to skip.
-    static func segment(audioStart start: Int64, frames: UInt32) -> [UInt8] {
+    /// `long` names a frame written as lasting longer than its sound: how the
+    /// encoder records a stretch of the title with no sound in it.
+    static func segment(audioStart start: Int64, frames: UInt32,
+                        long: (frame: UInt32, length: UInt32)? = nil) -> [UInt8] {
         let video = box("traf",
                         box("tfhd", be32(0x02_0000) + be32(1))
                         + box("tfdt", be32(0x0100_0000) + be64(0))
                         + box("trun", be32(0x100) + be32(1) + be32(48048)))
         // Per-sample durations, each beside a size, the way ffmpeg writes them.
         var samples: [UInt8] = []
-        for _ in 0..<frames { samples += be32(1024) + be32(300) }
+        for n in 0..<frames { samples += be32(long?.frame == n ? long!.length : 1024) + be32(300) }
         let audio = box("traf",
                         box("tfhd", be32(0x02_0000) + be32(2))
                         + box("tfdt", be32(0x0100_0000) + be64(start))

@@ -98,6 +98,10 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   then. Should the sound come away, note the time, close the player and save a
   diagnostic log without quitting the app: "download opened with N joins" and any "re-anchoring" or "hole"
   lines say whether a join did it.
+- **A finished download is checked and mended** (2026-12-19): with nothing
+  playing and the server in reach, finish a converted download. The log says
+  "checked, every segment whole and joined up", or how many holes and damaged
+  segments it found and how many it mended.
 - **No stutter as the controls fade in**: on the front screen, during a
   playing title, let the controls hide and tap the picture twenty times,
   waiting at least a second each time. Every fade in is even, none catches
