@@ -1192,8 +1192,9 @@ final class MusicPlayer {
         switch status {
         case .readyToPlay:
             isBuffering = false
-            let d = avItem.duration.seconds
-            if d.isFinite, d > 0 { duration = d }
+            duration = Self.settledDuration(
+                stream: avItem.duration.seconds, server: currentEntry?.item.runtimeSeconds ?? 0,
+                position: position, current: duration)
             updateNowPlaying()
         case .failed:
             streamFailed(avItem.error as NSError?)
@@ -1225,6 +1226,26 @@ final class MusicPlayer {
         updateNowPlayingRateIfChanged()
     }
 
+    /// The track length to show. The stream's own reading wins when it
+    /// roughly agrees with the server's, since it is the more exact of the
+    /// two (a transcode can come out a little longer or shorter). An MP3 with
+    /// a bad VBR header can make AVFoundation read a length far too short.
+    /// On a live track that put the scrubber at the end within seconds,
+    /// with no time left while it played on. So a reading far off the
+    /// server's, or one the playhead has already passed, is not trusted.
+    nonisolated static func settledDuration(
+        stream: Double, server: Double, position: Double, current: Double
+    ) -> Double {
+        guard stream.isFinite, stream > 0 else { return current }
+        guard server > 0 else {
+            // Nothing to check against: take the stream's word, unless
+            // playback has already run past it.
+            return stream + 1 < position ? max(current, position) : stream
+        }
+        if stream + 1 < position { return server }
+        return abs(stream - server) <= max(5, server * 0.1) ? stream : server
+    }
+
     private func tick(_ time: CMTime) {
         guard isActive, let avItem = currentPrepared?.avItem, player.currentItem === avItem else { return }
         position = time.seconds.isFinite ? max(0, time.seconds) : 0
@@ -1234,8 +1255,9 @@ final class MusicPlayer {
             if step > 0, step < 2 { heardSeconds += step }
         }
         lastTickPosition = position
-        let d = avItem.duration.seconds
-        if d.isFinite, d > 0 { duration = d }
+        duration = Self.settledDuration(
+            stream: avItem.duration.seconds, server: currentEntry?.item.runtimeSeconds ?? 0,
+            position: position, current: duration)
         let now = Date()
         // Only when the lock screen's own clock has gone wrong — a seek, a
         // stall, a duration that settled late. It used to be re-posted once a
