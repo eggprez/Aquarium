@@ -641,7 +641,9 @@ struct ItemMenu: View {
                         .accessibilityIdentifier(TestID.Item.menuStopDownload)
                     }
                     Section {
-                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                        TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
+                                              converts: { !$0.original },
+                                              lineId: TestID.Transcode.itemMenuDownload) { quality in
                             Button { redownload(quality) } label: {
                                 #if os(macOS)
                                 DownloadChoiceLabel(quality.label, size: sizeText(quality, startingOver: true))
@@ -674,16 +676,24 @@ struct ItemMenu: View {
                             DownloadChoiceLabel(quality.label, size: sizeText(quality))
                                 .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
                                 .tag(Optional(quality))
+                                // Everything but Original is the server
+                                // converting video.
+                                .transcodeGated(!quality.original && !TranscodeAccess.shared.rights.video)
                         }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
+                    if !TranscodeAccess.shared.rights.video {
+                        TranscodeUnavailableMenuLine(id: TestID.Transcode.itemMenuDownload)
+                    }
                     #else
                     // The short labels: a press-and-hold menu is a fixed,
                     // narrow width, and "1080p · 9 Mbps (transcoded)" wrapped
                     // every row onto two lines — six rows became twelve, taller
                     // than a small phone has room for under the row being held.
-                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                    TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
+                                          converts: { !$0.original },
+                                          lineId: TestID.Transcode.itemMenuDownload) { quality in
                         Button { download(quality) } label: {
                             DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
                         }
@@ -734,7 +744,9 @@ struct ItemMenu: View {
             item = full
         }
         if let verdict = DownloadManager.checkSpace(for: [item], quality: quality), !verdict.fits {
-            let alternative = verdict.alternatives.first.map { " Try \($0.label)." } ?? ""
+            // Not a rung the server won't make for this account.
+            let offered = verdict.alternatives.first { $0.original || TranscodeAccess.shared.rights.video }
+            let alternative = offered.map { " Try \($0.label)." } ?? ""
             let message = "Needs about \(Format.bytes(verdict.needed)) and there is \(Format.bytes(verdict.free)) free."
                 + alternative
             #if os(macOS)

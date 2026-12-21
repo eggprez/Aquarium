@@ -466,14 +466,27 @@ struct DownloadIntent: AppIntent {
             wanted = [try await client.item(item.id)]
         }
         guard !wanted.isEmpty else { return .result(value: [], dialog: "There's nothing left to download for \(item.title).") }
-        let rung = quality.quality
+        // A converted quality the server won't make for this account comes
+        // down as the original, and the answer says so: asked again here,
+        // since a shortcut can run long after the app last looked.
+        await TranscodeAccess.shared.refresh()
+        let asked = quality.quality
+        let rung = TranscodeAccess.shared.downloadQuality(asked)
         if let verdict = DownloadManager.checkSpace(for: wanted, quality: rung), !verdict.fits {
             return .result(value: [], dialog: "Not enough space: that needs about \(Format.bytes(verdict.needed)) and there is \(Format.bytes(verdict.free)) free.")
         }
         let outcome = manager.enqueue(items: wanted, quality: rung)
         let what = wanted.count == 1 ? wanted[0].title : "\(outcome.queued) episodes of \(item.title)"
         guard outcome.queued > 0 else { return .result(value: [], dialog: "\(item.title) is already downloaded.") }
-        return .result(value: wanted.map(MediaItemEntity.init), dialog: "Queued \(what).")
+        return .result(value: wanted.map(MediaItemEntity.init),
+                       dialog: IntentDialog(stringLiteral: Self.queuedDialog(what, asked: asked, used: rung)))
+    }
+
+    /// What is said once a download is queued: that it is, and, when a
+    /// converted quality was asked for and the original is what's coming, why.
+    static func queuedDialog(_ what: String, asked: DownloadQuality, used: DownloadQuality) -> String {
+        guard asked != used else { return "Queued \(what)." }
+        return "Queued \(what) at original quality. \(asked.menuLabel): \(TranscodeRights.unavailable) for your account on this server."
     }
 
     /// On the device or on its way there. A record alone isn't that: a

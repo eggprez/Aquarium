@@ -365,8 +365,19 @@ extension PlayerModel {
     /// (never synced — a phone's Auto once stepped down an Apple TV's
     /// streams), unless a rung was pinned for this sitting.
     var adaptsQuality: Bool {
-        prefs.adaptiveQuality && !qualityPinned
+        autoQualityOn && !qualityPinned
     }
+
+    /// Auto is on and can be: the setting, while the server will convert
+    /// video for this account. The setting itself is left as the person had
+    /// it, so Auto is back the moment the server allows it. See
+    /// `TranscodeAccess`.
+    var autoQualityOn: Bool {
+        TranscodeAccess.shared.rights.adaptiveQuality(wanted: prefs.adaptiveQuality)
+    }
+
+    /// Whether the server will make a smaller stream for this account.
+    var canConvertVideo: Bool { TranscodeAccess.shared.rights.streamingQualityChoices }
 
     /// Whether a fresh stream is timed before it opens. The Apple TV has no
     /// row for it: under Auto it always is, and a server on the home network

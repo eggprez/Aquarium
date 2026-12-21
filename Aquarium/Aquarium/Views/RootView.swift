@@ -192,6 +192,10 @@ struct RootView: View {
                 client.enterBackground()
             }
         }
+        // What the server will transcode for this account, kept fresh for
+        // the Download menu every card carries: slowly here, and faster on
+        // the pages that offer more (see `TranscodeAccess`).
+        .watchesTranscodeRights(slowly: true)
         // The first-run intro, once the shell is up for someone signed in.
         .onChange(of: client.isSignedIn && app.launchSettled, initial: true) { _, ready in
             if ready { app.offerIntroIfDue() }

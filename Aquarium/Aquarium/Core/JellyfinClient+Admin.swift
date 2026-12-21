@@ -67,6 +67,8 @@ extension JellyfinClient {
         // The account may have changed while the answer was on its way.
         guard session?.accountKey == key else { return }
         setAdministrator(me.isAdministrator, for: key)
+        // The same answer says what the account may convert.
+        if self === JellyfinClient.shared { TranscodeAccess.shared.record(policy: me.transcodePolicy, for: key) }
     }
 
     /// Record the server's answer for one account.

@@ -238,11 +238,23 @@ private struct QualityRow: View {
     var body: some View {
         // Auto first, then every rung: the same choice the player's
         // Quality tab makes, kept on this Apple TV alone.
-        SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
-                      options: [(PlayerModel.QualitySelection.auto, "Auto")]
-                        + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
-                      also: [Copy.defaultQualityAuto], isFirst: true)
-        .accessibilityIdentifier(TestID.Settings.videoQuality)
+        // While the server won't convert video for this account the row
+        // shows what plays, the original, and says why nothing else can be
+        // chosen; the page it opens lists the rest greyed out.
+        let converts = TranscodeAccess.shared.rights.streamingQualityChoices
+        VStack(alignment: .leading, spacing: 4) {
+            SettingChoice(Copy.defaultQuality, selection: SettingsView.qualityBinding,
+                          options: [(PlayerModel.QualitySelection.auto, "Auto")]
+                            + Quality.choices.map { (.stream($0.maxBitrate), $0.label) },
+                          also: [Copy.defaultQualityAuto], isFirst: true,
+                          needsTranscoding: { $0 != .stream(nil) })
+            .accessibilityIdentifier(TestID.Settings.videoQuality)
+            if !converts {
+                TranscodeUnavailableCaption(id: TestID.Transcode.settingsStreaming)
+                    .padding(.horizontal, 28)
+            }
+        }
+        .watchesTranscodeRights()
     }
 }
 
@@ -1212,14 +1224,18 @@ private struct SettingChoice<Value: Hashable>: View {
     let options: [(value: Value, label: String)]
     var also: [SettingNote]
     var isFirst: Bool
+    /// The options that are the server converting video: greyed out on the
+    /// page, under "Transcode Not Available", while it won't.
+    var needsTranscoding: ((Value) -> Bool)?
 
     init(_ note: SettingNote, selection: Binding<Value>, options: [(Value, String)],
-         also: [SettingNote] = [], isFirst: Bool = false) {
+         also: [SettingNote] = [], isFirst: Bool = false, needsTranscoding: ((Value) -> Bool)? = nil) {
         self.note = note
         self._selection = selection
         self.options = options.map { (value: $0.0, label: $0.1) }
         self.also = also
         self.isFirst = isFirst
+        self.needsTranscoding = needsTranscoding
     }
 
     @Environment(\.settingSectionSymbol) private var symbol
@@ -1238,7 +1254,8 @@ private struct SettingChoice<Value: Hashable>: View {
             SettingChoiceList(
                 description: SettingDescription(title: note.name ?? "", symbol: symbol, notes: [note] + also),
                 selection: $selection,
-                options: options
+                options: options,
+                needsTranscoding: needsTranscoding
             )
         } label: {
             SettingRowLabel(
@@ -1258,9 +1275,33 @@ private struct SettingChoiceList<Value: Hashable>: View {
     let description: SettingDescription
     @Binding var selection: Value
     let options: [(value: Value, label: String)]
+    var needsTranscoding: ((Value) -> Bool)?
 
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Int?
+
+    /// Whether an option is one the server won't make for this account
+    /// just now. Read here, so an open page changes with the answer.
+    private func isUnavailable(_ value: Value) -> Bool {
+        guard let needsTranscoding, !TranscodeAccess.shared.rights.video else { return false }
+        return needsTranscoding(value)
+    }
+
+    @ViewBuilder
+    private func row(_ index: Int, _ option: (value: Value, label: String), unavailable: Bool) -> some View {
+        Button {
+            selection = option.value
+            dismiss()
+        } label: {
+            SettingRowLabel(title: option.label, titleColour: unavailable ? Theme.textDim : nil,
+                            checked: option.value == selection)
+        }
+        .buttonStyle(SettingRowStyle())
+        .focused($focused, equals: index)
+        .disabled(unavailable)
+        .opacity(unavailable ? 0.5 : 1)
+        .accessibilityIdentifier(TestID.TVSettings.choiceOption(String(describing: option.value)))
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 70) {
@@ -1270,16 +1311,21 @@ private struct SettingChoiceList<Value: Hashable>: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(options.enumerated()), id: \.offset) { index, option in
-                        Button {
-                            selection = option.value
-                            dismiss()
-                        } label: {
-                            SettingRowLabel(title: option.label, checked: option.value == selection)
+                    // What can be chosen first; then, once, the words, and
+                    // under them what can't.
+                    let all = Array(options.enumerated())
+                    ForEach(all.filter { !isUnavailable($0.element.value) }, id: \.offset) { index, option in
+                        row(index, option, unavailable: false)
+                    }
+                    let greyed = all.filter { isUnavailable($0.element.value) }
+                    if !greyed.isEmpty {
+                        TranscodeUnavailableCaption(id: TestID.Transcode.tvChoiceList)
+                            .padding(.horizontal, 28)
+                            .padding(.top, 24)
+                            .padding(.bottom, 6)
+                        ForEach(greyed, id: \.offset) { index, option in
+                            row(index, option, unavailable: true)
                         }
-                        .buttonStyle(SettingRowStyle())
-                        .focused($focused, equals: index)
-                        .accessibilityIdentifier(TestID.TVSettings.choiceOption(String(describing: option.value)))
                     }
                 }
                 .padding(.horizontal, 24)
@@ -1290,6 +1336,7 @@ private struct SettingChoiceList<Value: Hashable>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .defaultFocus($focused, options.firstIndex { $0.value == selection } ?? 0)
+        .watchesTranscodeRights()
         .testAnchor(TestID.TVSettings.choiceList)
     }
 }

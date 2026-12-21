@@ -617,8 +617,12 @@ Run Setup Again. These need a person or a real server:
    (Dashboard, Users, the user, "Allow video playback that requires
    transcoding" off): the Streaming quality screen says the account
    can't use transcoding and links to Jellyfin's transcoding page; in advanced the
-   quality menu offers only the original; the Downloads screen says downloads
-   are saved at original quality. With downloading switched off for the
+   quality menu shows Auto and every rung greyed out under "Transcode Not
+   Available"; the Downloads screen says downloads are saved at original
+   quality, its other qualities greyed out the same way. Nothing chosen before
+   is lost: have the administrator turn the switch back on with the screen
+   open, and within a minute the choices can be picked again and read as they
+   were set. With downloading switched off for the
    account, the Downloads screen says so.
 4. Each screen has a small looping animation at its top, drawn by the app
    (automated tests hold them still, so their motion is checked here). Walk
@@ -644,3 +648,10 @@ Run Setup Again. These need a person or a real server:
    "Connected to" with the server.
 6. On a second device signed in to the same iCloud account: the intro runs
    there too, and the language and theme from the first device are shown.
+
+### Transcode Not Available (2026-12-21)
+
+As the iPhone's list (iPhone/MANUAL.md, "Transcode Not Available"), on an
+iPad against a real server: the words and the greyed-out choices in Settings,
+a title's Download and Quality menus and the player's Quality card, and their
+return within a minute of the administrator allowing transcoding again.

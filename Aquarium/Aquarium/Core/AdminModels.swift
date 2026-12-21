@@ -142,6 +142,23 @@ struct AdminMe: Decodable, Sendable {
 
     struct PolicyPart: Decodable, Sendable {
         var IsAdministrator: Bool?
+        // What the account may convert, read from the same answer — see
+        // `TranscodeAccess`.
+        var EnableVideoPlaybackTranscoding: Bool?
+        var EnableAudioPlaybackTranscoding: Bool?
+        var EnablePlaybackRemuxing: Bool?
+        var EnableContentDownloading: Bool?
+    }
+
+    /// The conversion switches, as `TranscodeRights` reads them.
+    var transcodePolicy: TranscodeRights.Policy? {
+        Policy.map {
+            TranscodeRights.Policy(
+                EnableVideoPlaybackTranscoding: $0.EnableVideoPlaybackTranscoding,
+                EnableAudioPlaybackTranscoding: $0.EnableAudioPlaybackTranscoding,
+                EnablePlaybackRemuxing: $0.EnablePlaybackRemuxing,
+                EnableContentDownloading: $0.EnableContentDownloading)
+        }
     }
 
     var isAdministrator: Bool { Policy?.IsAdministrator == true }

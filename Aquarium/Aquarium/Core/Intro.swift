@@ -154,22 +154,11 @@ enum Intro {
     }
 
     // MARK: - What the server won't convert
-
-    /// Bring the settings in line with what the server lets the account
-    /// convert: no Auto and no smaller stream when it won't convert video,
-    /// and downloads at their original quality. In basic mode streaming
-    /// quality is held at Auto and left there (the server just plays the
-    /// original); the screen says so.
-    @MainActor
-    static func apply(_ rights: TranscodeRights, prefs: Preferences) {
-        if !rights.convertedDownloads, prefs.downloadQuality != DownloadQualities.all[0].label {
-            prefs.downloadQuality = DownloadQualities.all[0].label
-        }
-        #if !os(macOS)
-        if !rights.streamingQualityChoices, prefs.advancedMode, prefs.adaptiveQuality {
-            prefs.adaptiveQuality = false
-            prefs.defaultBitrate = nil
-        }
-        #endif
-    }
+    //
+    // Nothing here. Until 2026-12-21 the intro rewrote the settings to fit
+    // what the server would convert (Auto off, downloads at Original), and
+    // they stayed rewritten after the server changed its mind. Now what a
+    // person chose is kept, and only what is used follows the server:
+    // `TranscodeRights.adaptiveQuality(wanted:)` and
+    // `downloadQuality(wanted:)`, read live from `TranscodeAccess`.
 }

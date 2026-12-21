@@ -62,7 +62,7 @@ struct PlayerErrorCard: View {
         card
             #if os(tvOS)
             .focusSection()
-            .onAppear { focused = player.canRetry ? .retry : player.item != nil ? .smaller : .close }
+            .onAppear { focused = player.canRetry ? .retry : player.item != nil && player.canTrySmallerStream ? .smaller : .close }
             .onExitCommand { player.stop(reason: "error card") }
             #endif
     }
@@ -94,11 +94,17 @@ struct PlayerErrorCard: View {
                     .accessibilityIdentifier(TestID.Player.errorRetry)
                 }
                 // Only for a stream the server is choosing a bitrate for.
+                // A smaller stream is the server converting video: the button
+                // stays, greyed out under the words, while it won't.
                 if player.item != nil {
-                    Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
+                    Button {
                         Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                    } label: {
+                        let title = PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")
+                        if player.canTrySmallerStream { Text(title) } else { TranscodeUnavailableLabel(title: title) }
                     }
-                    .appButtonStyle(prominent: !player.canRetry)
+                    .disabled(!player.canTrySmallerStream)
+                    .appButtonStyle(prominent: !player.canRetry && player.canTrySmallerStream)
                     .focused($focused, equals: .smaller)
                     .accessibilityIdentifier(TestID.Player.errorSmallerStream)
                 }
@@ -287,9 +293,13 @@ struct PlayerSlowStreamNotice: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.8))
             } else {
-                Button(PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")) {
+                Button {
                     Task { await player.changeQuality(to: Quality.smallerStream(than: player.currentBitrate)) }
+                } label: {
+                    let title = PlayerOverlayText.label(mac: "Try a Smaller Stream", elsewhere: "Try a smaller stream")
+                    if player.canTrySmallerStream { Text(title) } else { TranscodeUnavailableLabel(title: title) }
                 }
+                .disabled(!player.canTrySmallerStream)
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accentStrong)
                 .controlSize(.small)

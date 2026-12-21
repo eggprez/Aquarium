@@ -210,9 +210,13 @@ struct PlayerMenuItems: View {
                     // says only that. Online it lists the lot, and a rung
                     // asks before leaving the download — see `chooseQuality`.
                     let streams = !player.isLocal || !JellyfinClient.shared.isOffline
+                    // Auto and every rung below the original are the server
+                    // converting video: greyed out while it won't.
+                    let converts = player.canConvertVideo
                     if streams {
                         Text("Auto").tag(PlayerModel.QualitySelection.auto)
                             .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityAutoKey))
+                            .transcodeGated(!converts)
                     }
                     // What Auto is playing says so; the tick is Auto's.
                     let auto = player.qualitySelection == .auto
@@ -227,10 +231,14 @@ struct PlayerMenuItems: View {
                             Text(auto && playing ? "\(title) (Auto)" : title)
                                 .tag(PlayerModel.QualitySelection.stream(choice.maxBitrate))
                                 .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityKey(choice.maxBitrate)))
+                                .transcodeGated(!converts && choice.maxBitrate != nil)
                         }
                     }
                 }
                 .pickerStyle(.inline)
+                if !player.canConvertVideo {
+                    TranscodeUnavailableMenuLine(id: TestID.Transcode.playerMenuQuality)
+                }
             }
             .disabled(!player.isActive)
             .accessibilityIdentifier(TestID.Player.menuQuality)
@@ -247,9 +255,13 @@ struct PlayerMenuItems: View {
                     ForEach(audio) { option in
                         Text(trackTitle(option)).tag(option.id as TrackOption.ID?)
                             .accessibilityIdentifier(TestID.Player.menuAudioOption(TestID.Player.trackKey(option.id)))
+                            .transcodeGated(player.transcodeBlocks(audio: option))
                     }
                 }
                 .pickerStyle(.inline)
+                if audio.contains(where: player.transcodeBlocks(audio:)) {
+                    TranscodeUnavailableMenuLine(id: TestID.Transcode.playerAudio)
+                }
             }
         }
         .disabled(!player.isActive)
@@ -265,9 +277,13 @@ struct PlayerMenuItems: View {
                     ForEach(subtitles) { option in
                         Text(trackTitle(option)).tag(option.id as TrackOption.ID?)
                             .accessibilityIdentifier(TestID.Player.menuSubtitleOption(TestID.Player.trackKey(option.id)))
+                            .transcodeGated(player.transcodeBlocks(subtitle: option))
                     }
                 }
                 .pickerStyle(.inline)
+                if subtitles.contains(where: player.transcodeBlocks(subtitle:)) {
+                    TranscodeUnavailableMenuLine(id: TestID.Transcode.playerSubtitles)
+                }
                 Divider()
                 Button("Toggle Subtitles") { state.cycleSubtitles(player) }
                     .keyboardShortcut(shortcut("c", []))

@@ -566,3 +566,5 @@ MANUAL.md.
 | Saving General/Playback/Networking/Live TV on a real server, the restart that follows, a real cut-off, adding and removing tuners and XMLTV guides, discovery, Refresh Guide Data, the folder browser for paths | — | manual | MANUAL.md (Server dashboard, phase 5) |
 | First-run intro: basic path to the end, each slot holding its animation (held still); someone who had the app starts on Advanced and can skip | PadIntroTests | UI | pass 2026-12-12 |
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked on an iPad |
+| "Transcode Not Available": Settings › Video, a title's Download menu and the player's Quality card grey out what the server won't convert and change back on the open screen when transcoding arrives | PadTranscodeUnavailableTests | UI | see the run 2026-12-21 |
+| Transcode Not Available on a real server | MANUAL (Transcode Not Available) | manual | not checked |

@@ -289,6 +289,7 @@ struct SettingsView: View {
         // phase 2) would otherwise put the window's foot below the screen.
         .fixedSize(horizontal: false, vertical: pane != nil && !scrollsInPane)
         .frame(height: scrollsInPane ? 640 : nil)
+        .watchesTranscodeRights()
         .screenTitle(pane?.title ?? "Settings")
         .paletteBar()
         .confirmationDialog(client.session?.signOutQuestion ?? "Sign out?",
@@ -557,15 +558,22 @@ struct SettingsView: View {
         @Bindable var prefs = prefs
         // The quality itself — Auto or a rung held — is picked in the
         // player, and only there.
+        // Both are Auto's, and Auto is the server converting video: greyed
+        // out, under the words, while it won't for this account.
+        let access = TranscodeAccess.shared.rights
+        let auto = access.adaptiveQuality(wanted: prefs.adaptiveQuality)
         return Section {
             Toggle(isOn: $prefs.powerAwareQuality) { MacSettingLabel(Copy.powerAwareQuality) }
                 .accessibilityIdentifier(TestID.Settings.videoPowerAwareQuality)
-                .disabled(!prefs.adaptiveQuality)
+                .disabled(!auto)
                 .note(Copy.powerAwareQuality)
             Toggle(isOn: $prefs.speedCheck) { MacSettingLabel(Copy.speedCheck) }
                 .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
-                .disabled(!prefs.adaptiveQuality)
+                .disabled(!auto)
                 .note(Copy.speedCheck)
+            if !access.streamingQualityChoices {
+                TranscodeUnavailableCaption(id: TestID.Transcode.settingsAuto)
+            }
         } header: {
             Text("Quality")
         } footer: {
@@ -937,10 +945,16 @@ struct SettingsView: View {
         @Bindable var prefs = prefs
         return Section {
             if part.showsBasic {
-                Picker("Download Quality", selection: $prefs.downloadQuality) {
-                    ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
+                Picker("Download Quality", selection: TranscodeChoice.downloadQuality) {
+                    ForEach(DownloadQualities.all) {
+                        Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label)
+                            .transcodeGated(!$0.original && !TranscodeAccess.shared.rights.video)
+                    }
                 }
                 .accessibilityIdentifier(TestID.Settings.downloadsQuality)
+                if !TranscodeAccess.shared.rights.video {
+                    TranscodeUnavailableCaption(id: TestID.Transcode.settingsDownloads)
+                }
             }
             if part.showsAdvanced(prefs) {
                 Picker(selection: $prefs.downloadAudioLanguage) {
@@ -976,10 +990,15 @@ struct SettingsView: View {
                             .accessibilityIdentifier(TestID.Settings.value(TestID.Downloads.transcodesAtOnce))
                     }
                     .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
+                    .disabled(!TranscodeAccess.shared.rights.video)
                 } label: {
                     MacSettingLabel(Copy.transcodesAtOnce)
                 }
                 .note(Copy.transcodesAtOnce)
+                if !TranscodeAccess.shared.rights.video, !part.showsBasic {
+                    // The basic part has said so already, under the quality.
+                    TranscodeUnavailableCaption(id: TestID.Transcode.settingsTranscodesAtOnce)
+                }
             }
             if part.showsBasic {
                 Toggle(isOn: $prefs.downloadsWiFiOnly) { MacSettingLabel(Copy.wifiOnly) }
@@ -1693,15 +1712,26 @@ private struct VideoSettingsPage: View {
             if part.showsAdvanced(prefs) {
                 // The same choice as the player's Quality card, and the same
                 // place it is kept: Auto, or one rung held for every stream.
+                // Auto and every rung below the original are the server
+                // converting video: greyed out, under the words, while it
+                // won't for this account, and the row shows what plays.
+                let access = TranscodeAccess.shared.rights
                 Section {
-                    Picker(Copy.defaultQuality.name ?? "", selection: Self.qualityBinding) {
+                    Picker(Copy.defaultQuality.name ?? "", selection: TranscodeChoice.streamingQuality) {
                         Text("Auto").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "auto")).tag(PlayerModel.QualitySelection.auto)
-                        ForEach(Quality.choices, id: \.label) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "\($0.maxBitrate ?? 0)")).tag(PlayerModel.QualitySelection.stream($0.maxBitrate)) }
+                            .transcodeGated(!access.streamingQualityChoices)
+                        ForEach(Quality.choices, id: \.label) {
+                            Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.videoQuality, "\($0.maxBitrate ?? 0)")).tag(PlayerModel.QualitySelection.stream($0.maxBitrate))
+                                .transcodeGated($0.maxBitrate != nil && !access.streamingQualityChoices)
+                        }
                     }
                     .accessibilityIdentifier(TestID.Settings.videoQuality)
+                    if !access.streamingQualityChoices {
+                        TranscodeUnavailableCaption(id: TestID.Transcode.settingsStreaming)
+                    }
                     Toggle(Copy.speedCheck.name ?? "", isOn: $prefs.speedCheck)
                         .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
-                        .disabled(!prefs.adaptiveQuality)
+                        .disabled(!access.adaptiveQuality(wanted: prefs.adaptiveQuality))
                 } header: {
                     Text("Quality")
                 } footer: {
@@ -1726,28 +1756,8 @@ private struct VideoSettingsPage: View {
             AdvancedMenuSection(page: .video, part: part)
         }
         .formStyle(.grouped)
+        .watchesTranscodeRights()
         .settingsAnchor(.video, part)
-    }
-
-    /// Auto, or the rung kept in `defaultBitrate`.
-    private static var qualityBinding: Binding<PlayerModel.QualitySelection> {
-        Binding(
-            get: {
-                let prefs = Preferences.shared
-                return prefs.adaptiveQuality ? .auto : .stream(prefs.defaultBitrate)
-            },
-            set: { selection in
-                let prefs = Preferences.shared
-                switch selection {
-                case .stream(let bitrate):
-                    prefs.adaptiveQuality = false
-                    prefs.defaultBitrate = bitrate
-                default:
-                    prefs.adaptiveQuality = true
-                    prefs.defaultBitrate = nil
-                }
-            }
-        )
     }
 }
 
@@ -1839,9 +1849,17 @@ private struct MusicSettingsPage: View {
             }
 
             if basic {
+                // Off is the server converting sound. While it won't for
+                // this account every song comes as its file, so the switch
+                // reads on, greyed out, under the words.
+                let converts = TranscodeAccess.shared.rights.audio
                 Section {
-                    Toggle(Copy.losslessOnCellular.name ?? "", isOn: $prefs.losslessOnCellular)
+                    Toggle(Copy.losslessOnCellular.name ?? "", isOn: converts ? $prefs.losslessOnCellular : .constant(true))
                         .accessibilityIdentifier(TestID.Settings.musicLosslessOnCellular)
+                        .disabled(!converts)
+                    if !converts {
+                        TranscodeUnavailableCaption(id: TestID.Transcode.settingsLossless)
+                    }
                 } header: {
                     Text("Streaming")
                 } footer: {
@@ -1884,6 +1902,7 @@ private struct MusicSettingsPage: View {
             AdvancedMenuSection(page: .music, part: part)
         }
         .formStyle(.grouped)
+        .watchesTranscodeRights()
         .settingsAnchor(.music, part)
     }
 }
@@ -2028,10 +2047,17 @@ private struct DownloadsSettingsPage: View {
         Form {
             if basic {
                 Section {
-                    Picker("Download quality", selection: $prefs.downloadQuality) {
-                        ForEach(DownloadQualities.all) { Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label) }
+                    // Everything but Original is the server converting video.
+                    Picker("Download quality", selection: TranscodeChoice.downloadQuality) {
+                        ForEach(DownloadQualities.all) {
+                            Text($0.label).accessibilityIdentifier(TestID.Settings.option(TestID.Settings.downloadsQuality, TestID.key($0.label))).tag($0.label)
+                                .transcodeGated(!$0.original && !TranscodeAccess.shared.rights.video)
+                        }
                     }
                     .accessibilityIdentifier(TestID.Settings.downloadsQuality)
+                    if !TranscodeAccess.shared.rights.video {
+                        TranscodeUnavailableCaption(id: TestID.Transcode.settingsDownloads)
+                    }
                 } header: {
                     Text("Quality")
                 } footer: {
@@ -2082,7 +2108,10 @@ private struct DownloadsSettingsPage: View {
                         }
                     }
                     .accessibilityIdentifier(TestID.Downloads.transcodesAtOnce)
-                    .disabled(!prefs.advancedMode)
+                    .disabled(!prefs.advancedMode || !TranscodeAccess.shared.rights.video)
+                    if !TranscodeAccess.shared.rights.video {
+                        TranscodeUnavailableCaption(id: TestID.Transcode.settingsTranscodesAtOnce)
+                    }
                 }
                 if basic {
                     Toggle(Copy.wifiOnly.name ?? "", isOn: $prefs.downloadsWiFiOnly)
@@ -2101,6 +2130,7 @@ private struct DownloadsSettingsPage: View {
             AdvancedMenuSection(page: .downloads, part: part)
         }
         .formStyle(.grouped)
+        .watchesTranscodeRights()
         .settingsAnchor(.downloads, part)
     }
 }
@@ -2651,24 +2681,7 @@ extension SettingsView {
 
     /// Auto, or the rung kept in `defaultBitrate`: the Apple TV's Quality
     /// row.
-    static var qualityBinding: Binding<PlayerModel.QualitySelection> {
-        Binding(
-            get: {
-                let prefs = Preferences.shared
-                return prefs.adaptiveQuality ? .auto : .stream(prefs.defaultBitrate)
-            },
-            set: { selection in
-                let prefs = Preferences.shared
-                if case .stream(let bitrate) = selection {
-                    prefs.adaptiveQuality = false
-                    prefs.defaultBitrate = bitrate
-                } else {
-                    prefs.adaptiveQuality = true
-                    prefs.defaultBitrate = nil
-                }
-            }
-        )
-    }
+    static var qualityBinding: Binding<PlayerModel.QualitySelection> { TranscodeChoice.streamingQuality }
 
     static func playlistSummary(_ summary: LiveTVStore.Summary) -> String {
         var lines = ["\(summary.channels) channel\(summary.channels == 1 ? "" : "s")"]

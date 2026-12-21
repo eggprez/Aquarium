@@ -406,3 +406,5 @@ MANUAL.md.
 | First-run intro: advanced path to the end as a sheet (no audio sync on a Mac), each slot holding its animation (held still), skip | MacIntroUITests | UI | pass 2026-12-12 |
 | Intro animations: logic and drawing at every beat (appearance has no icon reel on a Mac; the fish gather round the application icon) | IntroAnimationTests (shared) | unit | pass 2026-12-12 |
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked by eye on the Mac |
+| "Transcode Not Available": Settings › Storage and Video say it, and stop saying it in the open window when transcoding arrives | MacTranscodeUnavailableUITests | UI | see the run 2026-12-21 |
+| Transcode Not Available in the title, card and menu-bar menus; a real server | MANUAL (Transcode Not Available) | manual | not checked |

@@ -1,4 +1,5 @@
-//  What the server lets the account convert, as the first-run intro reads it.
+//  What the server lets the account convert, read from its `/Users/Me`. The
+//  store that keeps it, and what is used in its light, is TranscodeAccessTests.
 
 import XCTest
 @testable import Aquarium

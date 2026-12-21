@@ -170,7 +170,15 @@ extension PlayerModel {
             || (self.item?.Id != item.Id && !(item.MediaSources?.contains { $0.Id == wanted } ?? false)) {
             opts.mediaSourceId = nil
         }
-        if opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, let opening = prefs.openingBitrate,
+        // A server that won't convert video for this account sends the
+        // original whatever is asked, so nothing else is asked for and the
+        // player says so. Live TV is left alone: the server converts a
+        // channel whatever the account's switches say.
+        let converts = opts.live || canConvertVideo
+        if !converts {
+            opts.maxBitrate = nil
+            opts.forceFullEncode = false
+        } else if opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, let opening = prefs.openingBitrate,
            !meta.inherited {
             opts.maxBitrate = opening
         } else if adaptsQuality, opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, !meta.inherited {
@@ -1122,7 +1130,7 @@ extension PlayerModel {
     }
 
     var qualitySelection: QualitySelection {
-        if prefs.adaptiveQuality, !qualityPinned { return .auto }
+        if autoQualityOn, !qualityPinned { return .auto }
         return isLocal ? .downloaded : .stream(currentBitrate)
     }
 
@@ -1161,6 +1169,26 @@ extension PlayerModel {
         }
         // A choice made here is the preference from now on, as it always
         // was; whatever the title page pinned gives way to it.
+        // Nothing but the original while the server won't convert video: the
+        // rows are greyed out, and a choice that reaches here some other way
+        // changes nothing, so what the person had set is still set when the
+        // server allows it again.
+        if !canConvertVideo {
+            switch selection {
+            case .downloaded:
+                break
+            case .stream(nil):
+                // The original is the one stream there is. From a download
+                // it is asked about as ever; a rung still playing from
+                // before the server stopped gives way to it.
+                if !isLocal {
+                    if currentBitrate != nil { await switchQuality(to: nil) }
+                    return
+                }
+            default:
+                return
+            }
+        }
         qualityPinned = false
         switch selection {
         case .auto:
@@ -1301,7 +1329,9 @@ extension PlayerModel {
     }
 
     func reencodeForSync() async {
-        guard canReencodeForSyncValue(), let item else { return }
+        // A full encode is the server converting video. Not a live channel's:
+        // the server converts those whatever the account's switches say.
+        guard canReencodeForSyncValue(), let item, isLive || canConvertVideo else { return }
         var opts = options
         opts.forceTranscode = true
         opts.forceFullEncode = true

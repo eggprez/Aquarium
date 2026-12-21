@@ -244,12 +244,16 @@ private struct AudioMenu: View {
             ForEach(options) { option in
                 PanelRow(title: option.label,
                          detail: player.audioDetail(for: option),
-                         isSelected: option.id == selected) {
+                         isSelected: option.id == selected,
+                         unavailable: player.transcodeBlocks(audio: option)) {
                     onInteract()
                     player.selectAudio(option)
                     close()
                 }
                 .accessibilityIdentifier(TestID.Player.audioOption(TestID.Player.trackKey(option.id)))
+            }
+            if options.contains(where: player.transcodeBlocks(audio:)) {
+                TranscodeUnavailableNote(id: TestID.Transcode.playerAudio)
             }
         }
     }
@@ -273,12 +277,16 @@ private struct SubtitlesMenu: View {
             PanelRow(title: option.label,
                      // Many forced tracks are named so already.
                      detail: option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : "",
-                     isSelected: option.id == selected) {
+                     isSelected: option.id == selected,
+                     unavailable: player.transcodeBlocks(subtitle: option)) {
                 onInteract()
                 player.selectSubtitles(option)
                 close()
             }
             .accessibilityIdentifier(TestID.Player.subtitleOption(TestID.Player.trackKey(option.id)))
+        }
+        if options.contains(where: player.transcodeBlocks(subtitle:)) {
+            TranscodeUnavailableNote(id: TestID.Transcode.playerSubtitles)
         }
         if options.isEmpty {
             PanelNote(text: "This stream has no subtitle tracks.")
@@ -327,9 +335,17 @@ private struct QualityMenu: View {
             PanelNote(text: reason)
                 .accessibilityIdentifier(TestID.Player.qualityUnavailable)
         }
+        // Auto and every rung below the original are the server converting
+        // video: greyed out, under the words said once, while it won't for
+        // this account. Not a live channel's, which the server converts
+        // whatever the account's switches say (and has its own note above).
+        let converts = player.canConvertVideo || player.qualityUnavailableReason != nil
+        if !converts {
+            TranscodeUnavailableNote(id: TestID.Transcode.playerQuality)
+        }
         // Auto first, then the rows in the order Auto tries them: the
         // download, Direct, and the transcodes from the largest down.
-        PanelRow(title: "Auto", isSelected: auto) {
+        PanelRow(title: "Auto", isSelected: auto, unavailable: !converts) {
             pick(.auto)
         }
         .accessibilityIdentifier(TestID.Player.qualityAuto)
@@ -347,7 +363,8 @@ private struct QualityMenu: View {
             PanelRow(title: choice.maxBitrate == nil ? "Direct (original)" : choice.label,
                      isSelected: playing && !auto,
                      badge: playing && auto ? PanelRowBadge.auto : nil,
-                     disabledReason: streamable ? nil : "Not for this stream") {
+                     disabledReason: streamable ? nil : "Not for this stream",
+                     unavailable: !converts && choice.maxBitrate != nil) {
                 pick(.stream(choice.maxBitrate))
             }
             .accessibilityIdentifier(TestID.Player.qualityOption(TestID.Player.qualityKey(choice.maxBitrate)))

@@ -440,3 +440,5 @@ The AirPlay speaker change (mpv `ao=avfoundation`) was reverted: it broke playba
 | Another profile's account in this profile's storage (token only in the household keychain) is left off it at launch, not signed out; choosing a household account gives this profile its own token | `TVProfileAndAirPlayTests.testAnAccountOnlyInTheHouseholdKeychainIsBorrowed`, `testAnAccountSignedInOrChosenHereIsNotBorrowed`, `testAnAccountWithNoTokenAnywhereIsLeftToTheSignedOutPath` | unit | see the run |
 | Profile switching on real hardware | MANUAL (Profiles, 2026-12-16) | manual | not checked |
 | Skip Intro keeps its place when the bar comes up | `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes` | UI | see the run |
+| "Transcode Not Available": Settings › Video's Streaming quality row and its list, and the player's Quality tab, grey out what the server won't convert and change back while open when transcoding arrives | `TVTranscodeUnavailableTests` | UI | pass 2026-12-21 |
+| Transcode Not Available: the title page's Quality dialog, Audio/Subtitles tabs, a real server | MANUAL (Transcode Not Available) | manual | not checked |

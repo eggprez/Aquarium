@@ -1660,6 +1660,9 @@ final class AppModel {
                     #if !os(tvOS)
                     DownloadManager.shared.connectivityChanged(online: true)
                     #endif
+                    // Asked on every other way back too — see
+                    // `performConnectivityRefresh`.
+                    Task { await self.client.refreshAdministrator() }
                     await self.cameBackOnline()
                     return
                 }

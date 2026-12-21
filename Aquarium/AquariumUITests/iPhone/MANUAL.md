@@ -1021,8 +1021,12 @@ Run Setup Again. These need a person or a real server:
    (Dashboard, Users, the user, "Allow video playback that requires
    transcoding" off): the Streaming quality screen says the account
    can't use transcoding and links to Jellyfin's transcoding page; in advanced the
-   quality menu offers only the original; the Downloads screen says downloads
-   are saved at original quality. With downloading switched off for the
+   quality menu shows Auto and every rung greyed out under "Transcode Not
+   Available"; the Downloads screen says downloads are saved at original
+   quality, its other qualities greyed out the same way. Nothing chosen before
+   is lost: have the administrator turn the switch back on with the screen
+   open, and within a minute the choices can be picked again and read as they
+   were set. With downloading switched off for the
    account, the Downloads screen says so.
 4. Each screen has a small looping animation at its top, drawn by the app
    (automated tests hold them still, so their motion is checked here). Walk
@@ -1148,3 +1152,26 @@ in Automatic and with mpv forced: it rides out each drop with a spinner and
 never shows "A TLS error caused the secure connection to fail" while the line
 comes back within a few seconds. Server › Activity still shows one start and
 one stop.
+
+### Transcode Not Available (2026-12-21)
+
+With an account the administrator has stopped converting video for, on a real
+server (the tests use a stand-in answer, and `fx-notranscode` for the read):
+
+- [ ] Settings › Video and Storage, a title's Download and More › Play at a
+      set quality menus, a card's long-press Download menu, and the player's
+      Quality card all show "Transcode Not Available", greyed out, with the
+      converting choices greyed out under it. VoiceOver reads the words and
+      calls the choices dimmed.
+- [ ] Turn the switch back on in the dashboard with one of those open: within
+      a minute it offers everything again, without leaving the screen. Coming
+      back to the app from the Home Screen does it at once.
+- [ ] Turn only "Allow audio playback that requires transcoding" off: Settings ›
+      Music › Stream lossless on cellular is greyed out and on; video choices
+      are not greyed out.
+- [ ] Turn all three playback switches off and play a film with two sound
+      tracks: the other track is greyed out in the Audio card. (Which switch
+      stops which stream was reasoned from Jellyfin's behaviour and checked
+      only with all three off.)
+- [ ] "Hey Siri, download <film> in Aquarium" with a converted default: it
+      says the film was queued at original quality and why.

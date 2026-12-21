@@ -34,6 +34,8 @@ enum TestMode {
             UserDefaults.standard.set(engine.rawValue, forKey: "player_engine")
         }
 
+        Task { @MainActor in TranscodeTestHook.install() }
+
         #if os(iOS) || os(tvOS)
         if TestLaunch.bool(TestLaunch.animations) == false {
             UIView.setAnimationsEnabled(false)

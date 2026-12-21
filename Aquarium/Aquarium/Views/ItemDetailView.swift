@@ -180,6 +180,7 @@ struct ItemDetailView: View {
             // on the iPad, whose bar then never took the title (2026-11-26).
             if #unavailable(iOS 18.0) { scrolledPastHero = -offset > 80 }
         }
+        .watchesTranscodeRights()
         .testAnchor(TestID.Detail.root)
         .testAnchor(TestID.Detail.page(itemId))
         #elseif os(tvOS)
@@ -206,6 +207,7 @@ struct ItemDetailView: View {
                 // away before the season it names had loaded its episodes.
                 if case .episode = target { app.pendingEpisodeHighlight = nil }
             }
+            .watchesTranscodeRights()
             .testAnchor(TestID.Detail.root)
             .testAnchor(TestID.Detail.page(itemId))
         #else
@@ -241,6 +243,7 @@ struct ItemDetailView: View {
                 }
             }
             .focusedSceneValue(\.itemMenuActions, menuActions)
+            .watchesTranscodeRights()
             .testAnchor(TestID.Detail.root)
             .testAnchor(TestID.Detail.page(itemId))
         #endif
@@ -1599,7 +1602,11 @@ struct ItemDetailView: View {
 
     @ViewBuilder
     private func qualityMenu(_ playable: BaseItem) -> some View {
-        ForEach(Quality.choices(for: playable.MediaSources?.first)) { choice in
+        // The rungs below the original are the server converting video: greyed
+        // out, under the words, while it won't for this account.
+        TranscodeGatedChoices(choices: Quality.choices(for: playable.MediaSources?.first),
+                              converts: { $0.maxBitrate != nil },
+                              lineId: TestID.Transcode.detailPlay) { choice in
             Button(choice.label) {
                 Task {
                     await player.play(
@@ -1971,7 +1978,7 @@ struct ItemDetailView: View {
                         .accessibilityIdentifier(TestID.Detail.downloadStop)
                     }
                     Section {
-                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                        downloadChoices(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                             Button {
                                 Task { await requestRedownload([item], quality: quality) }
                             } label: {
@@ -1984,7 +1991,7 @@ struct ItemDetailView: View {
                             .accessibilityIdentifier(TestID.Detail.downloadRedoWarning)
                     }
                 } else {
-                    ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                    downloadChoices(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button {
                             Task { await requestDownload([item], quality: quality) }
                         } label: {
@@ -2032,6 +2039,15 @@ struct ItemDetailView: View {
         }
     }
 
+    /// A Download menu's qualities. Everything but Original is the server
+    /// converting video: greyed out, under the words, while it won't.
+    private func downloadChoices<Row: View>(
+        _ choices: [DownloadQuality], @ViewBuilder row: @escaping (DownloadQuality) -> Row
+    ) -> some View {
+        TranscodeGatedChoices(choices: choices, converts: { !$0.original },
+                              lineId: TestID.Transcode.detailDownload, row: row)
+    }
+
     /// What a download menu says under a choice: about what it adds.
     private func sizeText(_ items: [BaseItem], _ quality: DownloadQuality, startingOver: Bool = false) -> String? {
         DownloadSizes.text(DownloadSizes.shared.bytes(items, quality: quality, startingOver: startingOver))
@@ -2077,7 +2093,7 @@ struct ItemDetailView: View {
                 }
             }
             Section {
-                ForEach(DownloadQualities.all) { quality in
+                downloadChoices(DownloadQualities.all) { quality in
                     Button {
                         Task { await request(quality, true) }
                     } label: {
@@ -2092,7 +2108,7 @@ struct ItemDetailView: View {
         } else if state.nothingLeft {
             alreadyHere(state)
         } else {
-            ForEach(DownloadQualities.all) { quality in
+            downloadChoices(DownloadQualities.all) { quality in
                 Button {
                     Task { await request(quality, false) }
                 } label: {
@@ -2928,6 +2944,12 @@ struct SpacePromptView: View {
                 .foregroundStyle(Theme.textBody)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // The smaller rungs are the server converting video: still
+            // listed, greyed out under the words, while it won't.
+            let converts = TranscodeAccess.shared.rights.video
+            if !converts, prompt.verdict.alternatives.contains(where: { !$0.original }) {
+                TranscodeUnavailableCaption(id: TestID.Transcode.spacePrompt)
+            }
             ForEach(prompt.verdict.alternatives) { alternative in
                 Button {
                     onChoose(alternative)
@@ -2938,6 +2960,7 @@ struct SpacePromptView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accentStrong)
+                .disabled(!converts && !alternative.original)
                 .accessibilityIdentifier(TestID.Downloads.spacePromptUse(alternative.label))
             }
 

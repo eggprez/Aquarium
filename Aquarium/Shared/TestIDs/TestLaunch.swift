@@ -108,6 +108,16 @@ enum TestLaunch {
     /// `-AquariumTestNoTranscoding YES`: the server is read as one that won't
     /// transcode video for this account. See Core/TranscodeRights.swift.
     static let noTranscoding = "AquariumTestNoTranscoding"
+    /// Darwin notifications a UI test posts to change that answer while the
+    /// app runs: the server stops, or starts, transcoding video for the
+    /// account. The app finds out when it next asks, as it would of a real
+    /// server. See `TranscodeTestHook`.
+    static let transcodingOffNote = "scottai.FellyJin.uitest.transcoding.off"
+    static let transcodingOnNote = "scottai.FellyJin.uitest.transcoding.on"
+    /// `-AquariumTestTranscodeWatch 2`: an open page asks the server what the
+    /// account may transcode every this many seconds, not once a minute, so a
+    /// test sees the page change without waiting a minute for it.
+    static let transcodeWatch = "AquariumTestTranscodeWatch"
     /// `-AquariumTestIntroArt run` or `-AquariumTestIntroArt 3.5`: let the
     /// intro's animations run (test mode otherwise holds each at its still
     /// moment, so the app goes idle), or pin every one at that many seconds

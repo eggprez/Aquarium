@@ -283,6 +283,9 @@ struct PlayerScreen: View {
         // Playback menu has, in the place a Mac user asks for them.
         .contextMenu { PlayerContextMenu(player: player) }
         #endif
+        // The quality rungs, the tracks and the repairs follow what the
+        // server will convert, asked while the player is up.
+        .watchesTranscodeRights()
         .testAnchor(TestID.Player.root)
     }
 }

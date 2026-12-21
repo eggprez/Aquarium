@@ -74,6 +74,41 @@ extension PlayerModel {
         return nil
     }
 
+    // MARK: - What the server won't convert
+    //
+    // The account's switches, read live from `TranscodeAccess`. A choice
+    // that needs a conversion the server refuses is shown greyed out, as
+    // "Transcode Not Available". Live TV is left out of all of it: the
+    // server converts a channel whatever the switches say (seen 2026-12-21).
+
+    /// Whether "Try a smaller stream" can do anything.
+    var canTrySmallerStream: Bool { isLive || canConvertVideo }
+
+    /// An audio track that isn't in what is playing comes as a new stream of
+    /// the same picture, which the server refuses only when it may neither
+    /// convert nor repackage anything.
+    func transcodeBlocks(audio option: TrackOption) -> Bool {
+        guard !isLocal, !isLive, !isExternal else { return false }
+        return Self.transcodeBlocks(reopens: option.reopensStream, drawnIntoPicture: false,
+                                    rights: TranscodeAccess.shared.rights)
+    }
+
+    /// A subtitle that isn't in what is playing and that neither the app
+    /// nor the engine can draw comes from the server: text rides a new
+    /// stream beside the picture, and a picture subtitle (or styled ASS) is
+    /// drawn into it, which is the server converting video.
+    func transcodeBlocks(subtitle option: TrackOption) -> Bool {
+        guard !isLocal, !isLive, !isExternal, option.reopensStream else { return false }
+        let stream = option.serverIndex.flatMap { index in serverStreams?.subtitleStreams.first { $0.Index == index } }
+        let drawn = stream.map { $0.isImageSubtitle || ["ass", "ssa"].contains(($0.Codec ?? "").lowercased()) } ?? false
+        return Self.transcodeBlocks(reopens: true, drawnIntoPicture: drawn, rights: TranscodeAccess.shared.rights)
+    }
+
+    nonisolated static func transcodeBlocks(reopens: Bool, drawnIntoPicture: Bool, rights: TranscodeRights) -> Bool {
+        guard reopens else { return false }
+        return drawnIntoPicture ? !rights.video : !rights.repackaging
+    }
+
     /// Where the chapters start, for the timeline's ticks.
     var chapterStarts: [Double] { chapters.map(\.start) }
 

@@ -30,10 +30,13 @@ struct IntroView: View {
     @State private var wantsAdvanced: Bool?
     /// Continue was pressed on the first screen, so the mode is the person's.
     @State private var chose = false
-    @State private var rights = TranscodeRights.all
+    /// What the server lets the account transcode, from the one place that
+    /// knows (`TranscodeAccess`), so these screens change if the answer does
+    /// while they are up.
+    private var rights: TranscodeRights { TranscodeAccess.shared.rights }
     /// The server has said what the account may transcode. Until then, and
     /// when it can't be asked, the screens don't claim that it can.
-    @State private var knowsRights = false
+    private var knowsRights: Bool { TranscodeAccess.shared.isKnown }
     @State private var connectingSeerr = false
     #if os(iOS)
     @State private var choosingIcon = false
@@ -82,15 +85,11 @@ struct IntroView: View {
         .background(Theme.background.ignoresSafeArea())
         #endif
         .interactiveDismissDisabled()
-        .task {
-            // What the server lets this account convert, read once. Until it
-            // answers (or if it can't be asked) everything is offered.
-            if let read = await TranscodeRights.read(from: client) {
-                rights = read
-                knowsRights = true
-                Intro.apply(read, prefs: prefs)
-            }
-        }
+        // What the server lets this account convert, asked as the intro
+        // opens and while it is up. Until it answers (or if it can't be
+        // asked) everything is offered. Nothing the person has set is
+        // changed by the answer: see `Intro`'s note on it.
+        .watchesTranscodeRights()
         #if os(macOS)
         .sheet(isPresented: $connectingSeerr) { SeerrConnectView() }
         #else
@@ -142,8 +141,6 @@ struct IntroView: View {
             let advanced = advancedSelected
             chose = true
             if prefs.advancedMode != advanced { prefs.advancedMode = advanced }
-            // The mode decides what the server's limits change.
-            Intro.apply(rights, prefs: prefs)
         }
         guard !isLast else { return finish() }
         step = steps[index + 1]
@@ -263,23 +260,25 @@ struct IntroView: View {
             #if !os(macOS)
             panel {
                 row("Streaming quality") {
-                    Picker("Streaming quality", selection: SettingsView.qualityBinding) {
-                        if rights.streamingQualityChoices {
-                            Text("Auto").tag(PlayerModel.QualitySelection.auto)
-                            ForEach(Quality.choices, id: \.label) {
-                                Text($0.label).tag(PlayerModel.QualitySelection.stream($0.maxBitrate))
-                            }
-                        } else {
-                            Text(Quality.choices[0].label).tag(PlayerModel.QualitySelection.stream(nil))
+                    // Every choice stays listed; all but the original are
+                    // greyed out while the server won't convert video.
+                    Picker("Streaming quality", selection: TranscodeChoice.streamingQuality) {
+                        Text("Auto").tag(PlayerModel.QualitySelection.auto)
+                            .transcodeGated(!rights.streamingQualityChoices)
+                        ForEach(Quality.choices, id: \.label) {
+                            Text($0.label).tag(PlayerModel.QualitySelection.stream($0.maxBitrate))
+                                .transcodeGated($0.maxBitrate != nil && !rights.streamingQualityChoices)
                         }
                     }
                     .introMenu()
-                    .disabled(!rights.streamingQualityChoices)
                     .accessibilityIdentifier(TestID.Settings.videoQuality)
+                }
+                if !rights.streamingQualityChoices {
+                    TranscodeUnavailableCaption(id: TestID.Transcode.introStreaming)
                 }
                 #if !os(tvOS)
                 Toggle("Test connection speed before playing", isOn: $prefs.speedCheck)
-                    .disabled(!prefs.adaptiveQuality)
+                    .disabled(!rights.adaptiveQuality(wanted: prefs.adaptiveQuality))
                     .accessibilityIdentifier(TestID.Settings.videoSpeedCheck)
                 speedCheckNote
                 #endif
@@ -306,6 +305,9 @@ struct IntroView: View {
                     Text(rights.streamingQualityChoices ? "Auto" : "Original")
                         .foregroundStyle(Theme.textDim)
                         .accessibilityIdentifier(TestID.Intro.qualityValue)
+                }
+                if !rights.streamingQualityChoices {
+                    TranscodeUnavailableCaption(id: TestID.Transcode.introStreaming)
                 }
             }
         }
@@ -352,14 +354,17 @@ struct IntroView: View {
             say("Movies, episodes and music can be kept on this device to play with no connection. Original keeps the server's file as it is; the other qualities are transcoded by the server to take less room.")
             panel {
                 row("Download quality") {
-                    Picker("Download quality", selection: $prefs.downloadQuality) {
-                        ForEach(rights.convertedDownloads ? DownloadQualities.all : [DownloadQualities.all[0]]) {
+                    Picker("Download quality", selection: TranscodeChoice.downloadQuality) {
+                        ForEach(DownloadQualities.all) {
                             Text($0.label).tag($0.label)
+                                .transcodeGated(!$0.original && !rights.convertedDownloads)
                         }
                     }
                     .introMenu()
-                    .disabled(!rights.convertedDownloads)
                     .accessibilityIdentifier(TestID.Settings.downloadsQuality)
+                }
+                if !rights.video {
+                    TranscodeUnavailableCaption(id: TestID.Transcode.introDownloads)
                 }
                 Stepper("Downloads at once: \(prefs.downloadConcurrency)", value: $prefs.downloadConcurrency,
                         in: 1...Preferences.maxDownloadConcurrency)

@@ -506,8 +506,12 @@ Run Setup Again. These need a person or a real server:
    (Dashboard, Users, the user, "Allow video playback that requires
    transcoding" off): the Streaming quality screen says the account
    can't use transcoding and links to Jellyfin's transcoding page; in advanced the
-   quality menu offers only the original; the Downloads screen says downloads
-   are saved at original quality. With downloading switched off for the
+   quality menu shows Auto and every rung greyed out under "Transcode Not
+   Available"; the Downloads screen says downloads are saved at original
+   quality, its other qualities greyed out the same way. Nothing chosen before
+   is lost: have the administrator turn the switch back on with the screen
+   open, and within a minute the choices can be picked again and read as they
+   were set. With downloading switched off for the
    account, the Downloads screen says so.
 4. Each screen has a small looping animation at its top, drawn by the app
    (automated tests hold them still, so their motion is checked here). Walk
@@ -564,3 +568,18 @@ of the same date.
 | D2 | Quit Aquarium and open it again. | The Dock shows the original while it opens, then the picked icon once it has launched. Finder and Launchpad keep the original (a running app can't change its bundle's icon). |
 | D3 | Switch the Mac between light and dark with a picked icon. | Note whether the Dock icon follows (it is drawn once at the pick and at launch; it may keep the look it had then). |
 | D4 | Pick a holiday icon in season, then set the Mac's date past its window and relaunch. | The Dock goes back to the original and the row says Aquarium. |
+
+### Transcode Not Available (2026-12-21)
+
+With an account the administrator has stopped converting video for, on a real
+server:
+
+- [ ] Settings › Video: both Auto switches greyed out, off, with "Transcode Not
+      Available" under them. Settings › Storage: Download quality reads
+      Original quality, the others greyed out in its list.
+- [ ] A title's Download and Quality menus, a card's right-click Download
+      menu, and the player's Quality, Audio and Subtitles menus in the menu bar
+      show the words as a greyed-out line with the converting choices greyed
+      out. (Menu contents are not read by the UI tests.)
+- [ ] The administrator allows it again with Settings open: within a minute it
+      can all be chosen.

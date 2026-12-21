@@ -1725,6 +1725,9 @@ final class DownloadManager: NSObject {
     /// The queueing itself, for a caller that has already checked the item
     /// isn't downloaded or waiting.
     private func append(_ item: BaseItem, quality: DownloadQuality) {
+        // Original when the server won't convert for this account: it sent
+        // the whole file under a "480p" label otherwise. See `TranscodeAccess`.
+        let quality = TranscodeAccess.shared.downloadQuality(quality)
         pendingItems[item.Id] = Self.trimmed(item)
         persistPendingItems()
         queue.append(QueuedDownload(

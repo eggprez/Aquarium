@@ -147,6 +147,9 @@ side is `Aquarium/Core/TestMode.swift` and `Watch/WatchTestMode.swift`.
 | env `AQUARIUM_TEST_SERVER`, `AQUARIUM_TEST_USER`, `AQUARIUM_TEST_PASSWORD` | sign in at launch through the app's own `login` (watch: `AuthenticateByName` + the phone's install path), skipped if that user is already signed in |
 | `-AquariumTestEngine automatic\|apple\|mpv` | the player engine preference (the policy still pins iPad) |
 | `-AquariumTestAnimations NO` | `UIView.setAnimationsEnabled(false)` (iOS, tvOS) |
+| `-AquariumTestNoTranscoding YES` | the server is read as one that won't transcode video for the account (`TranscodeTestHook`, Core/TranscodeRights.swift); no QA account is changed |
+| `-AquariumTestTranscodeWatch <seconds>` | how often an open screen asks the server what it will transcode (a minute otherwise) |
+| Darwin notes `…uitest.transcoding.off` / `.on` (`TestLaunch.transcodingOffNote`, `transcodingOnNote`) | what that "server" answers from now on; the app finds out when it next asks. `TranscodeSwitch` in the UI tests posts them |
 
 What test mode keeps apart, so a run never reads or wipes real data (this
 matters on the Mac, where the debug build shares `~/Library/Containers/scottai.FellyJin`

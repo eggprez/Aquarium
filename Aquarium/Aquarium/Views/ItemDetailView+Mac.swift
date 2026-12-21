@@ -73,7 +73,10 @@ extension View {
             ),
             presenting: prompt.wrappedValue
         ) { current in
-            ForEach(Array(current.verdict.alternatives.enumerated()), id: \.element.id) { index, alternative in
+            // An alert can't grey a button out, so the smaller rungs the
+            // server won't make are left off and the message says why.
+            let offered = current.verdict.alternatives.filter { $0.original || TranscodeAccess.shared.rights.video }
+            ForEach(Array(offered.enumerated()), id: \.element.id) { index, alternative in
                 let size = DownloadManager.estimateTotal(current.items, quality: alternative)
                 Button("Use \(alternative.label)" + (size.map { " (about \(Format.bytes($0)))" } ?? "")) {
                     onChoose(current, alternative)
@@ -87,7 +90,9 @@ extension View {
                 .accessibilityIdentifier(TestID.Downloads.spacePromptCancel)
         } message: { current in
             let count = current.items.count
-            Text("\(count) item\(count == 1 ? "" : "s") at \(current.requested.label) needs about \(Format.bytes(current.verdict.needed)), and there is \(Format.bytes(current.verdict.free)) free where downloads are kept.")
+            let smaller = !TranscodeAccess.shared.rights.video && current.verdict.alternatives.contains { !$0.original }
+            Text("\(count) item\(count == 1 ? "" : "s") at \(current.requested.label) needs about \(Format.bytes(current.verdict.needed)), and there is \(Format.bytes(current.verdict.free)) free where downloads are kept."
+                 + (smaller ? " A smaller size: \(TranscodeRights.unavailable)." : ""))
         }
     }
 }

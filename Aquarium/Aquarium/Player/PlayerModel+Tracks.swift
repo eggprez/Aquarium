@@ -762,8 +762,10 @@ extension PlayerModel {
         case .quality(let bitrate):
             // A quality somebody picked is kept, as it is on a stream; left
             // on Auto, the stream would be traded straight back.
-            prefs.adaptiveQuality = false
-            prefs.defaultBitrate = bitrate
+            if canConvertVideo {
+                prefs.adaptiveQuality = false
+                prefs.defaultBitrate = bitrate
+            }
             await switchQuality(to: bitrate)
         case .audio(let option):
             await streamForTrack(audio: option.serverIndex, subtitle: nil)

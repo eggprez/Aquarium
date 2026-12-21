@@ -376,6 +376,10 @@ struct PanelRow<Leading: View>: View {
     /// be, and the whole row turns it. Not on a television.
     var isOn: Bool? = nil
     var disabledReason: String? = nil
+    /// Greyed out and unable to be picked, with nothing written on the row:
+    /// one of several the server won't convert for this account, under a
+    /// "Transcode Not Available" said once. VoiceOver hears it on each.
+    var unavailable = false
     /// A television card's width; nil shares the row. Ignored elsewhere.
     var width: CGFloat? = nil
     /// A television card's height; nil is as tall as the text needs.
@@ -406,20 +410,20 @@ struct PanelRow<Leading: View>: View {
             }
         }
         .buttonStyle(PlayerFocusStyle())
-        .disabled(disabledReason != nil)
-        .opacity(disabledReason != nil ? 0.75 : 1)
+        .disabled(disabledReason != nil || unavailable)
+        .opacity(unavailable ? 0.45 : disabledReason != nil ? 0.75 : 1)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .accessibilityAddTraits(isOn != nil ? [.isToggle] : [])
         .accessibilityValue(isOn.map { $0 ? "On" : "Off" } ?? badge ?? "")
-        .accessibilityHint(disabledReason ?? "")
+        .accessibilityHint(disabledReason ?? (unavailable ? TranscodeRights.unavailable : ""))
     }
 }
 
 extension PanelRow where Leading == EmptyView {
     init(title: String, detail: String? = nil, isSelected: Bool = false, badge: String? = nil, isOn: Bool? = nil,
-         disabledReason: String? = nil, width: CGFloat? = nil, height: CGFloat? = nil, centered: Bool = false, action: @escaping () -> Void) {
+         disabledReason: String? = nil, unavailable: Bool = false, width: CGFloat? = nil, height: CGFloat? = nil, centered: Bool = false, action: @escaping () -> Void) {
         self.init(title: title, detail: detail, isSelected: isSelected, badge: badge, isOn: isOn, disabledReason: disabledReason,
-                  width: width, height: height, centered: centered, action: action) { EmptyView() }
+                  unavailable: unavailable, width: width, height: height, centered: centered, action: action) { EmptyView() }
     }
 }
 
@@ -643,6 +647,16 @@ struct PanelHeading: View {
 
 /// A sentence that stands in for rows the stream has none of, or explains
 /// why a whole tab is quiet; the menu cards use it too.
+/// "Transcode Not Available", once, beside the rows it greys out.
+struct TranscodeUnavailableNote: View {
+    let id: String
+
+    var body: some View {
+        PanelNote(text: TranscodeRights.unavailable)
+            .accessibilityIdentifier(id)
+    }
+}
+
 struct PanelNote: View {
     let text: String
 
@@ -1066,11 +1080,15 @@ private struct AudioTab: View {
                     ForEach(options) { option in
                         PanelRow(title: option.label,
                                  detail: player.audioDetail(for: option),
-                                 isSelected: option.id == selected) {
+                                 isSelected: option.id == selected,
+                                 unavailable: player.transcodeBlocks(audio: option)) {
                             player.selectAudio(option)
                         }
                         .accessibilityIdentifier(TestID.Player.audioOption(TestID.Player.trackKey(option.id)))
                     }
+                }
+                if options.contains(where: player.transcodeBlocks(audio:)) {
+                    TranscodeUnavailableNote(id: TestID.Transcode.playerAudio)
                 }
             }
 
@@ -1118,11 +1136,15 @@ private struct SubtitlesTab: View {
                 ForEach(options) { option in
                     PanelRow(title: option.label,
                              detail: option.isForced && !option.label.localizedCaseInsensitiveContains("forced") ? "Forced" : "",
-                             isSelected: option.id == selected) {
+                             isSelected: option.id == selected,
+                             unavailable: player.transcodeBlocks(subtitle: option)) {
                         player.selectSubtitles(option)
                     }
                     .accessibilityIdentifier(TestID.Player.subtitleOption(TestID.Player.trackKey(option.id)))
                 }
+            }
+            if options.contains(where: player.transcodeBlocks(subtitle:)) {
+                TranscodeUnavailableNote(id: TestID.Transcode.playerSubtitles)
             }
             if options.isEmpty {
                 PanelNote(text: "This stream has no subtitle tracks.")
@@ -1180,8 +1202,14 @@ private struct QualityTab: View {
             }
             let auto = player.qualitySelection == .auto
             let disabledReason = player.qualityUnavailableReason == nil ? nil : "Not for this stream"
+            // Auto and every rung below the original are the server
+            // converting video: greyed out, under the words, while it won't.
+            let converts = player.canConvertVideo
+            if !converts {
+                TranscodeUnavailableNote(id: TestID.Transcode.playerQuality)
+            }
             PanelRows(fills: true) {
-                PanelRow(title: "Auto", isSelected: auto, disabledReason: disabledReason, height: 96) {
+                PanelRow(title: "Auto", isSelected: auto, disabledReason: disabledReason, unavailable: !converts, height: 96) {
                     guard !auto else { return }
                     Task { await player.chooseQuality(.auto) }
                 }
@@ -1192,6 +1220,7 @@ private struct QualityTab: View {
                              isSelected: current && !auto,
                              badge: current && auto ? PanelRowBadge.auto : nil,
                              disabledReason: disabledReason,
+                             unavailable: !converts && choice.maxBitrate != nil,
                              height: 96) {
                         guard auto || !current else { return }
                         Task { await player.chooseQuality(.stream(choice.maxBitrate)) }
@@ -1311,8 +1340,10 @@ private struct SyncTab: View {
                         .accessibilityIdentifier(TestID.Player.syncResync)
                     }
                     if player.canReencodeForSync {
+                        // A full encode is the server converting video.
                         PanelRow(title: "Re-encode for sync",
-                                 detail: "Asks the server to encode picture and sound together rather than copying either through — for a transcode that drifts.") {
+                                 detail: "Asks the server to encode picture and sound together rather than copying either through — for a transcode that drifts.",
+                                 disabledReason: player.isLive || player.canConvertVideo ? nil : TranscodeRights.unavailable) {
                             Task { await player.reencodeForSync() }
                         }
                         .accessibilityIdentifier(TestID.Player.syncReencode)

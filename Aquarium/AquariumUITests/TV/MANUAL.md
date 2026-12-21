@@ -489,8 +489,12 @@ Run Setup Again. These need a person or a real server:
    (Dashboard, Users, the user, "Allow video playback that requires
    transcoding" off): the Streaming quality screen says the account
    can't use transcoding and links to Jellyfin's transcoding page; in advanced the
-   quality menu offers only the original; the Downloads screen says downloads
-   are saved at original quality. With downloading switched off for the
+   quality menu shows Auto and every rung greyed out under "Transcode Not
+   Available"; the Downloads screen says downloads are saved at original
+   quality, its other qualities greyed out the same way. Nothing chosen before
+   is lost: have the administrator turn the switch back on with the screen
+   open, and within a minute the choices can be picked again and read as they
+   were set. With downloading switched off for the
    account, the Downloads screen says so.
 4. Each screen has a small looping animation at its top, drawn by the app
    (automated tests hold them still, so their motion is checked here). Walk
@@ -560,3 +564,19 @@ a couple of seconds before the sound, and the sound ran on after a pause.
       AirPlay routes (1bf71cc) broke all playback on Scott's Apple TV (the
       player sat stalled with the slow-connection notice) and was reverted
       the same night.
+
+### Transcode Not Available (2026-12-21)
+
+With an account the administrator has stopped converting video for, on a real
+server:
+
+- [ ] Settings › Video › Streaming quality reads "Direct Play (original)" with
+      "Transcode Not Available" under it; its list shows the original, then the
+      words, then Auto and the rungs greyed out, and the selector never lands
+      on them.
+- [ ] A title's Quality button: the dialog's rungs are greyed out under the
+      words (a system dialog: not checked automatically).
+- [ ] The player's Quality, Audio and Subtitles tabs grey out what the server
+      would have to convert; "Re-encode for sync" says the words.
+- [ ] The administrator allows it again with a list open: within a minute it
+      can all be chosen.

@@ -1518,3 +1518,153 @@ API (Jellyfin 12.2.0):
   built on `/LiveTv/ListingProviders/Default`; there is no guide-refresh
   endpoint, only the RefreshGuide scheduled task. Folders are checked with
   `POST /Environment/ValidatePath`.
+
+## Transcode Not Available (2026-12-21)
+
+### Choices the server won't convert are greyed out, and come back by themselves
+
+**Wanted:** everywhere a transcode can be chosen or set off, and the server
+won't convert for the account, the choice stays where it is, greyed out and
+unable to be picked, with the words "Transcode Not Available" (exactly those,
+capitals included). The original stays usable. A screen that is open changes
+when the server starts allowing it, with no relaunch and no sign-out.
+
+**Today (Apple app):** built for iPhone, iPad, Mac and Apple TV.
+
+- *What is known.* `TranscodeRights` (`Aquarium/Aquarium/Core/TranscodeRights.swift`)
+  is the account's `/Users/Me` policy: `EnableVideoPlaybackTranscoding`,
+  `EnableAudioPlaybackTranscoding`, `EnablePlaybackRemuxing`,
+  `EnableContentDownloading`. `TranscodeAccess` in the same file is the one
+  observable answer every screen reads, kept per account ("server|user id") and
+  saved, so the next launch draws what this one knew. An account nobody could
+  ask about reads as allowed, and a failed read leaves the last answer alone.
+  It is the account's permission only: a server whose converter is broken
+  still reads as able.
+- *When it is asked.* With every connection check (launch, sign-in, account
+  switch, return to the foreground, back online: `refreshAdministrator` in
+  `Core/JellyfinClient+Admin.swift` already reads `/Users/Me`, and hands the
+  policy over); when a screen that shows such a choice opens and once a minute
+  while it stays open (`watchesTranscodeRights` in
+  `Views/TranscodeUnavailable.swift`: Settings, the intro, a title's page, the
+  player); every five minutes at the shell, for the cards' Download menus.
+  Never more than once in 15 seconds, and askers at the same moment share one
+  request. There is no socket: the app only opens Jellyfin's for SyncPlay.
+- *What is greyed out.* Streaming quality in Settings and the intro (Auto and
+  the rungs), the Mac's two Auto switches, the speed-check switch, Download
+  quality and "transcoded downloads at a time", a title's Download and
+  play-at-a-quality menus, a card's Download menu, the not-enough-space
+  prompt's smaller sizes, the player's Quality card/tab/menu, "Re-encode for
+  sync", "Try a smaller stream" on the error card and the slow-stream notice;
+  an audio track or subtitle the server would have to make a new stream for;
+  lossless-on-cellular (audio conversion). Shared pieces are in
+  `Views/TranscodeUnavailable.swift`; identifiers in
+  `Aquarium/Shared/TestIDs/TestID+Transcode.swift`.
+- *What is kept.* Nothing is written to the person's settings. Settings shows
+  what is in force (Direct Play, Original quality) and the saved choice comes
+  back when the server allows it (`TranscodeChoice`). The intro used to
+  rewrite the settings for good (`Intro.apply`, removed). New downloads are
+  queued as Original (`DownloadManager.append`); Siri's Download says so
+  (`DownloadIntent.queuedDialog`). The player opens the original, Auto does
+  not adapt, and a rung reaching it another way is refused
+  (`PlayerModel+Playback.swift`, `+Session.swift`, `+Chrome.swift`).
+- *Left alone on purpose.* Live TV (the server converted channels for an
+  account with every switch off, so nothing there is greyed out or blocked);
+  the watch (it has no quality choice); music downloads and the all-music
+  plan (always the original).
+- Tests: `TranscodeAccessTests`, `TranscodeRightsTests`, `IntroTests` (unit);
+  `PhoneTranscodeUnavailableTests`, `PadTranscodeUnavailableTests`,
+  `TVTranscodeUnavailableTests`, `MacTranscodeUnavailableUITests` (UI), which
+  take transcoding away and give it back with `TranscodeSwitch`
+  (`-AquariumTestNoTranscoding YES`, two Darwin notifications) rather than
+  changing a QA account.
+
+Traps worth knowing: a menu inside a menu on iOS gives its rows no
+accessibility identifiers (find them by their words); a picker's option is
+greyed out with `selectionDisabled`, a menu's with a disabled button; which
+switch stops which stream (rungs and burnt-in subtitles: video; another
+sound track or a text subtitle: any of the three; lossless on cellular: audio)
+was reasoned from Jellyfin's behaviour and checked only against an account
+with all three off.
+
+**To do (Apple):** by hand on a real server (each platform's MANUAL.md,
+"Transcode Not Available"). Downloads already queued at a converted quality
+are not changed when the right goes. An "Original" download of a VP9/AV1 file
+is still an encode on the server and is not greyed out.
+
+**Linux, to do later** (nothing built; no Linux code was changed). Read in the
+source on 2026-12-21, not run. Paths are under `Linux/`.
+
+Today the Linux app reads the policy in one place, `transcodeRights()` in
+`src/views/intro.ts:50` (only `EnableVideoPlaybackTranscoding`, once, while the
+intro is up), and the intro's quality screen says in a sentence that the
+account can't transcode (`intro.ts:143–155`). Nothing else looks at it.
+
+Where a transcode can be chosen or set off, and what it shows now:
+
+| Place | File and line | Today | Depends on |
+|---|---|---|---|
+| Settings › Video › Streaming quality (Auto, rungs, Direct) | `src/views/settings.ts:988–1015` | every option can be picked | video |
+| Settings › Video › speed check | `src/views/settings.ts:984`, `:1005` | off only when quality isn't Auto | video |
+| Settings › Storage › Download quality | `src/views/settings.ts:474–483` | every quality can be picked | video |
+| Settings › Storage › one conversion at a time | `src/views/settings.ts:487–493`; also the Downloads page's own control, `src/views/downloads.ts:679–691` | always live | video |
+| Intro, Streaming quality (advanced) | `src/views/intro.ts:163–185` | every option can be picked, under the sentence | video |
+| Intro, Download quality (advanced) | `src/views/intro.ts:196–209` | every quality can be picked | video |
+| Title page, Quality menu | `src/views/item.ts:315–330` | every rung plays (`playItem` with `maxBitrate`) | video |
+| Title page, Download menus (film/episode, season, whole series) | `src/views/item.ts:350`, `:586`, `:703`, `:738`, `:814` (`api.downloadQualityChoices`, `src/api.ts:1762`) | every quality can be picked | video |
+| Player, Quality card and its pill | `src/main.ts:1452–1513` (`toggleQualityPicker`, `qualityPillText`) | Auto and every rung can be picked | video |
+| Player, another soundtrack while a transcode plays | `src/playback.ts:613–645` | restarts the transcode on that track | any of video, audio, remux |
+| "A smaller stream" on the playback error card | `src/playback.ts:329–354` (`smallerStream`, `:363`) | offered whenever a smaller rung exists | video |
+| No picture: asked again as a transcode, quietly | `src/playback.ts:476–487`; the words in `src/noPicture.ts:37` | automatic | video |
+| Where a stream opens (Auto never opens the file) | `src/playback.ts:751–764`, `:882–891` | Auto opens a transcode at the file's size | video |
+| Auto stepping down and up | `src/adaptive.ts` (`registerAdaptiveQuality`) | automatic | video |
+| Next-episode stream opened early | `src/playback.ts:294–305` | carries the current rung | video |
+| The request itself | `src/api.ts:1639–1709` (`EnableTranscoding: true`, `forceTranscode`) | asks whatever it is told | — |
+| Starting a download | `src/playback.ts:1411` (`startDownload`), `src/api.ts:1940` (`effectiveDownloadQuality`) | queues the quality given | video |
+| Live TV | `src/api.ts:1707–1709` | plays the server's transcode | leave alone, as on Apple |
+
+No transcode was found in the music code (`src/musicApi.ts`,
+`src/musicOffline.ts`, `src/audio.ts`: no mention of one), so nothing to grey
+out there unless that changes.
+
+What to build:
+
+1. A rights module (say `src/transcodeRights.ts`): the four switches from
+   `/Users/Me`, kept per server and user id, unknown reading as allowed, a
+   failed read leaving the last answer; a `aquarium-transcode-rights` document
+   event when the answer changes, the way `aquarium-connectivity` and
+   `aquarium-adaptive-changed` are sent now. Move `intro.ts`'s
+   `transcodeRights()` onto it. **S**
+2. Asking: at sign-in and account switch, on `aquarium-connectivity` going
+   online (`src/api.ts:79`, listeners at `src/main.ts:3856`, `:4207`), when
+   the window regains focus, when Settings, a title page, the intro or the
+   Quality card opens, and once a minute while one of them is open; no more
+   often than every 15 seconds. The Linux app has no Jellyfin socket either
+   (none found in `src/`), so it polls as the Apple app does. **S**
+3. Effective values without touching what is saved: `isAdaptiveEnabled()`,
+   `defaultBitrate()` (`src/playback.ts:2405`, `:2422`) and
+   `api.defaultDownloadQuality()` (`src/api.ts:1755`) get "in force" twins
+   that return off / Direct / Original without rights; `holdQuality` and
+   `saveConfig({download_quality})` are not called while greyed out. `playItem`
+   drops `maxBitrate` and the probe; `startDownload` queues Original;
+   `adaptive.ts` and the no-picture retry stand down. **M**
+4. The words: each `<select>` keeps its options with `disabled` on the
+   converting ones and a dim "Transcode Not Available" line under the row;
+   each menu (`item.ts`, the Quality card) keeps its rows, disabled
+   (`aria-disabled`), under one disabled "Transcode Not Available" row; the
+   pill reads Direct. Every one redraws on `aquarium-transcode-rights`. The
+   intro's sentence can stay above the greyed-out select. **M**
+5. Tests, per `Linux/TESTING.md`: unit (`tests/unit/`, a new
+   `transcodeRights.test.ts`: per-account answers, unknown allowed, the gap,
+   the event; `playback-prefs` and `playback-downloads` for the in-force
+   values and Original downloads; `adaptive` standing down); DOM
+   (`views-settings`, `views-intro`, `views-item`, `views-item-series`,
+   `main-player`: the words, `disabled` options, and the open page changing
+   when `mockJellyfin`'s `/Users/Me` answer changes and the event fires);
+   integration (`api-state` or a new file reading `/Users/Me` for
+   `fx-notranscode` on the QA server, which has all three switches off;
+   read-only, no account changed); a line in the manual checklist for a real
+   desktop. **M**
+
+Whole job: **M** (about the size of the Apple work without the four
+platforms' layouts). Untested: all of it; the line numbers above are from
+reading the files at this commit.
