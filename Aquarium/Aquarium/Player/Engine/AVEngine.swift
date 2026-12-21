@@ -2094,7 +2094,8 @@ final class AVEngine: PlaybackEngine {
         deliver(.failed(EngineFailure(
             message: error?.localizedDescription,
             duringPlayback: duringPlayback,
-            isSessionLoss: Self.isRecoverableStreamFailure(error)
+            isSessionLoss: Self.isRecoverableStreamFailure(error),
+            isDisplayRefusal: Self.isDisplayRefusal(error)
         )))
     }
 
@@ -2108,6 +2109,21 @@ final class AVEngine: PlaybackEngine {
             next = this.userInfo[NSUnderlyingErrorKey] as? NSError
         }
         return out.isEmpty ? "none" : out.joined(separator: " < ")
+    }
+
+    /// iOS won't send an HDR stream to a screen that is being recorded or
+    /// mirrored. A stream has SDR versions in its playlist to use instead; a
+    /// download holds only the one, and is refused as "Cannot open" with this
+    /// code. The same file opens as soon as the recording stops (measured on
+    /// an iPhone, 2026-12-21, where the recorder was the test tool's own).
+    static func isDisplayRefusal(_ error: (any Error)?) -> Bool {
+        var next = error.map { $0 as NSError }
+        while let this = next {
+            if this.domain == AVFoundationErrorDomain,
+               this.code == AVError.Code.noCompatibleAlternatesForExternalDisplay.rawValue { return true }
+            next = this.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 
     /// CoreMedia codes that mean the session went bad rather than the media

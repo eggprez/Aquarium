@@ -1084,6 +1084,19 @@ until playback was paused and started again. No simulator run has shown it.
 3. If it stands still: leave it ten seconds, pause and play, then Settings ›
    About › Save Diagnostic Log without quitting the app.
 
+## HDR downloads and screen recording (2026-12-21)
+
+Needs a real iPhone with an HDR screen: iOS refuses HDR while the screen is
+recorded, and no simulator does. An XCUITest run that films the screen (the
+default) counts as a recording too, and makes every HDR download look broken.
+
+1. Download an HDR film at original quality and play it: it opens.
+2. Start a screen recording from Control Center and play it again: it plays
+   from the server, and a message says why. It is not downloaded again.
+3. The same with no server in reach: the error card says to stop recording.
+4. Stop recording and play it: the download opens as before.
+5. Start a recording while the download plays, and note what happens.
+
 ## Measure Apple TV sync, one rate at a time (2026-12-13)
 
 Needs a real iPhone (camera and microphone) and an Apple TV in a room. The

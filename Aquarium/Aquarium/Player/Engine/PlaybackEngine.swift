@@ -226,6 +226,10 @@ struct EngineFailure: Sendable {
     /// a live playlist, a connection dropped between two reads. Asking for
     /// the same stream again is the fix.
     var isSessionLoss: Bool
+    /// Nothing wrong with the media: it is HDR, there is no other version of
+    /// it to fall back to, and the screen can't be given HDR at the moment.
+    /// See `AVEngine.isDisplayRefusal`.
+    var isDisplayRefusal = false
 }
 
 /// What the stream turned out to be, as the engine measures it.

@@ -1188,13 +1188,19 @@ enum DownloadRepair {
 
     /// The player couldn't open this download at all. Every check reads a
     /// package's own headers, and one that reads as whole can still be one
-    /// AVPlayer refuses (a 4K HDR one, 2026-12-21): it said "Cannot
-    /// open" at every tap and nothing ever came of it. So it is put down as a
+    /// AVPlayer refuses: it said "Cannot open" at every tap and nothing
+    /// ever came of it. (Not an HDR one the screen can't be given just now:
+    /// see `AVEngine.isDisplayRefusal`.) So it is put down as a
     /// fault, and made again once the player is closed (`sweep`). Once: true
     /// when it will be, false when the copy that won't open is already the
     /// second, or it can't be told from a phone that is locked.
     @discardableResult
-    static func noteWontOpen(_ itemId: String) -> Bool {
+    static func noteWontOpen(_ itemId: String, displayRefused: Bool = false) -> Bool {
+        // Refused for the screen, not the copy, which is a good one.
+        guard !displayRefused else {
+            log.notice("\(itemId, privacy: .public): not opened, as the screen can't be given HDR; kept as it is")
+            return false
+        }
         let manager = DownloadManager.shared
         guard let record = manager.record(for: itemId), record.status == .complete, record.transport == .hls,
               record.fetchedAgain != true else { return false }

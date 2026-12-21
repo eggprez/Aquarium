@@ -5,6 +5,7 @@
 //  `StubURLProtocol`'s. See Support/DownloadHarness.swift.
 
 #if !os(tvOS)
+import AVFoundation
 import XCTest
 @testable import Aquarium
 
@@ -765,6 +766,43 @@ final class DownloadRepairServerTests: DownloadTestCase {
         record.remadeFor = DownloadRepair.wontOpen
         XCTAssertEqual(record.fixingNote, "The first copy wouldn\u{2019}t open — downloading it again")
     }
+
+    /// An HDR download opened while the screen is recorded is refused with
+    /// the same "Cannot open", and the copy is a good one: it was thrown away
+    /// and downloaded again (2026-12-21).
+    func testAnHDRDownloadTheScreenCantBeGivenIsKept() throws {
+        let (id, _) = try download(9, short: [])
+        XCTAssertFalse(DownloadRepair.noteWontOpen(id, displayRefused: true))
+        XCTAssertNil(manager.record(for: id)?.fault)
+        XCTAssertEqual(manager.record(for: id)?.status, .complete)
+    }
+
+    func testARefusalForTheScreenIsToldFromABadCopy() {
+        // As the phone gave it.
+        let under = NSError(domain: "CoreMediaErrorDomain", code: -17223)
+        let screen = NSError(domain: AVFoundationErrorDomain, code: -11868, userInfo: [NSUnderlyingErrorKey: under])
+        XCTAssertTrue(AVEngine.isDisplayRefusal(screen))
+        XCTAssertTrue(AVEngine.isDisplayRefusal(NSError(domain: "Wrapper", code: 1, userInfo: [NSUnderlyingErrorKey: screen])))
+        XCTAssertFalse(AVEngine.isDisplayRefusal(NSError(domain: AVFoundationErrorDomain, code: -11829)))
+        XCTAssertFalse(AVEngine.isDisplayRefusal(NSError(domain: "CoreMediaErrorDomain", code: -11868)))
+        XCTAssertFalse(AVEngine.isDisplayRefusal(nil))
+    }
+
+    #if !os(tvOS)
+    func testWhatIsSaidOfADownloadThatWontOpen() {
+        let bad = EngineFailure(message: "Cannot open", duringPlayback: false, isSessionLoss: false)
+        XCTAssertTrue(PlayerModel.wontOpenWords(bad, again: true).error.contains("downloaded again when the server"))
+        XCTAssertEqual(PlayerModel.wontOpenWords(bad, again: false).error, "Cannot open")
+        var screen = bad
+        screen.isDisplayRefusal = true
+        let words = PlayerModel.wontOpenWords(screen, again: false)
+        for said in [words.error, words.toast] {
+            XCTAssertTrue(said.contains("recorded or mirrored"), said)
+            XCTAssertFalse(said.contains("downloaded again"), said)
+        }
+        XCTAssertTrue(words.toast.contains("playing from the server"))
+    }
+    #endif
 
     /// "Cannot open" alone left nothing to go on.
     func testAFailureIsLoggedWithTheCodesUnderIt() {

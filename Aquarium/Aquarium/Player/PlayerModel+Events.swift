@@ -292,11 +292,10 @@ extension PlayerModel {
         guard !failure.duringPlayback, isLocal, let id = localRecordId,
               let record = DownloadManager.shared.record(for: id), record.transport == .hls, !record.isAudio
         else { return false }
-        let again = DownloadRepair.noteWontOpen(id)
+        let again = DownloadRepair.noteWontOpen(id, displayRefused: failure.isDisplayRefusal)
+        let words = Self.wontOpenWords(failure, again: again)
         func giveUp() {
-            errorMessage = again
-                ? "This download won\u{2019}t open. It will be downloaded again when the server can be reached."
-                : failure.message ?? "This download won\u{2019}t open."
+            errorMessage = words.error
             isBuffering = false
             isOpening = false
         }
@@ -315,11 +314,24 @@ extension PlayerModel {
             await play(item: streamed, options: opts, meta: StartMeta(leavingDownloadForTrack: true))
             guard isActive, !isLocal, errorMessage == nil else { return }
             if wasPaused { pause() }
-            AppModel.shared.toast(again
-                ? "This download won\u{2019}t open, so it\u{2019}s playing from the server. It will be downloaded again."
-                : "This download won\u{2019}t open, so it\u{2019}s playing from the server.")
+            AppModel.shared.toast(words.toast)
         }
         return true
+    }
+
+    /// What is said of a download that won't open: on the error card with no
+    /// server in reach, and in passing when the server's copy plays instead.
+    static func wontOpenWords(_ failure: EngineFailure, again: Bool) -> (error: String, toast: String) {
+        if failure.isDisplayRefusal {
+            return ("This download is in HDR, which can\u{2019}t be shown while the screen is being recorded or mirrored. Stop that and open it again.",
+                    "HDR downloads can\u{2019}t be shown while the screen is being recorded or mirrored, so this is playing from the server.")
+        }
+        if again {
+            return ("This download won\u{2019}t open. It will be downloaded again when the server can be reached.",
+                    "This download won\u{2019}t open, so it\u{2019}s playing from the server. It will be downloaded again.")
+        }
+        return (failure.message ?? "This download won\u{2019}t open.",
+                "This download won\u{2019}t open, so it\u{2019}s playing from the server.")
     }
     #endif
 
