@@ -387,7 +387,7 @@ final class PhoneDownloadQueueTests: PhoneProxyTestCase {
         attachScreenshot("download menu while downloading")
         again.tapNow(5)
         acceptSpacePrompt()
-        _ = again.waitToVanish(5)
+        XCTAssertTrue(again.waitToVanish(5), "the menu stayed open after a quality was chosen")
 
         // Started over: still the one film on its way.
         goBack()
@@ -407,6 +407,44 @@ final class PhoneDownloadQueueTests: PhoneProxyTestCase {
         openDownloads()
         XCTAssertTrue(app.element(TestID.Downloads.transfer(film.id)).waitToVanish(20), "Stop left the transfer")
         XCTAssertFalse(app.element(TestID.Downloads.queued(film.id)).exists)
+        wipeDownloads()
+    }
+
+    /// A tap in the Download menu counts the first time, however long the
+    /// menu has been open while the film comes down, and the menu closes.
+    /// It was built again for every save of progress, and a choice acted on
+    /// at once changed its rows as it closed, which left it open.
+    func testDownloadMenuHeldOpenWhileDownloadingTakesTheFirstTap() throws {
+        let film = try Fixtures.require().item("film.long_direct")
+        PhoneProxy.slow(3_500_000, matching: "/Download")
+        launchThroughProxy()
+        openTitle(film.id, searching: film.name)
+        let download = app.button(TestID.Detail.download)
+        download.tapNow(20)
+        any(TestID.Detail.downloadQuality("Original quality")).tapNow(10)
+        acceptSpacePrompt()
+        XCTAssertTrue(any(TestID.Detail.downloadQuality("Original quality")).waitToVanish(5),
+                      "the menu stayed open after a quality was chosen")
+
+        // Twice over and then Stop, each long enough for several saves.
+        let stop = app.buttons.matching(NSPredicate(format: "label == 'Stop Downloading'")).firstMatch
+        let again = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Original quality'")).firstMatch
+        for round in 1...2 {
+            openDownloadMenu(download, showing: stop)
+            sleep(12)
+            XCTAssertTrue(stop.exists, "the menu closed by itself")
+            again.tap()
+            acceptSpacePrompt()
+            XCTAssertTrue(stop.waitToVanish(5), "the first tap did nothing, round \(round)")
+        }
+        openDownloadMenu(download, showing: stop)
+        sleep(12)
+        stop.tap()
+        XCTAssertTrue(stop.waitToVanish(5), "the first tap on Stop did nothing")
+        goBack()
+        goBack()
+        openDownloads()
+        XCTAssertTrue(app.element(TestID.Downloads.transfer(film.id)).waitToVanish(20), "Stop left the transfer")
         wipeDownloads()
     }
 

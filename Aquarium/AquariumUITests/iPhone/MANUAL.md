@@ -142,6 +142,24 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   still slips: skip back 30 s and see whether it goes again at the same
   second, take the AirPods out, then save the diagnostic log (`sound:`,
   `playhead ahead of/behind the clock`, `stretches there twice, cut out`).
+- **A film with reordered frames plays cleanly across a cut repeat** (not
+  yet run on a phone, 2026-12-21): the cut is proved with ffmpeg's decoders and
+  in Apple's player on the Mac (H.264 and HEVC, converted and sent on as
+  they are: no frame decoded wrongly, none out of order, no stall), not yet
+  on a phone with a film of its own. There, take an
+  "Original quality" download the log says had `stretches there twice, cut
+  out`, and play across that second: no green or smeared frames, no freeze
+  longer than a blink (a conversion can lose up to three frames there), the
+  sound with the picture after it.
+- **A download made again survives the server going** (not yet run on a
+  phone, 2026-12-21): with a title showing "Part of the first copy was
+  missing — downloading it again", turn Wi-Fi off for a minute. The title
+  plays from Downloads meanwhile; with Wi-Fi back and the app in front it
+  carries on from where it was within a minute or so, not from nothing. The
+  same with Pause on the Downloads page. The simulator tests stand in a
+  folder for what the system had fetched, so that AVFoundation really takes
+  a half-made package up again after the old copy was put back is only seen
+  here.
 - **No stutter as the controls fade in**: on the front screen, during a
   playing title, let the controls hide and tap the picture twenty times,
   waiting at least a second each time. Every fade in is even, none catches

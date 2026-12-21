@@ -866,6 +866,10 @@ final class DownloadRepairServerTests: DownloadTestCase {
         try giveSource(id)
         try unlist([3, 4, 5, 6], from: package)
         _ = await DownloadRepair.mend(id)
+        // This server has no stream to send, so a new copy begun may already
+        // have been put off and the old one put back. Begun again here,
+        // nothing has had the time to.
+        if manager.record(for: id)?.status == .complete { manager.downloadAgain(id) }
         XCTAssertNotEqual(manager.record(for: id)?.status, .complete)
         return (id, package)
     }
@@ -911,6 +915,270 @@ final class DownloadRepairServerTests: DownloadTestCase {
         manager.connectivityChanged(online: false)
         assertIsBack(id, package)
         XCTAssertNil(manager.record(for: id)?.fetchedAgain)
+    }
+
+    /// What a new copy has fetched so far: a package of its own, on the
+    /// record as the system tells of it when the transfer starts.
+    private func begun(_ id: String, fraction: Double) throws -> String {
+        let partial = AppDirectory.url(.cachesDirectory)
+            .appendingPathComponent("DownloadRepairServerTests-new-\(UUID().uuidString).movpkg", isDirectory: true)
+        try FileManager.default.createDirectory(at: partial.appendingPathComponent("0-4000000-NEW"), withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: partial) }
+        let path = DownloadManager.homeRelativePath(partial)
+        try change(id) {
+            $0.partialPath = path
+            $0.loadedFraction = fraction
+        }
+        return path
+    }
+
+    private func isOnDisk(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: DownloadManager.hlsURL(forRelativePath: path).path)
+    }
+
+    /// The server gone twice in the middle of a film: each time the old copy
+    /// is there to watch, and the new one goes on from what it had — started
+    /// from nothing each time, on a line that comes and goes it never ended.
+    func testTheServerGoingTwiceCarriesOnFromWhatWasFetched() async throws {
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.4)
+        manager.connectivityChanged(online: false)
+        assertIsBack(id, package)
+        var record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(record.remadePath, partial)
+        XCTAssertTrue(isOnDisk(partial), "what it had fetched is kept")
+        XCTAssertNotNil(record.fault, "still to be made again, with no need to read the old copy through for it")
+        XCTAssertEqual(record.remakeTries, 1)
+
+        XCTAssertTrue(manager.downloadAgain(id))
+        record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertNotEqual(record.status, .complete)
+        XCTAssertEqual(record.partialPath, partial, "from where it was")
+        XCTAssertEqual(record.keptPath, DownloadManager.homeRelativePath(package))
+        XCTAssertTrue(record.sourceURL.contains("PlaySessionId="))
+        let session = record.sourceURL
+
+        try change(id) { $0.loadedFraction = 0.7 }
+        manager.connectivityChanged(online: false)
+        assertIsBack(id, package)
+        record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(record.remadePath, partial)
+        XCTAssertEqual(record.remakeTries, 1, "further on than last time: not the same try again")
+        XCTAssertTrue(manager.downloadAgain(id))
+        XCTAssertEqual(manager.record(for: id)?.partialPath, partial)
+        XCTAssertEqual(manager.record(for: id)?.sourceURL, session, "the same encode's, to go on from")
+    }
+
+    /// Put off again and again with nothing more fetched, it is given up:
+    /// the old copy for good, what the new one had thrown away, and nothing
+    /// left on the record to start it again.
+    func testANewCopyThatGetsNoFurtherIsGivenUp() async throws {
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.4)
+        for n in 1..<DownloadManager.mostRemakes {
+            manager.connectivityChanged(online: false)
+            XCTAssertEqual(manager.record(for: id)?.remakeTries, n)
+            XCTAssertTrue(manager.downloadAgain(id), "try \(n)")
+            try change(id) { $0.loadedFraction = 0.4 }
+        }
+        manager.connectivityChanged(online: false)
+        assertIsBack(id, package)
+        let record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(record.fetchedAgain, true, "had its goes")
+        XCTAssertNil(record.fault)
+        XCTAssertNil(record.remadePath)
+        XCTAssertNil(record.remakeTries)
+        XCTAssertFalse(isOnDisk(partial))
+    }
+
+    /// Downloads paused while a film is being made again: the old copy can
+    /// be watched for as long as the pause lasts, and the new one goes on
+    /// after it. Left in the queue it was neither, and nothing played.
+    func testPausingBringsBackTheOldAndTheNewGoesOnAfter() async throws {
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.3)
+        manager.setPaused(true)
+        defer { manager.setPaused(false) }
+        assertIsBack(id, package)
+        let record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(record.remadePath, partial)
+        XCTAssertEqual(record.remakeTries ?? 0, 0, "nobody's failure")
+        XCTAssertNotNil(record.fault)
+        XCTAssertFalse(manager.downloadAgain(id), "not while paused")
+        assertIsBack(id, package)
+
+        manager.setPaused(false)
+        XCTAssertTrue(manager.downloadAgain(id))
+        XCTAssertEqual(manager.record(for: id)?.partialPath, partial)
+    }
+
+    /// The same on cellular with downloads kept to Wi-Fi.
+    func testLosingWiFiBringsBackTheOldAndTheNewGoesOnAfter() async throws {
+        let wiFiOnly = prefs.downloadsWiFiOnly
+        defer {
+            prefs.downloadsWiFiOnly = wiFiOnly
+            manager.setRouteForTests(satisfied: true, cellularOnly: false)
+        }
+        prefs.downloadsWiFiOnly = true
+        manager.setRouteForTests(satisfied: true, cellularOnly: false)
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.3)
+        manager.setRouteForTests(satisfied: true, cellularOnly: true)
+        assertIsBack(id, package)
+        XCTAssertEqual(manager.record(for: id)?.remadePath, partial)
+        XCTAssertEqual(manager.record(for: id)?.remakeTries ?? 0, 0)
+        XCTAssertFalse(manager.downloadAgain(id))
+
+        manager.setRouteForTests(satisfied: true, cellularOnly: false)
+        XCTAssertTrue(manager.downloadAgain(id))
+        XCTAssertEqual(manager.record(for: id)?.partialPath, partial)
+    }
+
+    /// With no room to start at once it is not begun: waiting its turn it
+    /// was not the old copy any more, and could not be watched.
+    func testItIsNotMadeAgainWhileItWouldOnlyWaitItsTurn() async throws {
+        let limit = prefs.downloadConcurrency
+        defer { prefs.downloadConcurrency = limit }
+        prefs.downloadConcurrency = 1
+        let (id, package) = try download(9, short: [])
+        try giveSource(id)
+        try change(id) { $0.fault = "About 12 seconds missing at 0:09" }
+        let other = newId()
+        seed(other, .error, type: "Movie")
+        manager.retry(other)
+        XCTAssertTrue(manager.isQueuedOrRunning(other))
+
+        XCTAssertFalse(manager.downloadAgain(id))
+        assertIsBack(id, package)
+        XCTAssertFalse(isBegun(id))
+        // Room: it is begun without anything else asking.
+        manager.cancel(other)
+        for _ in 0..<50 where !isBegun(id) { await letCallbacksLand() }
+        XCTAssertTrue(isBegun(id))
+        manager.cancel(id)
+    }
+
+    /// Kept: nothing is to be made again, and what a new copy had fetched
+    /// has nothing to wait for.
+    func testKeepingItAsItIsThrowsAwayTheNewCopyBegun() async throws {
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.4)
+        manager.connectivityChanged(online: false)
+        manager.noteFault(nil, in: id)
+        assertIsBack(id, package)
+        XCTAssertNil(manager.record(for: id)?.remadePath)
+        XCTAssertFalse(isOnDisk(partial))
+    }
+
+    /// Deleted while the old copy is back: what the new one had goes too.
+    func testDeletingTakesTheNewCopyBegun() async throws {
+        let (id, package) = try await beingMadeAgain()
+        let partial = try begun(id, fraction: 0.4)
+        manager.connectivityChanged(online: false)
+        manager.delete(id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: package.path))
+        XCTAssertFalse(isOnDisk(partial))
+    }
+
+    /// Started afresh while being made again — its stored request was for
+    /// another sign-in — the record is built anew, and still knows of the
+    /// copy it replaces: dropped, that copy sat on the device with nothing
+    /// pointing at it and a failure had nothing to go back to.
+    func testARecordBuiltAfreshStillHasTheCopyItReplaces() async throws {
+        let (id, package) = try download(9, short: [])
+        let kept = DownloadManager.homeRelativePath(package)
+        try change(id) {
+            $0.keptPath = kept
+            $0.keptBytes = 1234
+            $0.hlsPath = nil
+            $0.fetchedAgain = true
+            $0.status = .queued
+        }
+        XCTAssertTrue(manager.enqueue(item: film(id), quality: original))
+        let record = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(record.status, .downloading)
+        XCTAssertEqual(record.keptPath, kept)
+        XCTAssertEqual(record.keptBytes, 1234)
+        XCTAssertEqual(record.fetchedAgain, true)
+        manager.cancel(id)
+        assertIsBack(id, package)
+    }
+
+    /// "Fallout" S2E8, 2026-12-21: a conversion of 1,083 segments that had
+    /// drifted three seconds from its list, and one piece an older build had
+    /// fetched to the list's time — 2.9 s there twice before it, 2.9 s
+    /// missing after. With the repeat cut out, the 110 good segments after
+    /// the hole were each "out of place" beside a break, and were to be
+    /// fetched one at a time; none of them has the missing stretch. It is
+    /// made again, once.
+    func testOneBreakInADriftedConversionHasItMadeAgainNotFetchedPieceByPiece() async throws {
+        let (id, package) = try download(420, short: [])
+        try giveSource(id)
+        let stream = package.appendingPathComponent("0-4000000-ABC")
+        // Every segment runs 0.008 s over its three: 2.4 s on by the 300th.
+        let named: Int64 = 300 * 3 * 48000
+        try Data(StreamPackageFixture.segment(audioStart: named, frames: 141))
+            .write(to: stream.appendingPathComponent("(900)_(0)_(3.003).frag"))
+        // The one before it as cutting the repeat out leaves it.
+        let before = 299 * Self.length
+        try Data(StreamPackageFixture.segment(audioStart: before, frames: UInt32((named - before) / 1024)))
+            .write(to: stream.appendingPathComponent("(897)_(0)_(3.003).frag"))
+
+        let read = try XCTUnwrap(StreamSeams.examine(package))
+        XCTAssertEqual(StreamSeams.astray(read).count, 0, "not one of its good segments is to be fetched")
+        XCTAssertEqual(StreamSeams.adrift(read), 1)
+        XCTAssertTrue(StreamSeams.faults(read).contains { if case .missing(_, let seconds) = $0 { abs(seconds - 2.4) < 0.1 } else { false } })
+
+        serve(295...305)
+        for _ in 0..<DownloadRepair.Note.maxTries where !isBegun(id) {
+            _ = await DownloadRepair.mend(id)
+        }
+        XCTAssertLessThan(asked.count, 12, "only what is beside the hole was asked for: \(asked)")
+        // Begun at once, or as soon as there is room for it.
+        for _ in 0..<50 where !isBegun(id) { await letCallbacksLand() }
+        XCTAssertTrue(isBegun(id), "made again: \(manager.records.map { "\($0.status) \($0.fault ?? "-")" }), \(manager.queue.count) waiting")
+    }
+
+    /// A few segments out of place are still a piece gone astray; more than
+    /// `longestRun` are how the title was made.
+    func testOnlyAShortRunOutOfPlaceIsFetchedPieceByPiece() throws {
+        for (count, fetched) in [(StreamSeams.longestRun, StreamSeams.longestRun), (StreamSeams.longestRun + 1, 0)] {
+            let (_, package) = try download(30, short: [])
+            let stream = package.appendingPathComponent("0-4000000-ABC")
+            for n in 5..<(5 + count) {
+                try segment(n - 3, short: false).write(to: stream.appendingPathComponent("(\(n * 3))_(0)_(3.003).frag"))
+            }
+            let read = try XCTUnwrap(StreamSeams.examine(package))
+            XCTAssertEqual(StreamSeams.astray(read).count, fetched)
+            XCTAssertEqual(StreamSeams.adrift(read), fetched == 0 ? 1 : 0)
+        }
+    }
+
+    /// What build 28 cut wrongly can't be had a segment at a time — the
+    /// frames either side were cut to fit each other — so it is made again.
+    func testADownloadBuild28CutWronglyIsMadeAgain() async throws {
+        let (id, package) = try download(9, short: [])
+        try giveSource(id)
+        // Segment 4's stretch, 12.032 s to 15.04 s, in 25 frames a second of
+        // 1/16000 s: frames stored out of order, one taken from among them.
+        let stored = StreamPackageFixture.stored(301..<376, mark: 1)
+        var frames: [(frame: StreamPackageFixture.Frame, offset: Int32)] = []
+        for (n, frame) in stored.enumerated() where frame.shown != 370 {
+            let late: Int = frame.shown + 2 - 301 - n
+            frames.append((frame, Int32(late * 640)))
+        }
+        let harmed = StreamPackageFixture.cutByBuild28(frames, decodedFrom: 301)
+        // Ahead of what the segment had, whose sound is as good as any.
+        let file = package.appendingPathComponent("0-4000000-ABC/(12)_(0)_(3.003).frag")
+        try (Data(harmed) + (try Data(contentsOf: file))).write(to: file)
+        let read = try XCTUnwrap(StreamSeams.examine(package))
+        XCTAssertTrue(StreamSeams.faults(read).contains { if case .miscut = $0 { true } else { false } }, "\(StreamSeams.faults(read))")
+        serve(0...8)
+        for _ in 0..<DownloadRepair.Note.maxTries where !isBegun(id) {
+            _ = await DownloadRepair.mend(id)
+        }
+        for _ in 0..<50 where !isBegun(id) { await letCallbacksLand() }
+        XCTAssertTrue(isBegun(id), "made again")
     }
 
     func testDeletingWhileItIsMadeAgainTakesBoth() async throws {
@@ -1084,10 +1352,15 @@ final class DownloadRepairServerTests: DownloadTestCase {
         try giveSource(id)
         defer { manager.delete(id) }
         DownloadRepair.sweep()
-        for _ in 0..<50 where manager.record(for: id)?.status == .complete { await letCallbacksLand() }
-        XCTAssertTrue(manager.isQueuedOrRunning(id))
-        XCTAssertNil(manager.record(for: id)?.fault)
-        XCTAssertTrue(manager.finishingRecords.isEmpty)
+        // Begun. This server has no stream to send, so it may already have
+        // been put off, the old copy back in its place (`putBackKept`).
+        for _ in 0..<50 where !isBegun(id) { await letCallbacksLand() }
+        XCTAssertTrue(isBegun(id))
+    }
+
+    /// A new copy was started: still on its way, or put off since.
+    private func isBegun(_ id: String) -> Bool {
+        manager.record(for: id).map { $0.keptPath != nil || $0.remakeTries != nil } ?? false
     }
 
     /// With no server in reach the damaged copy is the only one there is.

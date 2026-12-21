@@ -4,6 +4,7 @@
 //  arriving. See Support/DownloadHarness.swift.
 
 #if !os(tvOS)
+import Observation
 import XCTest
 @testable import Aquarium
 
@@ -23,6 +24,78 @@ final class DownloadSizeTests: DownloadTestCase {
 
     private func bare(_ id: String, type: String = "Movie") -> BaseItem {
         item(#"{"Id":"\#(id)","Name":"Bare","Type":"\#(type)"}"#)
+    }
+
+    // MARK: An open menu
+
+    /// Whether `change` makes a menu showing `item` be built again.
+    private func menuIsBuiltAgain(_ item: BaseItem, by change: () -> Void) -> Bool {
+        let told = Told()
+        withObservationTracking {
+            _ = manager.status(of: item.Id)
+            _ = manager.transferState(of: item.Id)
+            _ = sizes.bytes([item], quality: p720, startingOver: true)
+            _ = sizes.bytes([item], quality: p720)
+        } onChange: { told.yes = true }
+        change()
+        return told.yes
+    }
+
+    private final class Told: @unchecked Sendable { var yes = false }
+
+    /// Progress is saved every few seconds while anything downloads. A menu
+    /// built again for each lost the tap that landed as it was.
+    func testAnOpenMenuIsNotBuiltAgainAsProgressIsSaved() {
+        let film = bigFilm(newId()), other = newId()
+        seed(film.Id, .downloading) { $0.receivedBytes = 1_000 }
+        seed(other, .downloading) { $0.receivedBytes = 1_000 }
+        XCTAssertFalse(menuIsBuiltAgain(film) {
+            seed(film.Id, .downloading) { $0.receivedBytes = 900_000 }
+            seed(other, .downloading) { $0.receivedBytes = 900_000 }
+        }, "built again under the finger by progress alone")
+    }
+
+    /// The same as the reports come from the system, twice a second: each put
+    /// the download among the running ones again, which it already was.
+    func testAnOpenMenuIsNotBuiltAgainByATransfersReports() async throws {
+        let film = bigFilm(newId())
+        seed(film.Id, .downloading)
+        let task = await adopt(film.Id, received: 1_000, expected: 1_000_000)
+        await letCallbacksLand()
+        // Reports closer together than the manager takes them are dropped.
+        try await Task.sleep(for: .milliseconds(700))
+        let told = Told()
+        withObservationTracking {
+            _ = manager.status(of: film.Id)
+            _ = manager.transferState(of: film.Id)
+            _ = sizes.bytes([film], quality: p720)
+        } onChange: { told.yes = true }
+        manager.urlSession(Self.session, downloadTask: task, didWriteData: 1, totalBytesWritten: 500_000,
+                           totalBytesExpectedToWrite: 1_000_000)
+        await waitUntil("the report is taken") { self.manager.liveProgress[film.Id]?.received == 500_000 }
+        XCTAssertFalse(told.yes, "built again under the finger by a progress report")
+    }
+
+    /// It still turns into Stop Downloading, and Delete, by itself.
+    func testAnOpenMenuIsBuiltAgainWhenTheDownloadStartsAndFinishes() {
+        let film = bigFilm(newId())
+        XCTAssertTrue(menuIsBuiltAgain(film) { seed(film.Id, .downloading) })
+        XCTAssertEqual(manager.status(of: film.Id), .downloading)
+        XCTAssertTrue(menuIsBuiltAgain(film) { seed(film.Id, .complete) })
+        XCTAssertEqual(manager.status(of: film.Id), .complete)
+        XCTAssertTrue(menuIsBuiltAgain(film) { manager.delete(film.Id) })
+        XCTAssertNil(manager.status(of: film.Id))
+    }
+
+    /// Waiting behind another there is no record yet: the queue says so.
+    func testAnOpenMenuIsBuiltAgainWhenTheDownloadJoinsTheQueue() {
+        manager.setPaused(true)
+        defer { manager.setPaused(false) }
+        let film = bigFilm(newId())
+        XCTAssertNil(manager.transferState(of: film.Id))
+        XCTAssertTrue(menuIsBuiltAgain(film) { manager.enqueue(item: film, quality: p720) })
+        XCTAssertNotNil(manager.transferState(of: film.Id))
+        manager.cancel(film.Id)
     }
 
     // MARK: One item

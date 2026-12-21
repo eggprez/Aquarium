@@ -74,9 +74,10 @@ final class DownloadSizes {
     /// whose choices start it again at the rung.
     func bytes(_ items: [BaseItem], quality: DownloadQuality, startingOver: Bool = false) -> Int64? {
         let manager = DownloadManager.shared
+        // The status alone: a menu showing this is open while it is read.
         let fresh = items.filter {
-            manager.record(for: $0.Id)?.status != .complete
-                && (startingOver || !manager.isQueuedOrRunning($0.Id))
+            manager.status(of: $0.Id) != .complete
+                && (startingOver || manager.transferState(of: $0.Id) == nil)
         }
         guard !fresh.isEmpty else { return nil }
         return DownloadManager.estimateTotal(fresh.map(best), quality: quality)
@@ -117,6 +118,27 @@ struct DownloadChoiceLabel: View {
         if let size { Text(size) }
         #endif
     }
+}
+
+/// Does what was chosen in a menu that shows how a download stands, once the
+/// menu has closed. Done at once, it changed the menu's own rows while the
+/// menu was closing, and iOS then left it open with the new ones: the
+/// download had started, but it looked as if the tap had done nothing, and a
+/// second tap started it over.
+@MainActor
+enum MenuChoice {
+    static func act(_ action: @escaping @MainActor () async -> Void) {
+        Task { @MainActor in
+            // A Mac's menu is gone before its choice is acted on.
+            #if !os(macOS)
+            try? await Task.sleep(for: closing)
+            #endif
+            await action()
+        }
+    }
+
+    /// Longer than the menu takes to go; nothing says when it has.
+    static let closing: Duration = .milliseconds(500)
 }
 
 /// Words for a Download menu opened again on an item already on its way.

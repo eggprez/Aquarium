@@ -361,6 +361,37 @@ enum StreamSeams {
         var sound: [(start: Double, end: Double)] = []
         var picture: (start: Double, end: Double)?
         var soundSpan: (start: Double, end: Double)? { StreamSeams.whole(sound) }
+        /// Cut by build 28 in a way that harmed its picture: see `miscut`.
+        var isMiscut = false
+    }
+
+    /// Whether this is a picture run build 28 cut a repeat out of and left
+    /// wrong. That build chose frames by when they are shown; where a film
+    /// stores them in another order (most do) a frame taken from the middle
+    /// left the ones stored after it a frame early, on top of another's time.
+    /// Two frames shown at one time is in no file a server sent, so nothing
+    /// healthy is taken for this; and only a file written the way that build
+    /// wrote them — every field per sample, numbered 1 — is looked at.
+    private static func miscut(in bytes: [UInt8], moof: [Box], traf: Range<Int>, track: Track) -> Bool {
+        guard let mfhd = moof.first(where: { $0.type == "mfhd" }), mfhd.body.count >= 8,
+              u32(bytes, mfhd.body.lowerBound + 4) == 1 else { return false }
+        let inTraf = boxes(in: bytes, traf)
+        guard let tfhd = inTraf.first(where: { $0.type == "tfhd" }), tfhd.body.count == 8,
+              u32(bytes, tfhd.body.lowerBound) == 0x2_0000, u32(bytes, tfhd.body.lowerBound + 4) == track.id,
+              let tfdt = inTraf.first(where: { $0.type == "tfdt" }), tfdt.body.count == 12,
+              let trun = inTraf.first(where: { $0.type == "trun" }), trun.body.count >= 12,
+              u32(bytes, trun.body.lowerBound) == 0x100_0F01
+        else { return false }
+        let count = Int(u32(bytes, trun.body.lowerBound + 4))
+        guard count > 1, count <= (trun.body.count - 12) / 16 else { return false }
+        var at = Int64(bitPattern: u64(bytes, tfdt.body.lowerBound + 4))
+        var shown: Set<Int64> = []
+        for n in 0..<count {
+            let row = trun.body.lowerBound + 12 + n * 16
+            guard shown.insert(at &+ Int64(Int32(bitPattern: u32(bytes, row + 12)))).inserted else { return true }
+            at &+= Int64(u32(bytes, row))
+        }
+        return false
     }
 
     /// Read a segment's headers; nil if the file can't be opened, which says
@@ -373,6 +404,7 @@ enum StreamSeams {
         var media = false
         var heard: [(start: Int64, end: Int64)] = []
         var seen: (start: Int64, end: Int64)?
+        var cutWrong = false
         while offset + 8 <= size {
             guard (try? handle.seek(toOffset: offset)) != nil,
                   let header = try? handle.read(upToCount: 16), header.count >= 8
@@ -393,7 +425,9 @@ enum StreamSeams {
                (try? handle.seek(toOffset: offset + headerLength)) != nil,
                let body = try? handle.read(upToCount: Int(length - headerLength)) {
                 let bytes = [UInt8](body)
-                for traf in boxes(in: bytes, 0..<bytes.count) where traf.type == "traf" {
+                let inMoof = boxes(in: bytes, 0..<bytes.count)
+                for traf in inMoof where traf.type == "traf" {
+                    if let picture, miscut(in: bytes, moof: inMoof, traf: traf.body, track: picture) { cutWrong = true }
                     if let sound, let run = run(in: bytes, traf: traf.body, track: sound) {
                         var from = run.start
                         for hole in run.holes {
@@ -410,6 +444,7 @@ enum StreamSeams {
             offset += length
         }
         var segment = Segment(isWhole: media && offset == size)
+        segment.isMiscut = cutWrong
         if let sound {
             for piece in heard {
                 let start = Double(piece.start) / sound.timescale, end = Double(piece.end) / sound.timescale

@@ -348,6 +348,35 @@ extension StreamSeams {
     /// and the last is `damaged`'s.
     static func astray(_ read: Examination) -> [Astray] {
         let parts = read.parts
+        return outOfPlace(read).filter { $0.count <= longestRun }.flatMap { run in
+            (run.lowerBound..<run.lowerBound + run.count).map { k in
+                Astray(file: parts[k].file, off: run.offs[k - run.lowerBound], leadIn: k > 0 ? parts[k - 1].file : nil)
+            }
+        }
+    }
+
+    /// The longest run of segments out of place that is fetched a segment at
+    /// a time. A conversion drifts: each of its segments runs a few
+    /// thousandths over what the list says, and an hour in every one of them
+    /// is seconds "out of place" and nothing is wrong with any. One real
+    /// break among them — a piece once fetched to the list's time, in an
+    /// episode of 1,083 segments — had the 110 after it fetched again, each
+    /// as healthy as before, and the break still there: the server sends
+    /// them at the list's times, so the break only moves along (2026-12-21).
+    /// A few out of place are a piece gone astray; more are how it was made.
+    static let longestRun = 10
+
+    /// How many long runs out of place have a break at an edge: what
+    /// `astray` leaves alone. A stretch missing there can't be had a segment
+    /// at a time — see `longestRun` — only by the download made again.
+    static func adrift(_ read: Examination) -> Int {
+        outOfPlace(read).filter { $0.count > longestRun }.count
+    }
+
+    /// Each run of segments out of place with a break at one edge or both,
+    /// as places in `read.parts`, and how far out each segment is.
+    private static func outOfPlace(_ read: Examination) -> [(lowerBound: Int, count: Int, offs: [Double])] {
+        let parts = read.parts
         let spans = parts.map { read.hasPicture ? $0.held.picture : $0.held.soundSpan }
         let offs = parts.indices.map { n in
             n == parts.count - 1 ? nil : spans[n].flatMap { offPlace($0, name: parts[n].file.lastPathComponent) }
@@ -365,16 +394,14 @@ extension StreamSeams {
             if n == parts.count - 1, span.start < previous.end { return false }
             return breakBetween((parts[n - 1].file, previous), (parts[n].file, span)) > smallestFault
         }
-        var out: [Astray] = []
+        var out: [(lowerBound: Int, count: Int, offs: [Double])] = []
         var n = 0
         while n < parts.count {
             guard offs[n] != nil else { n += 1; continue }
             var end = n + 1
             while end < parts.count, offs[end] != nil, !breaks(before: end) { end += 1 }
             if breaks(before: n) || breaks(before: end) {
-                for k in n..<end {
-                    out.append(Astray(file: parts[k].file, off: offs[k] ?? 0, leadIn: k > 0 ? parts[k - 1].file : nil))
-                }
+                out.append((n, end - n, (n..<end).map { offs[$0] ?? 0 }))
             }
             n = end
         }
@@ -435,10 +462,13 @@ extension StreamSeams {
         case absent(Int)
         /// The stream stops this long before its list does.
         case endsEarly(seconds: Double)
+        /// A repeat cut out by build 28 in a way that harmed the picture
+        /// there: see `Segment.isMiscut`.
+        case miscut(at: Double)
 
         var at: Double? {
             switch self {
-            case .missing(let at, _), .repeated(let at, _), .cutOff(let at): at
+            case .missing(let at, _), .repeated(let at, _), .cutOff(let at), .miscut(let at): at
             case .absent, .endsEarly: nil
             }
         }
@@ -459,6 +489,7 @@ extension StreamSeams {
             // One with nothing in it shows as the hole it leaves.
             guard let span = read.hasPicture ? part.held.picture : part.held.soundSpan else { continue }
             if !part.held.isWhole, !isLast { found.append(.cutOff(at: span.start)) }
+            if part.held.isMiscut { found.append(.miscut(at: span.end)) }
             if let previousEnd {
                 let gap = span.start - previousEnd
                 if gap >= smallestFault { found.append(.missing(at: previousEnd, seconds: gap)) }
@@ -487,7 +518,7 @@ extension StreamSeams {
         switch first {
         case .missing(let at, let seconds): return "About \(length(seconds)) missing at \(Format.clock(at))"
         case .repeated(let at, let seconds): return "About \(length(seconds)) played twice at \(Format.clock(at))"
-        case .cutOff(let at): return "A damaged part at \(Format.clock(at))"
+        case .cutOff(let at), .miscut(let at): return "A damaged part at \(Format.clock(at))"
         case .absent(let n): return "\(n) part\(n == 1 ? "" : "s") of it missing"
         case .endsEarly(let seconds): return "The last \(length(seconds)) missing"
         }
@@ -757,7 +788,10 @@ enum DownloadRepair {
     /// Bumped when the mending gets better at it. 1 only ever asked for the
     /// segment before a hole; 2 only looked at where segments meet; 3 only
     /// looked at the sound, and called a package it couldn't read whole.
-    nonisolated static let version = 4
+    /// 4 (build 28) cut repeats out by when frames are shown, which harmed
+    /// the picture of a film that stores them in another order, and fetched
+    /// a drifted conversion's good segments again for one break among them.
+    nonisolated static let version = 5
 
     static func note(in folder: URL) -> Note? {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(fileName)) else { return nil }
@@ -938,7 +972,13 @@ enum DownloadRepair {
         // What is there twice first: it needs no server, and a segment past
         // one reads as out of its place, which fetching it would not cure.
         guard !isOpen(itemId) else { return nil }
-        let cut = await Task.detached(priority: .utility) { StreamSeams.trimRepeats(in: package) }.value
+        let cut = await Task.detached(priority: .utility) {
+            // Asked again as each cut is about to be written: reading a film
+            // through takes long enough for it to have been opened meanwhile.
+            StreamSeams.trimRepeats(in: package) {
+                DispatchQueue.main.sync { MainActor.assumeIsolated { isOpen(itemId) } }
+            }
+        }.value
         if cut > 0 { log.notice("\(itemId, privacy: .public): \(cut, privacy: .public) stretches there twice, cut out") }
 
         let earlier = note(in: folder).flatMap { $0.version == version ? $0.tries : nil } ?? 0
@@ -1117,16 +1157,23 @@ enum DownloadRepair {
     }
 
     /// The last word on a download, once every part that could be asked for
-    /// has been: what is still wrong goes in the log, and only a stretch no
-    /// part is named for — nothing to ask for — has it made again.
+    /// has been: what is still wrong goes in the log, and only a stretch
+    /// nothing asked for could fill has it made again.
     private static func settle(_ read: StreamSeams.Examination, in itemId: String, at path: String,
                                endIsAllThereIs: Bool = false) {
         let faults = StreamSeams.faults(read).filter {
             if case .endsEarly = $0 { return !endIsAllThereIs }
             return true
         }
-        // With no list of its parts, nothing could be asked for.
+        // With no list of its parts, nothing could be asked for. Nor can a
+        // stretch missing from a conversion that has drifted from its list:
+        // see `StreamSeams.longestRun`.
+        let missing = faults.contains { if case .missing = $0 { true } else { false } }
         let unaskable = StreamSeams.unaskable(read) > 0 || (read.listed ?? []).isEmpty && !faults.isEmpty
+            || missing && StreamSeams.adrift(read) > 0
+            // What build 28 cut wrongly is in no segment the server has to
+            // send: the frames either side were cut to fit each other.
+            || faults.contains { if case .miscut = $0 { true } else { false } }
         report(faults, unfixable: unaskable ? StreamSeams.describe(faults) ?? "Part of it missing" : nil,
                in: itemId, at: path)
     }
