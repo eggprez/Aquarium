@@ -376,5 +376,66 @@ final class PhoneDownloadStressTests: PhoneProxyTestCase {
         XCTAssertTrue(eventually(timeout: 120) { !card.exists }, "not downloaded again once it could be")
         settles(item.id)
     }
+
+    /// 20. A copy the player can't open at all: played from the server
+    /// instead of an error, then downloaded again by itself, once the player
+    /// is closed, and that copy opens with no server to help it.
+    func testACopyThatWontOpenIsStreamedThenDownloadedAgain() throws {
+        start(damage: "header", slow: false)
+        let item = try film()
+        let card = any(TestID.Downloads.filmCard(item.id))
+        XCTAssertTrue(eventually(timeout: 300) { card.exists && self.gone(item.id) }, "never on the device")
+        playFromCard(item.id)
+        XCTAssertTrue(eventually(timeout: 30) {
+            self.app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "playing from the server")).firstMatch.exists
+        }, "not said that it plays from the server")
+        attachScreenshot("streaming a download that won't open")
+        XCTAssertFalse(app.element(TestID.Player.errorCard).exists)
+        PhoneProxy.slow(3_000_000, matching: Self.media)
+        closePlayer()
+        openDownloads()
+        XCTAssertTrue(eventually(timeout: 60) { self.saysItWouldntOpen(item.id) }, "not downloaded again")
+        settles(item.id)
+        PhoneProxy.cut()
+        playFromCard(item.id)
+        sleep(5)
+        XCTAssertFalse(app.element(TestID.Player.errorCard).exists, "the second copy won't open either")
+        attachScreenshot("the second copy, no server")
+        closePlayer()
+    }
+
+    /// 21. The same with no server in reach: said plainly, and made again
+    /// when it is back.
+    func testACopyThatWontOpenWithNoServerSaysSoAndIsMadeAgainLater() throws {
+        start(damage: "header", slow: false)
+        let item = try film()
+        let card = any(TestID.Downloads.filmCard(item.id))
+        XCTAssertTrue(eventually(timeout: 300) { card.exists && self.gone(item.id) }, "never on the device")
+        PhoneProxy.cut()
+        playFromCard(item.id)
+        let message = any(TestID.Player.errorMessage)
+        XCTAssertTrue(message.waitForExistence(timeout: 60), "no error shown")
+        XCTAssertTrue(message.label.contains("downloaded again when the server"), message.label)
+        attachScreenshot("won't open, no server")
+        any(TestID.Player.errorClose).tapNow(10)
+        PhoneProxy.slow(3_000_000, matching: Self.media)
+        PhoneProxy.restore()
+        openDownloads()
+        XCTAssertTrue(eventually(timeout: 90) { self.saysItWouldntOpen(item.id) }, "not downloaded again")
+        settles(item.id)
+    }
+
+    /// Coming down again, and why.
+    private func saysItWouldntOpen(_ id: String) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label BEGINSWITH %@", TestID.Downloads.transferNote(id), "The first copy wouldn"
+        )).firstMatch.exists
+    }
+
+    private func playFromCard(_ id: String) {
+        any(TestID.Downloads.filmCard(id)).press(forDuration: 1.2)
+        any(TestID.Downloads.filmCardPlay(id)).tapNow(10)
+        app.element(TestID.Player.root).waitToExist(30)
+    }
 }
 #endif

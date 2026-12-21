@@ -713,7 +713,8 @@ extension PlayerModel {
             : DownloadItemInfo.local(in: folder) ?? LibraryIndex.shared.item(record.itemId) ?? record.asVideoItem
         isActive = true
         isBuffering = true
-        engineLoad(url: url, startAt: startAt ?? record.resumeSeconds, headers: [:], paused: paused)
+        localStart = startAt ?? record.resumeSeconds
+        engineLoad(url: url, startAt: localStart, headers: [:], paused: paused)
         if paused { isPaused = true }
         Task { await refreshLocalUpNext(after: record) }
         // Downloads made before subtitles came with them get theirs the first

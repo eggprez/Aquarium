@@ -716,6 +716,11 @@ extension StreamSeams {
         let indexFile = fragments.initSegment.deletingLastPathComponent().appendingPathComponent(PackageIndex.fileName)
         for step in plan.split(separator: ",") {
             let parts = step.split(separator: ":")
+            // The header every segment is read against: no player opens it.
+            if step == "header" {
+                if let data = try? Data(contentsOf: fragments.initSegment) { try? Data(count: data.count).write(to: fragments.initSegment) }
+                continue
+            }
             guard parts.count == 2, let n = Int(parts[1]), files.indices.contains(n) else { continue }
             let file = files[n]
             switch parts[0] {
@@ -1178,6 +1183,29 @@ enum DownloadRepair {
                in: itemId, at: path)
     }
 
+    /// What is put down against a download the player can't open.
+    nonisolated static let wontOpen = "This copy won\u{2019}t open"
+
+    /// The player couldn't open this download at all. Every check reads a
+    /// package's own headers, and one that reads as whole can still be one
+    /// AVPlayer refuses (a 4K HDR one, 2026-12-21): it said "Cannot
+    /// open" at every tap and nothing ever came of it. So it is put down as a
+    /// fault, and made again once the player is closed (`sweep`). Once: true
+    /// when it will be, false when the copy that won't open is already the
+    /// second, or it can't be told from a phone that is locked.
+    @discardableResult
+    static func noteWontOpen(_ itemId: String) -> Bool {
+        let manager = DownloadManager.shared
+        guard let record = manager.record(for: itemId), record.status == .complete, record.transport == .hls,
+              record.fetchedAgain != true else { return false }
+        #if os(iOS)
+        guard UIApplication.shared.isProtectedDataAvailable else { return false }
+        #endif
+        log.error("\(itemId, privacy: .public): won't open; to be downloaded again")
+        manager.noteFault(wontOpen, in: itemId)
+        return true
+    }
+
     /// A download found wanting in a way a segment at a time can't put right
     /// is made again from the start, by itself — once. The second copy's
     /// faults are the server's own and are not reported (`report`). Left on
@@ -1237,7 +1265,8 @@ enum DownloadRepair {
         // The one that was read, still: it may have been deleted meanwhile,
         // or be on its way down again.
         guard let record = manager.record(for: itemId), record.status == .complete, record.hlsPath == path else { return }
-        var unfixable = unfixable
+        // That it won't open is not something reading it through can take back.
+        var unfixable = unfixable ?? (record.fault == wontOpen ? wontOpen : nil)
         #if DEBUG
         if TestRuntime.isUITest, let pretend = TestLaunch.argument(TestLaunch.downloadFault) { unfixable = pretend }
         #endif

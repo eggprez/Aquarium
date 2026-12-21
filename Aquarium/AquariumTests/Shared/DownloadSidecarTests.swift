@@ -726,6 +726,54 @@ final class DownloadRepairServerTests: DownloadTestCase {
         try index.write(to: indexFile, atomically: true, encoding: .utf8)
     }
 
+    /// AVPlayer refuses it though every check reads it as whole ("Cannot
+    /// open", 2026-12-21): put down to be made again, and reading it through
+    /// once more does not take that back.
+    func testADownloadThatWontOpenIsPutDownToBeMadeAgain() async throws {
+        let (id, _) = try download(9, short: [])
+        XCTAssertTrue(DownloadRepair.noteWontOpen(id))
+        XCTAssertEqual(manager.record(for: id)?.fault, DownloadRepair.wontOpen)
+        let mended = await DownloadRepair.mend(id)
+        XCTAssertEqual(mended?.left, 0, "whole, as far as can be read")
+        XCTAssertEqual(manager.record(for: id)?.fault, DownloadRepair.wontOpen)
+        XCTAssertEqual(manager.record(for: id)?.status, .complete, "kept until there is another")
+    }
+
+    /// One more copy, not one after another for as long as it is tapped.
+    func testASecondCopyThatWontOpenIsNotMadeAgain() {
+        let id = newId()
+        seed(id, .complete) {
+            $0.transport = .hls
+            $0.fetchedAgain = true
+        }
+        XCTAssertFalse(DownloadRepair.noteWontOpen(id))
+        XCTAssertNil(manager.record(for: id)?.fault)
+    }
+
+    /// A plain file has a way of its own (`verifyAndComplete`).
+    func testAPlainFileThatWontOpenIsLeftToItsOwnWay() {
+        let id = newId()
+        seed(id, .complete)
+        XCTAssertFalse(DownloadRepair.noteWontOpen(id))
+        XCTAssertNil(manager.record(for: id)?.fault)
+    }
+
+    func testWhyItIsDownloadedAgainIsSaid() {
+        var record = record(newId())
+        record.fetchedAgain = true
+        XCTAssertEqual(record.fixingNote, "Part of the first copy was missing — downloading it again")
+        record.remadeFor = DownloadRepair.wontOpen
+        XCTAssertEqual(record.fixingNote, "The first copy wouldn\u{2019}t open — downloading it again")
+    }
+
+    /// "Cannot open" alone left nothing to go on.
+    func testAFailureIsLoggedWithTheCodesUnderIt() {
+        let under = NSError(domain: "CoreMediaErrorDomain", code: -16913)
+        let error = NSError(domain: "AVFoundationErrorDomain", code: -11829, userInfo: [NSUnderlyingErrorKey: under])
+        XCTAssertEqual(AVEngine.codes(of: error), "AVFoundationErrorDomain -11829 < CoreMediaErrorDomain -16913")
+        XCTAssertEqual(AVEngine.codes(of: nil), "none")
+    }
+
     /// Segments the index names that were never saved are fetched from the
     /// addresses it kept for them, in order from one early, and put in.
     func testSegmentsNeverSavedAreFetchedFromTheirAddresses() async throws {
@@ -1465,6 +1513,9 @@ final class DownloadRepairServerTests: DownloadTestCase {
         XCTAssertEqual(manager.finishingSteps[id], .waiting(parts: 1))
         // Still out of reach a few times over: still waiting, no try spent.
         try await Task.sleep(for: .milliseconds(450))
+        // In the middle of one of those goes it says so: the wait comes after.
+        let back = Date().addingTimeInterval(3)
+        while manager.finishingSteps[id] != .waiting(parts: 1), Date() < back { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(manager.finishingSteps[id], .waiting(parts: 1))
         serve(1...3)
         let end = Date().addingTimeInterval(10)

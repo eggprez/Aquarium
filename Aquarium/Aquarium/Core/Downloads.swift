@@ -320,6 +320,7 @@ extension DownloadRecord {
     /// fault in the app rather than as the app putting one right.
     var fixingNote: String? {
         if verifyFailures > 0 { return "The first copy arrived incomplete — fetching it again" }
+        if fetchedAgain == true, remadeFor == DownloadRepair.wontOpen { return "The first copy wouldn\u{2019}t open — downloading it again" }
         if fetchedAgain == true { return "Part of the first copy was missing — downloading it again" }
         return nil
     }

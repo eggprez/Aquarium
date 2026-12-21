@@ -76,7 +76,8 @@ enum TestLaunch {
     /// finished stream download is damaged the moment it lands, before its
     /// check, the way a transfer can leave one — segment 2 (counted from 0)
     /// cut off half-way, 4 never saved, 7 holding another segment's stretch,
-    /// 9 never saved nor listed. Once per download; a copy made again is left
+    /// 9 never saved nor listed; `header`, the header blanked, which no
+    /// player opens. Once per download; a copy made again is left
     /// alone. So the stress tests break real downloads and the real server
     /// mends them. Debug builds only.
     static let downloadDamage = "AquariumTestDownloadDamage"

@@ -271,6 +271,9 @@ extension PlayerModel {
             Self.log.notice("failed \(Date().timeIntervalSince(reopened), format: .fixed(precision: 1)) s after a reopen; asking again")
             return
         }
+        #if !os(tvOS)
+        if leaveDownloadThatWontOpen(failure) { return }
+        #endif
         // Not a session fault — the stream itself. If the server sent the
         // original file, it has another way to send it.
         if escalateToTranscode() { return }
@@ -279,6 +282,46 @@ extension PlayerModel {
         isBuffering = false
         isOpening = false
     }
+
+    #if !os(tvOS)
+    /// A stream download the player can't open at all: played from the server
+    /// instead, from the same place, and made again once the player is closed
+    /// (`DownloadRepair.noteWontOpen`). With no server in reach there is only
+    /// the error to show, which says what will be done about it.
+    private func leaveDownloadThatWontOpen(_ failure: EngineFailure) -> Bool {
+        guard !failure.duringPlayback, isLocal, let id = localRecordId,
+              let record = DownloadManager.shared.record(for: id), record.transport == .hls, !record.isAudio
+        else { return false }
+        let again = DownloadRepair.noteWontOpen(id)
+        func giveUp() {
+            errorMessage = again
+                ? "This download won\u{2019}t open. It will be downloaded again when the server can be reached."
+                : failure.message ?? "This download won\u{2019}t open."
+            isBuffering = false
+            isOpening = false
+        }
+        guard !JellyfinClient.shared.isOffline else {
+            giveUp()
+            return true
+        }
+        let resume = localStart, opened = generation, wasPaused = isPaused
+        isBuffering = true
+        Task {
+            let streamed = try? await JellyfinClient.shared.item(id)
+            guard generation == opened, isActive, isLocal, localRecordId == id else { return }
+            guard let streamed else { return giveUp() }
+            var opts = StreamOptions()
+            opts.startSeconds = resume
+            await play(item: streamed, options: opts, meta: StartMeta(leavingDownloadForTrack: true))
+            guard isActive, !isLocal, errorMessage == nil else { return }
+            if wasPaused { pause() }
+            AppModel.shared.toast(again
+                ? "This download won\u{2019}t open, so it\u{2019}s playing from the server. It will be downloaded again."
+                : "This download won\u{2019}t open, so it\u{2019}s playing from the server.")
+        }
+        return true
+    }
+    #endif
 
     /// Reopen whatever live stream is playing.
     func reopenCurrentLive() {

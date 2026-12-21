@@ -329,6 +329,9 @@ final class PlayerModel {
     /// A download playing from this device. Never on the Apple TV, which has
     /// no downloads; the chrome reads it all the same.
     var isLocal = false
+    /// Where the download now open was asked to start: its place, should it
+    /// not open at all and no position ever come from it.
+    var localStart: Double = 0
     /// The asset turned out to have no video track once it was ready — an
     /// IPTV channel carrying a codec no Apple platform decodes.
     var noVideoTrack = false

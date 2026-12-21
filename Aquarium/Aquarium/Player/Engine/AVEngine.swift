@@ -2081,7 +2081,13 @@ final class AVEngine: PlaybackEngine {
 
     private func fail(_ error: (any Error)?, duringPlayback: Bool) {
         Self.log.error(
-            "stream failure live=\(self.loadedLive) duringPlayback=\(duringPlayback): \(error?.localizedDescription ?? "no error", privacy: .public)")
+            "stream failure live=\(self.loadedLive) duringPlayback=\(duringPlayback): \(error?.localizedDescription ?? "no error", privacy: .public) [\(Self.codes(of: error), privacy: .public)]")
+        // What the player itself wrote down, which for a stream or a download
+        // says more than the error does. No addresses: they carry the token.
+        for event in playerItem?.errorLog()?.events.suffix(5) ?? [] {
+            Self.log.error(
+                "player's own log: \(event.errorDomain, privacy: .public) \(event.errorStatusCode, privacy: .public) \(event.errorComment ?? "", privacy: .private)")
+        }
         pendingSeek = nil
         seekWatchdog?.cancel()
         seekWatchdog = nil
@@ -2090,6 +2096,18 @@ final class AVEngine: PlaybackEngine {
             duringPlayback: duringPlayback,
             isSessionLoss: Self.isRecoverableStreamFailure(error)
         )))
+    }
+
+    /// An error and what is under it, as numbers: "Cannot open" is one
+    /// sentence for a dozen different reasons.
+    static func codes(of error: (any Error)?) -> String {
+        var out: [String] = []
+        var next = error.map { $0 as NSError }
+        while let this = next, out.count < 5 {
+            out.append("\(this.domain) \(this.code)")
+            next = this.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return out.isEmpty ? "none" : out.joined(separator: " < ")
     }
 
     /// CoreMedia codes that mean the session went bad rather than the media
