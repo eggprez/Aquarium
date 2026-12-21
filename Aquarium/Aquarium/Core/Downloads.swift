@@ -57,6 +57,11 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// transfer is still going — the only count of them that survives the
     /// app being suspended or relaunched. See `measureStreamsSoon`.
     var partialPath: String?
+    /// The copy this one is being made to replace, and what it takes up. It
+    /// stays on the device until the new one is in, and is put back if the
+    /// new one doesn't come. See `DownloadManager.downloadAgain`.
+    var keptPath: String?
+    var keptBytes: Int64?
     /// How far an HLS download has got, as a share of its duration. Segments
     /// arrive as time rather than as a share of a size nobody knows.
     var loadedFraction: Double?
@@ -103,6 +108,12 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// with mpv, which reads what AVFoundation won't. See `verifyAndComplete`
     /// and `PlayerModel.chooseEngine(forLocal:)`. Nil on older records.
     var needsMPV: Bool?
+    /// What is wrong with a finished stream that only downloading it again
+    /// would cure, in words for the Downloads page. See `DownloadRepair`.
+    var fault: String?
+    /// Downloaded again for a fault. If the new copy has one too, it is how
+    /// the server makes it, and nobody is asked to try a third time.
+    var fetchedAgain: Bool?
     /// How many times in a row this has been put back in the queue by the app
     /// itself rather than by a tap — after a dropped connection, a stall, a
     /// server that went away mid-transfer. Reset whenever an attempt actually
@@ -253,6 +264,8 @@ extension DownloadRecord {
         transport = try c.decodeIfPresent(JellyfinClient.DownloadTransport.self, forKey: .transport) ?? .file
         hlsPath = try c.decodeIfPresent(String.self, forKey: .hlsPath)
         partialPath = try c.decodeIfPresent(String.self, forKey: .partialPath)
+        keptPath = try c.decodeIfPresent(String.self, forKey: .keptPath)
+        keptBytes = try c.decodeIfPresent(Int64.self, forKey: .keptBytes)
         loadedFraction = try c.decodeIfPresent(Double.self, forKey: .loadedFraction)
         projectedBytes = try c.decodeIfPresent(Int64.self, forKey: .projectedBytes)
         sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL) ?? ""
@@ -271,6 +284,8 @@ extension DownloadRecord {
         verifyFailures = try c.decodeIfPresent(Int.self, forKey: .verifyFailures) ?? 0
         autoRetries = try c.decodeIfPresent(Int.self, forKey: .autoRetries) ?? 0
         needsMPV = try c.decodeIfPresent(Bool.self, forKey: .needsMPV)
+        fault = try c.decodeIfPresent(String.self, forKey: .fault)
+        fetchedAgain = try c.decodeIfPresent(Bool.self, forKey: .fetchedAgain)
         imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
         seasonImageURL = try c.decodeIfPresent(String.self, forKey: .seasonImageURL)
         seriesImageURL = try c.decodeIfPresent(String.self, forKey: .seriesImageURL)
@@ -280,6 +295,19 @@ extension DownloadRecord {
         artist = try c.decodeIfPresent(String.self, forKey: .artist)
         track = try c.decodeIfPresent(Int.self, forKey: .track)
         disc = try c.decodeIfPresent(Int.self, forKey: .disc)
+    }
+
+    /// A second download made to put the first right: a short plain file, or
+    /// a stream with parts missing. Drawn with the fixing's striped bar.
+    var isFixing: Bool { verifyFailures > 0 || fetchedAgain == true }
+
+    /// Why the same title is downloading a second time. Without it the
+    /// transfer restarts from nothing for no stated reason, which reads as a
+    /// fault in the app rather than as the app putting one right.
+    var fixingNote: String? {
+        if verifyFailures > 0 { return "The first copy arrived incomplete — fetching it again" }
+        if fetchedAgain == true { return "Part of the first copy was missing — downloading it again" }
+        return nil
     }
 
     /// The transfer in words: "42% · 1.2 GB / ~2.9 GB". The tilde is the whole
@@ -578,6 +606,55 @@ final class DownloadManager: NSObject {
     @ObservationIgnored
     private var lastSeenBytes: [String: Int64] = [:]
 
+    /// Whether a stream handed to the system has yet to be begun: nothing of
+    /// it has come, not even a playlist, while another stream is arriving.
+    ///
+    /// The system is given a whole batch on the way out of the app
+    /// (`handOffBeforeBackground`) and runs about three streams at a time. The
+    /// rest sit at nothing, for an hour if need be, and there is nothing
+    /// wrong with them: no encode has been asked for, and starting one again
+    /// from behind would leave it at 0% until the app is next opened. One
+    /// that has its playlist and no segment has begun, and isn't this.
+    func isWaitingItsTurn(_ itemId: String) -> Bool {
+        guard active.contains(itemId), let rec = record(for: itemId),
+              rec.status == .downloading, rec.transport != .file, !hasBegun(rec)
+        else { return false }
+        let now = Date()
+        return active.contains { other in
+            guard other != itemId, let rec = record(for: other), rec.status == .downloading,
+                  rec.transport != .file, hasBegun(rec), let last = activityAt[other]
+            else { return false }
+            return now.timeIntervalSince(last) < Self.stallLimit
+        }
+    }
+
+    /// Whether the attempt now running has fetched anything, a playlist
+    /// included. One picked up from an earlier attempt's package has that
+    /// package's bytes and share from the start, and they say nothing about
+    /// whether the system has got to it: only what comes on top does.
+    private func hasBegun(_ record: DownloadRecord) -> Bool { fetched(record, atLeast: 0) }
+
+    /// Whether the attempt now running has a segment, and not just the
+    /// playlist a stream may fetch and then sit at.
+    private func hasSegment(_ record: DownloadRecord) -> Bool { fetched(record, atLeast: Self.deafMargin) }
+
+    private func fetched(_ record: DownloadRecord, atLeast margin: Int64) -> Bool {
+        let rec = live(record), id = rec.itemId
+        let from = pickedUpAt[id]
+        if (rec.loadedFraction ?? 0) > (from?.fraction ?? 0) { return true }
+        // The package as first measured in this attempt is where it was
+        // picked up; the record's count can be ten seconds behind it.
+        if let measured = measuredStreamBytes[id] {
+            return measured > (from == nil ? 0 : attemptBaseBytes[id] ?? measured) + margin
+        }
+        return rec.receivedBytes > (from?.bytes ?? 0) + margin
+    }
+
+    /// Where a stream resumed from its package stood when this attempt began.
+    /// Nothing for one started afresh, or adopted after a relaunch.
+    @ObservationIgnored
+    private var pickedUpAt: [String: (fraction: Double, bytes: Int64)] = [:]
+
     /// The size on disk of each running stream's package, as last measured.
     /// When there is one it is the byte count, and the task's own counter is
     /// not consulted — see `measureStreamsSoon`.
@@ -637,7 +714,7 @@ final class DownloadManager: NSObject {
     /// back. Asked only this, not whether the path is "satisfied": a server on
     /// the local network, reached with no route to the internet, reads as
     /// unsatisfied, and downloads from it have always worked.
-    private var heldForWiFi: Bool { prefs.downloadsWiFiOnly && pathIsCellularOnly }
+    var heldForWiFi: Bool { prefs.downloadsWiFiOnly && pathIsCellularOnly }
 
     /// A way out these downloads are allowed to use, for the stall sweep and
     /// the retry waits.
@@ -941,7 +1018,10 @@ final class DownloadManager: NSObject {
         let backgrounded = NSApplication.willTerminateNotification
         #endif
         NotificationCenter.default.addObserver(forName: backgrounded, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { DownloadManager.shared.flushPersisted() }
+            MainActor.assumeIsolated {
+                DownloadManager.shared.wentBehind = true
+                DownloadManager.shared.flushPersisted()
+            }
         }
         #if os(iOS)
         // On the way out, while the app still counts as in front — see
@@ -1228,6 +1308,15 @@ final class DownloadManager: NSObject {
         // A transfer that has stopped — finished, failed, cancelled back to
         // the queue — is described by its record again.
         if record.status != .downloading { liveProgress[record.itemId] = nil }
+        // Failed with an older copy still here. Looked at a turn later: most
+        // failures are put back in the queue in the same breath.
+        if record.status == .error, record.keptPath != nil {
+            let itemId = record.itemId
+            Task { @MainActor [weak self] in
+                guard let self, self.record(for: itemId)?.status == .error, !self.isQueuedOrRunning(itemId) else { return }
+                self.putBackKept(itemId, forGood: true)
+            }
+        }
     }
 
     /// Where meta.json files are written. Drained before the app is put away
@@ -1699,6 +1788,188 @@ final class DownloadManager: NSObject {
         pump()
     }
 
+    /// Say what is wrong with a finished download, or that nothing is. Nil is
+    /// also what Keep says: it is as good as it will be.
+    func noteFault(_ fault: String?, in itemId: String) {
+        guard var rec = record(for: itemId), rec.status == .complete, rec.fault != fault else { return }
+        rec.fault = fault
+        save(rec)
+    }
+
+    /// What happens to a download after its last byte is in, before it is
+    /// done with: read through, and whatever is missing fetched again. The
+    /// Downloads page lists it under Downloading meanwhile, with the striped
+    /// bar, so nobody is left to find a fault and press a button about it.
+    enum Finishing: Equatable, Sendable {
+        case checking
+        /// Fetching this many parts again, a segment at a time.
+        case fixing(parts: Int)
+        /// Parts still to fetch, stopped short — the server out of reach, or
+        /// the title playing — and asked for again by itself. Shown until
+        /// the download is whole, so a row gone means a download done.
+        case waiting(parts: Int)
+    }
+
+    #if DEBUG
+    /// Under a UI test, what each finished stream reads as once it has been
+    /// looked over: "whole", or what is wrong with it.
+    private(set) var verdictsForTests: [String: String] = [:]
+    func noteVerdictForTests(_ verdict: String?, for itemId: String) { verdictsForTests[itemId] = verdict }
+    #endif
+
+    /// The downloads being finished off now, by item id — see `Finishing`.
+    private(set) var finishingSteps: [String: Finishing] = [:]
+    /// When each one's row went up, so a check that takes a moment doesn't
+    /// flash a row on and off.
+    @ObservationIgnored private var finishingSince: [String: Date] = [:]
+    /// The shortest time a row stays up, so the step can be seen and read.
+    /// Longer under a UI test, whose look at the screen comes once a second.
+    nonisolated static var finishingShownFor: TimeInterval {
+        #if DEBUG
+        if TestRuntime.isUITest { return 4 }
+        #endif
+        return 1.5
+    }
+
+    /// Counts each step set, so a row held up to be seen is only taken down
+    /// if no step has been set on it since.
+    @ObservationIgnored private var finishingTurn: [String: Int] = [:]
+
+    func setFinishing(_ phase: Finishing?, for itemId: String) {
+        let turn = finishingTurn[itemId, default: 0] + 1
+        finishingTurn[itemId] = turn
+        guard let phase else {
+            guard finishingSteps[itemId] != nil else { return }
+            let shown = finishingSince[itemId].map { Date().timeIntervalSince($0) } ?? .infinity
+            guard shown < Self.finishingShownFor else {
+                finishingSteps[itemId] = nil
+                finishingSince[itemId] = nil
+                return
+            }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.finishingShownFor - shown))
+                guard let self, self.finishingTurn[itemId] == turn else { return }
+                self.finishingSteps[itemId] = nil
+                self.finishingSince[itemId] = nil
+            }
+            return
+        }
+        if finishingSteps[itemId] == nil { finishingSince[itemId] = Date() }
+        finishingSteps[itemId] = phase
+    }
+
+    /// A finished stream with parts missing, made again from the start: an
+    /// encode of its own, in one go. False, and nothing touched, when it
+    /// can't be — with no server in reach the damaged copy is the only one —
+    /// or can't start now: paused, or on cellular with Wi-Fi only.
+    ///
+    /// The damaged copy is not thrown away for it. It is set aside
+    /// (`keptPath`) until the new one has landed, and put back if that fails,
+    /// is cancelled, or the server goes: a film with two seconds missing is
+    /// worth more than no film.
+    @discardableResult
+    func downloadAgain(_ itemId: String) -> Bool {
+        guard var rec = record(for: itemId), rec.status == .complete, rec.transport == .hls,
+              !JellyfinClient.shared.isOffline, belongsToCurrentAccount(rec), !isQueuedOrRunning(itemId),
+              !isPaused, !heldForWiFi,
+              PlayerActions.active != .video, let source = URL(string: rec.sourceURL)
+        else { return false }
+        if let partial = rec.partialPath, partial != rec.hlsPath { Self.discard(Self.hlsURL(forRelativePath: partial)) }
+        rec.keptPath = rec.hlsPath
+        rec.keptBytes = max(rec.receivedBytes, rec.totalBytes)
+        Self.discard(Self.folder(for: itemId).appendingPathComponent(DownloadRepair.fileName))
+        rec.hlsPath = nil
+        rec.partialPath = nil
+        rec.loadedFraction = nil
+        rec.projectedBytes = nil
+        rec.receivedBytes = 0
+        rec.totalBytes = 0
+        rec.verifyFailures = 0
+        rec.fault = nil
+        rec.fetchedAgain = true
+        // The server keeps an encode by its session: asked under the old one
+        // it could hand back the same segments.
+        rec.sourceURL = JellyfinClient.withNewPlaySession(source).absoluteString
+        rec.status = .error
+        save(rec)
+        retry(itemId)
+        watchCopiesBeingReplaced()
+        return true
+    }
+
+    /// A server that goes away in the middle of a transfer is not a failure
+    /// anyone reports: the system asks again by itself, for minutes, and
+    /// nothing else in the app need be talking to the server to notice. For
+    /// a title being made again that is minutes without the copy it had, so
+    /// one that has gone quiet has the server asked after. No answer, and
+    /// `connectivityChanged` has nothing to wait for.
+    private func watchCopiesBeingReplaced() {
+        guard replacedCopyWatch == nil, records.contains(where: { $0.keptPath != nil }) else { return }
+        replacedCopyWatch = Task { [weak self] in
+            defer { self?.replacedCopyWatch = nil }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.replacedCopyLook)
+                guard let self else { return }
+                let waiting = self.records.filter { $0.keptPath != nil }
+                guard !waiting.isEmpty else { return }
+                let now = Date()
+                let quiet = waiting.filter {
+                    now.timeIntervalSince(self.activityAt[$0.itemId] ?? .distantPast) >= Self.replacedCopyQuiet
+                        && !self.finishing.contains($0.itemId)
+                }
+                guard !quiet.isEmpty, !(await JellyfinClient.shared.checkOnline()),
+                      JellyfinClient.shared.isOffline else { continue }
+                for rec in quiet { self.putBackKept(rec.itemId, forGood: false) }
+            }
+        }
+    }
+
+    @ObservationIgnored private var replacedCopyWatch: Task<Void, Never>?
+    private static let replacedCopyLook: Duration = .seconds(5)
+    private static let replacedCopyQuiet: TimeInterval = 10
+
+    /// The new copy isn't coming: the one it was to replace is the download
+    /// again. `forGood` when the new one was had a go at; otherwise only the
+    /// server went, and it may be made again another time. False when there
+    /// is no older copy to go back to.
+    @discardableResult
+    func putBackKept(_ itemId: String, forGood: Bool) -> Bool {
+        guard let kept = record(for: itemId)?.keptPath, record(for: itemId)?.status != .complete else { return false }
+        guard FileManager.default.fileExists(atPath: Self.hlsURL(forRelativePath: kept).path) else {
+            if var rec = record(for: itemId) {
+                rec.keptPath = nil
+                rec.keptBytes = nil
+                save(rec)
+            }
+            return false
+        }
+        stopTransfers(itemId)
+        guard var rec = record(for: itemId) else { return false }
+        for path in Set([rec.hlsPath, rec.partialPath].compactMap { $0 }) where path != kept {
+            Self.discard(Self.hlsURL(forRelativePath: path))
+        }
+        measuredStreamBytes[itemId] = nil
+        projectionFraction[itemId] = nil
+        emptyResumes[itemId] = nil
+        rec.hlsPath = kept
+        rec.partialPath = nil
+        rec.receivedBytes = rec.keptBytes ?? rec.receivedBytes
+        rec.totalBytes = rec.receivedBytes
+        rec.keptPath = nil
+        rec.keptBytes = nil
+        rec.projectedBytes = nil
+        rec.loadedFraction = 1
+        rec.verifyFailures = 0
+        rec.autoRetries = 0
+        rec.errorMessage = nil
+        rec.fault = nil
+        rec.fetchedAgain = forGood ? true : nil
+        rec.status = .complete
+        save(rec)
+        Self.log.notice("\(itemId, privacy: .public): the new copy didn't come; back to the one there was")
+        return true
+    }
+
     /// Where a transfer the app puts back goes: ahead of everything not yet
     /// started, but behind the others put back that were started before it.
     /// Each pushed onto the very front in turn, a pause over episodes 1, 2
@@ -1817,6 +2088,8 @@ final class DownloadManager: NSObject {
         for i in queue.indices where queue[i].retryAt != nil { queue[i].retryAt = nil }
         persistQueue()
         pump()
+        // And whatever was being fixed.
+        DownloadRepair.sweep()
     }
 
     /// Sleep until the earliest scheduled retry falls due, then pump. Replaced
@@ -1847,6 +2120,7 @@ final class DownloadManager: NSObject {
     /// shown nowhere and the partial file sat on disk for good.
     func cancelQueued(_ itemId: String) {
         removeFromQueue(itemId)
+        if putBackKept(itemId, forGood: true) { return }
         if let rec = record(for: itemId), rec.status != .complete { delete(itemId) }
     }
 
@@ -1902,6 +2176,7 @@ final class DownloadManager: NSObject {
             }
             persistQueue()
             pump()
+            DownloadRepair.sweep()
         }
     }
 
@@ -1926,30 +2201,31 @@ final class DownloadManager: NSObject {
     /// outright (see AVAssetDownloadTask.h), which on a phone off its charger
     /// means it sits; started here, it isn't.
     ///
-    /// What still holds: a pause, Wi-Fi only, retries waiting out a delay, and
-    /// the transcodes allowed at a time — the server's encoder is the reason for that
-    /// rule, and the app being behind doesn't change it. What gives way is
-    /// the Parallel downloads limit, for this batch: the extras run alongside
-    /// until they land, and the pump starts nothing new until the count is
-    /// back under it. Nothing running is set aside on the way back in.
+    /// What still holds: a pause, Wi-Fi only, and retries waiting out a delay.
+    /// What gives way is the Parallel downloads limit and the transcodes
+    /// allowed at a time, for this batch: the extras run alongside until they
+    /// land, and the pump starts nothing new until the count is back under
+    /// it. Nothing running is set aside on the way back in; transcodes the
+    /// system hadn't begun are (`bringBackWaitingTranscodes`).
     ///
     /// Asked on every resignation, which includes pulling down Control
-    /// Centre. Starting the rest of a batch early then is harmless — it is
-    /// what was asked for — and telling the two apart isn't possible here.
+    /// Centre: telling the two apart isn't possible here. Starting files
+    /// early then is harmless. Transcodes are taken back the moment the app
+    /// is in front again (`appBecameActive`), all but any that already have a
+    /// segment.
     func handOffBeforeBackground() {
         guard !isPaused, !queue.isEmpty, !JellyfinClient.shared.isOffline, JellyfinClient.shared.isSignedIn,
               !heldForWiFi
         else { return }
         let now = Date()
+        heldWhenResolved.removeAll()
         var started: [String] = []
-        // Transcodes are held to the Parallel downloads limit even here. Each
-        // is an encode on the server, and with the app suspended nothing pings
-        // it: Jellyfin stops an unpinged encode after a minute and starts it
-        // again on the next request. A season handed over at once was a
-        // dozen encodes on one server, each being stopped and restarted,
-        // which is the system's Live Activity saying "Retrying" all night.
-        var transcodes = active.intersection(startedAsTranscode).count
-        let transcodeLimit = prefs.transcodesAtOnce
+        // Transcodes go too. They were held to their own limit here, so the
+        // second was started from behind when the first landed, and the
+        // server was never asked for it until the app was opened — with time
+        // behind granted and all (2026-12-20, `DownloadContinuation`). The
+        // system runs about three streams at once by itself, which is what
+        // the server's encoder is asked for at the most. (Seen on iOS 27 only.)
         // Files — songs, originals — are all handed over, not a few at a
         // time: a transfer the app starts from the background, when one of
         // them lands, sits until the app is next in front (seen on the
@@ -1967,11 +2243,9 @@ final class DownloadManager: NSObject {
         // copied picture costs the server little.
         while started.count < Self.handOffLimit,
               let i = queue.firstIndex(where: {
-                  $0.isDue(at: now) && !waitsForTranscode($0)
-                      && (transcodes < transcodeLimit || !Self.isTranscode(quality: $0.quality, type: $0.type))
+                  $0.isDue(at: now) && !isRemake($0)
               }) {
             let next = queue.remove(at: i)
-            if Self.isTranscode(quality: next.quality, type: next.type) { transcodes += 1 }
             start(next)
             started.append(next.itemId)
         }
@@ -2057,6 +2331,51 @@ final class DownloadManager: NSObject {
         }
     }
 
+    /// The app is in front again, and the limit on transcodes with it: the
+    /// ones handed over that have no segment yet go back to the head of
+    /// the queue. One that has is left to finish — stopped, it would
+    /// cost the server another encode and the sound a join.
+    func bringBackWaitingTranscodes() {
+        let running = active.intersection(startedAsTranscode)
+            .filter { tasks.values.contains($0) && retryingAfterCancel[$0] == nil }
+            .compactMap { record(for: $0) }
+            .sorted { $0.createdAt < $1.createdAt }
+        // Last, the ones still being looked up: they have no transfer to
+        // stop, and are put back when the answer comes (`resolveThenStart`).
+        let lookedUp = resolving.intersection(startedAsTranscode).subtracting(cancelledResolves)
+        let back = Self.overTheLimit(
+            begun: running.filter { hasSegment($0) }.count,
+            waiting: running.filter { !hasSegment($0) }.map(\.itemId) + lookedUp.sorted(),
+            limit: prefs.transcodesAtOnce)
+        for itemId in back {
+            if lookedUp.contains(itemId) {
+                heldWhenResolved.insert(itemId)
+                continue
+            }
+            Self.log.notice("Setting \(itemId, privacy: .public) aside: not begun, and back to the transcodes at a time")
+            retryingAfterCancel[itemId] = Self.yieldedReason
+            cancelTasks(for: itemId, keepingProgress: true)
+        }
+    }
+
+    /// A transcode made again for a fault (`downloadAgain`), which is only
+    /// asked for once more and so should come from an encode nothing breaks
+    /// into. It waits for the app to be in front rather than run behind,
+    /// beside others and perhaps unpinged.
+    private func isRemake(_ entry: QueuedDownload) -> Bool {
+        Self.isTranscode(quality: entry.quality, type: entry.type) && record(for: entry.itemId)?.fetchedAgain == true
+    }
+
+    /// Being looked up, and to wait in the queue rather than start when the
+    /// answer comes. See `bringBackWaitingTranscodes`.
+    @ObservationIgnored
+    private var heldWhenResolved: Set<String> = []
+
+    /// Of the transcodes not begun, in order, those there is no room for.
+    nonisolated static func overTheLimit(begun: Int, waiting: [String], limit: Int) -> [String] {
+        Array(waiting.dropFirst(max(0, limit - begun)))
+    }
+
     /// Whether the server encodes this download as it sends it: a video at
     /// one of the transcoded rungs. Original quality is the file, or at most
     /// the same streams in a new wrapper, and songs ignore the rungs.
@@ -2083,7 +2402,7 @@ final class DownloadManager: NSObject {
         let started = queue.map(\.itemId).filter { record(for: $0).map { $0.status != .complete } ?? false }
         queue.removeAll()
         pendingItems.removeAll()
-        for itemId in started { delete(itemId) }
+        for itemId in started where !putBackKept(itemId, forGood: true) { delete(itemId) }
         // Nothing left to hold back; what is queued next starts as usual.
         isPaused = false
         persistQueue()
@@ -2097,7 +2416,7 @@ final class DownloadManager: NSObject {
     /// reached, and made Shortcuts call the item downloaded.
     func cancel(_ itemId: String) {
         if let rec = record(for: itemId) {
-            if rec.status != .complete { delete(itemId) }
+            if rec.status != .complete, !putBackKept(itemId, forGood: true) { delete(itemId) }
             return
         }
         stopTransfers(itemId)
@@ -2153,7 +2472,7 @@ final class DownloadManager: NSObject {
         // of a downloaded stream is the only way back to bytes that live
         // outside this item's own folder.
         let existing = record(for: itemId)
-        let streamPaths = Set([existing?.hlsPath, existing?.partialPath].compactMap { $0 })
+        let streamPaths = Set([existing?.hlsPath, existing?.partialPath, existing?.keptPath].compactMap { $0 })
         if let existing { keepOwedProgress(of: existing) }
         emptyResumes[itemId] = nil
         stopTransfers(itemId)
@@ -2459,9 +2778,11 @@ final class DownloadManager: NSObject {
             // fetched is carried forward under the new count. See
             // `noteStreamProgress`.
             streamByteBase[record.itemId] = record.receivedBytes
+            pickedUpAt[record.itemId] = (record.loadedFraction ?? 0, record.receivedBytes)
             Self.log.notice("Resuming stream \(record.itemId, privacy: .public) from its package")
         } else {
             streamByteBase[record.itemId] = nil
+            pickedUpAt[record.itemId] = nil
             // Starting over: a package an earlier attempt was writing is not
             // this one's, and neither is the size projected from it.
             if record.partialPath != nil || record.projectedBytes != nil {
@@ -2620,6 +2941,13 @@ final class DownloadManager: NSObject {
         if let partial = rec.partialPath, partial != path {
             Self.discard(Self.hlsURL(forRelativePath: partial))
         }
+        // The new copy is in: the one it replaces goes.
+        if let kept = rec.keptPath, kept != path {
+            StreamSeams.forget(package: Self.hlsURL(forRelativePath: kept))
+            Self.discard(Self.hlsURL(forRelativePath: kept))
+        }
+        rec.keptPath = nil
+        rec.keptBytes = nil
         rec.partialPath = nil
         rec.projectedBytes = nil
         measuredStreamBytes[itemId] = nil
@@ -2641,8 +2969,10 @@ final class DownloadManager: NSObject {
             }
         }
         // Whatever the server cut short on the way down is fetched again
-        // now, while it is certainly in reach. See `DownloadRepair`.
-        Task { await DownloadRepair.mend(itemId) }
+        // now, while it is certainly in reach — in sight, under Downloading,
+        // as the last step of the download. See `DownloadRepair`.
+        setFinishing(.checking, for: itemId)
+        Task { await DownloadRepair.mend(itemId, shown: true) }
     }
 
     /// Marks a downloaded stream as one to keep. AVFoundation's packages sit
@@ -2686,6 +3016,7 @@ final class DownloadManager: NSObject {
         // instant — see `reapGhosts`.
         let item = try? await JellyfinClient.shared.item(entry.itemId)
         resolving.remove(entry.itemId)
+        let held = heldWhenResolved.remove(entry.itemId) != nil
         guard cancelledResolves.remove(entry.itemId) == nil else {
             // Called off while its metadata was in flight — see
             // `cancelledResolves`. Neither started nor written off as failed.
@@ -2702,6 +3033,14 @@ final class DownloadManager: NSObject {
             if isPaused {
                 queue.insert(entry, at: 0)
                 persistQueue()
+                return
+            }
+            // Handed over on the way out and still being looked up when the
+            // app came back: there may be no room for it now.
+            if held, waitsForTranscode(entry) {
+                queue.insert(entry, at: record(for: entry.itemId).map { requeueIndex(for: $0) } ?? 0)
+                persistQueue()
+                pump()
                 return
             }
             start(entry)
@@ -2796,6 +3135,7 @@ final class DownloadManager: NSObject {
         // After the adoption above, so nothing still running is mistaken
         // for one.
         for rec in records where rec.status == .canceled && !live.contains(rec.itemId) { delete(rec.itemId) }
+        for rec in records where rec.keptPath != nil && rec.status == .error { putBackKept(rec.itemId, forGood: true) }
         for (oldId, newId) in pendingRekeys { rekey(oldId, to: newId) }
         pendingRekeys = [:]
         // Streams finished by earlier builds, which never marked them to keep.
@@ -2835,6 +3175,9 @@ final class DownloadManager: NSObject {
         // what an earlier build left when it dropped an entry it took for a
         // duplicate. Shown nowhere and started by nothing until now.
         requeueLostRecords()
+        // The app came forward before there was anything adopted to look at,
+        // so the look it takes then is taken now.
+        Task { await settleAfterComingForward() }
         // And a retry that was waiting out its delay when the process ended:
         // its queue entry is back, but with a time in the past on it, which
         // the pump treats as now.
@@ -2923,10 +3266,20 @@ final class DownloadManager: NSObject {
     /// asking again produced a file that played, and produced it much faster,
     /// because by then the server had finished the encode it was streaming the
     /// first time. The second attempt gets the finished one.
-    private func verifyAndComplete(_ itemId: String, at url: URL) async {
+    ///
+    /// Opening is not enough where the server did say how big the file is. An
+    /// MP4 with its index in front opens, with a picture and a duration, when
+    /// nearly half of it never came; so do a FLAC, an MP3 and an M4A (tried
+    /// with 40% cut off each, 2026-12-20). So `stated` is asked first.
+    private func verifyAndComplete(_ itemId: String, at url: URL, stated: Int64?) async {
         let isAudio = record(for: itemId)?.isAudio ?? false
-        let playable = await Self.isPlayable(url, audio: isAudio)
+        let arrived = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? -1
+        let isShort = stated.map { arrived >= 0 && arrived < $0 } ?? false
+        let playable = isShort ? false : await Self.isPlayable(url, audio: isAudio)
         guard var rec = record(for: itemId) else { return }
+        if isShort {
+            Self.log.error("\(itemId, privacy: .public) is short: \(arrived, privacy: .public) bytes of \(stated ?? 0, privacy: .public)")
+        }
 
         if playable {
             rec.status = .complete
@@ -2943,17 +3296,17 @@ final class DownloadManager: NSObject {
             return
         }
 
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? -1
-        Self.log.error(
+        let size = arrived
+        if !isShort { Self.log.error(
             "\(itemId, privacy: .public) arrived as \(size) bytes of \(url.pathExtension, privacy: .public) that AVFoundation won't open (failure \(rec.verifyFailures + 1))"
-        )
+        ) }
         // Whole, by the one measure that settles it: the server said how big
         // the file is, and that is how big it is. Then nothing was lost on the
         // way, and what AVFoundation objects to is the file itself — 10-bit
         // H.264, say, which it has never decoded, in an MP4 the server calls
         // playable. A season came down this way, twice over, and was thrown
         // away as "incomplete" each time. mpv plays it; the record says so.
-        if !isAudio, size > 0, size == rec.estimatedBytes, PlayerModel.mpvAvailable {
+        if !isShort, !isAudio, size > 0, size == rec.estimatedBytes, PlayerModel.mpvAvailable {
             Self.log.notice("\(itemId, privacy: .public) is whole at \(size) bytes; kept for mpv")
             var noBackup = URLResourceValues()
             noBackup.isExcludedFromBackup = true
@@ -2986,7 +3339,7 @@ final class DownloadManager: NSObject {
         // already is and which AVFoundation opens from disk. Ten episodes
         // of a season came down whole twice each as MP4s the server called
         // playable, were refused twice, and ended in the failed list.
-        if rec.verifyFailures == 2, !isAudio, rec.transport == .file {
+        if !isShort, rec.verifyFailures == 2, !isAudio, rec.transport == .file {
             Self.log.notice("\(itemId, privacy: .public): the original file won't open; fetching it rewrapped as a stream")
             rec.status = .queued
             rec.errorMessage = "The original file wouldn't open — fetching it rewrapped"
@@ -3017,13 +3370,25 @@ final class DownloadManager: NSObject {
             // their connection. The file on the server is the broken one — a
             // damaged FLAC left in a library folder came down whole twice and
             // was reported as cut short.
-            let whole = size > 0 && size == rec.estimatedBytes
-            rec.errorMessage = whole
+            let whole = !isShort && size > 0 && size == rec.estimatedBytes
+            rec.errorMessage = isShort ? "The file arrived incomplete twice" : whole
                 ? "The file on the server is damaged and won't play"
                 : "The file arrived incomplete twice and wouldn't open"
             save(rec)
             pump()
         }
+    }
+
+    /// How big the server said the whole file is: the total of a range it was
+    /// asked to carry on from, or the length of a reply sent in one go. Nil
+    /// where it didn't say, or where it says the size of something packed.
+    nonisolated static func statedSize(_ response: HTTPURLResponse) -> Int64? {
+        if let range = response.value(forHTTPHeaderField: "Content-Range") {
+            return range.split(separator: "/").last.flatMap { Int64($0) }
+        }
+        let packed = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased() ?? "identity"
+        guard response.statusCode == 200, packed == "identity", response.expectedContentLength > 0 else { return nil }
+        return response.expectedContentLength
     }
 
     /// Whether AVFoundation can actually open what landed on disk.
@@ -3188,16 +3553,37 @@ final class DownloadManager: NSObject {
     /// server while a stream is arriving. After the hand-off, so what it
     /// started counts. See `DownloadContinuation`.
     func stayAwakeForStreams(_ continuation: DownloadContinuation = .shared) {
-        continuation.appIsLeaving(arriving, streaming: isStreaming)
+        continuation.appIsLeaving(arriving, streaming: isStreaming, now: underWay)
     }
 
     private func reportToContinuation() {
-        DownloadContinuation.shared.update(arriving, streaming: isStreaming)
+        DownloadContinuation.shared.update(arriving, streaming: isStreaming, begun: hasStreamBegun || !resolving.isEmpty, now: underWay)
     }
 
     /// Whether a stream is arriving, or is being looked up to start.
     private var isStreaming: Bool {
         !resolving.isEmpty || records.contains { $0.status == .downloading && $0.transport != .file }
+    }
+
+    /// Whether any stream has begun, so that there is an encode to ping — or
+    /// one that has landed is having its missing parts fetched, which needs
+    /// the app awake as much.
+    private var hasStreamBegun: Bool {
+        // Only of downloads still here: one deleted mid-check may leave its step.
+        finishingSteps.contains { id, step in
+            if case .waiting = step { return false }
+            return record(for: id)?.status == .complete
+        } || active.contains { id in
+            record(for: id).map { $0.status == .downloading && $0.transport != .file && hasBegun($0) } ?? false
+        }
+    }
+
+    /// The downloads that have begun, first come first, for the card to name.
+    private var underWay: [DownloadContinuationStatus.Arriving] {
+        active.compactMap { record(for: $0) }
+            .filter { $0.status == .downloading && hasBegun($0) }
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { .init(name: $0.name, series: $0.series, episode: $0.episode) }
     }
 
     /// Everything running or waiting, by how much of it has arrived.
@@ -3221,13 +3607,25 @@ final class DownloadManager: NSObject {
         let now = Date()
         guard now.timeIntervalSince(lastEncodePing) >= Self.encodePingInterval else { return }
         lastEncodePing = now
-        let sessions = records.compactMap { rec -> String? in
-            guard rec.status == .downloading, rec.transport != .file else { return nil }
-            return JellyfinClient.playSessionId(of: rec.sourceURL)
-        }
-        for id in sessions {
+        for id in encodesToPing {
             Task { await JellyfinClient.shared.pingTranscode(playSessionId: id) }
         }
+    }
+
+    /// The play sessions of the encodes that need keeping alive: those of
+    /// the streams that have begun. One waiting its turn has no encode, and
+    /// asking about ten of those only takes up connections.
+    ///
+    /// Before iOS 18 a stream may have begun without anything here knowing,
+    /// so there the waiting ones are asked about too, after the others.
+    var encodesToPing: [String] {
+        var begun: [String] = [], waiting: [String] = []
+        for rec in records where rec.status == .downloading && rec.transport != .file {
+            guard let id = JellyfinClient.playSessionId(of: rec.sourceURL) else { continue }
+            if isWaitingItsTurn(rec.itemId) { waiting.append(id) } else { begun.append(id) }
+        }
+        if #available(iOS 18.0, macOS 14.0, *) { return begun }
+        return begun + waiting
     }
 
     @ObservationIgnored
@@ -3304,13 +3702,35 @@ final class DownloadManager: NSObject {
         streamMeasurer?.cancel()
         streamMeasurer = nil
         measureStreamsSoon()
-        if !startedBehind.isEmpty { Task { await restartDemotedTransfers() } }
+        // Never really away — Control Centre, a banner, the hinge: nothing was
+        // held back to wait for, and each second is another encode begun.
+        if !wentBehind { bringBackWaitingTranscodes() }
+        wentBehind = false
+        if !startedBehind.isEmpty || !active.isDisjoint(with: startedAsTranscode) {
+            Task { await settleAfterComingForward() }
+        }
     }
+
+    /// Whether the app has been in the background since it was last in front,
+    /// rather than only inactive.
+    @ObservationIgnored
+    private var wentBehind = false
 
     /// How long the check below gives the system to deliver the callbacks
     /// it held while the app was away, before a transfer started behind is
     /// judged by what they say.
     private static let demotionGrace: TimeInterval = 4
+
+    /// What the time behind left to put right, once the callbacks are in:
+    /// transcodes back to their limit, and demoted transfers started again.
+    private func settleAfterComingForward() async {
+        try? await Task.sleep(for: .seconds(Self.demotionGrace))
+        #if canImport(UIKit)
+        guard UIApplication.shared.applicationState == .active else { return }
+        #endif
+        bringBackWaitingTranscodes()
+        await restartDemotedTransfers()
+    }
 
     /// Transfers started while the app was behind that have fetched nothing,
     /// started again now that it is in front.
@@ -3330,10 +3750,6 @@ final class DownloadManager: NSObject {
     /// Only transfers with nothing to show. One that has fetched a segment
     /// or a byte is running, and a restart would only cost it a connection.
     private func restartDemotedTransfers() async {
-        try? await Task.sleep(for: .seconds(Self.demotionGrace))
-        #if canImport(UIKit)
-        guard UIApplication.shared.applicationState == .active else { return }
-        #endif
         let suspects = startedBehind.intersection(active)
         startedBehind.removeAll()
         guard !suspects.isEmpty else { return }
@@ -3492,6 +3908,7 @@ final class DownloadManager: NSObject {
         lastPersistAt[itemId] = nil
         activityAt[itemId] = nil
         streamByteBase[itemId] = nil
+        pickedUpAt[itemId] = nil
         measuredStreamBytes[itemId] = nil
         projectionFraction[itemId] = nil
         streamHeardAt[itemId] = nil
@@ -3517,11 +3934,16 @@ final class DownloadManager: NSObject {
         // to be put right — only to be started, which the queue sees to.
         reapGhosts()
         requeueLostRecords()
+        watchCopiesBeingReplaced()
         // No route, no verdict. The transfers are not stalled, the phone is
         // somewhere without signal, and the clock is put back when it returns
         // — see `pathChanged`.
         guard hasDownloadRoute else { return }
         let now = Date()
+        // A stream the system has yet to begin is waiting, not stuck. Its
+        // clock is put back at every sweep, so it has its full three minutes
+        // when the one ahead of it lands.
+        for id in active where isWaitingItsTurn(id) { activityAt[id] = now }
         var stalled = records.filter { rec in
             guard rec.status == .downloading, !finishing.contains(rec.itemId) else { return false }
             let last = activityAt[rec.itemId] ?? rec.createdAt
@@ -3600,7 +4022,12 @@ final class DownloadManager: NSObject {
 
     /// The queue restored from a previous run waits here until a server is back.
     func connectivityChanged(online: Bool) {
-        guard online else { return }
+        guard online else {
+            // Being made again when the server went: the copy there was is
+            // the one to have while it is away.
+            for rec in records where rec.keptPath != nil { putBackKept(rec.itemId, forGood: false) }
+            return
+        }
         // The server answered, which settles anything that was waiting on the
         // network more surely than the path monitor can.
         for i in queue.indices where queue[i].retryAt != nil { queue[i].retryAt = nil }
@@ -3848,6 +4275,8 @@ final class DownloadManager: NSObject {
     struct Tally {
         var running: [DownloadRecord] = []
         var failed: [DownloadRecord] = []
+        /// Finished, with parts missing that a second download may have.
+        var faulty: [DownloadRecord] = []
         var completeCount = 0
         var completeBytes: Int64 = 0
         /// What unfinished transfers already hold: a package or part of a file
@@ -3865,6 +4294,18 @@ final class DownloadManager: NSObject {
         var books = 0
     }
 
+    /// Finished downloads on their last step — being checked or fixed, or
+    /// found wanting and waiting to be made again — in the records' order.
+    var finishingRecords: [DownloadRecord] {
+        let steps = finishingSteps
+        let waiting = tally.faulty
+        guard !steps.isEmpty || !waiting.isEmpty else { return [] }
+        let ids = Set(steps.keys).union(waiting.map(\.itemId))
+        return ids.compactMap { record(for: $0) }
+            .filter { $0.status == .complete }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+
     var tally: Tally {
         // Read first, so whoever asks is told when the records change.
         let records = records
@@ -3878,6 +4319,7 @@ final class DownloadManager: NSObject {
             case .error: t.failed.append(record)
             case .complete:
                 t.completeCount += 1
+                if record.fault != nil { t.faulty.append(record) }
                 t.completeBytes += max(record.receivedBytes, record.totalBytes)
                 if record.played, !record.isAudio { t.watched.append(record) }
                 if record.type == "Audio" { t.songs += 1 }
@@ -3934,6 +4376,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         let source = downloadTask.originalRequest?.url?.absoluteString
         let http = downloadTask.response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
+        let stated = http.flatMap(Self.statedSize)
         // The temporary file is gone as soon as this returns, so it has to be
         // moved here rather than after a hop onto the main actor.
         let staged = FileManager.default.temporaryDirectory
@@ -4013,7 +4456,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 // Deliberately not `.complete` yet — see `verifyAndComplete`.
                 self.save(rec)
                 self.finishing.insert(itemId)
-                Task { await self.settle(itemId) { await self.verifyAndComplete(itemId, at: destination) } }
+                Task { await self.settle(itemId) { await self.verifyAndComplete(itemId, at: destination, stated: stated) } }
                 return
             } catch {
                 rec.status = .error
@@ -4526,6 +4969,12 @@ extension DownloadManager: AVAssetDownloadDelegate {
                 Self.discard(location)
                 return
             }
+            // Already whole without it: the copy put back while this one was
+            // being stopped (`putBackKept`).
+            if rec.status == .complete, rec.hlsPath != path {
+                Self.discard(location)
+                return
+            }
             if let old = rec.hlsPath, old != path {
                 Self.discard(Self.hlsURL(forRelativePath: old))
             }
@@ -4599,6 +5048,27 @@ extension DownloadManager {
     }
     /// The once-a-minute stall sweep, now.
     func sweepForTests() async { await sweepStalledTransfers() }
+    func markTranscodeForTests(_ itemId: String) { startedAsTranscode.insert(itemId) }
+    #if os(iOS)
+    var hasStreamBegunForTests: Bool { hasStreamBegun }
+    #endif
+    func forgetSweepForTests(_ itemId: String) { lastSeenBytes[itemId] = 0 }
+    func silenceForTests(_ itemId: String) -> TimeInterval {
+        activityAt[itemId].map { Date().timeIntervalSince($0) } ?? .infinity
+    }
+    /// This attempt was picked up from a package holding what the record says.
+    func pickedUpForTests(_ itemId: String) {
+        guard let rec = record(for: itemId) else { return }
+        pickedUpAt[itemId] = (rec.loadedFraction ?? 0, rec.receivedBytes)
+    }
+    /// The record's own counts are the ones to go by.
+    func forgetLiveForTests(_ itemId: String) { liveProgress[itemId] = nil }
+    /// Nothing heard of this transfer for so long, and its task's count
+    /// already looked at once.
+    func quietForTests(_ itemId: String, for seconds: TimeInterval) {
+        activityAt[itemId] = Date().addingTimeInterval(-seconds)
+        lastSeenBytes[itemId] = 0
+    }
     /// A requeued entry's wait run out and its transfer taken up again,
     /// with nobody signed in to start it.
     func takeUpRetryForTests(_ itemId: String) { removeFromQueue(itemId) }

@@ -47,6 +47,8 @@ struct MacDownloadsView: View {
     // `DownloadManager.tally`.
     private var running: [DownloadRecord] { downloads.tally.running }
     private var failed: [DownloadRecord] { downloads.tally.failed }
+    /// Finished, and being checked or fixed — or waiting to be made again.
+    private var finishing: [DownloadRecord] { downloads.finishingRecords }
     private var completeCount: Int { downloads.tally.completeCount }
 
     private var isEmpty: Bool {
@@ -56,7 +58,7 @@ struct MacDownloadsView: View {
     /// Whether the list has any rows above the grids. The alternating stripes
     /// are for those; a page that is only posters is better plain.
     private var hasQueueRows: Bool {
-        !running.isEmpty || !downloads.queue.isEmpty || !failed.isEmpty
+        !running.isEmpty || !downloads.queue.isEmpty || !failed.isEmpty || !finishing.isEmpty
     }
 
     var body: some View {
@@ -137,10 +139,15 @@ struct MacDownloadsView: View {
         let films = groups.films
 
         return List(selection: $rowSelection) {
-            if !running.isEmpty {
+            if !running.isEmpty || !finishing.isEmpty {
                 Section("Downloading") {
                     ForEach(running) { record in
                         MacTransferRow(record: record) { downloads.cancel(record.itemId) }
+                    }
+                    // The last step of a download, after its bytes: no
+                    // button, nothing to decide. See `FinishingRow`.
+                    ForEach(finishing) { record in
+                        MacFinishingRow(record: record, phase: downloads.finishingSteps[record.itemId])
                     }
                 }
             }
@@ -640,7 +647,11 @@ struct MacTransferRow: View {
                 // A transcode has no length until the server has finished
                 // making it; the system's indeterminate bar says so.
                 Group {
-                    if let fraction = record.fraction {
+                    if record.isFixing {
+                        // Fetched again to put the first copy right: the
+                        // fixing's bar — see `CandyCaneBar`.
+                        CandyCaneBar(fraction: record.fraction)
+                    } else if let fraction = record.fraction {
                         ProgressView(value: fraction)
                     } else {
                         ProgressView()
@@ -665,8 +676,8 @@ struct MacTransferRow: View {
                 // this the transfer restarts from nothing for no stated
                 // reason, which reads as a fault in the app rather than as
                 // the app working around one in what it was sent.
-                if record.verifyFailures > 0 {
-                    Label("The first copy arrived incomplete — fetching it again", systemImage: "arrow.clockwise")
+                if let note = record.fixingNote {
+                    Label(note, systemImage: "arrow.clockwise")
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
@@ -768,6 +779,34 @@ struct MacFailedRow: View {
         .padding(.vertical, 2)
         .macHover(cornerRadius: 6, inset: 4)
         .testAnchor(TestID.Downloads.failed(record.itemId))
+    }
+}
+
+/// A finished download on its last step — see `FinishingRow`.
+struct MacFinishingRow: View {
+    let record: DownloadRecord
+    let phase: DownloadManager.Finishing?
+
+    private var status: String { FinishingRow.status(phase, fault: record.fault) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(record.title).lineLimit(1)
+            CandyCaneBar(label: status)
+            HStack {
+                Text(record.quality)
+                Spacer()
+                Text(status)
+                    .foregroundStyle(phase == nil ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(2)
+                    .accessibilityIdentifier(TestID.Downloads.finishingStatus(record.itemId))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 3)
+        .macHover(cornerRadius: 6, inset: 4)
+        .testAnchor(TestID.Downloads.finishing(record.itemId))
     }
 }
 

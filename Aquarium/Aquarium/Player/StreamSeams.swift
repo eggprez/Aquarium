@@ -79,9 +79,12 @@ enum StreamSeams {
 
     /// Smaller than this is rounding between two timescales, not a restart.
     static let smallestSeam = 0.005
-    /// An overlap is an encoder's priming and can only be so long. The one
-    /// thing seen past this is the stream's last sliver of a segment, which
-    /// a restarted encode writes seconds out of place, at the very end.
+    /// An encoder's priming can only be so long. An overlap past this is a
+    /// restart that went back over what was already sent (see
+    /// `StreamTrim.swift`), or the stream's last sliver of a segment, which a
+    /// restarted encode writes seconds out of place, at the very end. Told
+    /// apart by where they are: taken for the second wherever it was, the
+    /// first went unseen and put an episode 1.2 s out of step (2026-12-21).
     static let largestOverlap = 0.5
     /// A hole is at most the segment that was cut short. Longer than any
     /// segment the server writes, and it is a segment missing from the
@@ -89,40 +92,58 @@ enum StreamSeams {
     static let largestHole = 10.0
     /// Bumped when what `scan` finds changes, so a list kept by an older
     /// build is read again: the first one knew nothing of holes.
-    static let version = 3
+    static let version = 4
 
-    /// The seams in a downloaded `.movpkg`, in order. Empty for anything
-    /// else, and for a package that can't be read.
+    /// What was read of a package: its seams, and out of how many segments,
+    /// so "no seams" can be told from "nothing was read".
+    struct Reading: Equatable {
+        var seams: [StreamSeam]
+        var segments: Int
+    }
+
+    /// The seams in a downloaded `.movpkg`, in order. Nil for anything else,
+    /// and for a package that can't be read.
     ///
     /// Slow the first time — every segment is opened — and kept afterwards
-    /// in Caches, against the number of segments it was read from.
-    static func seams(inPackage package: URL) async -> [StreamSeam] {
-        guard package.isFileURL, package.pathExtension.lowercased() == "movpkg" else { return [] }
-        return await Task.detached(priority: .utility) { () -> [StreamSeam] in
+    /// in Caches, against the number of segments it was read from and when
+    /// the package was last changed.
+    static func seams(inPackage package: URL) async -> Reading? {
+        guard package.isFileURL, package.pathExtension.lowercased() == "movpkg" else { return nil }
+        return await Task.detached(priority: .utility) { () -> Reading? in
             let fragments = fragmentFiles(in: package)
-            guard fragments.count > 1 else { return [] }
-            let cache = cacheFile(for: package)
+            guard fragments.count > 0 else { return nil }
+            let cache = cacheFile(for: package), stamp = stamp(of: fragments)
             if let data = try? Data(contentsOf: cache),
                let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.fragments == fragments.count,
-               kept.version == version {
-                return kept.seams
+               kept.version == version, kept.stamp == stamp {
+                return Reading(seams: kept.seams, segments: fragments.count)
             }
             let started = Date()
-            guard let found = scan(fragments) else { return [] }
+            guard let found = scan(fragments) else { return nil }
             log.notice("seams: \(found.count, privacy: .public) (\(found.filter { $0.overlap < 0 }.count, privacy: .public) holes) in \(fragments.count, privacy: .public) segments, read in \(Date().timeIntervalSince(started), format: .fixed(precision: 2), privacy: .public) s")
-            if let data = try? JSONEncoder().encode(Kept(version: version, fragments: fragments.count, seams: found)) {
+            if let data = try? JSONEncoder().encode(Kept(version: version, fragments: fragments.count, stamp: stamp, seams: found)) {
                 try? FileManager.default.createDirectory(
                     at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? data.write(to: cache, options: .atomic)
             }
-            return found
+            return Reading(seams: found, segments: fragments.count)
         }.value
     }
 
     private struct Kept: Codable {
         var version: Int?
         var fragments: Int
+        var stamp: Double?
         var seams: [StreamSeam]
+    }
+
+    /// When the package's index was last written: a segment put in place of
+    /// another (`DownloadRepair`) leaves their number as it was, and a list
+    /// kept from before would have the player step over a hole since filled.
+    private static func stamp(of fragments: Fragments) -> Double? {
+        let index = fragments.initSegment.deletingLastPathComponent().appendingPathComponent(PackageIndex.fileName)
+        return ((try? FileManager.default.attributesOfItem(atPath: index.path))?[.modificationDate] as? Date)?
+            .timeIntervalSinceReferenceDate
     }
 
     private static func cacheFile(for package: URL) -> URL {
@@ -171,6 +192,17 @@ enum StreamSeams {
         return Double(name[name.index(after: name.startIndex)..<close])
     }
 
+    /// `(126.793)_(0)_(7.92501).frag` → 134.718: where the server's list said
+    /// the segment would end.
+    static func endTime(ofFragmentNamed name: String) -> Double? {
+        guard let start = startTime(ofFragmentNamed: name),
+              let open = name.range(of: "_(", options: .backwards),
+              let close = name.range(of: ")", options: .backwards), open.upperBound < close.lowerBound,
+              let length = Double(name[open.upperBound..<close.lowerBound])
+        else { return nil }
+        return start + length
+    }
+
     // MARK: - Reading the timestamps
 
     /// The seams between consecutive segments, or nil if the stream isn't
@@ -203,7 +235,7 @@ enum StreamSeams {
     static func seams(between spans: [(start: Double, end: Double)?]) -> [StreamSeam] {
         var seams: [StreamSeam] = []
         var previousEnd: Double?
-        for span in spans {
+        for (n, span) in spans.enumerated() {
             guard let span else {
                 // Whatever comes next is not measured against what came before.
                 previousEnd = nil
@@ -211,7 +243,7 @@ enum StreamSeams {
             }
             if let previousEnd {
                 let overlap = previousEnd - span.start
-                if (smallestSeam...largestOverlap).contains(overlap)
+                if (smallestSeam...(n == spans.count - 1 ? largestOverlap : largestRepeat)).contains(overlap)
                     || (smallestSeam...largestHole).contains(-overlap) {
                     seams.append(StreamSeam(time: previousEnd, overlap: overlap))
                 }
@@ -226,7 +258,7 @@ enum StreamSeams {
         try? FileManager.default.removeItem(at: cacheFile(for: package))
     }
 
-    struct AudioTrack: Equatable {
+    struct Track: Equatable {
         var id: UInt32
         var timescale: Double
         /// `trex`'s sample duration, for a fragment that states none.
@@ -234,7 +266,10 @@ enum StreamSeams {
     }
 
     /// The first sound track an init segment declares.
-    static func audioTrack(inInitSegment data: Data) -> AudioTrack? {
+    static func audioTrack(inInitSegment data: Data) -> Track? { track("soun", inInitSegment: data) }
+
+    /// The first track of a kind — `soun`, `vide` — an init segment declares.
+    static func track(_ kind: String, inInitSegment data: Data) -> Track? {
         let bytes = [UInt8](data)
         guard let moov = boxes(in: bytes, 0..<bytes.count).first(where: { $0.type == "moov" }) else { return nil }
         let inMoov = boxes(in: bytes, moov.body)
@@ -252,7 +287,7 @@ enum StreamSeams {
             else { continue }
             let inMdia = boxes(in: bytes, mdia.body)
             guard let hdlr = inMdia.first(where: { $0.type == "hdlr" }), hdlr.body.count >= 12,
-                  fourCC(bytes, hdlr.body.lowerBound + 8) == "soun",
+                  fourCC(bytes, hdlr.body.lowerBound + 8) == kind,
                   let mdhd = inMdia.first(where: { $0.type == "mdhd" }), !tkhd.body.isEmpty, !mdhd.body.isEmpty
             else { continue }
             // Version 1 of either box carries 64-bit dates ahead of the field.
@@ -262,9 +297,39 @@ enum StreamSeams {
             let id = u32(bytes, idAt)
             let timescale = u32(bytes, scaleAt)
             guard timescale > 0 else { continue }
-            return AudioTrack(id: id, timescale: Double(timescale), defaultDuration: defaults[id] ?? 0)
+            return Track(id: id, timescale: Double(timescale), defaultDuration: defaults[id] ?? 0)
         }
         return nil
+    }
+
+    /// What each track of an init segment is and how it is coded: its kind
+    /// and its sample descriptions, less the bit rates, which say how big an
+    /// encode came out and not how to read it.
+    static func descriptions(inInitSegment data: Data) -> [String] {
+        let bytes = [UInt8](data)
+        guard let moov = boxes(in: bytes, 0..<bytes.count).first(where: { $0.type == "moov" }) else { return [] }
+        return boxes(in: bytes, moov.body).filter { $0.type == "trak" }.compactMap { trak in
+            guard let mdia = boxes(in: bytes, trak.body).first(where: { $0.type == "mdia" }) else { return nil }
+            let inMdia = boxes(in: bytes, mdia.body)
+            guard let hdlr = inMdia.first(where: { $0.type == "hdlr" }), hdlr.body.count >= 12 else { return nil }
+            let kind = fourCC(bytes, hdlr.body.lowerBound + 8)
+            guard kind == "vide" || kind == "soun" else { return nil }
+            let stsd = inMdia.first { $0.type == "minf" }
+                .flatMap { minf in boxes(in: bytes, minf.body).first { $0.type == "stbl" } }
+                .flatMap { stbl in boxes(in: bytes, stbl.body).first { $0.type == "stsd" } }
+            guard let stsd else { return kind }
+            var told = Array(bytes[stsd.body])
+            // `btrt`: size, type, buffer size, most and average rate.
+            if let at = told.indices.dropLast(19).first(where: { Array(told[$0..<($0 + 8)]) == [0, 0, 0, 20] + Array("btrt".utf8) }) {
+                told.removeSubrange(at..<(at + 20))
+                told = Array(told.dropFirst(12))
+                // The sample entry's own size counts the box taken out; only
+                // the entry's name and what follows it is compared.
+            } else {
+                told = Array(told.dropFirst(12))
+            }
+            return kind + ":" + told.map { String($0, radix: 16) }.joined(separator: ",")
+        }
     }
 
     /// Where a segment's audio starts and ends, in seconds.
@@ -272,7 +337,7 @@ enum StreamSeams {
     /// Only the `moof` boxes are read: the file is walked header by header
     /// and the media itself is skipped over, so a segment costs a few small
     /// reads however large it is.
-    static func audioSpan(ofSegment file: URL, track: AudioTrack) -> (start: Double, end: Double)? {
+    static func audioSpan(ofSegment file: URL, track: Track) -> (start: Double, end: Double)? {
         whole(audioPieces(ofSegment: file, track: track))
     }
 
@@ -284,12 +349,30 @@ enum StreamSeams {
     /// The stretches of unbroken sound in one segment: one, unless the sound
     /// stops and starts again inside it. A segment that ends in such a hole
     /// ends with an empty piece at the hole's far edge.
-    static func audioPieces(ofSegment file: URL, track: AudioTrack) -> [(start: Double, end: Double)] {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return [] }
+    static func audioPieces(ofSegment file: URL, track: Track) -> [(start: Double, end: Double)] {
+        read(file, sound: track, picture: nil)?.sound ?? []
+    }
+
+    /// What one segment's own headers say is in it.
+    struct Segment {
+        /// Its parts run exactly to the end of the file, with some media among
+        /// them. One cut off in transit promises more than the file holds.
+        var isWhole = false
+        var sound: [(start: Double, end: Double)] = []
+        var picture: (start: Double, end: Double)?
+        var soundSpan: (start: Double, end: Double)? { StreamSeams.whole(sound) }
+    }
+
+    /// Read a segment's headers; nil if the file can't be opened, which says
+    /// nothing about what is in it — a locked phone refuses a whole one.
+    static func read(_ file: URL, sound: Track?, picture: Track?) -> Segment? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
-        guard let size = try? handle.seekToEnd() else { return [] }
+        guard let size = try? handle.seekToEnd() else { return nil }
         var offset: UInt64 = 0
-        var found: [(start: Int64, end: Int64)] = []
+        var media = false
+        var heard: [(start: Int64, end: Int64)] = []
+        var seen: (start: Int64, end: Int64)?
         while offset + 8 <= size {
             guard (try? handle.seek(toOffset: offset)) != nil,
                   let header = try? handle.read(upToCount: 16), header.count >= 8
@@ -303,29 +386,51 @@ enum StreamSeams {
             } else if length == 0 {
                 length = size - offset
             }
-            guard length >= headerLength, offset + length <= size else { break }
-            if fourCC(head, 4) == "moof", length <= 8 << 20,
+            guard length >= headerLength, length <= size - offset else { break }
+            let type = fourCC(head, 4)
+            if type == "mdat" { media = true }
+            if type == "moof", length <= 8 << 20,
                (try? handle.seek(toOffset: offset + headerLength)) != nil,
                let body = try? handle.read(upToCount: Int(length - headerLength)) {
                 let bytes = [UInt8](body)
                 for traf in boxes(in: bytes, 0..<bytes.count) where traf.type == "traf" {
-                    guard let run = audioRun(in: bytes, traf: traf.body, track: track) else { continue }
-                    var from = run.start
-                    for hole in run.holes {
-                        found.append((from, hole.start))
-                        from = hole.end
+                    if let sound, let run = run(in: bytes, traf: traf.body, track: sound) {
+                        var from = run.start
+                        for hole in run.holes {
+                            heard.append((from, hole.start))
+                            from = hole.end
+                        }
+                        heard.append((from, run.start &+ run.duration))
+                    } else if let picture, let run = run(in: bytes, traf: traf.body, track: picture), run.duration > 0 {
+                        seen = (min(seen?.start ?? run.start, run.start),
+                                max(seen?.end ?? Int64.min, run.start &+ run.duration))
                     }
-                    found.append((from, run.start &+ run.duration))
                 }
             }
             offset += length
         }
-        return found.map { (Double($0.start) / track.timescale, Double($0.end) / track.timescale) }
+        var segment = Segment(isWhole: media && offset == size)
+        if let sound {
+            for piece in heard {
+                let start = Double(piece.start) / sound.timescale, end = Double(piece.end) / sound.timescale
+                // Two runs that meet are one stretch of sound, however many
+                // boxes the server wrote it in.
+                if let last = segment.sound.last, last.end > last.start, abs(start - last.end) < smallestSeam {
+                    segment.sound[segment.sound.count - 1].end = end
+                } else {
+                    segment.sound.append((start, end))
+                }
+            }
+        }
+        if let picture, let seen {
+            segment.picture = (Double(seen.start) / picture.timescale, Double(seen.end) / picture.timescale)
+        }
+        return segment
     }
 
     /// One track fragment's decode time and length, in the track's timescale,
     /// if it belongs to `track`.
-    private static func audioRun(in bytes: [UInt8], traf: Range<Int>, track: AudioTrack)
+    private static func run(in bytes: [UInt8], traf: Range<Int>, track: Track)
         -> (start: Int64, duration: Int64, holes: [(start: Int64, end: Int64)])?
     {
         let inTraf = boxes(in: bytes, traf)
@@ -381,7 +486,11 @@ enum StreamSeams {
         // longer than the rest is sound and then a hole. Half a frame over is
         // allowed: a file timed in milliseconds wavers by a few.
         guard !samples.isEmpty else { return (start, duration, []) }
-        let frame = samples.map(\.length).sorted()[(samples.count - 1) / 2]
+        // The commonest length is the frame's; of two as common, the longer. A
+        // title ends on a frame cut to fit, and in a last segment of two the
+        // whole one beside it was taken for a hole (2026-12-20).
+        let frame = Dictionary(grouping: samples, by: \.length)
+            .max { ($0.value.count, $0.key) < ($1.value.count, $1.key) }?.key ?? 0
         let holes = samples.filter { frame > 0 && $0.length > frame + frame / 2 }
             .map { (start: $0.at + frame, end: $0.at + $0.length) }
         return (start, duration, holes)
@@ -389,14 +498,14 @@ enum StreamSeams {
 
     // MARK: - Boxes
 
-    private struct Box {
+    struct Box {
         var type: String
         var body: Range<Int>
     }
 
     /// The boxes laid end to end in `range`. Stops at the first that doesn't
     /// fit rather than guessing.
-    private static func boxes(in bytes: [UInt8], _ range: Range<Int>) -> [Box] {
+    static func boxes(in bytes: [UInt8], _ range: Range<Int>) -> [Box] {
         var found: [Box] = []
         var at = range.lowerBound
         while at + 8 <= range.upperBound {
@@ -416,12 +525,12 @@ enum StreamSeams {
         return found
     }
 
-    private static func u32(_ b: [UInt8], _ at: Int) -> UInt32 {
+    static func u32(_ b: [UInt8], _ at: Int) -> UInt32 {
         guard at >= 0, at + 4 <= b.count else { return 0 }
         return UInt32(b[at]) << 24 | UInt32(b[at + 1]) << 16 | UInt32(b[at + 2]) << 8 | UInt32(b[at + 3])
     }
 
-    private static func u64(_ b: [UInt8], _ at: Int) -> UInt64 {
+    static func u64(_ b: [UInt8], _ at: Int) -> UInt64 {
         UInt64(u32(b, at)) << 32 | UInt64(u32(b, at + 4))
     }
 

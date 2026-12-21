@@ -370,6 +370,15 @@ extension TestID {
         static let failedRetryAll = "downloads.failed.retryAll"
         static let failedClear = "downloads.failed.clear"
 
+        // Finished, on its last step: being checked or fixed, or waiting to
+        // be downloaded again. Listed under Downloading.
+        static func finishing(_ itemId: String) -> String { "downloads.finishing.\(itemId)" }
+        static func finishingStatus(_ itemId: String) -> String { "downloads.finishing.status.\(itemId)" }
+
+        // Drawn only under a UI test: what every finished stream was found
+        // to be, "<item id>=whole" or what is wrong with it.
+        static let verdicts = "downloads.verdicts"
+
         // The Mac list's menu for selected transfer, queue and failed rows.
         static let selectionStop = "downloads.selection.stop"
         static let selectionRemoveFromQueue = "downloads.selection.removeFromQueue"

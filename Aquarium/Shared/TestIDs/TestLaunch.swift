@@ -66,6 +66,21 @@ enum TestLaunch {
     /// (a simulator has none), so its pages can be driven. Debug builds only.
     static let syncMeasureScript = "AquariumSyncMeasureScript"
 
+    /// `-AquariumTestDownloadFault "About 12 seconds missing at 14:03"`: every
+    /// finished stream download is found to have this wrong with it, until it
+    /// has been downloaded again (iPhone, iPad, Mac). No server can be asked
+    /// for a broken one to order. Debug builds only.
+    static let downloadFault = "AquariumTestDownloadFault"
+
+    /// `-AquariumTestDownloadDamage "cut:2,drop:4,move:7,unlist:9"`: each
+    /// finished stream download is damaged the moment it lands, before its
+    /// check, the way a transfer can leave one — segment 2 (counted from 0)
+    /// cut off half-way, 4 never saved, 7 holding another segment's stretch,
+    /// 9 never saved nor listed. Once per download; a copy made again is left
+    /// alone. So the stress tests break real downloads and the real server
+    /// mends them. Debug builds only.
+    static let downloadDamage = "AquariumTestDownloadDamage"
+
     /// Environment: an `aquarium://item/<id>` or `aquarium://play/<id>` link
     /// to open once the launch sign-in is done, through the app's own
     /// `AppModel.handle` (what a Top Shelf cell or a Siri request does). For

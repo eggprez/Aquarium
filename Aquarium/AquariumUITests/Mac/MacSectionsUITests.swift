@@ -156,6 +156,27 @@ final class MacSectionsUITests: MacUITestCase {
         XCTAssertTrue(card.waitToVanish(20))
     }
 
+    /// A finished stream with part of it missing downloads again by itself,
+    /// saying why, and the second copy is kept.
+    func testADownloadWithPartsMissingIsDownloadedAgainByItself() throws {
+        let film = try fixtures().item("film.h264_hi10_mkv"), fault = "About 12 seconds missing at 0:09"
+        launch(arguments: ["-" + TestLaunch.downloadFault, fault])
+        app.element(TestID.Home.root).waitToExist(90)
+        openTitle(named: film.name, id: film.id)
+        clickCentre(app.element(TestID.Detail.download))
+        chooseInOpenMenu(typing: "480p")
+        app.typeKey("j", modifierFlags: [.command, .option])
+        app.element(TestID.Downloads.root).waitToExist(20)
+        let note = app.element(TestID.Downloads.transferNote(film.id))
+        XCTAssertTrue(note.waitForExistence(timeout: 240), "the first copy is found wanting and made again")
+        let status = app.element(TestID.Downloads.finishingStatus(film.id))
+        XCTAssertTrue(status.waitForExistence(timeout: 240), "and the second copy is checked")
+        XCTAssertTrue(status.waitToVanish(30))
+        let card = app.element(TestID.Downloads.filmCard(film.id))
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
+        XCTAssertFalse(note.waitForExistence(timeout: 10), "made again once")
+    }
+
     func testDownloadsManageMenu() {
         launchToHome()
         openSection("downloads")

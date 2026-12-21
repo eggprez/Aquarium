@@ -184,7 +184,16 @@ final class PlayerModel {
 
     // MARK: - Published state
 
-    var isActive = false { didSet { holdScreenAwake() } }
+    var isActive = false {
+        didSet {
+            holdScreenAwake()
+            #if !os(tvOS)
+            // A download's fixing stands aside while the player is up; what
+            // it left is finished now. See `DownloadRepair`.
+            if oldValue, !isActive { DownloadRepair.sweep() }
+            #endif
+        }
+    }
     var isPaused = false {
         didSet {
             holdScreenAwake()

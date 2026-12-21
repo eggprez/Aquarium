@@ -161,6 +161,12 @@ final class PhoneRequestsTests: PhoneUITestCase {
         moreSection("requests")
         let notice = app.element(TestID.Requests.postersOff)
         XCTAssertTrue(notice.waitForExistence(timeout: 30), "the page says why there are no posters")
+        // It is there while the page is still sliding in from the right.
+        var last = CGRect.null
+        for _ in 0..<20 where notice.frame != last {
+            last = notice.frame
+            Thread.sleep(forTimeInterval: 0.25)
+        }
         assertOnScreen(notice, "the posters-off notice")
         attachScreenshot("posters off (\(device.rawValue))")
 

@@ -1829,16 +1829,24 @@ final class AVEngine: PlaybackEngine {
         guard url.isFileURL, url.pathExtension.lowercased() == "movpkg" else { return }
         let mine = loadGeneration
         Task {
-            let seams = await StreamSeams.seams(inPackage: url)
+            let reading = await StreamSeams.seams(inPackage: url)
             guard loadGeneration == mine else { return }
             // Said on every opening: without it a log can't tell a download
-            // with no joins from one whose joins were missed.
-            Self.log.notice("download opened with \(seams.count, privacy: .public) joins in its sound: \(SeamSlip.summary(seams), privacy: .public)")
+            // with no joins from one whose joins were missed, nor either from
+            // one that couldn't be read.
+            guard let reading else {
+                Self.log.error("download opened, and its timestamps could not be read: joins in its sound not looked for")
+                return
+            }
+            let seams = reading.seams
+            Self.log.notice("download opened with \(seams.count, privacy: .public) joins in its sound, \(reading.segments, privacy: .public) segments read: \(SeamSlip.summary(seams), privacy: .public)")
             guard !seams.isEmpty else { return }
             seamSlip.seams = seams
             watchForGaps()
         }
     }
+
+    private var playheadSeen: (player: ObjectIdentifier, host: TimeInterval, at: Double, rate: Float)?
 
     private func removeGapObserver() {
         if let gapObserver { (gapObserverOwner ?? player).removeTimeObserver(gapObserver) }
@@ -1906,8 +1914,30 @@ final class AVEngine: PlaybackEngine {
         player.seek(to: player.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    /// Say so in the log when the playhead moves by more or less than the
+    /// time that went by. It is the sound's clock: a step in it that no seek
+    /// made is the sound losing or gaining a piece, and nothing else recorded
+    /// when that happened, only when the player was closed over it.
+    private func noteUnevenPlayhead() {
+        let host = ProcessInfo.processInfo.systemUptime, now = player.currentTime().seconds
+        defer { playheadSeen = (ObjectIdentifier(player), host, now, player.rate) }
+        guard let last = playheadSeen, last.player == ObjectIdentifier(player), last.rate == player.rate, player.rate > 0,
+              now.isFinite, last.at.isFinite, player.timeControlStatus == .playing, !holding,
+              let step = Self.unevenStep(from: last.at, to: now, in: host - last.host, rate: Double(player.rate)) else { return }
+        Self.log.notice("playhead \(step > 0 ? "ahead of" : "behind", privacy: .public) the clock by \(Int((abs(step) * 1000).rounded()), privacy: .public) ms at \(now, format: .fixed(precision: 1), privacy: .public)")
+    }
+
+    /// How far a playhead got beyond the time that passed; nil for near
+    /// enough. Less than this is the reading, not the playing.
+    nonisolated static func unevenStep(from: Double, to: Double, in elapsed: Double, rate: Double) -> Double? {
+        guard elapsed > 0, elapsed < 60 else { return nil }
+        let step = (to - from) - elapsed * rate
+        return abs(step) >= 0.04 ? step : nil
+    }
+
     private func tick(_ time: CMTime) {
         guard let avItem = playerItem else { return }
+        noteUnevenPlayhead()
         // A stream still opening at a position sits at the position it was
         // asked to start from, whatever the player's clock currently says.
         // Reading that clock would show 0:00 on the scrubber and report 0:00

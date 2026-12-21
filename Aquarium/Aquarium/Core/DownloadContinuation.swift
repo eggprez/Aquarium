@@ -37,12 +37,44 @@ struct DownloadContinuationStatus: Equatable {
 
     /// `fractions` is what has arrived of each download that is running or
     /// waiting, `finished` how many have landed since the card went up.
-    init(fractions: [Double], finished: Int) {
+    ///
+    /// From iOS 27 the system puts up a card of its own beside this one, and
+    /// there is no turning it off that leaves the downloads running (see
+    /// `Downloads.makeAssetSession`). That one has the whole: the batch and
+    /// its progress, or the title of a single download. So this one has the
+    /// parts: what is arriving now, and what comes after.
+    init(fractions: [Double], finished: Int, now: [Arriving] = []) {
         let count = fractions.count + finished
-        title = count == 1 ? "Downloading 1 item" : "Downloading \(count) items"
-        subtitle = count == 1 ? "Keeps going while you’re away" : "\(finished) of \(count) done"
+        let next = max(0, fractions.count - now.count)
+        let after = next == 0 ? "Last of the batch" : "\(next) more next"
+        let series = Set(now.map(\.series))
+        let episodes = now.compactMap(\.episode).sorted()
+        if count == 1 {
+            title = "Getting it ready to watch"
+            subtitle = "Carries on while you’re away"
+        } else if now.isEmpty {
+            title = "Getting the next one ready"
+            subtitle = "\(next) to go"
+        } else if series.count == 1, let show = now[0].series, episodes.count == now.count {
+            title = show
+            subtitle = "\(episodes.count == 1 ? "Episode" : "Episodes") \(Self.list(episodes.map(String.init))) · \(after)"
+        } else {
+            title = now.count == 1 ? now[0].name : "\(now[0].name) and \(now.count - 1) more"
+            subtitle = after
+        }
         total = Int64(count) * 1000
         done = Int64(finished) * 1000 + fractions.reduce(0) { $0 + Int64(min(1, max(0, $1)) * 1000) }
+    }
+
+    /// A download under way, as the card names it.
+    struct Arriving: Equatable {
+        var name: String
+        var series: String?
+        var episode: Int?
+    }
+
+    private static func list(_ parts: [String]) -> String {
+        parts.count < 2 ? parts.joined() : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
     }
 }
 
@@ -85,11 +117,13 @@ final class DownloadContinuation {
     /// The app is leaving the front. `downloads` is everything running or
     /// waiting, by how much of it has arrived; `streaming` whether any of it
     /// needs the server pinged.
-    func appIsLeaving(_ downloads: [String: Double], streaming: Bool) {
+    func appIsLeaving(
+        _ downloads: [String: Double], streaming: Bool, now arriving: [DownloadContinuationStatus.Arriving] = []
+    ) {
         guard streaming else { return update(downloads, streaming: false) }
-        guard case .idle = state else { return update(downloads, streaming: true) }
+        guard case .idle = state else { return update(downloads, streaming: true, now: arriving) }
         batch = Set(downloads.keys)
-        let status = DownloadContinuationStatus(fractions: Array(downloads.values), finished: 0)
+        let status = DownloadContinuationStatus(fractions: Array(downloads.values), finished: 0, now: arriving)
         latest = status
         state = .asked
         ask(status, { [weak self] in self?.answered($0) }, { [weak self] in self?.wasTakenAway() })
@@ -97,14 +131,60 @@ final class DownloadContinuation {
 
     /// Where the downloads have got to. Called every few seconds while a
     /// stream is running: work that reports nothing is taken for stalled.
-    func update(_ downloads: [String: Double], streaming: Bool) {
+    ///
+    /// `begun` is whether any stream is under way. With none, there is no
+    /// encode to ping and nothing to show moving, and in half a minute the
+    /// system calls it stuck and the card says the task failed (2026-12-20).
+    /// Given back first, it just goes; leaving the app again asks again.
+    func update(
+        _ downloads: [String: Double], streaming: Bool, begun: Bool = true,
+        now arriving: [DownloadContinuationStatus.Arriving] = [], at now: Date = Date()
+    ) {
         guard streaming else { return finish() }
         guard latest != nil else { return }
+        if begun {
+            idleSince = nil
+            hasBegun = true
+        } else if case .running = state {
+            let since = idleSince ?? now
+            idleSince = since
+            if now.timeIntervalSince(since) >= (hasBegun ? Self.idleLimit : Self.firstLimit) { return finish("nothing under way to keep going") }
+        }
         batch.formUnion(downloads.keys)
         let status = DownloadContinuationStatus(
-            fractions: Array(downloads.values), finished: batch.subtracting(downloads.keys).count)
+            fractions: Array(downloads.values), finished: batch.subtracting(downloads.keys).count, now: arriving)
         latest = status
-        if case .running(let grant) = state { grant.show(status) }
+        if case .running(let grant) = state {
+            noteAwake(status)
+            grant.show(status)
+        }
+    }
+
+    /// When the running grant was last heard from, and last written about.
+    private var awakeAt: Date?
+    private var notedAt = Date.distantPast
+
+    /// Whether the time granted is time the app really had: a line a minute
+    /// while it runs, and one for a gap, which is the app suspended with the
+    /// grant still in hand. Without them a saved log couldn't tell the two
+    /// apart (2026-12-20).
+    private func noteAwake(_ status: DownloadContinuationStatus) {
+        let now = Date()
+        if let gap = Self.gap(from: awakeAt, to: now) {
+            Self.log.notice("time behind: nothing ran for \(Int(gap)) s")
+        }
+        awakeAt = now
+        guard now.timeIntervalSince(notedAt) >= 60 else { return }
+        notedAt = now
+        Self.log.notice("time behind: awake, \(status.done, privacy: .public) of \(status.total, privacy: .public) thousandths arrived")
+    }
+
+    /// The silence between two updates, when it is longer than they are ever
+    /// apart while the app runs: they come every three seconds.
+    static func gap(from last: Date?, to now: Date) -> TimeInterval? {
+        guard let last else { return nil }
+        let gap = now.timeIntervalSince(last)
+        return gap > 20 ? gap : nil
     }
 
     private func answered(_ grant: DownloadContinuationGrant?) {
@@ -115,27 +195,42 @@ final class DownloadContinuation {
         }
         guard let grant else {
             // Refused this time; the next time the app leaves may go better.
-            state = .idle
-            latest = nil
+            finish()
             return
         }
         state = .running(grant)
+        awakeAt = Date()
+        notedAt = .distantPast
         if let latest { grant.show(latest) }
     }
+
+    /// How long with no stream under way before the time is given back:
+    /// long enough for the next to begin, short of the system's patience.
+    private static let idleLimit: TimeInterval = 15
+    /// The same before the first has begun, which on a slow line takes a
+    /// while: given back then, the whole batch would go unpinged. The one
+    /// time the system was seen to call it stuck was after 34 s.
+    private static let firstLimit: TimeInterval = 25
+    private var idleSince: Date?
+    private var hasBegun = false
 
     private func wasTakenAway() {
         guard case .running(let grant) = state else { return }
         state = .takenAway
-        grant.end(success: false)
+        // Not a failure: the downloads carry on, and a card saying the task
+        // failed reads as the downloads having.
+        grant.end(success: true)
         Self.log.notice("time behind for downloads was taken away; the transfers carry on unpinged")
     }
 
-    private func finish() {
+    private func finish(_ why: String = "downloads done") {
         if case .running(let grant) = state {
             grant.end(success: true)
-            Self.log.notice("downloads done; time behind given back")
+            Self.log.notice("\(why, privacy: .public); time behind given back")
         }
         state = .idle
+        idleSince = nil
+        hasBegun = false
         latest = nil
         batch = []
     }

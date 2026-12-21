@@ -784,7 +784,12 @@ final class AppModel {
             // Always Downloads, wherever they were — the same place an app
             // opened offline starts. More starts at its list, since whatever
             // was pushed in it came from the server.
-            if selectionBeforeOffline == nil { selectionBeforeOffline = selection }
+            // Downloads open in More counts as Downloads: a server gone for
+            // a moment didn't move them, and coming back mustn't either.
+            if selectionBeforeOffline == nil {
+                let onDownloads = selection == .more && routeStacks[AppSection.more.id]?.first == .section(.downloads)
+                selectionBeforeOffline = onDownloads ? .downloads : selection
+            }
             selection = .downloads
             paths[AppSection.more.id] = nil
             routeStacks[AppSection.more.id] = nil

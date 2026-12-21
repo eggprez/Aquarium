@@ -377,11 +377,10 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertEqual(lookups.count, 20)
     }
 
-    func testHandOffHoldsTranscodesToTheParallelLimit() async {
-        // Each is an encode on the server, and nothing pings it while the
-        // app is suspended: a season handed over at once was a dozen encodes
-        // being stopped and restarted all night.
-        prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
+    func testHandOffHandsOverTranscodesPastTheirLimit() async {
+        // Held back, the second was started from behind when the first
+        // landed, and sat at 0% until the app was opened.
+        prefs.transcodeConcurrency = 1
         let films = (0..<4).map { _ in newId() }, songs = (0..<3).map { _ in newId() }
         manager.setPaused(true)
         for id in films { seed(id, .error, type: "Movie") { $0.quality = self.p720.label } }
@@ -391,9 +390,9 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertEqual(films.filter(isDownloading), [films[0]])
 
         manager.handOffBeforeBackground()
-        XCTAssertEqual(films.filter(isDownloading), [films[0]], "one encode, as in front")
+        XCTAssertEqual(films.filter(isDownloading), films)
         XCTAssertEqual(songs.filter(isDownloading), songs, "files all go")
-        XCTAssertEqual(queued, Array(films.dropFirst()))
+        XCTAssertTrue(queued.isEmpty)
         await allAnswered(films + songs)
     }
 
@@ -409,8 +408,45 @@ final class DownloadPumpTests: DownloadTestCase {
         await allAnswered(episodes)
     }
 
-    func testHandOffRunsAsManyTranscodesAsParallelDownloads() async {
-        prefs.transcodeConcurrency = Preferences.maxDownloadConcurrency
+    func testAQuickLookAwayPutsTranscodesStillBeingLookedUpBack() async {
+        prefs.transcodeConcurrency = 1
+        let films = (0..<3).map { _ in newId() }
+        for id in films {
+            StubURLProtocol.stub("/Items/\(id)", json: #"{"Id":"\#(id)","Name":"Film","Type":"Movie"}"#)
+        }
+        queueHeld(films, quality: p720.label)
+        manager.setPaused(false)
+        manager.handOffBeforeBackground()
+        XCTAssertEqual(films.filter(isDownloading), films)
+        manager.bringBackWaitingTranscodes()
+        await waitUntil("all three are answered") { Set(self.lookups) == Set(films) }
+        // The one let through has no server to fetch from, and on a busy Mac
+        // has already failed and gone back to try again.
+        await waitUntil("two are back in the queue") { self.queued.count >= 2 }
+        XCTAssertLessThanOrEqual(films.filter(isDownloading).count, 1, "one at a time again")
+        XCTAssertEqual(films.filter { isDownloading($0) || isWaiting($0) }.count, 3, "and none lost")
+    }
+
+    func testATranscodeMadeAgainForAFaultIsNotHandedOver() async {
+        prefs.transcodeConcurrency = 1
+        let films = (0..<3).map { _ in newId() }
+        manager.setPaused(true)
+        for id in films {
+            seed(id, .error, type: "Movie") {
+                $0.quality = self.p720.label
+                if id == films[1] { $0.fetchedAgain = true }
+            }
+        }
+        for id in films.reversed() { manager.retry(id) }
+        manager.setPaused(false)
+        manager.handOffBeforeBackground()
+        XCTAssertEqual(films.filter(isDownloading), [films[0], films[2]])
+        XCTAssertEqual(queued, [films[1]], "it runs in front, where its encode is looked after")
+        await allAnswered(films)
+    }
+
+    func testHandOffTakesSongsAndTranscodesTogether() async {
+        prefs.transcodeConcurrency = 1
         prefs.downloadConcurrency = 2
         let films = (0..<4).map { _ in newId() }, songs = (0..<3).map { _ in newId() }
         manager.setPaused(true)
@@ -421,9 +457,9 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertEqual(songs.filter(isDownloading).count, 2)
 
         manager.handOffBeforeBackground()
-        XCTAssertEqual(films.filter(isDownloading).count, 2)
+        XCTAssertEqual(films.filter(isDownloading).count, 4)
         XCTAssertEqual(songs.filter(isDownloading).count, 3)
-        XCTAssertEqual(queued, Array(films.suffix(2)))
+        XCTAssertTrue(queued.isEmpty)
         await allAnswered(films + songs)
     }
 

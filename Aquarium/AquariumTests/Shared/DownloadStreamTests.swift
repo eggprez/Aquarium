@@ -238,8 +238,11 @@ final class DownloadStreamTests: DownloadTestCase {
         throw XCTSkip("a made-up package does not pass for a real one on the Mac")
         #endif
         let id = newId()
-        let writing = try package(bytes: 500), landed = try package(bytes: 200_000)
+        let writing = try package(bytes: 500), landed = try package(bytes: 200_000), older = try package(bytes: 100_000)
         seedStream(id) {
+            // Made to replace a copy with parts missing.
+            $0.keptPath = older.path
+            $0.keptBytes = 100_000
             $0.partialPath = writing.path
             $0.estimatedBytes = 9_000_000
             $0.projectedBytes = 7_000_000
@@ -264,6 +267,8 @@ final class DownloadStreamTests: DownloadTestCase {
         XCTAssertNil(rec.projectedBytes)
         XCTAssertNil(rec.partialPath)
         XCTAssertFalse(exists(writing.url), "the package an earlier attempt was writing is not this one")
+        XCTAssertFalse(exists(older.url), "the copy it replaces goes, now that it is in")
+        XCTAssertNil(rec.keptPath)
         XCTAssertNil(rec.errorMessage)
         XCTAssertEqual(rec.verifyFailures, 0)
         XCTAssertEqual(manager.mediaURL(for: rec)?.resolvingSymlinksInPath().path, landed.url.resolvingSymlinksInPath().path)
@@ -486,5 +491,174 @@ final class DownloadStreamTests: DownloadTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(manager.liveProgress[id]?.fraction), 0.25, accuracy: 0.0001)
     }
+
+    // MARK: Handed over, and waiting for a turn
+
+    /// Three streams of a batch: one arriving, one with only its playlist,
+    /// one the system has yet to begin.
+    private func batch() async -> (arriving: String, begun: String, waiting: String) {
+        let ids = (arriving: newId(), begun: newId(), waiting: newId())
+        for (id, session) in [(ids.arriving, "arriving"), (ids.begun, "begun"), (ids.waiting, "waiting")] {
+            seedStream(id) { $0.sourceURL = "\(Self.host)/Videos/\(id)/master.m3u8?PlaySessionId=\(session)" }
+        }
+        _ = await running(ids.arriving, loaded: 300)
+        _ = await running(ids.begun, loaded: 0)
+        _ = await running(ids.waiting, loaded: 0)
+        manager.seedForTests({ var r = manager.record(for: ids.begun)!; r.receivedBytes = 40_000; return r }())
+        manager.forgetLiveForTests(ids.begun)
+        return ids
+    }
+
+    func testAStreamTheSystemHasYetToBeginIsWaitingItsTurn() async {
+        let ids = await batch()
+        XCTAssertTrue(manager.isWaitingItsTurn(ids.waiting))
+        XCTAssertFalse(manager.isWaitingItsTurn(ids.arriving))
+        XCTAssertFalse(manager.isWaitingItsTurn(ids.begun), "its playlist came: the server is encoding its start")
+        manager.quietForTests(ids.arriving, for: 600)
+        manager.quietForTests(ids.begun, for: 600)
+        XCTAssertFalse(manager.isWaitingItsTurn(ids.waiting), "nothing is moving ahead of it")
+    }
+
+    func testOnlyEncodesThatExistAreKeptAlive() async {
+        _ = await batch()
+        XCTAssertEqual(Set(manager.encodesToPing), ["arriving", "begun"])
+    }
+
+    func testWithNothingArrivingEveryStreamIsKeptAlive() async {
+        let first = newId(), second = newId()
+        for id in [first, second] {
+            seedStream(id) { $0.sourceURL = "\(Self.host)/Videos/\(id)/master.m3u8?PlaySessionId=\(id)" }
+            _ = await running(id, loaded: 0)
+        }
+        XCTAssertEqual(Set(manager.encodesToPing), [first, second], "either may have been asked for")
+    }
+
+    func testAStreamWaitingItsTurnIsNotCalledStalled() async {
+        // Ten episodes handed over behind three: each was cancelled after a
+        // few minutes at nothing and started again from the background,
+        // where a stream sits at 0% until the app is opened.
+        let ids = await batch()
+        manager.quietForTests(ids.waiting, for: 600)
+        manager.quietForTests(ids.begun, for: 600)
+        await manager.sweepForTests()
+        await manager.sweepForTests()
+        XCTAssertEqual(manager.record(for: ids.waiting)?.status, .downloading)
+        XCTAssertEqual(manager.record(for: ids.waiting)?.autoRetries, 0)
+        XCTAssertEqual(manager.record(for: ids.begun)?.status, .queued, "one that began and stopped is still started again")
+
+        // The one ahead lands: its own three minutes start from there.
+        manager.quietForTests(ids.arriving, for: 600)
+        manager.seedForTests({ var r = manager.record(for: ids.arriving)!; r.status = .complete; return r }())
+        await manager.sweepForTests()
+        XCTAssertEqual(manager.record(for: ids.waiting)?.status, .downloading, "its turn has only just come")
+        manager.quietForTests(ids.waiting, for: 600)
+        await manager.sweepForTests()
+        await manager.sweepForTests()
+        XCTAssertEqual(manager.record(for: ids.waiting)?.status, .queued, "nothing came in its turn")
+    }
+
+    // MARK: Back in front
+
+    func testTheLimitCountsWhatHasBegunFirst() {
+        XCTAssertEqual(DownloadManager.overTheLimit(begun: 1, waiting: ["b", "c"], limit: 1), ["b", "c"])
+        XCTAssertEqual(DownloadManager.overTheLimit(begun: 0, waiting: ["a", "b"], limit: 1), ["b"])
+        XCTAssertEqual(DownloadManager.overTheLimit(begun: 3, waiting: ["d"], limit: 1), ["d"])
+        XCTAssertEqual(DownloadManager.overTheLimit(begun: 1, waiting: ["b", "c"], limit: 2), ["c"])
+    }
+
+    func testComingBackPutsTranscodesNotBegunBackInTheQueue() async {
+        prefs.downloadConcurrency = 3
+        prefs.transcodeConcurrency = 1
+        let first = newId(), second = newId(), third = newId(), fourth = newId()
+        var made: [String: AVAssetDownloadTask] = [:]
+        for (n, id) in [first, second, third, fourth].enumerated() {
+            seedStream(id) { $0.createdAt = Date().addingTimeInterval(Double(n) - 10) }
+            made[id] = await running(id, loaded: n < 2 ? 300 : 0)
+            manager.markTranscodeForTests(id)
+        }
+        manager.bringBackWaitingTranscodes()
+        for id in [third, fourth] { end(made[id]!, with: cancelled) }
+        await waitUntil("the two not begun are put back") { self.queued.count == 2 }
+        XCTAssertEqual(queued, [third, fourth], "in the order they were to run")
+        XCTAssertEqual(manager.record(for: third)?.autoRetries, 0, "not an attempt")
+        for id in [first, second] {
+            XCTAssertEqual(manager.transferState(of: id), .downloading, "under way, so left to finish")
+        }
+    }
+
+    /// A stream part fetched by an earlier attempt, handed over again and not
+    /// yet got to by the system.
+    private func pickedUpAndWaiting() async -> (id: String, task: AVAssetDownloadTask) {
+        let id = newId()
+        seedStream(id) { $0.receivedBytes = 40_000_000; $0.loadedFraction = 0.4 }
+        let task = await running(id, loaded: 0)
+        manager.pickedUpForTests(id)
+        return (id, task)
+    }
+
+    func testAResumedStreamsOldBytesDoNotMeanItHasBegun() async {
+        let ids = await batch()
+        let (id, task) = await pickedUpAndWaiting()
+        XCTAssertTrue(manager.isWaitingItsTurn(id))
+        manager.quietForTests(id, for: 600)
+        await manager.sweepForTests()
+        await manager.sweepForTests()
+        XCTAssertEqual(manager.record(for: id)?.status, .downloading, "not called stalled")
+        XCTAssertEqual(manager.record(for: id)?.autoRetries, 0)
+        XCTAssertTrue(manager.isWaitingItsTurn(ids.waiting))
+
+        // Callbacks closer together than this are dropped (`progressHopDue`).
+        try? await Task.sleep(for: .milliseconds(700))
+        progress(task, loaded: 410, of: 1_000)
+        await waitUntil("a segment on top of the old ones") { !self.manager.isWaitingItsTurn(id) }
+    }
+
+    func testAWaitingStreamsClockIsPutBackBeforeItRunsOut() async {
+        let ids = await batch()
+        manager.quietForTests(ids.waiting, for: 170)
+        await manager.sweepForTests()
+        // The one ahead lands a moment later.
+        for id in [ids.arriving, ids.begun] {
+            manager.seedForTests({ var r = manager.record(for: id)!; r.status = .complete; return r }())
+        }
+        manager.forgetSweepForTests(ids.waiting)
+        await manager.sweepForTests()
+        XCTAssertEqual(manager.record(for: ids.waiting)?.status, .downloading)
+        XCTAssertLessThan(manager.silenceForTests(ids.waiting), 60)
+    }
+
+    func testComingBackTakesBackAResumedTranscodeAndOneAtItsPlaylist() async {
+        prefs.downloadConcurrency = 3
+        prefs.transcodeConcurrency = 1
+        let first = newId(), playlist = newId()
+        seedStream(first) { $0.createdAt = Date().addingTimeInterval(-30) }
+        _ = await running(first, loaded: 300)
+        seedStream(playlist) { $0.createdAt = Date().addingTimeInterval(-20) }
+        let playlistTask = await running(playlist, loaded: 0)
+        manager.seedForTests({ var r = manager.record(for: playlist)!; r.receivedBytes = 40_000; return r }())
+        manager.forgetLiveForTests(playlist)
+        let (resumed, resumedTask) = await pickedUpAndWaiting()
+        for id in [first, playlist, resumed] { manager.markTranscodeForTests(id) }
+
+        manager.bringBackWaitingTranscodes()
+        for task in [playlistTask, resumedTask] { end(task, with: cancelled) }
+        await waitUntil("both are put back") { self.queued.count == 2 }
+        XCTAssertEqual(manager.transferState(of: first), .downloading)
+        XCTAssertEqual(manager.record(for: resumed)?.receivedBytes, 40_000_000, "with what it had")
+    }
+
+    #if os(iOS)
+    func testFixingADownloadCountsAsWorkForTheTimeBehind() {
+        let id = newId(), deleted = newId()
+        manager.setFinishing(.checking, for: deleted)
+        XCTAssertFalse(manager.hasStreamBegunForTests, "nothing there to check")
+        seedStream(id, .complete)
+        manager.setFinishing(.fixing(parts: 2), for: id)
+        XCTAssertTrue(manager.hasStreamBegunForTests)
+        manager.setFinishing(.waiting(parts: 2), for: id)
+        XCTAssertFalse(manager.hasStreamBegunForTests, "waiting for the server: nothing under way")
+        for id in [id, deleted] { manager.setFinishing(nil, for: id) }
+    }
+    #endif
 }
 #endif

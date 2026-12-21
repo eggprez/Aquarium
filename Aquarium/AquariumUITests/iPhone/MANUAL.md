@@ -100,8 +100,48 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
   lines say whether a join did it.
 - **A finished download is checked and mended** (2026-12-19): with nothing
   playing and the server in reach, finish a converted download. The log says
-  "checked, every segment whole and joined up", or how many holes and damaged
-  segments it found and how many it mended.
+  "checked N of N segments" with where the sound, the picture, the server's
+  list and the title each end; then how many holes and damaged segments it
+  found and mended, if any. "could not be checked" means it read nothing, and
+  is a fault to report (2026-12-20). Opened, the same download logs how many
+  joins it has and how many segments were read.
+- **Downloaded again by itself** (2026-12-20): a finished download is checked
+  under Downloading with the striped bar ("Checking the download", then
+  "Fixing N parts" if pieces are fetched again — pieces never saved, cut
+  off, or out of their place are all fetched a piece at a time, with the
+  download still playable). Should one ever download again from the start
+  (only when its list of parts names nothing for a stretch, or can't be
+  read) ("Part of the first copy was missing — downloading it
+  again"), note the time the log's "downloading it again —" line names and
+  play the new copy there. Nobody has yet seen one on a real server; 76
+  simulator downloads gave none. Watch that the striped bar crawls smoothly
+  on the Duo, and stands still with Reduce Motion on.
+- **Stress run** (2026-12-20): `PhoneDownloadStressTests` breaks downloads
+  through the switch proxy (server gone, flapping, refusing; app killed, sent
+  away, paused and resumed ten times, cancelled, deleted and played while
+  fixing; a season three at once; copies damaged as they land with
+  `-AquariumTestDownloadDamage`). Two parts need a hand on the Mac:
+  `testEncodeKilledOnTheServer` wants the server's ffmpeg for "QA Show -
+  S01E04" killed two or three times while it runs (kill the `ffmpeg` process
+  whose arguments name that file, 2 s into each new encode: it is done in
+  about 20 s, and the arguments hold the file's name, not its id. Check that
+  something was killed; the test passes just as well when nothing was), and
+  "whole" is proved by reading every package the simulators hold — copy them
+  out as they land (the app is reset between tests) and run the check rig
+  over them; every one must show 0 damaged, astray, absent and holes. On a
+  real phone, the same by hand: Airplane Mode for ten seconds during a
+  download and during "Fixing N parts" (the row must say "waiting for the
+  server" and stay until the download is whole), swipe the app away during
+  each, and check the log's "mended N of N" lines.
+- **Sound stays with the picture past a repeat** (real Duo, 2026-12-21): two
+  downloads that slipped held a second of the episode twice, where the
+  server's conversion had started again; it is cut out when the downloads
+  are looked over. On the phone: open the app, wait for the striped bar on
+  Downloads to go, then play one across the place it used to slip. The sound
+  stays with the picture and nothing is heard or seen at the join. If it
+  still slips: skip back 30 s and see whether it goes again at the same
+  second, take the AirPods out, then save the diagnostic log (`sound:`,
+  `playhead ahead of/behind the clock`, `stretches there twice, cut out`).
 - **No stutter as the controls fade in**: on the front screen, during a
   playing title, let the controls hide and tap the picture twenty times,
   waiting at least a second each time. Every fade in is even, none catches
@@ -200,20 +240,36 @@ iOS cancels every background download when the app is swiped away; a
 ### Time behind for stream downloads (`DownloadContinuation`, 2026-12-18)
 
 Only a real iPhone or iPad on iOS 26 or later shows whether the system grants
-it. Not yet run on one. Use MKV episodes at Original quality.
+it. First granted on the iPhone Duo on 2026-12-20 (iOS 27.3), and not
+taken away, though that log could not show whether the app ran; steps 2 to 5 are still to be run to the end. Use
+MKV episodes at Original quality.
 
-1. Queue six, lock the phone for five minutes. A card "Downloading 6 items"
-   counts up beside iOS's own download card. The server's log has no "kill
+1. Queue six, lock the phone for five minutes. A card naming
+   the show, the episodes arriving and how many come next sits beside iOS's
+   own download card (iOS 27 on), which has the totals; look at the two
+   together: nothing said twice, nothing cut off. The server's log has no "kill
    timer stopped" line for them, and the diagnostic log has "time behind
-   granted for downloads".
+   granted for downloads", then "time behind: awake" once a minute and no
+   "nothing ran for" line. If iOS asks whether to continue, note when.
 2. Every episode arrives without opening the app, the last ones included;
    the card goes when the last has landed.
 3. With it running, pull down Control Centre and open and leave the app a few
    times: still one card.
 4. Stop the card: the downloads carry on, and leaving the app again puts up
    no new one until they are done.
-5. Queue four *transcoded* episodes with one transcode at a time and lock:
-   note whether the second starts, or sits at 0% until the app is opened.
+5. Queue six *transcoded* episodes with one transcode at a time and lock.
+   The later ones start as the first land, without the app (on 2026-12-20,
+   build 26, the second sat at 0% until it was opened and the card said the
+   task had failed). Come back with some not begun: after a few seconds they
+   are under "Up next", those under way finish, and then it is one at a time.
+   Then with several queued, pull Control Centre down and straight back up:
+   the server's log shows at most a couple of extra encodes, and the rest are
+   back under "Up next".
+6. Queue eight at Original quality and lock for fifteen minutes. The ones
+   the system hasn't begun say "Waiting its turn", not "Waiting for the
+   server to encode the start", are still there under Downloading when the
+   app is opened, and start as the ones ahead land. The server's log shows
+   one encode for each.
 
 ## Thermal behaviour
 

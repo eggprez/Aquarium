@@ -102,6 +102,7 @@ extension PlayerModel {
     func recoverAudio(rebuildingComposition: Bool = false) {
         #if os(iOS) || os(tvOS)
         guard isActive else { return }
+        noteSoundOutput("restarting the sound")
         try? AVAudioSession.sharedInstance().setActive(true)
         audioWasInterrupted = false
         // A composition has no audible selection group to re-select in, so
@@ -115,10 +116,32 @@ extension PlayerModel {
         #endif
     }
 
+    #if os(iOS) || os(tvOS)
+    /// Where the sound is going and how late it gets there, for the log: the
+    /// picture is held back by exactly this, so when the two come apart it is
+    /// the first thing to look at. The kind of output only, never its name,
+    /// which has its owner's in it.
+    func noteSoundOutput(_ why: String) {
+        guard isActive else { return }
+        let session = AVAudioSession.sharedInstance()
+        let outputs = session.currentRoute.outputs.map {
+            "\($0.portType.rawValue)\($0.isSpatialAudioEnabled ? ", spatial" : "")"
+        }.joined(separator: " + ")
+        Self.log.notice("sound: \(why, privacy: .public) at \(self.position, format: .fixed(precision: 1), privacy: .public); to \(outputs, privacy: .public), \(Int((session.outputLatency * 1000).rounded()), privacy: .public) ms late, \(session.outputNumberOfChannels, privacy: .public) channels at \(Int(session.sampleRate), privacy: .public) Hz")
+    }
+    #endif
+
     func observeAudioRoute() {
         #if os(iOS) || os(tvOS)
         let centre = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
+        noteSoundOutput("player opened")
+
+        routeObservers.append(centre.addObserver(
+            forName: AVAudioSession.spatialPlaybackCapabilitiesChangedNotification, object: session, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.noteSoundOutput("spatial audio changed") }
+        })
 
         routeObservers.append(centre.addObserver(
             forName: AVAudioSession.interruptionNotification, object: session, queue: .main
@@ -129,6 +152,7 @@ extension PlayerModel {
                 guard let raw, let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
                 switch type {
                 case .began:
+                    self.noteSoundOutput("interrupted")
                     self.audioWasInterrupted = true
                 case .ended:
                     self.recoverAudio(rebuildingComposition: true)
@@ -144,6 +168,7 @@ extension PlayerModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+                self.noteSoundOutput("output changed, reason \(raw ?? 0)")
                 // AirPlay chosen from Control Center, or ended: the offset
                 // goes or comes back with it.
                 if self.refreshAirPlayHold() { return }

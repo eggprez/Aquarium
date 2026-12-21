@@ -302,6 +302,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         WatchLink.shared.checkWatch()
         WatchLink.shared.forward()
         WatchLink.shared.resumeFetches()
+        // One that finished behind a locked screen couldn't be read then.
+        DownloadRepair.sweep()
         AppIconChoice.retireOutOfSeason()
     }
 

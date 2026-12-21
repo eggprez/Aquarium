@@ -32,15 +32,68 @@ final class DownloadContinuationTests: DownloadTestCase {
         let grant = Grant()
         continuation.appIsLeaving(["a": 0.5, "b": 0], streaming: true)
         answers[0](grant)
-        XCTAssertEqual(grant.shown.last?.title, "Downloading 2 items")
+        XCTAssertEqual(grant.shown.last?.title, "Getting the next one ready")
         XCTAssertEqual(grant.shown.last?.done, 500)
         XCTAssertEqual(grant.shown.last?.total, 2000)
         continuation.update(["b": 0.25], streaming: true)
-        XCTAssertEqual(grant.shown.last?.subtitle, "1 of 2 done")
+        XCTAssertEqual(grant.shown.last?.subtitle, "1 to go")
         XCTAssertEqual(grant.shown.last?.done, 1250)
         XCTAssertEqual(grant.ended, [])
         continuation.update([:], streaming: false)
         XCTAssertEqual(grant.ended, [true])
+    }
+
+    func testASilenceLongerThanUpdatesAreApartIsTheAppSuspended() {
+        let start = Date()
+        XCTAssertNil(DownloadContinuation.gap(from: nil, to: start))
+        XCTAssertNil(DownloadContinuation.gap(from: start, to: start.addingTimeInterval(6)))
+        XCTAssertEqual(DownloadContinuation.gap(from: start, to: start.addingTimeInterval(280)), 280)
+    }
+
+    func testWithNoStreamUnderWayItIsGivenBackBeforeTheSystemCallsItStuck() {
+        let grant = Grant(), start = Date()
+        continuation.appIsLeaving(["a": 0.9, "b": 0], streaming: true)
+        answers[0](grant)
+        continuation.update(["a": 0.95, "b": 0], streaming: true, begun: true, at: start)
+        continuation.update(["b": 0], streaming: true, begun: false, at: start)
+        continuation.update(["b": 0], streaming: true, begun: false, at: start.addingTimeInterval(12))
+        XCTAssertEqual(grant.ended, [], "the next may be just beginning")
+        continuation.update(["b": 0.01], streaming: true, begun: true, at: start.addingTimeInterval(14))
+        continuation.update(["b": 0], streaming: true, begun: false, at: start.addingTimeInterval(16))
+        XCTAssertEqual(grant.ended, [], "it did begin: counted afresh")
+        continuation.update(["b": 0], streaming: true, begun: false, at: start.addingTimeInterval(32))
+        XCTAssertEqual(grant.ended, [true])
+        continuation.appIsLeaving(["b": 0], streaming: true)
+        XCTAssertEqual(answers.count, 2, "and asked for again next time")
+    }
+
+    func testTheFirstStreamHasLongerToBegin() {
+        let grant = Grant(), start = Date()
+        continuation.appIsLeaving(["a": 0], streaming: true)
+        answers[0](grant)
+        continuation.update(["a": 0], streaming: true, begun: false, at: start)
+        continuation.update(["a": 0], streaming: true, begun: false, at: start.addingTimeInterval(20))
+        XCTAssertEqual(grant.ended, [], "a slow line")
+        continuation.update(["a": 0], streaming: true, begun: false, at: start.addingTimeInterval(26))
+        XCTAssertEqual(grant.ended, [true])
+    }
+
+    func testTheCardNamesWhatIsArrivingAndLeavesTheTotalsToTheSystems() {
+        typealias Status = DownloadContinuationStatus
+        func episode(_ n: Int, of show: String = "Abbott Elementary") -> Status.Arriving {
+            .init(name: "Part \(n)", series: show, episode: n)
+        }
+        func words(_ s: Status) -> [String] { [s.title, s.subtitle] }
+        XCTAssertEqual(words(Status(fractions: [0.5, 0.2, 0.1, 0, 0], finished: 1, now: [episode(8), episode(7), episode(9)])),
+                       ["Abbott Elementary", "Episodes 7, 8 and 9 · 2 more next"])
+        XCTAssertEqual(words(Status(fractions: [0.5], finished: 3, now: [episode(10)])),
+                       ["Abbott Elementary", "Episode 10 · Last of the batch"])
+        XCTAssertEqual(words(Status(fractions: [0.5, 0.1, 0], finished: 0, now: [episode(1), episode(1, of: "Severance")])),
+                       ["Part 1 and 1 more", "1 more next"], "two shows")
+        XCTAssertEqual(words(Status(fractions: [0.5, 0], finished: 0, now: [.init(name: "Dune", series: nil, episode: nil)])),
+                       ["Dune", "1 more next"])
+        XCTAssertEqual(words(Status(fractions: [0.5], finished: 0, now: [episode(7)])),
+                       ["Getting it ready to watch", "Carries on while you’re away"], "the system's card has the title")
     }
 
     func testLeavingAgainWhileItRunsAsksForNothingMore() {
@@ -58,11 +111,11 @@ final class DownloadContinuationTests: DownloadTestCase {
         continuation.appIsLeaving(["a": 0], streaming: true)
         answers[0](grant)
         takeAway?()
-        XCTAssertEqual(grant.ended, [false])
+        XCTAssertEqual(grant.ended, [true], "the downloads carry on, so the card doesn't say failed")
         continuation.appIsLeaving(["a": 0.2], streaming: true)
         XCTAssertEqual(answers.count, 1)
         continuation.update([:], streaming: false)
-        XCTAssertEqual(grant.ended, [false], "ended once only: a second time is a crash")
+        XCTAssertEqual(grant.ended, [true], "ended once only: a second time is a crash")
         continuation.appIsLeaving(["b": 0], streaming: true)
         XCTAssertEqual(answers.count, 2)
     }

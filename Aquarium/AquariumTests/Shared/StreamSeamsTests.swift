@@ -29,7 +29,7 @@ final class StreamSeamsTests: XCTestCase {
 
     func testInitSegmentNamesTheSoundTrack() {
         XCTAssertEqual(StreamSeams.audioTrack(inInitSegment: Data(initSegment)),
-                       StreamSeams.AudioTrack(id: 2, timescale: 48000, defaultDuration: 0))
+                       StreamSeams.Track(id: 2, timescale: 48000, defaultDuration: 0))
         XCTAssertNil(StreamSeams.audioTrack(inInitSegment: Data([0, 1, 2, 3])))
     }
 
@@ -142,10 +142,128 @@ final class StreamSeamsTests: XCTestCase {
         XCTAssertEqual(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)), [])
     }
 
+    /// The last of "His Girl Friday": a whole frame and one cut to fit the
+    /// end. Not a hole, and nothing to ask the server for.
+    func testAFrameCutToFitTheEndDoesNotMakeAHoleOfTheOneBeforeIt() throws {
+        let made = try package([
+            segment(audioStart: 0, frames: 141),
+            StreamPackageFixture.segment(audioStart: 141 * 1024, frames: 2, long: (frame: 1, length: 64)),
+        ])
+        XCTAssertEqual(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)), [])
+        XCTAssertEqual(StreamSeams.damaged(in: made), [])
+    }
+
+    func testReadingSaysHowManySegmentsAndNothingReadIsNotNothingWrong() async throws {
+        let made = try package((0..<4).map { segment(audioStart: Int64($0) * 141 * 1024, frames: 141) })
+        let reading = await StreamSeams.seams(inPackage: made)
+        XCTAssertEqual(reading, .init(seams: [], segments: 4))
+        let again = await StreamSeams.seams(inPackage: made)
+        XCTAssertEqual(again, reading, "and the same from what was kept")
+        StreamSeams.forget(package: made)
+
+        try Data("junk".utf8).write(to: made.appendingPathComponent("0-4000000-ABC/(ABC)_(0).initfrag"))
+        let unread = await StreamSeams.seams(inPackage: made)
+        XCTAssertNil(unread)
+        XCTAssertNil(StreamSeams.examine(made))
+        XCTAssertNil(StreamSeams.examine(FileManager.default.temporaryDirectory.appendingPathComponent("none.movpkg")))
+    }
+
+    // MARK: The whole of it
+
+    private static let length = Int64(141 * 1024)
+    /// Segments 3.008 s long, each where it belongs but for those given.
+    private func stream(_ count: Int, _ odd: [Int: [UInt8]] = [:]) throws -> URL {
+        try package((0..<count).map { odd[$0] ?? segment(audioStart: Int64($0) * Self.length, frames: 141) })
+    }
+    private func faults(_ package: URL) throws -> [StreamSeams.Fault] {
+        StreamSeams.faults(try XCTUnwrap(StreamSeams.examine(package)))
+    }
+
+    func testAWholeStreamHasNoFaults() throws {
+        XCTAssertEqual(try faults(try stream(6)), [])
+        XCTAssertNil(StreamSeams.describe([]))
+    }
+
+    /// More than ten seconds gone was "not a seam", and so not mentioned.
+    func testALongStretchMissingIsAFault() throws {
+        let made = try package([0, 1, 7, 8].map { segment(audioStart: $0 * Self.length, frames: 141) })
+        XCTAssertEqual(StreamSeams.cutShort(in: made), [])
+        let found = try faults(made)
+        guard case .missing(let at, let seconds)? = found.first, found.count == 1 else { return XCTFail("\(found)") }
+        XCTAssertEqual(at, 6.016, accuracy: 0.001)
+        XCTAssertEqual(seconds, 15.04, accuracy: 0.001)
+        XCTAssertEqual(StreamSeams.describe(found), "About 15 seconds missing at 0:06")
+    }
+
+    func testAStretchPlayedTwiceIsAFaultButNotTheLastSliver() throws {
+        // A restart that goes back three segments: the server before 10.11.
+        let again = try package([0, 1, 2, 3, 1, 2, 3].map { segment(audioStart: $0 * Self.length, frames: 141) })
+        let found = try faults(again)
+        // It falls short of its list by as much; the repeat is what is told.
+        guard case .repeated(_, let seconds)? = found.first, found.count == 2 else { return XCTFail("\(found)") }
+        XCTAssertEqual(seconds, 9.024, accuracy: 0.001)
+        XCTAssertEqual(StreamSeams.describe(found), "About 9 seconds played twice at 0:12")
+        // Five good downloads in 76 end on a segment from five seconds back.
+        XCTAssertEqual(try faults(try stream(5, [4: segment(audioStart: 2 * Self.length, frames: 141)])), [])
+    }
+
+    func testPictureMissingWhileTheSoundRunsOnIsFound() throws {
+        let frozen = StreamPackageFixture.segment(
+            audioStart: 2 * Self.length, frames: 141, picture: (2 * Self.length)..<(2 * Self.length + 24_000))
+        let made = try stream(5, [2: frozen])
+        XCTAssertEqual(StreamSeams.scan(StreamSeams.fragmentFiles(in: made)), [], "nothing wrong with its sound")
+        let found = try faults(made)
+        guard case .missing(_, let seconds)? = found.first, found.count == 1 else { return XCTFail("\(found)") }
+        XCTAssertEqual(seconds, 2.508, accuracy: 0.001)
+        // With none at all, it is worth asking for that segment again.
+        let blind = try stream(5, [2: StreamPackageFixture.segment(audioStart: 2 * Self.length, frames: 141, noPicture: true)])
+        XCTAssertEqual(StreamSeams.damaged(in: blind).map(\.file.lastPathComponent), ["(6)_(0)_(3.003).frag"])
+    }
+
+    /// What real encodes do where they meet, and a title with a silent stretch.
+    func testAFrameEitherWayOrSoundAloneMissingIsNotAFault() throws {
+        let late = Self.length + 2016
+        XCTAssertEqual(try faults(try stream(4, [1: segment(audioStart: late, frames: 139)])), [])
+        let quiet = StreamPackageFixture.segment(audioStart: Self.length + 96 * 1024, frames: 45, picture: Self.length..<(2 * Self.length))
+        XCTAssertEqual(try faults(try stream(4, [1: quiet])), [], "the picture is all there")
+    }
+
+    func testAStreamThatStopsShortAsksForItsEnd() throws {
+        // The list says 12.003 s; the last segment stops at 4 frames.
+        let made = try stream(4, [2: segment(audioStart: 2 * Self.length, frames: 20),
+                                  3: segment(audioStart: 2 * Self.length + 20 * 1024, frames: 4)])
+        let read = try XCTUnwrap(StreamSeams.examine(made))
+        XCTAssertEqual(read.listedEnd ?? 0, 12.003, accuracy: 0.001)
+        XCTAssertEqual(read.shortfall ?? 0, 12.003 - 6.528, accuracy: 0.001)
+        XCTAssertEqual(StreamSeams.damaged(read).map(\.file.lastPathComponent), ["(9)_(0)_(3.003).frag"])
+        XCTAssertEqual(StreamSeams.describe(StreamSeams.faults(read)), "The last 5 seconds missing")
+    }
+
+    func testSegmentsTheIndexNamesAndThePackageLacksAreCounted() throws {
+        let made = try stream(1)
+        try index.write(to: made.appendingPathComponent("0-4000000-ABC").appendingPathComponent(PackageIndex.fileName),
+                        atomically: true, encoding: .utf8)
+        XCTAssertEqual(PackageIndex.count(in: index), 2)
+        XCTAssertEqual(try faults(made), [.absent(1)])
+        XCTAssertEqual(StreamSeams.describe([.absent(1)]), "1 part of it missing")
+        XCTAssertEqual(StreamSeams.describe([.absent(3)]), "3 parts of it missing")
+        XCTAssertEqual(StreamSeams.describe([.missing(at: 60, seconds: 2), .cutOff(at: 90), .absent(1)]),
+                       "2 parts are missing or damaged, the first at 1:00")
+    }
+
     // MARK: The tally
 
     private let seams = [StreamSeam(time: 10, overlap: 0.07), StreamSeam(time: 20, overlap: 0.07),
                          StreamSeam(time: 30, overlap: 0.07)]
+
+    /// A playhead that keeps time is not mentioned; one that skips is.
+    func testOnlyAPlayheadOutOfStepWithTheClockIsNoted() throws {
+        XCTAssertNil(AVEngine.unevenStep(from: 100, to: 100.51, in: 0.5, rate: 1))
+        XCTAssertNil(AVEngine.unevenStep(from: 100, to: 101, in: 0.5, rate: 2))
+        XCTAssertEqual(try XCTUnwrap(AVEngine.unevenStep(from: 100, to: 100.7, in: 0.5, rate: 1)), 0.2, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(AVEngine.unevenStep(from: 100, to: 100.4, in: 0.5, rate: 1)), -0.1, accuracy: 0.001)
+        XCTAssertNil(AVEngine.unevenStep(from: 100, to: 100, in: 600, rate: 1), "asleep, not slipping")
+    }
 
     func testOneSeamIsLeftAloneAndTheSecondIsNot() {
         var slip = SeamSlip(seams: seams)
@@ -317,6 +435,19 @@ final class StreamSeamsTests: XCTestCase {
         XCTAssertTrue(StreamSeams.replaceNext(hole, with: Data(segment(audioStart: length, frames: 141))))
         XCTAssertNil(StreamSeams.reread(hole))
         XCTAssertEqual(StreamSeams.cutShort(in: made), [])
+    }
+
+    func testACopyThatCostsThePictureIsTurnedDown() throws {
+        let short = segment(audioStart: Self.length, frames: 20)
+        let made = try stream(3, [1: short])
+        try index.write(to: made.appendingPathComponent("0-4000000-ABC").appendingPathComponent(PackageIndex.fileName),
+                        atomically: true, encoding: .utf8)
+        let hole = try XCTUnwrap(StreamSeams.cutShort(in: made).first)
+        let blind = StreamPackageFixture.segment(audioStart: Self.length, frames: 141, noPicture: true)
+        XCTAssertFalse(StreamSeams.replace(hole, with: Data(blind)))
+        let late = StreamPackageFixture.segment(audioStart: Self.length, frames: 141, picture: (Self.length + 24_000)..<(2 * Self.length))
+        XCTAssertFalse(StreamSeams.replace(hole, with: Data(late)))
+        XCTAssertTrue(StreamSeams.replace(hole, with: Data(segment(audioStart: Self.length, frames: 141))))
     }
 
     func testACopyShortAtItsOwnFrontDoesNotReplaceTheSegmentBeforeAHole() throws {

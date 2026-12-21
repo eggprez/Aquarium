@@ -1021,9 +1021,21 @@ struct MoreView: View {
     var body: some View {
         List {
             ForEach(app.overflowSections) { section in
-                NavigationLink(value: Route.section(section)) {
-                    Label(section.title, systemImage: section.symbol)
-                        .foregroundStyle(Theme.text)
+                // Through `push`, not a bare `NavigationLink`: the app's list
+                // of what is open (`routeStacks`) then knows Downloads, say,
+                // is open in More — so a server gone a moment, or an iPad
+                // turning to its sidebar, leaves them on it rather than at
+                // More's list.
+                Button { app.push(.section(section)) } label: {
+                    HStack {
+                        Label(section.title, systemImage: section.symbol)
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier(TestID.Shell.moreRow(section.id))
                 .listRowBackground(Theme.raised)

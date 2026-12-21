@@ -3044,7 +3044,7 @@ enum SettingsCopy {
     )
     static let transcodesAtOnce = SettingNote(
         name: "Transcoded downloads at a time",
-        text: "Transcoding more than one at a time may greatly slow your downloads. Never more than Downloads at once."
+        text: "Transcoding more than one at a time may greatly slow your downloads. Never more than Downloads at once. When you leave Aquarium, more may run together, so the rest don’t wait for you to come back."
     )
     static let cloudUnavailable = SettingNote(
         text: "iCloud isn't available on this device."

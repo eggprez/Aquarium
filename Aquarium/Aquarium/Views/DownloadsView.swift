@@ -52,6 +52,8 @@ struct DownloadsView: View {
     // `DownloadManager.tally`.
     private var running: [DownloadRecord] { downloads.tally.running }
     private var failed: [DownloadRecord] { downloads.tally.failed }
+    /// Finished, and being checked or fixed — or waiting to be made again.
+    private var finishing: [DownloadRecord] { downloads.finishingRecords }
     private var completeCount: Int { downloads.tally.completeCount }
 
     private var series: [DownloadSeries] { DownloadGroups.current().series }
@@ -99,6 +101,13 @@ struct DownloadsView: View {
             VStack(alignment: .leading, spacing: 24) {
                 summary
                     .testAnchor(TestID.Downloads.summary)
+                #if DEBUG
+                if TestRuntime.isUITest {
+                    Text(downloads.verdictsForTests.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "; ") + ".")
+                        .font(.system(size: 4)).lineLimit(1)
+                        .accessibilityIdentifier(TestID.Downloads.verdicts)
+                }
+                #endif
 
                 // Paused with nothing waiting — the system's own stop button
                 // does this. Resume is in the card above; this says why
@@ -112,12 +121,17 @@ struct DownloadsView: View {
                     .testAnchor(TestID.Downloads.pausedSection)
                 }
 
-                if !running.isEmpty {
+                if !running.isEmpty || !finishing.isEmpty {
                     section("Downloading") {
                         ForEach(running) { record in
                             TransferRow(record: record) {
                                 downloads.cancel(record.itemId)
                             }
+                        }
+                        // The last step of a download, after its bytes: no
+                        // button, nothing to decide. See `FinishingRow`.
+                        ForEach(finishing) { record in
+                            FinishingRow(record: record, phase: downloads.finishingSteps[record.itemId])
                         }
                     }
                     .testAnchor(TestID.Downloads.downloadingSection)
@@ -1053,6 +1067,114 @@ struct IndeterminateBar: View {
     }
 }
 
+/// The bar for the steps that put a download right: checking it once it is
+/// in, fetching again what is missing, downloading it again. Stripes that
+/// travel, like the bar a Mac drew for work under way — set apart from the
+/// plain bar of a download, so a second pass reads as the app at work on the
+/// copy rather than as the download starting over. With `fraction`, the
+/// stripes fill that much of the track; without, all of it.
+struct CandyCaneBar: View {
+    var fraction: Double?
+    var label: String = "Fixing"
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = 0
+
+    static let height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { geo in
+            let share = fraction.map { min(1, max(0, $0)) } ?? 1
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.accent.opacity(0.18))
+                ZStack {
+                    Theme.accent
+                    Stripes(phase: phase).fill(.white.opacity(0.38))
+                }
+                .frame(width: geo.size.width * share)
+                .clipShape(Capsule())
+                .animation(.easeOut(duration: 0.3), value: share)
+            }
+        }
+        .frame(height: Self.height)
+        .onAppear {
+            // Still stripes with motion turned off: the colour and the words
+            // beside it still say what is going on.
+            guard !reduceMotion else { return }
+            withAnimation(.linear(duration: 0.7).repeatForever(autoreverses: false)) { phase = 1 }
+        }
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(fraction.map { "\(Int(($0 * 100).rounded())) percent" } ?? "")
+    }
+
+    /// Slanted bands, a band and a gap to each period, slid along by
+    /// `phase` of a period so the pattern crawls without a jump.
+    struct Stripes: Shape {
+        var phase: CGFloat
+        var animatableData: CGFloat {
+            get { phase }
+            set { phase = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let band: CGFloat = 6, period = band * 2, slant = rect.height
+            var path = Path()
+            var x = -slant - period + phase * period
+            while x < rect.maxX + slant {
+                path.move(to: CGPoint(x: x, y: rect.maxY))
+                path.addLine(to: CGPoint(x: x + band, y: rect.maxY))
+                path.addLine(to: CGPoint(x: x + band + slant, y: rect.minY))
+                path.addLine(to: CGPoint(x: x + slant, y: rect.minY))
+                path.closeSubpath()
+                x += period
+            }
+            return path
+        }
+    }
+}
+
+/// A download whose bytes are all in, on its last step: being read through,
+/// having what was missing fetched again, or waiting to be downloaded again
+/// once that can be done. Nothing to press — it sees to itself.
+struct FinishingRow: View {
+    let record: DownloadRecord
+    let phase: DownloadManager.Finishing?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(record.title).lineLimit(1).foregroundStyle(Theme.text)
+            CandyCaneBar(label: status)
+            HStack {
+                Text(record.quality).font(.caption).foregroundStyle(Theme.textDim)
+                Spacer()
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(phase == nil ? Theme.warn : Theme.textDim)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier(TestID.Downloads.finishingStatus(record.itemId))
+            }
+        }
+        .testAnchor(TestID.Downloads.finishing(record.itemId))
+    }
+
+    private var status: String { Self.status(phase, fault: record.fault) }
+
+    private static var waitingFor: String {
+        let manager = DownloadManager.shared
+        return manager.isPaused ? "paused" : manager.heldForWiFi ? "waiting for Wi-Fi" : "waiting for the server"
+    }
+
+    static func status(_ phase: DownloadManager.Finishing?, fault: String?) -> String {
+        switch phase {
+        case .checking: "Checking the download"
+        case .fixing(let parts): "Fixing \(parts) part\(parts == 1 ? "" : "s")"
+        case .waiting(let parts): "Fixing \(parts) part\(parts == 1 ? "" : "s") — \(waitingFor)"
+        case nil: "\(fault ?? "Part of it missing") — it will download again as soon as it can"
+        }
+    }
+}
+
 struct TransferRow: View {
     /// As the list has it. What is drawn is `live`: the byte counts change
     /// twice a second and only this row reads them, so only this row redraws
@@ -1078,7 +1200,12 @@ struct TransferRow: View {
                     .foregroundStyle(Theme.danger)
                     .accessibilityIdentifier(TestID.Downloads.transferCancel(record.itemId))
             }
-            if let fraction = record.fraction {
+            if record.isFixing {
+                // Fetched again to put the first copy right: part of the
+                // fixing, so the fixing's bar.
+                CandyCaneBar(fraction: record.fraction)
+                    .accessibilityIdentifier(TestID.Downloads.transferProgress(record.itemId))
+            } else if let fraction = record.fraction {
                 ProgressView(value: fraction)
                     .progressViewStyle(.linear)
                     .tint(Theme.accent)
@@ -1102,14 +1229,18 @@ struct TransferRow: View {
             // the transfer restarts from nothing for no stated reason, which
             // reads as a fault in the app rather than as the app working
             // around one in what it was sent.
-            if record.verifyFailures > 0 {
-                Label(
-                    "The first copy arrived incomplete — fetching it again",
-                    systemImage: "arrow.clockwise"
-                )
+            if let note = record.fixingNote {
+                Label(note, systemImage: "arrow.clockwise")
                 .font(.caption)
                 .foregroundStyle(Theme.warn)
                 .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
+            } else if awaitingEncode, DownloadManager.shared.isWaitingItsTurn(record.itemId) {
+                // Handed to the system with the rest of its batch, which
+                // runs a few at a time. The server hasn't been asked for it.
+                Label("Waiting its turn", systemImage: "hourglass")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                    .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
             } else if awaitingEncode {
                 // A transcode at 0% is the server encoding, not the app
                 // stuck: Jellyfin starts ffmpeg on the first request and the

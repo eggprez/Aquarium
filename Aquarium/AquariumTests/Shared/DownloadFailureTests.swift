@@ -331,6 +331,41 @@ final class DownloadFailureTests: DownloadTestCase {
         XCTAssertEqual(recordOnDisk(id)?.status, .complete)
     }
 
+    /// A song cut off still opens, with a duration: the size is what tells.
+    func testAFileShorterThanTheServerSaidIsFetchedOnceMoreThoughItOpens() async throws {
+        for (failures, status, message) in [(0, DownloadRecord.Status.queued, "The first copy arrived incomplete"),
+                                            (1, .error, "The file arrived incomplete twice")] {
+            let id = newId()
+            let wav = Self.wav()
+            seed(id, .downloading, type: "Audio", name: "Title") {
+                $0.fileName = "song.wav"
+                $0.verifyFailures = failures
+            }
+            StubURLProtocol.stub("/files/\(id)", .init(headers: ["Content-Length": "\(wav.count * 2)"], body: wav))
+            run(for: id, path: "/files/\(id)")
+            await waitUntil("it is checked") { self.manager.record(for: id)?.verifyFailures == failures + 1
+                && self.manager.record(for: id)?.errorMessage != nil }
+            let rec = try XCTUnwrap(manager.record(for: id))
+            XCTAssertEqual(rec.status, status)
+            XCTAssertEqual(rec.errorMessage, message)
+            XCTAssertNil(entry(id)?.asStream, "the file is sound; only the copy was short")
+        }
+    }
+
+    func testTheSizeTheServerStated() throws {
+        func stated(_ status: Int, _ headers: [String: String]) throws -> Int64? {
+            DownloadManager.statedSize(try XCTUnwrap(HTTPURLResponse(
+                url: URL(string: "http://host/f")!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)))
+        }
+        XCTAssertEqual(try stated(200, ["Content-Length": "5000"]), 5000)
+        XCTAssertEqual(try stated(206, ["Content-Length": "1000", "Content-Range": "bytes 4000-4999/5000"]), 5000,
+                       "carried on from 4000: the length is only of the rest")
+        XCTAssertNil(try stated(206, ["Content-Length": "1000", "Content-Range": "bytes 4000-4999/*"]))
+        XCTAssertNil(try stated(206, ["Content-Length": "1000"]))
+        XCTAssertNil(try stated(200, [:]), "a transcode has no length until it is done")
+        XCTAssertNil(try stated(200, ["Content-Length": "5000", "Content-Encoding": "gzip"]), "the size of something packed")
+    }
+
     func testAFileThatWontOpenIsFetchedOnceMore() async throws {
         // 200, connection closed, file handed over — and an MP4 with no
         // index in it. Not reported: fetched again, with the reason shown.
@@ -340,6 +375,9 @@ final class DownloadFailureTests: DownloadTestCase {
         XCTAssertEqual(rec.status, .queued)
         XCTAssertEqual(rec.errorMessage, "The first copy arrived incomplete")
         XCTAssertEqual(rec.verifyFailures, 1)
+        // Fetched again as part of the fixing: the striped bar, and why.
+        XCTAssertTrue(rec.isFixing)
+        XCTAssertEqual(rec.fixingNote, "The first copy arrived incomplete — fetching it again")
         XCTAssertEqual(rec.receivedBytes, 0)
         XCTAssertEqual(rec.totalBytes, 0)
         XCTAssertEqual(queued, [id])

@@ -39,6 +39,41 @@ final class PhoneDownloadQueueTests: PhoneProxyTestCase {
         XCTAssertTrue(confirm.waitToVanish(10), "the delete question stayed up")
     }
 
+    // MARK: Checked and fixed
+
+    /// A finished download found with a fault no part can be fetched for
+    /// (pretended: the app's own check finds none here) downloads again by
+    /// itself — nothing to press — under Downloading with the striped bar
+    /// and why. The second copy is checked in sight, and kept without
+    /// another go though the check has the same to say of it. Slowed, so the
+    /// second copy is under way long enough to be seen: unslowed, the thirty
+    /// seconds of film came down again in a second and a half.
+    func testADownloadWithPartsMissingIsDownloadedAgainByItself() throws {
+        PhoneProxy.slow(3_000_000, matching: "hls1")
+        launch(arguments: ["-" + TestLaunch.downloadFault, "About 12 seconds missing at 0:09"],
+               environment: [TestLaunch.serverEnv: PhoneProxy.server])
+        app.element(TestID.Home.root).waitToExist(90)
+        let item = try queueFilm("film.h264_hi10_mkv", quality: "480p · 2 Mbps (transcoded)")
+        openDownloads()
+
+        let note = any(TestID.Downloads.transferNote(item.id))
+        note.waitToExist(300)
+        // The first copy has a note of its own while the server starts on it.
+        let why = "Part of the first copy was missing — downloading it again"
+        XCTAssertTrue(eventually(timeout: 120) { note.exists && note.label == why }, "never said why it downloads again")
+        any(TestID.Downloads.transferProgress(item.id)).waitToExist(5)
+        attachScreenshot("downloading again")
+
+        let status = any(TestID.Downloads.finishingStatus(item.id))
+        status.waitToExist(300)
+        XCTAssertEqual(status.label, "Checking the download")
+        attachScreenshot("checking")
+        XCTAssertTrue(status.waitToVanish(30))
+        any(TestID.Downloads.filmCard(item.id)).waitToExist(10)
+        XCTAssertFalse(app.element(TestID.Downloads.transfer(item.id)).waitForExistence(timeout: 10), "made again once")
+        XCTAssertFalse(app.element(TestID.Downloads.finishing(item.id)).exists)
+    }
+
     // MARK: A transfer and its queue
 
     /// Four episodes asked for at once, one at a time over a slow line: the
