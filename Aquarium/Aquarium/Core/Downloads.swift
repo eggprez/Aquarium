@@ -62,6 +62,16 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// new one doesn't come. See `DownloadManager.downloadAgain`.
     var keptPath: String?
     var keptBytes: Int64?
+    /// What a new copy had fetched when it had to stop for a while — the
+    /// server gone, downloads paused — with the old copy put back to be
+    /// watched meanwhile. The next go carries on from it. Why it was being
+    /// made is kept beside it, since the old copy is not read through again.
+    var remadePath: String?
+    var remadeFor: String?
+    /// How often the new copy has been put off by the server, and how far
+    /// it had got the last time: one that gets no further is given up.
+    var remakeTries: Int?
+    var remadeFraction: Double?
     /// How far an HLS download has got, as a share of its duration. Segments
     /// arrive as time rather than as a share of a size nobody knows.
     var loadedFraction: Double?
@@ -266,6 +276,10 @@ extension DownloadRecord {
         partialPath = try c.decodeIfPresent(String.self, forKey: .partialPath)
         keptPath = try c.decodeIfPresent(String.self, forKey: .keptPath)
         keptBytes = try c.decodeIfPresent(Int64.self, forKey: .keptBytes)
+        remadePath = try c.decodeIfPresent(String.self, forKey: .remadePath)
+        remadeFor = try c.decodeIfPresent(String.self, forKey: .remadeFor)
+        remakeTries = try c.decodeIfPresent(Int.self, forKey: .remakeTries)
+        remadeFraction = try c.decodeIfPresent(Double.self, forKey: .remadeFraction)
         loadedFraction = try c.decodeIfPresent(Double.self, forKey: .loadedFraction)
         projectedBytes = try c.decodeIfPresent(Int64.self, forKey: .projectedBytes)
         sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL) ?? ""
@@ -476,6 +490,12 @@ final class DownloadManager: NSObject {
     }
     /// The ids in `queue`, worked out when first asked after a change.
     @ObservationIgnored private var queuedIds: Set<String>?
+    /// Each record's status and nothing else, for a menu to read. `records`
+    /// is a new list every time any download's progress is saved, every few
+    /// seconds while one runs, and an open menu that read it was built again
+    /// each time: a tap that landed as it was went nowhere. This changes when
+    /// a download starts, stops, finishes or fails.
+    private(set) var statuses: [String: DownloadRecord.Status] = [:]
     /// Bumped whenever `records` changes, for things that build something
     /// from the list and want to know when to build it again — see
     /// `OfflineMusic.songs`. Not observed itself: readers observe `records`.
@@ -1305,6 +1325,7 @@ final class DownloadManager: NSObject {
             // nobody else's place. See `recordIndex`.
             recordIndex[record.itemId] = records.count - 1
         }
+        if statuses[record.itemId] != record.status { statuses[record.itemId] = record.status }
         // A transfer that has stopped — finished, failed, cancelled back to
         // the queue — is described by its record again.
         if record.status != .downloading { liveProgress[record.itemId] = nil }
@@ -1339,6 +1360,8 @@ final class DownloadManager: NSObject {
         recordIndex = Dictionary(
             records.enumerated().map { ($0.element.itemId, last - $0.offset) }, uniquingKeysWith: { first, _ in first }
         )
+        let now = Dictionary(records.map { ($0.itemId, $0.status) }, uniquingKeysWith: { first, _ in first })
+        if statuses != now { statuses = now }
     }
 
     private nonisolated static let queueKey = "download_queue"
@@ -1564,6 +1587,9 @@ final class DownloadManager: NSObject {
     func record(for itemId: String) -> DownloadRecord? {
         index(of: itemId).map { records[$0] }
     }
+
+    /// How a download stands, for a menu: see `statuses`. Nil with no record.
+    func status(of itemId: String) -> DownloadRecord.Status? { statuses[itemId] }
 
     /// The finished download of this film or episode: by its id, or failing
     /// that, by what it is. Deleted from the server and added back, an item
@@ -1793,6 +1819,8 @@ final class DownloadManager: NSObject {
     func noteFault(_ fault: String?, in itemId: String) {
         guard var rec = record(for: itemId), rec.status == .complete, rec.fault != fault else { return }
         rec.fault = fault
+        // Kept as it is: what a new copy had fetched has nothing to wait for.
+        if fault == nil { forgetRemake(&rec) }
         save(rec)
     }
 
@@ -1874,12 +1902,29 @@ final class DownloadManager: NSObject {
               !isPaused, !heldForWiFi,
               PlayerActions.active != .video, let source = URL(string: rec.sourceURL)
         else { return false }
-        if let partial = rec.partialPath, partial != rec.hlsPath { Self.discard(Self.hlsURL(forRelativePath: partial)) }
+        // Only when it can start at once. Waiting its turn in the queue it
+        // was neither the old copy nor the new, and could not be watched
+        // until whatever was ahead of it had finished. Asked for again when
+        // there is room (`pump`).
+        guard hasRoomNow(for: rec) else {
+            wantingRoom.insert(itemId)
+            return false
+        }
+        wantingRoom.remove(itemId)
+        // What an earlier go had fetched, if the server went in the middle.
+        let begun = rec.remadePath.flatMap {
+            FileManager.default.fileExists(atPath: Self.hlsURL(forRelativePath: $0).path) ? $0 : nil
+        }
+        if let partial = rec.partialPath, partial != rec.hlsPath, partial != begun {
+            Self.discard(Self.hlsURL(forRelativePath: partial))
+        }
         rec.keptPath = rec.hlsPath
         rec.keptBytes = max(rec.receivedBytes, rec.totalBytes)
         Self.discard(Self.folder(for: itemId).appendingPathComponent(DownloadRepair.fileName))
         rec.hlsPath = nil
-        rec.partialPath = nil
+        rec.partialPath = begun
+        rec.remadePath = nil
+        rec.remadeFor = rec.fault ?? rec.remadeFor
         rec.loadedFraction = nil
         rec.projectedBytes = nil
         rec.receivedBytes = 0
@@ -1888,13 +1933,44 @@ final class DownloadManager: NSObject {
         rec.fault = nil
         rec.fetchedAgain = true
         // The server keeps an encode by its session: asked under the old one
-        // it could hand back the same segments.
-        rec.sourceURL = JellyfinClient.withNewPlaySession(source).absoluteString
+        // it could hand back the same segments. Not when carrying on, which
+        // asks for the rest of what this session began.
+        if begun == nil { rec.sourceURL = JellyfinClient.withNewPlaySession(source).absoluteString }
         rec.status = .error
         save(rec)
         retry(itemId)
+        // Not started after all: back to the copy there was.
+        guard active.contains(itemId) else {
+            putBackKept(itemId, forGood: false, countsAsTry: false)
+            return false
+        }
         watchCopiesBeingReplaced()
         return true
+    }
+
+    /// Downloads to be made again that had no room to start.
+    @ObservationIgnored
+    private var wantingRoom: Set<String> = []
+
+    /// Whether a download put at the front of the queue now would start now.
+    private func hasRoomNow(for rec: DownloadRecord, reaping: Bool = true) -> Bool {
+        if reaping { reapGhosts() }
+        guard active.count < max(1, prefs.downloadConcurrency) else { return false }
+        return !Self.isTranscode(quality: rec.quality, type: rec.type)
+            || active.intersection(startedAsTranscode).count < prefs.transcodesAtOnce
+    }
+
+    /// The most times a new copy is put off by the server without getting
+    /// any further before the old one is kept for good.
+    static let mostRemakes = 5
+
+    /// Throw away what a new copy had fetched, and that one was wanted.
+    private func forgetRemake(_ rec: inout DownloadRecord) {
+        if let begun = rec.remadePath, begun != rec.hlsPath { Self.discard(Self.hlsURL(forRelativePath: begun)) }
+        rec.remadePath = nil
+        rec.remadeFor = nil
+        rec.remakeTries = nil
+        rec.remadeFraction = nil
     }
 
     /// A server that goes away in the middle of a transfer is not a failure
@@ -1929,11 +2005,15 @@ final class DownloadManager: NSObject {
     private static let replacedCopyQuiet: TimeInterval = 10
 
     /// The new copy isn't coming: the one it was to replace is the download
-    /// again. `forGood` when the new one was had a go at; otherwise only the
-    /// server went, and it may be made again another time. False when there
-    /// is no older copy to go back to.
+    /// again. `forGood` when the new one was had a go at. Otherwise it is
+    /// only put off — the server went, downloads were paused, it lost its
+    /// turn — and what it had fetched stays (`remadePath`) for the next go
+    /// to carry on from: started over each time, a film on a line that came
+    /// and went was never done. `countsAsTry` when it was the server that put
+    /// it off; a few of those with nothing more fetched and it is for good.
+    /// False when there is no older copy to go back to.
     @discardableResult
-    func putBackKept(_ itemId: String, forGood: Bool) -> Bool {
+    func putBackKept(_ itemId: String, forGood: Bool, countsAsTry: Bool = true) -> Bool {
         guard let kept = record(for: itemId)?.keptPath, record(for: itemId)?.status != .complete else { return false }
         guard FileManager.default.fileExists(atPath: Self.hlsURL(forRelativePath: kept).path) else {
             if var rec = record(for: itemId) {
@@ -1943,9 +2023,22 @@ final class DownloadManager: NSObject {
             }
             return false
         }
-        stopTransfers(itemId)
+        var forGood = forGood
+        var tries = 0
+        let reached = liveProgress[itemId]?.fraction ?? record(for: itemId)?.loadedFraction ?? 0
+        if !forGood, let rec = record(for: itemId) {
+            // Further than last time is not the same try over again.
+            let further = reached > (rec.remadeFraction ?? 0) + 0.01
+            tries = further ? 0 : (rec.remakeTries ?? 0)
+            if countsAsTry { tries += 1 }
+            if tries >= Self.mostRemakes { forGood = true }
+        }
+        stopTransfers(itemId, keepingPackage: !forGood)
         guard var rec = record(for: itemId) else { return false }
-        for path in Set([rec.hlsPath, rec.partialPath].compactMap { $0 }) where path != kept {
+        let begun = forGood ? nil : [rec.partialPath, rec.hlsPath].compactMap { $0 }.first {
+            $0 != kept && FileManager.default.fileExists(atPath: Self.hlsURL(forRelativePath: $0).path)
+        }
+        for path in Set([rec.hlsPath, rec.partialPath].compactMap { $0 }) where path != kept && path != begun {
             Self.discard(Self.hlsURL(forRelativePath: path))
         }
         measuredStreamBytes[itemId] = nil
@@ -1962,13 +2055,32 @@ final class DownloadManager: NSObject {
         rec.verifyFailures = 0
         rec.autoRetries = 0
         rec.errorMessage = nil
-        rec.fault = nil
-        rec.fetchedAgain = forGood ? true : nil
+        if forGood {
+            forgetRemake(&rec)
+            rec.fault = nil
+            rec.fetchedAgain = true
+            awaitingPackage.remove(itemId)
+        } else {
+            rec.remadePath = begun
+            rec.remakeTries = tries
+            rec.remadeFraction = max(reached, rec.remadeFraction ?? 0)
+            // Still wanted: the sweep starts it again from the record, with
+            // no need to read the old copy through for what is known.
+            rec.fault = rec.remadeFor
+            rec.fetchedAgain = nil
+            // Before iOS 18 a package's place is only told as its transfer
+            // ends, which for one stopped here is in a moment.
+            if begun == nil { awaitingPackage.insert(itemId) } else { awaitingPackage.remove(itemId) }
+        }
         rec.status = .complete
         save(rec)
-        Self.log.notice("\(itemId, privacy: .public): the new copy didn't come; back to the one there was")
+        Self.log.notice("\(itemId, privacy: .public): the new copy \(forGood ? "didn't come" : "is put off", privacy: .public); back to the one there was")
         return true
     }
+
+    /// Put back with the new copy's package not yet known: see `putBackKept`.
+    @ObservationIgnored
+    private var awaitingPackage: Set<String> = []
 
     /// Where a transfer the app puts back goes: ahead of everything not yet
     /// started, but behind the others put back that were started before it.
@@ -2029,6 +2141,20 @@ final class DownloadManager: NSObject {
         forgetProgressThrottle(itemId)
         lastSeenBytes[itemId] = nil
 
+        // A copy being made again does not wait in the queue, where it is
+        // neither the old one nor the new and nothing can be watched: paused,
+        // held for Wi-Fi, set aside for another or failing, the old copy is
+        // the download until the new one can go on (`DownloadRepair.sweep`).
+        // Not for the app's own stop and start, which is back in a moment.
+        if rec.keptPath != nil, reason != Self.reconnectReason, !(reason == Self.pausedReason && !isPaused) {
+            let own = [Self.pausedReason, Self.yieldedReason].contains(reason) || !hasDownloadRoute
+            if putBackKept(itemId, forGood: false, countsAsTry: countsAsAttempt && !own) {
+                if !own { lookAgainAtRemakes() }
+                pump()
+                return
+            }
+        }
+
         let waitingForNetwork = !hasDownloadRoute
         if countsAsAttempt && !waitingForNetwork { rec.autoRetries += 1 }
         guard rec.autoRetries <= Self.maxAutomaticRetries else {
@@ -2070,11 +2196,32 @@ final class DownloadManager: NSObject {
         pump()
     }
 
+    /// Downloads can't run for now — paused, no line they may use — so each
+    /// copy being made again gives way to the one it was to replace, which
+    /// can be watched. Not a try: nothing was wrong with it.
+    private func putOffRemakes() {
+        for rec in records where rec.keptPath != nil && rec.status != .complete {
+            putBackKept(rec.itemId, forGood: false, countsAsTry: false)
+        }
+    }
+
+    /// A new copy put off by a failure is asked for again after a while;
+    /// nothing else would until the app next came to the front.
+    private func lookAgainAtRemakes() {
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.remakeWait)
+            DownloadRepair.sweep()
+        }
+    }
+
+    private static let remakeWait: Duration = .seconds(60)
+
     /// The radio came or went.
     private func pathChanged(satisfied: Bool, cellularOnly: Bool) {
         let was = hasDownloadRoute
         pathIsSatisfied = satisfied
         pathIsCellularOnly = cellularOnly
+        if was, !hasDownloadRoute { putOffRemakes() }
         guard hasDownloadRoute, !was else { return }
         routeCameBack()
     }
@@ -2165,6 +2312,7 @@ final class DownloadManager: NSObject {
         isPaused = paused
         Self.log.notice("Downloads \(paused ? "paused" : "resumed", privacy: .public)")
         if paused {
+            putOffRemakes()
             for itemId in active where tasks.values.contains(itemId) && retryingAfterCancel[itemId] == nil {
                 retryingAfterCancel[itemId] = Self.pausedReason
                 cancelTasks(for: itemId, keepingProgress: true)
@@ -2284,6 +2432,7 @@ final class DownloadManager: NSObject {
                 // Wi-Fi only turned off on cellular: as good as Wi-Fi coming
                 // back, and nothing else would have started the queue again.
                 if self.wasHeldForWiFi, !self.heldForWiFi { self.routeCameBack() }
+                if self.heldForWiFi { self.putOffRemakes() }
                 self.applyConcurrencyLimit()
                 self.pump()
                 self.watchConcurrency()
@@ -2422,9 +2571,10 @@ final class DownloadManager: NSObject {
         stopTransfers(itemId)
     }
 
-    private func stopTransfers(_ itemId: String) {
+    private func stopTransfers(_ itemId: String, keepingPackage: Bool = false) {
         removeFromQueue(itemId)
-        abandonedTasks.formUnion(tasks.filter { $0.value == itemId }.keys)
+        // Abandoned, the package it was writing goes as its transfer ends.
+        if !keepingPackage { abandonedTasks.formUnion(tasks.filter { $0.value == itemId }.keys) }
         systemInterruptions[itemId] = nil
         cancelTasks(for: itemId, keepingProgress: false)
         if resolving.contains(itemId) { cancelledResolves.insert(itemId) }
@@ -2472,7 +2622,7 @@ final class DownloadManager: NSObject {
         // of a downloaded stream is the only way back to bytes that live
         // outside this item's own folder.
         let existing = record(for: itemId)
-        let streamPaths = Set([existing?.hlsPath, existing?.partialPath, existing?.keptPath].compactMap { $0 })
+        let streamPaths = Set([existing?.hlsPath, existing?.partialPath, existing?.keptPath, existing?.remadePath].compactMap { $0 })
         if let existing { keepOwedProgress(of: existing) }
         emptyResumes[itemId] = nil
         stopTransfers(itemId)
@@ -2555,6 +2705,22 @@ final class DownloadManager: NSObject {
             persistQueue()
             start(next)
         }
+        // Room left over, and a download that was to be made again when
+        // there was some.
+        if !wantingRoom.isEmpty {
+            wantingRoom = wantingRoom.filter { record(for: $0).map { $0.status == .complete && $0.fault != nil } ?? false }
+            if wantingRoom.contains(where: { id in record(for: id).map { hasRoomNow(for: $0, reaping: false) } ?? false }) {
+                wantingRoom = []
+                DownloadRepair.sweep()
+            }
+        }
+    }
+
+    /// Count this item as running, if it isn't already. Put in the set again
+    /// for every progress report, twice a second, it told everything that
+    /// reads the set, and an open Download menu was built again each time.
+    private func claimSlot(_ itemId: String) {
+        if !active.contains(itemId) { active.insert(itemId) }
     }
 
     /// Whether an item counted as running has a transfer behind it: a task
@@ -2658,7 +2824,8 @@ final class DownloadManager: NSObject {
             // A fresh start over an old failure: whatever the old one had
             // fetched into a package is not being resumed, so it goes now
             // rather than sitting on disk with nothing pointing at it.
-            if let stale = self.record(for: entry.itemId), stale.status != .complete {
+            let stale = self.record(for: entry.itemId)
+            if let stale, stale.status != .complete {
                 discardPartialPackage(stale.itemId)
                 _ = Self.takeResumeData(for: stale.itemId)
             }
@@ -2693,6 +2860,18 @@ final class DownloadManager: NSObject {
             // download would.
             record.describe(item)
             record.ownerUserId = JellyfinClient.shared.session?.userId
+            // Built afresh while being made again — the stored request was
+            // for another server's session — the copy it replaces is still
+            // this record's: dropped here, it stayed on the device with
+            // nothing pointing at it, and a failure had nothing to go back to.
+            if let stale, stale.status != .complete, stale.keptPath != nil {
+                record.keptPath = stale.keptPath
+                record.keptBytes = stale.keptBytes
+                record.fetchedAgain = stale.fetchedAgain
+                record.remadeFor = stale.remadeFor
+                record.remakeTries = stale.remakeTries
+                record.remadeFraction = stale.remadeFraction
+            }
             // Downloaded again: what an earlier copy still owed the server is
             // older than anything this one will say, and sent after it, it won.
             settleOwed(item.Id)
@@ -2948,6 +3127,9 @@ final class DownloadManager: NSObject {
         }
         rec.keptPath = nil
         rec.keptBytes = nil
+        rec.remadeFor = nil
+        rec.remakeTries = nil
+        rec.remadeFraction = nil
         rec.partialPath = nil
         rec.projectedBytes = nil
         measuredStreamBytes[itemId] = nil
@@ -3136,6 +3318,12 @@ final class DownloadManager: NSObject {
         // for one.
         for rec in records where rec.status == .canceled && !live.contains(rec.itemId) { delete(rec.itemId) }
         for rec in records where rec.keptPath != nil && rec.status == .error { putBackKept(rec.itemId, forGood: true) }
+        // Being made again when the app went, and no longer: the copy there
+        // was is the download until it can go on, not a row waiting in the
+        // queue for a server that may be hours away.
+        for rec in records where rec.keptPath != nil && rec.status != .complete && !live.contains(rec.itemId) {
+            putBackKept(rec.itemId, forGood: false, countsAsTry: false)
+        }
         for (oldId, newId) in pendingRekeys { rekey(oldId, to: newId) }
         pendingRekeys = [:]
         // Streams finished by earlier builds, which never marked them to keep.
@@ -4357,7 +4545,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
             // Adopting a transfer this run of the app didn't start also means
             // claiming its slot, so the pump doesn't run a second one alongside
             // it and blow past the concurrency the user asked for.
-            self.active.insert(itemId)
+            self.claimSlot(itemId)
             self.noteTransfer(
                 itemId: itemId,
                 received: totalBytesWritten,
@@ -4972,6 +5160,14 @@ extension DownloadManager: AVAssetDownloadDelegate {
             // Already whole without it: the copy put back while this one was
             // being stopped (`putBackKept`).
             if rec.status == .complete, rec.hlsPath != path {
+                // Unless it is only put off, and this is what it carries on
+                // from.
+                if rec.remadePath == path { return }
+                if rec.remadePath == nil, self.awaitingPackage.remove(itemId) != nil {
+                    rec.remadePath = path
+                    self.save(rec)
+                    return
+                }
                 Self.discard(location)
                 return
             }
@@ -5029,7 +5225,7 @@ extension DownloadManager: AVAssetDownloadDelegate {
         let received = assetDownloadTask.countOfBytesReceived
         Task { @MainActor in
             guard let itemId = self.itemId(forTask: id, description: described, url: nil) else { return }
-            self.active.insert(itemId)
+            self.claimSlot(itemId)
             self.noteStreamProgress(itemId: itemId, fraction: loaded / expected, received: received)
         }
     }

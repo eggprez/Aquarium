@@ -599,17 +599,18 @@ struct ItemMenu: View {
     @ViewBuilder
     private var downloadActions: some View {
         if isPlayableItself {
-            let existing = DownloadManager.shared.record(for: item.Id)
-            if existing?.status == .complete {
+            if DownloadManager.shared.status(of: item.Id) == .complete {
                 #if os(macOS)
-                if let existing, let url = DownloadManager.shared.mediaURL(for: existing) {
-                    Button {
+                Button {
+                    // Read as it is chosen, not while the menu is open.
+                    if let record = DownloadManager.shared.record(for: item.Id),
+                       let url = DownloadManager.shared.mediaURL(for: record) {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
-                    } label: {
-                        Label("Show in Finder", systemImage: "folder")
                     }
-                    .accessibilityIdentifier(TestID.Item.menuShowInFinder)
+                } label: {
+                    Label("Show in Finder", systemImage: "folder")
                 }
+                .accessibilityIdentifier(TestID.Item.menuShowInFinder)
                 #endif
                 Button(role: .destructive) {
                     DownloadManager.shared.delete(item.Id)
@@ -618,7 +619,7 @@ struct ItemMenu: View {
                     Label("Delete Download", systemImage: "trash")
                 }
                 .accessibilityIdentifier(TestID.Item.menuDeleteDownload)
-            } else if DownloadManager.shared.isQueuedOrRunning(item.Id) {
+            } else if DownloadManager.shared.transferState(of: item.Id) != nil {
                 Button {
                     app.show(.downloads)
                 } label: {
@@ -632,8 +633,10 @@ struct ItemMenu: View {
                 Menu {
                     Section {
                         Button(role: .destructive) {
-                            DownloadManager.shared.cancel(item.Id)
-                            app.toast("Download stopped", tone: .ok)
+                            MenuChoice.act {
+                                DownloadManager.shared.cancel(item.Id)
+                                app.toast("Download stopped", tone: .ok)
+                            }
                         } label: {
                             Label("Stop Downloading", systemImage: "stop.circle")
                         }
@@ -642,7 +645,7 @@ struct ItemMenu: View {
                     }
                     Section {
                         ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
-                            Button { redownload(quality) } label: {
+                            Button { MenuChoice.act { redownload(quality) } } label: {
                                 #if os(macOS)
                                 DownloadChoiceLabel(quality.label, size: sizeText(quality, startingOver: true))
                                 #else
@@ -684,7 +687,7 @@ struct ItemMenu: View {
                     // every row onto two lines — six rows became twelve, taller
                     // than a small phone has room for under the row being held.
                     ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
-                        Button { download(quality) } label: {
+                        Button { MenuChoice.act { download(quality) } } label: {
                             DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
                         }
                         .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))

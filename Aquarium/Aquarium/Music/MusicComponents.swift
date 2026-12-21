@@ -1026,19 +1026,20 @@ struct MusicItemMenu: View {
 
     @ViewBuilder
     private var downloadActions: some View {
-        if client.showsOffline, DownloadManager.shared.record(for: item.Id)?.status != .complete {
+        if client.showsOffline, DownloadManager.shared.status(of: item.Id) != .complete {
             // Nothing to download from.
         } else if item.isSong || item.isAudiobook {
-            let existing = DownloadManager.shared.record(for: item.Id)
-            if existing?.status == .complete {
+            if DownloadManager.shared.status(of: item.Id) == .complete {
                 Button(role: .destructive) {
-                    DownloadManager.shared.delete(item.Id)
-                    app.toast("Download deleted", tone: .ok)
+                    MenuChoice.act {
+                        DownloadManager.shared.delete(item.Id)
+                        app.toast("Download deleted", tone: .ok)
+                    }
                 } label: {
                     Label("Remove Download", systemImage: "trash")
                 }
                 .accessibilityIdentifier(TestID.Music.menuRemoveDownload)
-            } else if DownloadManager.shared.isQueuedOrRunning(item.Id) {
+            } else if DownloadManager.shared.transferState(of: item.Id) != nil {
                 Button { app.show(.downloads) } label: {
                     Label("Downloading…", systemImage: "arrow.down.circle.dotted")
                 }
@@ -1046,22 +1047,24 @@ struct MusicItemMenu: View {
                 // Music comes down at the one rung, so there is nothing to
                 // start over at: the way to stop is what is missing.
                 Button(role: .destructive) {
-                    DownloadManager.shared.cancel(item.Id)
-                    app.toast("Download stopped", tone: .ok)
+                    MenuChoice.act {
+                        DownloadManager.shared.cancel(item.Id)
+                        app.toast("Download stopped", tone: .ok)
+                    }
                 } label: {
                     Label("Stop Downloading", systemImage: "stop.circle")
                 }
                 .tint(.red)
                 .accessibilityIdentifier(TestID.Music.menuStopDownload)
             } else {
-                Button { Task { await MusicDownloads.download([item]) } } label: {
+                Button { MenuChoice.act { await MusicDownloads.download([item]) } } label: {
                     DownloadChoiceLabel("Download", size: sizeText([item]), systemImage: "arrow.down.circle")
                 }
                 .accessibilityIdentifier(TestID.Music.menuDownload)
             }
         } else if item.isAlbum || item.isPlaylist {
             Button {
-                Task {
+                MenuChoice.act {
                     guard let list = await songsOrSay() else { return }
                     guard !list.isEmpty else { return app.toast("Nothing to download here", tone: .error) }
                     let went = await MusicDownloads.download(list)
@@ -1081,10 +1084,12 @@ struct MusicItemMenu: View {
             // Songs of it on their way, as far as its songs are known: a way
             // to stop them.
             if let songs = DownloadSizes.shared.items(of: item.Id),
-               songs.contains(where: { DownloadManager.shared.isQueuedOrRunning($0.Id) }) {
+               songs.contains(where: { DownloadManager.shared.transferState(of: $0.Id) != nil }) {
                 Button(role: .destructive) {
-                    let stopped = DownloadManager.shared.stop(items: songs)
-                    app.toast(stopped == 1 ? "Download stopped" : "Stopped \(stopped) downloads", tone: .ok)
+                    MenuChoice.act {
+                        let stopped = DownloadManager.shared.stop(items: songs)
+                        app.toast(stopped == 1 ? "Download stopped" : "Stopped \(stopped) downloads", tone: .ok)
+                    }
                 } label: {
                     Label("Stop Downloading", systemImage: "stop.circle")
                 }

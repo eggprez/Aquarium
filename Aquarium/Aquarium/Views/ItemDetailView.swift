@@ -1880,16 +1880,17 @@ struct ItemDetailView: View {
     #if !os(tvOS)
     @ViewBuilder
     private func downloadMenu(_ item: BaseItem) -> some View {
-        // The record is read inside `WithDownloadRecord`'s body, not this
-        // page's: read here, every change to any download — a transfer
-        // starting, finishing, being written to disk — redrew the whole page,
-        // hero, cast and episode list, to relabel one button.
-        WithDownloadRecord(itemId: item.Id) { existing in
-            downloadMenu(item, existing: existing)
+        // Read inside `WithDownloadStatus`'s body, not this page's: read here,
+        // every download that started or finished redrew the whole page,
+        // hero, cast and episode list, to relabel one button. The status and
+        // not the record, since this menu is open while downloads run: see
+        // `DownloadManager.statuses`.
+        WithDownloadStatus(itemId: item.Id) { status in
+            downloadMenu(item, status: status)
         }
     }
 
-    private func downloadMenu(_ item: BaseItem, existing: DownloadRecord?) -> some View {
+    private func downloadMenu(_ item: BaseItem, status: DownloadRecord.Status?) -> some View {
         Menu {
             if item.isSeries {
                 let whole = seasons.flatMap { DownloadSizes.shared.items(of: $0.Id) ?? [] }
@@ -1939,31 +1940,37 @@ struct ItemDetailView: View {
                     }
                 }
             } else {
-                if existing?.status == .complete {
+                if status == .complete {
                     #if os(macOS)
-                    if let existing, let url = DownloadManager.shared.mediaURL(for: existing) {
-                        Button {
+                    Button {
+                        // Read as it is chosen, not while the menu is open.
+                        if let record = DownloadManager.shared.record(for: item.Id),
+                           let url = DownloadManager.shared.mediaURL(for: record) {
                             NSWorkspace.shared.activateFileViewerSelecting([url])
-                        } label: {
-                            Label("Show in Finder", systemImage: "folder")
                         }
-                        .accessibilityIdentifier(TestID.Detail.downloadShowInFinder)
+                    } label: {
+                        Label("Show in Finder", systemImage: "folder")
                     }
+                    .accessibilityIdentifier(TestID.Detail.downloadShowInFinder)
                     #endif
                     Button("Delete Download", role: .destructive) {
-                        DownloadManager.shared.delete(item.Id)
-                        app.toast("Download deleted", tone: .ok)
+                        MenuChoice.act {
+                            DownloadManager.shared.delete(item.Id)
+                            app.toast("Download deleted", tone: .ok)
+                        }
                     }
                     .accessibilityIdentifier(TestID.Detail.downloadDelete)
-                } else if DownloadManager.shared.isQueuedOrRunning(item.Id) {
+                } else if DownloadManager.shared.transferState(of: item.Id) != nil {
                     // Back at the menu while it is on its way: forgotten, or
                     // wanted at another rung. A way to stop, first so the rungs
                     // never push it out of sight, then the rungs again under a
                     // warning that choosing one starts over.
                     Section {
                         Button(role: .destructive) {
-                            DownloadManager.shared.cancel(item.Id)
-                            app.toast("Download stopped", tone: .ok)
+                            MenuChoice.act {
+                                DownloadManager.shared.cancel(item.Id)
+                                app.toast("Download stopped", tone: .ok)
+                            }
                         } label: {
                             Label("Stop Downloading", systemImage: "stop.circle")
                         }
@@ -1973,7 +1980,7 @@ struct ItemDetailView: View {
                     Section {
                         ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                             Button {
-                                Task { await requestRedownload([item], quality: quality) }
+                                MenuChoice.act { await requestRedownload([item], quality: quality) }
                             } label: {
                                 DownloadChoiceLabel(quality.label, size: sizeText([item], quality, startingOver: true))
                             }
@@ -1986,7 +1993,7 @@ struct ItemDetailView: View {
                 } else {
                     ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
                         Button {
-                            Task { await requestDownload([item], quality: quality) }
+                            MenuChoice.act { await requestDownload([item], quality: quality) }
                         } label: {
                             DownloadChoiceLabel(quality.label, size: sizeText([item], quality))
                         }
@@ -1999,22 +2006,20 @@ struct ItemDetailView: View {
             // While a transfer runs the button is its progress, the way
             // Safari's downloads button fills up: a determinate ring in place
             // of the glyph, and the words in the tooltip.
-            if existing?.status == .downloading, let fraction = existing?.fraction {
+            if status == .downloading {
                 Label {
                     Text("Downloading…")
                 } icon: {
-                    ProgressView(value: fraction)
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
+                    DownloadRing(itemId: item.Id)
                 }
             } else {
-                Label(downloadLabel(existing), systemImage: downloadSymbol(existing))
+                Label(downloadLabel(status), systemImage: downloadSymbol(status))
             }
             #else
             if seasonOrSeriesDone(item) {
                 Label("Downloaded", systemImage: "checkmark.circle.fill")
             } else {
-                Label(downloadLabel(existing), systemImage: downloadSymbol(existing))
+                Label(downloadLabel(status), systemImage: downloadSymbol(status))
             }
             #endif
         }
@@ -2061,7 +2066,7 @@ struct ItemDetailView: View {
         if state.arriving > 0 {
             Section {
                 Button(role: .destructive) {
-                    stopDownloads(episodes)
+                    MenuChoice.act { stopDownloads(episodes) }
                 } label: {
                     Label("Stop Downloading", systemImage: "stop.circle")
                 }
@@ -2079,7 +2084,7 @@ struct ItemDetailView: View {
             Section {
                 ForEach(DownloadQualities.all) { quality in
                     Button {
-                        Task { await request(quality, true) }
+                        MenuChoice.act { await request(quality, true) }
                     } label: {
                         DownloadChoiceLabel(title(quality), size: sizeText(episodes, quality, startingOver: true))
                     }
@@ -2094,7 +2099,7 @@ struct ItemDetailView: View {
         } else {
             ForEach(DownloadQualities.all) { quality in
                 Button {
-                    Task { await request(quality, false) }
+                    MenuChoice.act { await request(quality, false) }
                 } label: {
                     DownloadChoiceLabel(title(quality), size: sizeText(episodes, quality, state))
                 }
@@ -2132,9 +2137,9 @@ struct ItemDetailView: View {
             let manager = DownloadManager.shared
             total = episodes.count
             for episode in episodes {
-                if manager.record(for: episode.Id)?.status == .complete {
+                if manager.status(of: episode.Id) == .complete {
                     downloaded += 1
-                } else if manager.isQueuedOrRunning(episode.Id) {
+                } else if manager.transferState(of: episode.Id) != nil {
                     arriving += 1
                 }
             }
@@ -2164,8 +2169,8 @@ struct ItemDetailView: View {
         return false
     }
 
-    private func downloadLabel(_ record: DownloadRecord?) -> String {
-        switch record?.status {
+    private func downloadLabel(_ status: DownloadRecord.Status?) -> String {
+        switch status {
         case .complete: "Downloaded"
         case .downloading: "Downloading…"
         case .error: "Download Failed"
@@ -2173,8 +2178,8 @@ struct ItemDetailView: View {
         }
     }
 
-    private func downloadSymbol(_ record: DownloadRecord?) -> String {
-        switch record?.status {
+    private func downloadSymbol(_ status: DownloadRecord.Status?) -> String {
+        switch status {
         case .complete: "checkmark.circle.fill"
         case .downloading: "arrow.down.circle.dotted"
         case .error: "exclamationmark.circle"
@@ -2954,14 +2959,28 @@ struct SpacePromptView: View {
 #endif
 
 #if !os(tvOS)
-/// Hands its content the download record for one item, reading it in a body
-/// of its own so that only this redraws when the downloads change.
-private struct WithDownloadRecord<Content: View>: View {
+/// Hands its content how one item's download stands, reading it in a body
+/// of its own so that only this redraws when that changes.
+private struct WithDownloadStatus<Content: View>: View {
     let itemId: String
-    @ViewBuilder let content: (DownloadRecord?) -> Content
+    @ViewBuilder let content: (DownloadRecord.Status?) -> Content
 
     var body: some View {
-        content(DownloadManager.shared.record(for: itemId))
+        content(DownloadManager.shared.status(of: itemId))
     }
 }
+
+#if os(macOS)
+/// How far a transfer has got, in place of the Download button's glyph. By
+/// itself, so that its moving redraws it and not the menu it is on.
+private struct DownloadRing: View {
+    let itemId: String
+
+    var body: some View {
+        ProgressView(value: DownloadManager.shared.record(for: itemId)?.fraction ?? 0)
+            .progressViewStyle(.circular)
+            .controlSize(.small)
+    }
+}
+#endif
 #endif
