@@ -99,6 +99,11 @@ CHECKS_JS = r"""
 
   send({ kind: "hello", hash: location.hash, ua: navigator.userAgent });
 
+  // The app reopens at the size it was last left, and in a tile the volume
+  // slider is hidden: the checks below want the whole bar.
+  await inv("test_resize_window", { width: 1320, height: 840 }).catch(() => {});
+  await until(() => innerWidth > 1180, 3000);
+
   await check("bar appears when playback starts", async () => {
     const shown = await until(() => $("player-bar") && !$("player-bar").classList.contains("hidden"), 15000);
     const s = await status();
@@ -451,6 +456,7 @@ def main() -> int:
         "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)),
         "AQUARIUM_SURFACE_TEST": "1",
         "AQUARIUM_TEST_POINTER": "1",
+        "AQUARIUM_TEST_RESIZE": "1",
     })
     log_path = tmp / "app-stderr.log"
     print(f"starting {binary}", flush=True)

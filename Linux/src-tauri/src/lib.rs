@@ -625,6 +625,19 @@ fn test_pointer_click(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
         .map_err(|_| "main thread did not answer".to_string())?
 }
 
+/// Give the main window a size in CSS px, for the tiled-window checks in
+/// `tests/e2e/server.py`: what overlaps at half a screen only shows once an
+/// engine has laid it out, and jsdom doesn't. Refused unless the app was
+/// started with AQUARIUM_TEST_RESIZE.
+#[tauri::command]
+fn test_resize_window(app: AppHandle, width: f64, height: f64) -> Result<(), String> {
+    if std::env::var_os("AQUARIUM_TEST_RESIZE").is_none() {
+        return Err("test window resizing is off".into());
+    }
+    let win = app.get_webview_window("main").ok_or("no main window")?;
+    win.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())
+}
+
 /// Move the running video into a small always-on-top window of its own, or
 /// bring it back. Reparents the existing surface, so mpv keeps decoding the
 /// same stream at the same position — nothing restarts and nothing buffers.
@@ -1466,6 +1479,7 @@ pub fn run() {
             player_set_viewport,
             player_set_card_band,
             test_pointer_click,
+            test_resize_window,
             take_launch_action,
             search_index_write,
             player_set_pip,

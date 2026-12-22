@@ -39,14 +39,14 @@
 .settings-pane .settings-block:last-child { margin-bottom: 0; }
 
 /* A narrow window has no room for a column of names: the list becomes a strip
-   across the top that scrolls sideways if it has to. */
+   across the top. It wraps, so every pane is in sight without scrolling. */
 @media (max-width: 860px) {
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .settings-panes {
     position: static;
     flex-direction: row;
-    overflow-x: auto;
-    padding-bottom: 4px;
+    flex-wrap: wrap;
+    padding-bottom: 8px;
     border-bottom: 1px solid var(--border);
   }
   .settings-pane-tab { padding: 7px 12px; }

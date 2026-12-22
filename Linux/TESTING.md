@@ -223,12 +223,14 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   and a check follow.
 - [ ] (2026-12-10) Tiling. With the window floating, Super+Left and Super+Right: it fills exactly
   half the screen with no part of it over the other half or off the edge, and the sidebar is a
-  rail of icons (hovering one names it). Drag the title bar to a screen edge and to a corner: the
+  rail of icons with each one's name under it. Drag the title bar to a screen edge and to a corner: the
   same for the half and the quarter. Super+KP_7/9/1/3 give quarters whose bottom edge stops at the
   middle of the screen. Super+Up maximizes and the full sidebar is back. Tile a half while a film
   plays: the picture and the 72px bar follow the new size. Shrink the window to its 480px
   minimum while it plays: no two buttons in the bar overlap (Stop, Info, Fill and picture in
-  picture are gone until it is wider than 600px). Quit while tiled and reopen: the
+  picture are gone until it is wider than 680px). Open the "…" card in a wide window, then tile it
+  to a half: the card moves with its pill and fills the width, and the picture is cut exactly at
+  its top edge. In a quarter, open Quality and Info: about half of the picture is still in view. Quit while tiled and reopen: the
   window comes back at a size that fits the screen.
 - [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
   Download audio language Japanese, Audio language English: a 720p download of an episode with
@@ -1130,7 +1132,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | buildNav | src/main.ts:502 | tests/dom/main-shell.test.ts | dom | tested (cached paint, failure, refresh) |
 | paintNav | src/main.ts:531 | tests/dom/main-shell.test.ts | dom | tested (libraries, music, books, Collections, Live TV) |
 | updateSidebarFooter | src/main.ts:602 | tests/dom/main-shell.test.ts | dom | tested |
-| narrow-window rules (`@media (max-width: 760px)`, sidebar rail) | src/styles.css | tests/dom/main-shell.test.ts | dom (reads the stylesheet) | tested (rule present and wide enough; rows keep tooltips). Real tiling is on the manual checklist |
+| narrow-window rules (`@media (max-width: 760px)`, sidebar rail) | src/styles.css | tests/dom/main-shell.test.ts | dom (reads the stylesheet) | tested (rule present and wide enough; rows keep tooltips and labels). Laid out for real in tests/e2e/server.py; the desktop's own tiling is on the manual checklist |
 | cacheOwner | src/main.ts:643 | tests/dom/main-shell.test.ts | dom | tested via showShell/boot |
 | showShell | src/main.ts:648 | tests/dom/main-boot.test.ts | dom | tested (boot; first sign-in in main-shell.test.ts) |
 | showLogin | src/main.ts:682 | tests/dom/main-boot.test.ts | dom | tested (boot, Settings sign-out, auth expired, identity change) |
@@ -2572,4 +2574,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | music Listen Now, Library doors, playlist song in the mini player | src/views/music.ts, musicPlayer.ts, audio.ts | tests/e2e/server.py | e2e | tested |
 | Settings Advanced mode, Test audio sync | src/views/settings.ts, settingsMode.ts, main.ts | tests/e2e/server.py | e2e | tested |
 | Open in New Window, browse window | src/windows.ts, main.ts, src-tauri/src/lib.rs | tests/e2e/server.py | e2e | tested |
+| tiled windows: page widths, poster shape, Play in view, rail names, music tabs | src/styles.css, music.css, settings.css | tests/e2e/server.py ("tiled:") | e2e | tested at 720x890, 720x430, 1440x430, 480x430 |
+| tiled windows: player bar overlaps (film, episode, Skip, Up Next) and the card after a resize | src/styles.css, src/main.ts placeCard | tests/e2e/server.py ("tiled:"); tests/dom/main-panels.test.ts | e2e, dom | tested at 19 widths |
+| test_resize_window | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
 | real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |
