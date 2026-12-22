@@ -10,8 +10,9 @@ would, and reads each answer back from the page or the backend:
   a library from the sidebar, a film's page, search, playing a film from its
   page (bar, Quality card, the play reported to the server), a series' page,
   a Live TV channel, the music Listen Now and Library pages and a song
-  playing in the mini player, Settings' modes, the audio sync test, and a
-  library opened in a second window.
+  playing in the mini player, Settings' modes, the audio sync test, the pages
+  and the player at half and quarter tile sizes, and a library opened in a
+  second window.
 
 The fixture libraries are generated test patterns. The "Open Movies" library
 is real content: Blender's open movies (Big Buck Bunny, Elephants Dream,
@@ -420,6 +421,104 @@ CHECKS_JS = r"""
     return { ok: !!st && /AQSYNC:1:24:/.test(said) && !!stopped, detail: `duration=${st && st.duration} card="${said.slice(0, 160)}" stopped=${!!stopped}` };
   });
 
+  // ------------------------------------------------------------ tiled windows
+  // Half and quarter tiles of a 1440x960 desktop, and the widths either side
+  // of each breakpoint in styles.css.
+  const resize = async (w, h) => {
+    await inv("test_resize_window", { width: w, height: h });
+    const ok = await until(() => Math.abs(innerWidth - w) < 2, 3000, 40);
+    await sleep(60);
+    return !!ok;
+  };
+  const box = (e) => e.getBoundingClientRect();
+  const drawn = (e) => !!e && e.getClientRects().length > 0;
+  const sizeBefore = [innerWidth, innerHeight];
+
+  await check("tiled: pages fit half and quarter tiles, posters keep their shape and Play is in view", async () => {
+    const bad = [];
+    const id = Object.values(OPEN)[0] || CFG.fixtures["film.rated_g"];
+    for (const [w, h] of [[720, 890], [720, 430], [1440, 430], [480, 430]]) {
+      if (!await resize(w, h)) { bad.push(`${w}x${h}: the window stayed ${innerWidth}x${innerHeight}`); continue; }
+      for (const [hash, ready] of [
+        ["#/home", () => cards().length > 0],
+        [`#/item/${id}`, () => document.querySelector("#content .detail-poster") && playFromStart()],
+        ["#/settings", () => $("settings-tab-general")],
+        ["#/music/library", () => document.querySelector("#content .mu-tabs")],
+      ]) {
+        if (!await go(hash, ready)) { bad.push(`${w}x${h} ${hash}: never drew`); continue; }
+        const c = $("content");
+        c.scrollTop = 0;
+        if (c.scrollWidth > c.clientWidth + 1) bad.push(`${w}x${h} ${hash}: ${c.scrollWidth - c.clientWidth}px too wide`);
+        const poster = hash.startsWith("#/item") && document.querySelector("#content .detail-poster");
+        if (poster) {
+          const r = box(poster);
+          if (Math.abs(r.height / r.width - 1.5) > 0.02) bad.push(`${w}x${h}: poster ${Math.round(r.width)}x${Math.round(r.height)}`);
+          if (box(playFromStart()).bottom > innerHeight) bad.push(`${w}x${h}: Play is below the window`);
+        }
+        const tabs = document.querySelector("#content .mu-tabs");
+        if (tabs && tabs.offsetWidth - tabs.clientWidth > 1) bad.push(`${w}x${h}: a scrollbar in the music tabs`);
+      }
+    }
+    // Rail: every row names itself, inside the rail.
+    await resize(720, 890);
+    const rail = box($("sidebar")).width;
+    for (const row of $$("#nav .nav-item")) {
+      const l = row.querySelector(".nav-label");
+      if (!drawn(l) || box(l).right > rail + 0.5) bad.push(`rail: "${text(l)}" isn't shown inside it`);
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 6).join(" ; ") || `rail=${rail}px` };
+  });
+
+  await check("tiled: no two controls in the player bar overlap at any width, in any state", async () => {
+    const id = CFG.fixtures["film.long_direct"];
+    if (!await go(`#/item/${id}`, () => /FX Long Direct/.test(text(document.querySelector("#content h1"))) && playFromStart())) return { ok: false, detail: "the film's page never drew" };
+    click(playFromStart());
+    if (!await until(async () => (await inv("player_status")).duration > 0, 20000)) return { ok: false, detail: "never played" };
+    const bar = $("player-bar"), ep = $("pb-episodes"), skip = $("pb-skip"), up = $("pb-upnext");
+    const faults = () => {
+      const v = $$("#player-bar button, #player-bar input, #player-bar .pb-seek span, #player-bar .pb-upnext-text")
+        .filter((e) => drawn(e) && !e.closest(".pb-preview"))
+        .map((e) => ({ n: e.id || text(e).slice(0, 12) || e.className, r: box(e) }));
+      const out = v.filter((a) => a.r.left < 0 || a.r.right > innerWidth).map((a) => a.n + " is off the window");
+      v.forEach((a, i) => v.slice(i + 1).forEach((b) => {
+        if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(`${a.n} over ${b.n}`);
+      }));
+      return out;
+    };
+    // The states are put on by hand, all in one task, so the bar's own
+    // twice-a-second update can't undo one before it is measured.
+    const states = {
+      film: () => ep.classList.add("hidden"),
+      episode: () => ep.classList.remove("hidden"),
+      skip: () => { ep.classList.remove("hidden"); skip.textContent = "Skip credits"; skip.classList.add("on"); },
+      upnext: () => { ep.classList.remove("hidden"); skip.classList.remove("on"); bar.classList.add("upnext"); up.classList.add("on"); $("pb-upnext-title").textContent = "A Show With a Long Name · Season 12: Episode 24 · And a Long Episode"; },
+    };
+    const bad = [];
+    const widths = [480, 600, 680, 681, 720, 760, 761, 860, 861, 960, 1020, 1021, 1100, 1101, 1180, 1181, 1300, 1301, 1440];
+    for (const w of widths) {
+      if (!await resize(w, 430)) { bad.push(`${w}: the window stayed ${innerWidth}`); continue; }
+      const was = [bar, ep, skip, up].map((e) => e.className);
+      for (const [name, set] of Object.entries(states)) {
+        set();
+        const f = faults();
+        if (f.length) bad.push(`${w} ${name}: ${f.slice(0, 2).join(", ")}`);
+      }
+      [bar, ep, skip, up].forEach((e, i) => { e.className = was[i]; });
+    }
+    // A card opened wide follows its pill when the window is tiled.
+    await resize(1440, 890);
+    click($("pb-more"));
+    const card = await until(() => document.querySelector("#player-cards .pb-card"), 4000);
+    await resize(720, 430);
+    await sleep(200);
+    const r = card ? box(card) : { left: -1, right: 0, top: 0 };
+    if (r.left < 0 || r.right > innerWidth) bad.push(`card ${Math.round(r.left)}-${Math.round(r.right)} in a ${innerWidth}px window`);
+    if (r.top < 120) bad.push(`card leaves ${Math.round(r.top)}px of picture`);
+    await playerStopped();
+    return { ok: bad.length === 0, detail: bad.slice(0, 6).join(" ; ") || `${widths.length} widths x ${Object.keys(states).length} states clear; card ${Math.round(r.left)}-${Math.round(r.right)}` };
+  });
+  await resize(...sizeBefore).catch(() => {});
+
   // ------------------------------------------------------------ windows
   await check("windows: Open in New Window on a library row opens a browsing window on it", async () => {
     await go("#/home", () => cards().length > 0, 10000);
@@ -614,6 +713,7 @@ def main() -> int:
         "XDG_DATA_HOME": str(home / ".local/share"),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "AQUARIUM_MPV_CONFIG": str(cfg),
+        "AQUARIUM_TEST_RESIZE": "1",
         "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)).replace("__CFG__", json.dumps(page_cfg)),
         "AQUARIUM_TEST_EVAL_BROWSE": BROWSE_JS.replace("__PORT__", str(PORT)),
     })

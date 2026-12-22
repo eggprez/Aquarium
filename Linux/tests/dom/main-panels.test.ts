@@ -117,6 +117,39 @@ function litPills(): string[] {
 }
 
 describe("card and strip frames", () => {
+  it("keeps an open card over its pill and inside the window when the window is tiled", async () => {
+    let resized = (): void => {};
+    const RealObserver = globalThis.ResizeObserver;
+    const realWidth = window.innerWidth;
+    (globalThis as any).ResizeObserver = class {
+      constructor(private cb: () => void) {}
+      observe(target: Element) {
+        if (target.id === "player-cards") resized = () => this.cb();
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    let pill = 1200;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [left, width] = this.id === "pb-more" ? [pill, 40] : this.classList.contains("pb-card") ? [0, 340] : [0, 0];
+      return { left, top: 0, right: left + width, bottom: 0, width, height: 0, x: left, y: 0, toJSON() {} } as DOMRect;
+    });
+    try {
+      window.innerWidth = 1440;
+      await startPlaying();
+      const c = openCard("pb-more");
+      expect(c.style.marginLeft).toBe("1050px"); // centred on the pill
+      window.innerWidth = 720;
+      pill = 640;
+      resized();
+      expect(c.style.marginLeft).toBe("360px"); // 20px from the right edge
+    } finally {
+      rect.mockRestore();
+      window.innerWidth = realWidth;
+      globalThis.ResizeObserver = RealObserver;
+    }
+  });
+
   it("opens one card at a time in the band above the bar, with its title and a Close, and cuts the picture off the band", async () => {
     await startPlaying();
     // jsdom lays nothing out; give the band a height for the backend to cut.
