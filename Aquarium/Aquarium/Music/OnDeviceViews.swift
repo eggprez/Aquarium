@@ -120,7 +120,7 @@ struct OfflineListenNowView: View {
                 .font(.pageHeading)
                 .foregroundStyle(Theme.text)
                 .accessibilityIdentifier(TestID.Music.greeting)
-            Button { shuffleAll() } label: { Label(MusicMixes.shuffleAllTitle, systemImage: "shuffle") }
+            Button { shuffleAll() } label: { ShuffleAllLabel() }
                 .appButtonStyle(prominent: true)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
@@ -335,11 +335,7 @@ struct DownloadedStationsShelf: View {
                     ShelfHeading(title: "Your Stations", subtitle: "Built from your downloads")
                     Spacer()
                     Button { shuffleAll() } label: {
-                        if isMixing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label(MusicMixes.shuffleAllTitle, systemImage: "shuffle")
-                        }
+                        ShuffleAllLabel(isMixing: isMixing)
                     }
                     .appButtonStyle(prominent: true)
                     .buttonBorderShape(.capsule)
@@ -400,11 +396,10 @@ struct DownloadedStationsShelf: View {
     }
 
     /// Shuffle All, from downloads only: everything on the device in a
-    /// random order.
+    /// random order. No spinner: the songs are already here, and one that is
+    /// gone in the same breath is only a flicker in the button.
     private func shuffleAll() {
-        isMixing = true
         Task {
-            defer { isMixing = false }
             let result = await MusicMixes.shuffleAll(localOnly: true)
             if !result.started { app.toast("Nothing downloaded to shuffle yet", tone: .error) }
         }

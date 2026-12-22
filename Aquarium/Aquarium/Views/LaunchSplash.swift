@@ -16,6 +16,11 @@
 //  iPhone, iPad and Apple TV, once per process: not on a Mac, where apps
 //  open straight to their window; not on a second iPad window; not when the
 //  app comes back from the background. Reduce Motion gets a plain fade.
+//  iOS also starts the app where nobody sees it (a background download
+//  finishing, the watch, CarPlay). Usually no window is laid out then and the
+//  splash plays at the opening as ever (checked 2026-12-21); should one be,
+//  the splash waits, under the launch colour, for the app to come on screen,
+//  so it can't be used up unseen.
 //  UI tests launch without it unless they ask, with `-AquariumTestSplash YES`.
 //
 //  Smoothness. The splash plays at the busiest moment of the launch: Home
@@ -112,24 +117,42 @@ enum LaunchSplash {
         return true
     }
 
-    /// Set once the first window has claimed the splash.
+    /// What a window does about the splash at a given moment.
+    enum Turn: Equatable {
+        /// Play it now.
+        case play
+        /// The app is in the background: ask again when it comes forward.
+        case wait
+        /// This window never gets it.
+        case skip
+    }
+
+    static func turn(mayPlay: Bool, inBackground: Bool) -> Turn {
+        guard mayPlay else { return .skip }
+        return inBackground ? .wait : .play
+    }
+
+    /// Set once a window has claimed the splash.
     @MainActor private static var played = false
 
-    /// Asked once by each window as it appears; true for the first only.
-    @MainActor static func claim() -> Bool {
+    /// Asked by each window as it appears, and again on coming forward while
+    /// the answer is `wait`. `play` is given out once per process; waiting
+    /// doesn't use it up.
+    @MainActor static func claim(inBackground: Bool) -> Turn {
         #if os(macOS)
         let isMac = true
         #else
         let isMac = false
         #endif
-        let play = shouldPlay(
+        let mayPlay = shouldPlay(
             isMac: isMac,
             isUITest: TestRuntime.isUITest,
             forced: TestLaunch.bool(TestLaunch.splash) == true,
             alreadyPlayed: played
         )
-        played = true
-        return play
+        let turn = turn(mayPlay: mayPlay, inBackground: inBackground)
+        if turn == .play { played = true }
+        return turn
     }
 
     /// The asset-catalog picture of the icon on the Home Screen now. An app
@@ -144,31 +167,64 @@ enum LaunchSplash {
     }
 }
 
-/// Lays the splash over a window's content on the first launch.
+/// Lays the splash over a window's content the first time the app is on
+/// screen.
 struct LaunchSplashModifier: ViewModifier {
-    @State private var showing: Bool? = nil
+    /// Nil until the window has appeared.
+    @State private var turn: LaunchSplash.Turn?
+    /// Kept here, not in the splash's view, which SwiftUI may rebuild while
+    /// it plays — see `SplashRun`.
+    @State private var run = SplashRun()
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if showing == true {
-                    LaunchSplashView { showing = false }
+                switch turn {
+                case .play:
+                    LaunchSplashView(run: run) { turn = .skip }
                         .transition(.identity)
+                case .wait:
+                    // What the splash opens on, so coming forward doesn't
+                    // show the app for a moment first.
+                    Theme.background.ignoresSafeArea()
+                        .accessibilityHidden(true)
+                case .skip, nil:
+                    EmptyView()
                 }
             }
             .onAppear {
-                if showing == nil {
-                    showing = LaunchSplash.claim()
-                    if showing == true {
-                        Launch.mark("splash")
-                        // Its whole length, the wait for steady frames, a
-                        // test's hold, and a margin; released sooner when it
-                        // ends.
-                        let limit = LaunchSplash.Timing.longest + LaunchSplash.testHold + 1
-                        Launch.holdDeferredWork(upTo: .seconds(limit))
-                    }
-                }
+                #if os(macOS)
+                if turn == nil { claim(inBackground: false) }
+                #else
+                if turn == nil { claim(inBackground: UIApplication.shared.applicationState == .background) }
+                #endif
             }
+            #if !os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                if turn == .wait { claim(inBackground: false) }
+            }
+            // In case the first is ever missed: a cover that stayed would
+            // hide the whole app.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                if turn == .wait { claim(inBackground: false) }
+            }
+            #endif
+    }
+
+    private func claim(inBackground: Bool) {
+        turn = LaunchSplash.claim(inBackground: inBackground)
+        switch turn {
+        case .play:
+            Launch.mark("splash")
+            // Its whole length, the wait for steady frames, a test's hold,
+            // and a margin; released sooner when it ends.
+            let limit = LaunchSplash.Timing.longest + LaunchSplash.testHold + 1
+            Launch.holdDeferredWork(upTo: .seconds(limit))
+        case .wait:
+            Launch.mark("splash waits: launched in the background")
+        case .skip, nil:
+            break
+        }
     }
 }
 
@@ -177,66 +233,53 @@ extension View {
     func launchSplash() -> some View { modifier(LaunchSplashModifier()) }
 }
 
-struct LaunchSplashView: View {
-    /// Called when it has finished, or been tapped away.
-    var finished: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.displayScale) private var displayScale
-
+/// One playing of the splash: its pieces, its times and its end.
+///
+/// Apart from the view, because the view doesn't last. Since the app is
+/// wrapped to stay in one window (`OnlyInFirstWindow`, 2026-12-19), SwiftUI
+/// rebuilds the splash's view when Home's shell comes up under it. While all
+/// this was the view's own, the old copy's cancelled waits returned at once
+/// and ended the splash a fraction of a second in. Every time here is render
+/// server time, so a rebuilt view picks the movement up where it was.
+@MainActor
+@Observable
+final class SplashRun {
     #if canImport(UIKit)
     /// Every piece, drawn once; nil until it has been.
-    @State private var art: SplashArt?
+    private(set) var art: SplashArt?
     /// The render-server time the icon starts rising; nil until then.
-    @State private var logoStart: CFTimeInterval?
+    private(set) var logoStart: CFTimeInterval?
     /// When the fish and bubbles come, and when it all leaves; nil until
     /// frames are steady.
-    @State private var school: (start: CFTimeInterval, exit: CFTimeInterval)?
+    private(set) var school: (start: CFTimeInterval, exit: CFTimeInterval)?
     #endif
-    @State private var exiting = false
-    @State private var done = false
+    /// Read once, with the pieces, so a rebuilt view matches them.
+    private(set) var reduceMotion = false
+    private(set) var exiting = false
+    private(set) var done = false
+    @ObservationIgnored private var begun = false
+    @ObservationIgnored private var finished: () -> Void = {}
 
-    /// Read once, so the icon doesn't change under the animation.
-    @State private var iconName = LaunchSplash.iconImageName
-
-    #if os(tvOS)
-    private let iconSize: CGFloat = 260
-    private let wordmarkFont: Font = .system(size: 64)
-    #else
-    private let iconSize: CGFloat = 120
-    private let wordmarkFont: Font = .largeTitle
-    #endif
-
-    var body: some View {
-        ZStack {
-            #if canImport(UIKit)
-            if let art {
-                SplashStage(art: art, logoStart: logoStart, schoolStart: school?.start, exitTime: school?.exit,
-                            reduceMotion: reduceMotion, hold: LaunchSplash.testHold)
-                    .ignoresSafeArea()
-            } else {
-                Theme.background.ignoresSafeArea()
-            }
-            #else
-            Theme.background.ignoresSafeArea()
-            #endif
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { finish() }
-        .allowsHitTesting(!exiting)
-        .accessibilityHidden(true)
-        .testAnchor(TestID.Shell.splash)
-        .task { await play() }
-    }
-
-    private func play() async {
-        typealias T = LaunchSplash.Timing
+    /// Starts it, the first time only: a rebuilt view asks again.
+    func begin(iconSize: CGFloat, wordmarkFont: Font, scheme: ColorScheme, scale: CGFloat,
+               reduceMotion: Bool, hold: Double, finished: @escaping () -> Void) {
+        guard !begun else { return }
+        begun = true
+        self.reduceMotion = reduceMotion
+        self.finished = finished
         #if canImport(UIKit)
         // Every piece drawn once, while the screen is still the launch
         // screen's plain colour; from here on nothing is drawn again.
-        art = SplashArt.make(iconName: iconName, iconSize: iconSize, wordmarkFont: wordmarkFont,
-                             scheme: colorScheme, scale: displayScale, reduceMotion: reduceMotion)
+        art = SplashArt.make(iconName: LaunchSplash.iconImageName, iconSize: iconSize, wordmarkFont: wordmarkFont,
+                             scheme: scheme, scale: scale, reduceMotion: reduceMotion)
+        #endif
+        // A task of its own, not the view's: nothing cancels it.
+        Task { await play(hold: hold) }
+    }
+
+    private func play(hold: Double) async {
+        typealias T = LaunchSplash.Timing
+        #if canImport(UIKit)
         let clock = SplashFrameClock()
         clock.start()
         defer { clock.finish() }
@@ -245,7 +288,6 @@ struct LaunchSplashView: View {
         // of the layers doesn't land part way into the rise.
         let logo = CACurrentMediaTime() + T.startLead
         logoStart = logo
-        let hold = LaunchSplash.testHold
         if reduceMotion {
             try? await Task.sleep(for: .seconds(T.startLead + T.reducedHold + hold))
             guard !done else { return }
@@ -271,12 +313,56 @@ struct LaunchSplashView: View {
         finish()
     }
 
-    private func finish() {
+    /// The end, reached or tapped for. Once only.
+    func finish() {
         guard !done else { return }
         done = true
         Launch.mark("splash done")
         Launch.releaseDeferredWork()
         finished()
+    }
+}
+
+struct LaunchSplashView: View {
+    let run: SplashRun
+    /// Called when it has finished, or been tapped away.
+    var finished: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
+
+    #if os(tvOS)
+    private let iconSize: CGFloat = 260
+    private let wordmarkFont: Font = .system(size: 64)
+    #else
+    private let iconSize: CGFloat = 120
+    private let wordmarkFont: Font = .largeTitle
+    #endif
+
+    var body: some View {
+        ZStack {
+            #if canImport(UIKit)
+            if let art = run.art {
+                SplashStage(art: art, logoStart: run.logoStart, schoolStart: run.school?.start,
+                            exitTime: run.school?.exit, reduceMotion: run.reduceMotion, hold: LaunchSplash.testHold)
+                    .ignoresSafeArea()
+            } else {
+                Theme.background.ignoresSafeArea()
+            }
+            #else
+            Theme.background.ignoresSafeArea()
+            #endif
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { run.finish() }
+        .allowsHitTesting(!run.exiting)
+        .accessibilityHidden(true)
+        .testAnchor(TestID.Shell.splash)
+        .onAppear {
+            run.begin(iconSize: iconSize, wordmarkFont: wordmarkFont, scheme: colorScheme, scale: displayScale,
+                      reduceMotion: reduceMotion, hold: LaunchSplash.testHold, finished: finished)
+        }
     }
 }
 

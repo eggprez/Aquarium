@@ -26,6 +26,17 @@ final class LaunchSplashTests: XCTestCase {
         XCTAssertTrue(LaunchSplash.shouldPlay(isMac: false, isUITest: true, forced: true, alreadyPlayed: false))
     }
 
+    /// iOS starts the app in the background too (a download finishing). A
+    /// window laid out there must not use the splash up unseen: it waits for
+    /// the app to be on screen.
+    func testABackgroundLaunchKeepsItForTheOpening() {
+        XCTAssertEqual(LaunchSplash.turn(mayPlay: true, inBackground: true), .wait)
+        XCTAssertEqual(LaunchSplash.turn(mayPlay: true, inBackground: false), .play)
+        // A window that never gets it isn't covered while it waits.
+        XCTAssertEqual(LaunchSplash.turn(mayPlay: false, inBackground: true), .skip)
+        XCTAssertEqual(LaunchSplash.turn(mayPlay: false, inBackground: false), .skip)
+    }
+
     /// Unhurried but still short: the app is loading underneath, and a tap
     /// ends it sooner.
     func testItIsShortAndInOrder() {
@@ -196,7 +207,7 @@ final class LaunchSplashTests: XCTestCase {
             }
         }
         #if canImport(UIKit)
-        let host = UIHostingController(rootView: LaunchSplashView(finished: {}))
+        let host = UIHostingController(rootView: LaunchSplashView(run: SplashRun(), finished: {}))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -204,6 +215,31 @@ final class LaunchSplashTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(LaunchSplash.Timing.startLead + LaunchSplash.Timing.steadyWaitMax + 0.6))
         host.view.layoutIfNeeded()
         window.isHidden = true
+        #endif
+    }
+
+    /// SwiftUI rebuilds the splash's view while it plays, when Home comes up
+    /// under it. The old copy going used to end the splash there and then
+    /// (2026-12-21); it must run its time, and end once.
+    func testRebuildingItsViewDoesNotCutItShort() async throws {
+        #if canImport(UIKit)
+        let run = SplashRun()
+        var ends = 0
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        window.rootViewController = UIHostingController(rootView: LaunchSplashView(run: run) { ends += 1 })
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(200))
+        let logo = try XCTUnwrap(run.logoStart)
+        window.rootViewController = UIHostingController(rootView: LaunchSplashView(run: run) { ends += 1 })
+        try await Task.sleep(for: .milliseconds(1000))
+        XCTAssertEqual(ends, 0, "cut short")
+        XCTAssertEqual(run.logoStart, logo, "started over")
+        let deadline = Date().addingTimeInterval(LaunchSplash.Timing.longest + 3)
+        while ends == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThanOrEqual(CACurrentMediaTime() - logo, LaunchSplash.Timing.total - 0.05)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(ends, 1)
         #endif
     }
 

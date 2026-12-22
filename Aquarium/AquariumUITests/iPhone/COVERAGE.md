@@ -19,7 +19,7 @@ front screen). `AQUARIUM_PHONE_ALL_DEVICES=1` runs everything everywhere.
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
-| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash; every piece is drawn once and moved by Core Animation (the icon and wordmark scheduled first and alone, the fish and bubbles once frames are steady and never with the icon, the exit waiting for the fish to have swum, exit after any test hold, each step scheduled once and in order, Reduce Motion only fades, the glide follows the curve); the fish wait for steady frames, logs how busy the main thread was, and holds the after-first-frame work until it ends (that work was the opening's stutter); Apple TV has its own full-size icon picture | LaunchSplashTests | unit | pass |
+| Launch splash: who gets it (not a Mac, once per process, UI tests only when asked; a window laid out in the background waits and keeps it for the opening), under 2.5 s, the launch colour and every icon's picture are in the catalog; the fish swim slowly, stay round the icon, swim both ways on both sides of it, never tip over, and the swimming splash lays out without a NaN crash; every piece is drawn once and moved by Core Animation (the icon and wordmark scheduled first and alone, the fish and bubbles once frames are steady and never with the icon, the exit waiting for the fish to have swum, exit after any test hold, each step scheduled once and in order, Reduce Motion only fades, the glide follows the curve); the fish wait for steady frames, logs how busy the main thread was, and holds the after-first-frame work until it ends (that work was the opening's stutter); Apple TV has its own full-size icon picture | LaunchSplashTests | unit | pass |
 | `Format.ticks/clock/bytes/resolutionLabel/channelLabel/mediaSummary/itemSubtitle/parseDate/programWindow` | PhoneFormattingTests | unit | pass |
 | `Format.ticks` under a minute | PhoneFormattingTests.testShortRuntimeReadsSeconds | unit | pass (R-TV-30s) |
 | Artless audiobook placeholder is a book | PhoneFormattingTests.testArtlessAudiobookShowsABook | unit | pass |
@@ -234,6 +234,7 @@ the other four on the standard phone).
 |---|---|---|---|
 | Launch splash plays over the first window, then goes on its own to the app | PhoneLaunchSplashTests.testSplashPlaysThenRevealsTheApp | UI | pass |
 | A tap ends the splash early | PhoneLaunchSplashTests.testTapEndsTheSplashEarly | UI | pass |
+| Opened signed in, the splash isn't cut short by Home coming up under it | PhoneLaunchSplashTests.testHomeComingUpUnderItDoesNotCutItShort | UI | pass |
 | No splash in a launch that didn't ask (test mode) | PhoneLaunchSplashTests.testNoSplashUnlessAsked | UI | pass |
 | How the splash moves, and whether its start is smooth on a real device; the new icon after a change; Reduce Motion | — | manual | MANUAL.md (Launch splash) |
 | Connect to a server, banner (name, security) | testPasswordSignInReachesHome | UI | skip |
@@ -396,6 +397,7 @@ the other four on the standard phone).
 | Next on the last song | testNextOnTheLastSongStops | UI | pass (17) (R-f72bd13a) |
 | Lyrics (synced) | testSyncedLyrics | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Favourite from Now Playing | testFavouriteFromNowPlayingReachesTheServer | UI | pass (17) |
+| Shuffle All keeps its size while the songs are fetched (the spinner sits over the label) | MusicMixesTests.testShuffleAllButtonKeepsItsSizeWhileMixing | unit | pass 2026-12-21 |
 | Instant Mix, station, leanings, Shuffle All | testInstantMixFromNowPlaying, testStationFromDiscover, testShuffleAll | UI | pass (17) |
 | Song menu, Song Info | testSongMenuOffersItsActions | UI | pass (17) |
 | A music item's menu follows a favourite set from it or from Now Playing, though the page keeps the item as fetched; cleared on sign-out (found by the iPad suite, fixed 2026-11-26) | MusicFavoriteMarksTests (4) | unit | pass (17) |

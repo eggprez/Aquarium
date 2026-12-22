@@ -258,6 +258,23 @@ struct AlbumShelf: View {
     }
 }
 
+/// Shuffle All's label, with a spinner over it while the songs are fetched.
+///
+/// Over it, not in its place: swapped for the label and back, the button
+/// changed size twice, and on a phone the capsule was seen to swell across
+/// the page and spring back (2026-12-21).
+struct ShuffleAllLabel: View {
+    var isMixing = false
+
+    var body: some View {
+        Label(MusicMixes.shuffleAllTitle, systemImage: "shuffle")
+            .opacity(isMixing ? 0 : 1)
+            .overlay { if isMixing { ProgressView().controlSize(.small) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(MusicMixes.shuffleAllTitle)
+    }
+}
+
 struct ArtistShelf: View {
     let title: String
     let items: [BaseItem]

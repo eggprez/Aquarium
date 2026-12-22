@@ -21,6 +21,21 @@ final class PhoneLaunchSplashTests: PhoneUITestCase {
         attachScreenshot("after the splash")
     }
 
+    /// Opened by someone already signed in, Home comes up under the splash.
+    /// That mustn't cut it short: on a phone it was gone within 1.4 s
+    /// (2026-12-21), most of it never seen.
+    func testHomeComingUpUnderItDoesNotCutItShort() {
+        launch()
+        app.element(TestID.Shell.root).waitToExist(60)
+        app.terminate()
+        launch(reset: false, arguments: splashArgs(hold: 15))
+        let splash = app.element(TestID.Shell.splash)
+        splash.waitToExist(5)
+        app.element(TestID.Shell.root).waitToExist(10)
+        XCTAssertFalse(splash.waitToVanish(6), "the splash was cut short")
+        XCTAssertTrue(splash.waitToVanish(20), "the splash outstayed its welcome")
+    }
+
     func testTapEndsTheSplashEarly() {
         launch(signIn: false, arguments: splashArgs(hold: 60))
         let splash = app.element(TestID.Shell.splash)

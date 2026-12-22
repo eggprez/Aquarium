@@ -4,6 +4,7 @@
 //  ends up queued in the player and what kind of mix it says it is.
 
 #if !os(tvOS)
+import SwiftUI
 import XCTest
 @testable import Aquarium
 
@@ -253,6 +254,33 @@ final class MusicMixesTests: XCTestCase {
     }
 
     // MARK: Shuffle All
+
+    /// The spinner used to stand in for the label at a size of its own: the
+    /// button changed size, swelled across the page and sprang back.
+    func testShuffleAllButtonKeepsItsSizeWhileMixing() throws {
+        var measured: CGSize?
+        func size(isMixing: Bool) throws -> CGSize {
+            let button = HStack {
+                Text("Your Stations")
+                Spacer()
+                Button {} label: { ShuffleAllLabel(isMixing: isMixing) }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { measured = $0 }
+            }
+            .frame(width: 390)
+            measured = nil
+            let renderer = ImageRenderer(content: button)
+            _ = renderer.cgImage
+            return try XCTUnwrap(measured, "the button was never laid out")
+        }
+        let still = try size(isMixing: false)
+        let mixing = try size(isMixing: true)
+        XCTAssertLessThan(still.width, 200)
+        XCTAssertEqual(mixing.width, still.width, accuracy: 0.5)
+        XCTAssertEqual(mixing.height, still.height, accuracy: 0.5)
+    }
 
     func testShuffleAllPlaysTheServersSongsShuffled() async throws {
         var lib = MusicLibraryStub()

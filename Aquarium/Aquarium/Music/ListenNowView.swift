@@ -138,11 +138,7 @@ struct ListenNowView: View {
             Button {
                 Task { await shuffleAll() }
             } label: {
-                if isMixing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Label(MusicMixes.shuffleAllTitle, systemImage: "shuffle")
-                }
+                ShuffleAllLabel(isMixing: isMixing)
             }
             .appButtonStyle(prominent: true)
             .buttonBorderShape(.capsule)

@@ -567,6 +567,9 @@ eye can judge how it moves.
    new icon.
 4. Open again and tap during the splash: it goes at once.
 5. Send the app to the background and bring it back: no splash.
+   Once iOS has closed it (or it was swiped away), opening it plays the
+   splash again, every time, also when a background download finishing
+   had already restarted it unseen.
 6. Settings › Accessibility › Motion › Reduce Motion on: the icon and name
    only fade in and out; no fish or bubbles.
 7. On a real device, it is smooth from start to finish (2026-12-08/09: it
