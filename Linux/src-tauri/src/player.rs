@@ -645,6 +645,9 @@ impl Player {
             // it on the end-file event and nowhere else.
             let mut end_reason: Option<String> = None;
             let mut end_error: Option<String> = None;
+            // Set once the file is over, so subtitle files still waiting to be
+            // added (see `add_subtitles`) are left alone.
+            let subs_cancelled = Arc::new(AtomicBool::new(false));
 
             loop {
                 let superseded = epoch.load(Ordering::SeqCst) != my_epoch;
@@ -664,17 +667,19 @@ impl Player {
                                         .get_property::<String>("sid")
                                         .is_ok_and(|s| s != "no");
                                     let slang = crate::config::load()["sub_lang"].as_str().unwrap_or("").to_string();
-                                    for cmd in crate::download_extras::sub_add_commands(
-                                        &std::mem::take(&mut local_subs),
-                                        &slang,
-                                        embedded_on,
-                                    ) {
-                                        if let Err(e) = session_task.command(cmd) {
-                                            crate::debug_log_line(&format!("player: sub-add failed: {e}"));
-                                        }
-                                    }
+                                    // Never from this loop: see `add_subtitles`.
+                                    add_subtitles(
+                                        session_task.clone(),
+                                        crate::download_extras::sub_add_commands(
+                                            &std::mem::take(&mut local_subs),
+                                            &slang,
+                                            embedded_on,
+                                        ),
+                                        subs_cancelled.clone(),
+                                    );
                                 }
                                 if msg.get("event").and_then(|v| v.as_str()) == Some("end-file") {
+                                    subs_cancelled.store(true, Ordering::SeqCst);
                                     end_reason = msg.get("reason").and_then(|v| v.as_str()).map(str::to_string);
                                     end_error = msg.get("file_error").and_then(|v| v.as_str()).map(str::to_string);
                                     let _ = session_task.command(json!(["quit"]));
@@ -762,6 +767,7 @@ impl Player {
             // mpv shut down (user stopped, the file ended and we asked it to
             // quit, or a new session replaced us). Only touch shared state if
             // we are still the current session.
+            subs_cancelled.store(true, Ordering::SeqCst);
             exited_flag.store(true, Ordering::SeqCst);
             exited.notify_one();
             crate::debug_log_line(&format!(
@@ -822,6 +828,58 @@ impl Player {
 
         Ok(())
     }
+}
+
+/// Add a file's subtitle files (the `sub-add` commands from
+/// `download_extras::sub_add_commands`) on a thread of their own.
+///
+/// `sub-add` returns only once mpv has fetched and opened the file. For a
+/// stream each one is a request to the server, which digs the track out of
+/// the video the first time it is asked. Run from the supervisor's loop, an
+/// episode with 42 of them held it for two minutes: no position, length or
+/// `vo-configured` reached the bar (it read 0:00 while the picture played),
+/// and neither did the pointer or Esc from over the picture, so the
+/// fullscreen controls never came up and fullscreen could not be left. mpv
+/// itself opens each file on a worker thread, so playback is not held up by
+/// them either.
+fn add_subtitles(session: Arc<mpv::Session>, cmds: Vec<Value>, cancelled: Arc<AtomicBool>) {
+    if cmds.is_empty() {
+        return;
+    }
+    tokio::task::spawn_blocking(move || {
+        // Over when the supervisor says so, or when mpv has no file open any
+        // more: a stop or the end of the file aborts the fetch in hand before
+        // the supervisor has heard of it.
+        let over = || cancelled.load(Ordering::SeqCst) || session.get_string("path").is_none();
+        run_sub_adds(cmds, over, |cmd| session.command(cmd));
+    });
+}
+
+/// Run `sub-add` commands one after another: the track to be shown first, so
+/// it does not wait behind the ones nobody asked for, then the rest in the
+/// order given. A file that fails is logged and the next one tried; once
+/// `over` answers true (the film is no longer playing) nothing more is
+/// started. Returns how many were added.
+fn run_sub_adds(
+    mut cmds: Vec<Value>,
+    over: impl Fn() -> bool,
+    mut run: impl FnMut(Value) -> Result<(), String>,
+) -> usize {
+    // Stable, so everything but the selected track keeps its place.
+    cmds.sort_by_key(|c| c.get(2).and_then(|f| f.as_str()) != Some("select"));
+    let mut added = 0;
+    for cmd in cmds {
+        if over() {
+            break;
+        }
+        match run(cmd) {
+            Ok(()) => added += 1,
+            // The file ending under a command is not a failure worth a line.
+            Err(_) if over() => break,
+            Err(e) => crate::debug_log_line(&format!("player: sub-add failed: {e}")),
+        }
+    }
+    added
 }
 
 /// uosc isn't loaded with the core (see `mpv::Session::ensure_ui`); besides
@@ -1765,5 +1823,133 @@ mod tests {
         with_user.user_id = Some(TEST_USER.into());
         report_stopped(&Some(with_user), &status.lock().unwrap().clone()).await;
         assert!(!server.requests().is_empty(), "no opportunistic sync");
+    }
+
+    fn sub_add(path: &str, flag: &str) -> Value {
+        json!(["sub-add", path, flag, "", ""])
+    }
+
+    /// The track that will be shown is fetched first, one that fails does not
+    /// cost the rest, and nothing is started once the file is over.
+    #[test]
+    fn subtitle_files_are_added_shown_one_first_past_a_failure_and_not_after_the_file_ends() {
+        let _s = sandbox();
+        let cmds = vec![sub_add("a", "auto"), sub_add("b", "auto"), sub_add("c", "select"), sub_add("d", "auto")];
+        let path = |c: &Value| c[1].as_str().unwrap().to_string();
+
+        let mut ran = Vec::new();
+        let added = run_sub_adds(cmds.clone(), || false, |c| {
+            ran.push(path(&c));
+            if path(&c) == "a" { Err("no such file".into()) } else { Ok(()) }
+        });
+        assert_eq!(ran, ["c", "a", "b", "d"], "the selected track goes first, the rest keep their order");
+        assert_eq!(added, 3);
+        assert!(crate::test_support::debug_log().contains("player: sub-add failed: no such file"));
+
+        // The file ends while the second one is being fetched.
+        let cancelled = AtomicBool::new(false);
+        let mut ran = Vec::new();
+        let added = run_sub_adds(cmds.clone(), || cancelled.load(Ordering::SeqCst), |c| {
+            ran.push(path(&c));
+            if ran.len() == 2 {
+                cancelled.store(true, Ordering::SeqCst);
+                return Err("aborted".into());
+            }
+            Ok(())
+        });
+        assert_eq!(ran, ["c", "a"]);
+        assert_eq!(added, 1);
+        assert!(!crate::test_support::debug_log().contains("aborted"), "a file ending under a fetch is not an error");
+
+        // Already over before the first: nothing is asked for at all.
+        assert_eq!(run_sub_adds(cmds, || true, |_| panic!("ran after the file ended")), 0);
+    }
+
+    /// Regression: a stream's subtitle files were added from the supervisor's
+    /// loop, and each `sub-add` waits on the server. With a server that holds
+    /// its answer, a real core here shows the three things that went wrong
+    /// for an episode with 42 of them: asking returns at once, the core goes
+    /// on answering meanwhile, and the files are fetched one at a time with
+    /// the selected one first.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_slow_subtitle_server_holds_up_neither_the_caller_nor_the_core() {
+        use crate::test_support::{wait_until, Body, Gate};
+        let _s = sandbox();
+        let gate = Gate::new();
+        let held = gate.clone();
+        let cue = |text: &str| format!("1\n00:00:00,000 --> 00:00:05,000\n{text}\n\n").into_bytes();
+        let server = FakeServer::start(move |r| {
+            Resp::body(
+                200,
+                Body::Gated { first: cue(r.path()), rest: cue("the rest"), gate: held.clone(), sized: true },
+            )
+        });
+
+        let opts = mpv::Options {
+            title: "subtitles".into(),
+            prefs: vec!["--ao=null".into(), "--vo=null".into()],
+            ..Default::default()
+        };
+        let (session, mut rx) = mpv::Session::start(opts).expect("mpv core");
+        let session = Arc::new(session);
+        session
+            .command(json!(["loadfile", "av://lavfi:testsrc=size=64x64:rate=25:duration=120"]))
+            .expect("loadfile");
+        let loaded = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            while let Some(msg) = rx.recv().await {
+                if msg.get("event").and_then(|v| v.as_str()) == Some("file-loaded") {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert_eq!(loaded, Ok(true), "the test clip never loaded");
+
+        let cmds = vec![
+            json!(["sub-add", format!("{}/de.srt", server.url), "auto", "Deutsch", "deu"]),
+            json!(["sub-add", format!("{}/en.srt", server.url), "select", "English", "eng"]),
+        ];
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let asked = std::time::Instant::now();
+        add_subtitles(session.clone(), cmds, cancelled.clone());
+        assert!(asked.elapsed() < std::time::Duration::from_secs(1), "asking waited on the server");
+
+        // The server has the first request and is sitting on it.
+        wait_until("the first subtitle request", || !server.requests().is_empty()).await;
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let paths: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
+        assert_eq!(paths, ["/en.srt"], "the selected file first, and only one at a time");
+        // The core still takes commands and answers while that fetch hangs.
+        session.command(json!(["set_property", "pause", true])).expect("the core stopped answering");
+        assert_eq!(session.get_string("pause").as_deref(), Some("yes"));
+        assert_eq!(session.get_string("track-list/count").as_deref(), Some("1"), "only the picture so far");
+
+        gate.open();
+        wait_until("both subtitle tracks", || session.get_string("track-list/count").as_deref() == Some("3")).await;
+        let paths: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
+        assert_eq!(paths, ["/en.srt", "/de.srt"]);
+        assert_eq!(session.get_string("track-list/1/title").as_deref(), Some("English"));
+        assert_eq!(session.get_string("track-list/1/lang").as_deref(), Some("eng"));
+        assert_eq!(session.get_string("track-list/1/selected").as_deref(), Some("yes"));
+        assert_eq!(session.get_string("track-list/2/title").as_deref(), Some("Deutsch"));
+        assert_eq!(session.get_string("track-list/2/selected").as_deref(), Some("no"));
+
+        // Stopped with files still to come, before the supervisor has said
+        // anything: the one in hand is given up and no other is asked for.
+        let never = Gate::new();
+        server.set_handler(move |_| {
+            Resp::body(200, Body::Gated { first: cue("held"), rest: cue("never sent"), gate: never.clone(), sized: true })
+        });
+        server.forget_requests();
+        let more = (0..3)
+            .map(|i| json!(["sub-add", format!("{}/more{i}.srt", server.url), "auto", "", ""]))
+            .collect();
+        add_subtitles(session.clone(), more, cancelled.clone());
+        wait_until("the next subtitle request", || !server.requests().is_empty()).await;
+        let _ = session.command(json!(["quit"]));
+        tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+        assert_eq!(server.requests().len(), 1, "kept fetching after the stop");
+        assert!(!crate::test_support::debug_log().contains("player: sub-add failed"));
     }
 }

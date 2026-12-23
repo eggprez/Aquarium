@@ -3201,12 +3201,20 @@ function updatePlayerBar(st: any): void {
     }
   } else {
     ($("pb-pos") as HTMLElement).textContent = api.secondsToClock(st.position ?? 0);
+    // No length from mpv yet means the file is still opening, not that it is
+    // a channel: only a channel says "live". Until mpv has measured it, an
+    // episode or a film shows the length the server gave it.
+    const listed = (getNowPlaying()?.item?.RunTimeTicks ?? 0) / 10_000_000;
     ($("pb-dur") as HTMLElement).textContent =
       st.duration > 0
         ? showsRemaining()
           ? `−${api.secondsToClock(Math.max(0, st.duration - (st.position ?? 0)))}`
           : api.secondsToClock(st.duration)
-        : "live";
+        : live
+          ? "live"
+          : listed > 0
+            ? api.secondsToClock(listed)
+            : "";
   }
   syncSkipButtons();
   // The pills say what is in force, and go when they have nothing to open.

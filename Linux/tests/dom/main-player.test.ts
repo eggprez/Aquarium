@@ -102,6 +102,21 @@ describe("bar lifecycle", () => {
     expect(text("pb-dur")).toBe("live");
   });
 
+  it("shows the server's length while a film is still opening, never \"live\" (regression: an episode that was slow to report read 0:00 and live)", async () => {
+    // MOVIE is listed at 100 minutes; mpv has measured nothing yet.
+    const shell = await playing({}, { position: 0, duration: 0 }, MOVIE);
+    expect($("player-bar").classList.contains("live")).toBe(false);
+    expect(text("pb-pos")).toBe("0:00");
+    expect(text("pb-dur")).toBe("1:40:00");
+    // What mpv measures replaces it.
+    shell.status({ position: 5, duration: 5990 });
+    expect(text("pb-dur")).toBe("1:39:50");
+    shell.stop();
+    // Nothing listed and nothing measured: the space stays empty.
+    await shell.play({ ...MOVIE, RunTimeTicks: undefined }, { duration: 0 });
+    expect(text("pb-dur")).toBe("");
+  });
+
   it("does not cover the page while mpv plays in a window of its own, and hides fullscreen and PiP then", async () => {
     await playing({}, { embedded: false });
     expect(document.body.classList.contains("video-covered")).toBe(false);
