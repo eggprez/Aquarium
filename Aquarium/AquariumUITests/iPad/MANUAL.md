@@ -658,3 +658,20 @@ As the iPhone's list (iPhone/MANUAL.md, "Transcode Not Available"), on an
 iPad against a real server: the words and the greyed-out choices in Settings,
 a title's Download and Quality menus and the player's Quality card, and their
 return within a minute of the administrator allowing transcoding again.
+
+## Network cache (2026-12-23)
+
+The system's network cache held the sign-in password and the token in plain
+text (`Library/Caches/<bundle id>/Cache.db`). The app now keeps nothing there
+and deletes the file at launch (`Core/NetworkPrivacy.swift`); pictures have a
+cache of their own in `Library/Caches/PictureCache`. The simulator run of
+2026-12-23 showed no file after signing in. On real hardware, updating over a
+build from before the change:
+
+- [ ] Open the app: posters and backdrops are fetched again once (a moment of
+      placeholders on Home), then appear at once on the next launch.
+- [ ] Sign out and in again, browse, play something. Then in Xcode, Devices
+      and Simulators, download the app's container: there is no
+      `Library/Caches/<bundle id>/Cache.db`, and
+      `Library/Caches/PictureCache/Cache.db` is there.
+- [ ] Offline (Airplane Mode), posters already seen still draw.

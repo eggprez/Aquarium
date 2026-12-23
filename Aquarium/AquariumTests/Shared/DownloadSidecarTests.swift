@@ -569,12 +569,13 @@ final class DownloadRepairServerTests: DownloadTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        // The mend fetches through the shared session, like any file.
-        URLProtocol.registerClass(StubURLProtocol.self)
+        // The mend fetches through the session for single requests, which
+        // keeps nothing (Core/NetworkPrivacy.swift).
+        NetworkPrivacy.testAnswer(through: [StubURLProtocol.self])
     }
 
     override func tearDown() async throws {
-        URLProtocol.unregisterClass(StubURLProtocol.self)
+        NetworkPrivacy.testAnswer(through: nil)
         try await super.tearDown()
     }
 

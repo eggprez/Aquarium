@@ -361,6 +361,26 @@ with its body, answers 404 to anything not stubbed, and can fail with a
 `StubURLProtocol.swift` is also compiled into `AquariumWatchTests` by a project
 exception; anything else watch tests need goes in `WatchTests/`.
 
+The single requests made outside the client (a repair fetch, a Top Shelf
+poster, a download's artwork, the SharePlay poster, the watch's covers) go
+through `NetworkPrivacy.session`, which keeps nothing in the system's cache.
+Its seam is `NetworkPrivacy.testAnswer(through: [StubURLProtocol.self])`, and
+`nil` to undo. `URLProtocol.registerClass` no longer reaches any of them: it
+only reaches `URLSession.shared`, which the app has stopped using so that no
+request is written to disk (`Core/NetworkPrivacy.swift`, 2026-12-23). New code
+that talks to a server uses the client or that session, never
+`URLSession.shared`.
+
+Two simulator traps met that day. A watch session with no cache sends every
+request past its protocol classes to the network on the watchOS 27 simulator,
+so a stubbed watch session keeps the (empty) shared cache. And stopping a
+`unit` run part-way leaves the test host apps running on the phone simulator;
+if the watch app is then reinstalled, the two link up, the watch is answered
+"signed out" mid-test and
+`WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline` fails
+with `notConfigured`. `xcrun simctl uninstall <test watch> scottai.FellyJin.watchkitapp`
+and a restart of that simulator before the next run put it right.
+
 More support in `AquariumTests/Shared` for code the path stub does not fit:
 
 - `MusicTestSupport.swift`: `MusicServer` and `MusicLibraryStub` answer by

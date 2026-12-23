@@ -5068,7 +5068,7 @@ enum DownloadArtwork {
                 presence.withLock { $0["\(record.itemId)/\(kind.rawValue)"] = nil }
                 continue
             }
-            guard let (data, response) = try? await URLSession.shared.data(
+            guard let (data, response) = try? await NetworkPrivacy.session.data(
                 for: ImageLoader.imageRequest(url)
             ) else { return false }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

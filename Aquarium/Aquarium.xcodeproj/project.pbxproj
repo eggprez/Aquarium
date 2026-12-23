@@ -171,6 +171,7 @@
 				Core/DeviceIdentity.swift,
 				Core/Formatting.swift,
 				Core/Models.swift,
+				Core/NetworkPrivacy.swift,
 			);
 			target = FE11A5D00000000000000240 /* AquariumWatch */;
 		};

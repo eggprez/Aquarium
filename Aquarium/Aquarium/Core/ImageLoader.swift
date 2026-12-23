@@ -139,6 +139,11 @@ actor ImageLoader {
         return Int((pixels / step).rounded(.up) * step)
     }
 
+    /// Where the pictures fetched over the network are kept between launches.
+    nonisolated static var pictureCacheFolder: URL {
+        AppDirectory.url(.cachesDirectory).appendingPathComponent("PictureCache", isDirectory: true)
+    }
+
     private lazy var session: URLSession = {
         let cfg = URLSessionConfiguration.default
         // `.returnCacheDataElseLoad` was wrong for anything that can fail.
@@ -149,7 +154,9 @@ actor ImageLoader {
         // lived, no matter what was fixed in between. The protocol's own rules
         // still serve everything from disk that the server said could be.
         cfg.requestCachePolicy = .useProtocolCachePolicy
-        cfg.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 256 << 20)
+        // In a folder of its own: made without one it shared a file with
+        // the system's cache, where sign-ins were kept beside the posters.
+        cfg.urlCache = NetworkPrivacy.pictureCache(in: Self.pictureCacheFolder, memory: 16 << 20, disk: 256 << 20)
         cfg.timeoutIntervalForRequest = 20
         // A library page appears and asks for sixty posters in one breath. Over
         // HTTP/2 URLSession will happily put all sixty on one connection at

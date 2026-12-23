@@ -15,6 +15,44 @@ final class WatchClientTests: WatchUnitTestCase {
         XCTAssertEqual(JellyfinClient.clientVersion, bundle)
     }
 
+    // MARK: Nothing kept by the system's network cache
+
+    /// A session with a cache writes every request to
+    /// `Library/Caches/<bundle id>/Cache.db`, token header and all, whatever
+    /// its reading policy (found 2026-12-23; see Core/NetworkPrivacy.swift).
+    func testTheSessionsHaveNoCache() {
+        XCTAssertNil(JellyfinClient.makeSession().configuration.urlCache)
+        // A session a test answers keeps the shared cache, or the watch
+        // simulator sends its requests past the test to the network; and the
+        // shared cache has no room (the next test).
+        let stubbed = JellyfinClient.makeSession(protocols: [WatchStub.self]).configuration.urlCache
+        XCTAssertEqual(stubbed?.diskCapacity, 0)
+        XCTAssertEqual(stubbed?.memoryCapacity, 0)
+        XCTAssertNil(NetworkPrivacy.session.configuration.urlCache, "the one the covers are fetched with")
+    }
+
+    /// The app gives the shared cache no room first thing at launch, and
+    /// deletes what older versions wrote.
+    func testTheSharedCacheHasNoRoomAndNoFile() throws {
+        XCTAssertEqual(URLCache.shared.diskCapacity, 0)
+        XCTAssertEqual(URLCache.shared.memoryCapacity, 0)
+        let bundleId = try XCTUnwrap(Bundle.main.bundleIdentifier)
+        let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(bundleId, isDirectory: true).appendingPathComponent("Cache.db")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// A file that arrives with a length that is not a number (the system
+    /// says so of one it cannot measure) is written into the "arrived short"
+    /// message; `Int(_:)` stopped the app on it.
+    func testALengthThatIsNotANumberCanBeWrittenOut() {
+        XCTAssertEqual(Format.whole(.nan), 0)
+        XCTAssertEqual(Format.whole(.infinity), 0)
+        XCTAssertEqual(Format.whole(1e30), Int(Format.wholeLimit))
+        XCTAssertEqual(Format.whole(3599.7), 3599)
+        XCTAssertEqual(Format.clock(1e30), Format.clock(Format.clockLimit))
+    }
+
     // MARK: Sign-in from the phone
 
     func testInstallSignsInAndKeepsTheTokenOutOfTheAccount() throws {

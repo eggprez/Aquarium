@@ -289,3 +289,16 @@ The watch's id moved from its defaults to a this-device-only keychain item
 (`DeviceIdentity`, compiled into the watch app); updating takes one fresh id,
 once. On a real watch: note the Apple Watch entry in Dashboard › Devices,
 install an update, and check no further entry appears.
+
+## Network cache (2026-12-23)
+
+The watch's client wrote every request, token header included, to the
+system's network cache (`Library/Caches/<bundle id>/Cache.db`). Its sessions
+now have no cache and the file is deleted at launch (`Core/NetworkPrivacy.swift`,
+compiled into the watch app; `WatchClientTests`). On a real watch after
+updating: the library, covers and a download all still load over the watch's
+own connection, and covers already kept (`WatchArt`) still draw offline.
+
+A download that arrives with a length the system cannot measure no longer
+stops the app as it writes the "arrived short" message (`Format.whole`). Not
+reproducible on demand: no file is known that measures as not-a-number.

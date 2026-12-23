@@ -569,3 +569,11 @@ MANUAL.md.
 | Intro animations in motion | MANUAL (First-run intro, step 4) | manual | not checked on an iPad |
 | "Transcode Not Available": Settings › Video, a title's Download menu and the player's Quality card grey out what the server won't convert and change back on the open screen when transcoding arrives | PadTranscodeUnavailableTests | UI | see the run 2026-12-21 |
 | Transcode Not Available on a real server | MANUAL (Transcode Not Available) | manual | not checked |
+
+## Network cache and numbers from outside (2026-12-23)
+
+| Function | Test | Kind | Status |
+|---|---|---|---|
+| Nothing asked of the server is kept by the system's network cache (2026-12-23; it held the sign-in password and tokens): the client's sessions and the one for single requests have no cache, the shared cache has no room, the file older versions wrote is deleted at launch and nothing else in its folder, the pictures' cache has a folder of its own | NetworkPrivacyTests (shared) | unit | pass 2026-12-23 on the iPhone simulator (the unit plan has no iPad run) |
+| Numbers from outside never stop the app (2026-12-23): a guide's episode numbers past 100,000 or below 0 are not read; a SharePlay spot that is not a number, negative or past 30 days is dropped; `Format.clock` and `Format.whole` on 1e30, infinity and not-a-number; a trickplay sheet 0, negative or over 100 tiles a side, or a thumbnail over 8,192 pixels, is no thumbnail and no sheet is asked for; a box longer than any file ends the reading; a fragment at the end of time and a fault of any length can be read and described | OutsideNumbersTests, XMLTVEpisodeNumberTests, SharePlayProgressTests, PlayTrickplayStoreTests, StreamSeamsTests (shared) | unit | pass 2026-12-23 on the iPhone simulator (the unit plan has no iPad run) |
+| On real hardware: no cache file after updating and signing in, pictures fetched again once | MANUAL (Network cache, 2026-12-23) | manual | not checked |

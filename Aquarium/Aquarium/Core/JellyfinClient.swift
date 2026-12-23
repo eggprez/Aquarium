@@ -259,11 +259,16 @@ final class JellyfinClient {
     /// against the next attempt.
     static let patientTimeout: TimeInterval = 75
 
-    private static func makeURLSession(timeout: TimeInterval) -> URLSession {
+    /// Not private: NetworkPrivacyTests reads what a session is made with.
+    static func makeURLSession(timeout: TimeInterval) -> URLSession {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = timeout
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // That policy only stops the cache being read. Without this the
+        // system still wrote every request and answer to disk, the sign-in
+        // and its password among them. See Core/NetworkPrivacy.swift.
+        NetworkPrivacy.keepNothing(cfg)
         #if DEBUG
         if let stubs = testProtocolClasses { cfg.protocolClasses = stubs + (cfg.protocolClasses ?? []) }
         #endif
@@ -2051,14 +2056,22 @@ final class JellyfinClient {
         guard let widest = widths.first, let info = byWidth[String(widest)],
               let w = info.Width, let interval = info.Interval, interval > 0
         else { return nil }
+        // The server's numbers are divided by and multiplied together when a
+        // thumbnail is cut from its sheet: a sheet zero tiles wide stopped
+        // the app on the first scrub. Sizes no sheet has mean no thumbnails.
+        let h = info.Height ?? Int(Double(min(max(w, 0), TrickplayInfo.largestThumbnail)) * 0.5625)
+        let across = info.TileWidth ?? 1, down = info.TileHeight ?? 1
+        guard TrickplayInfo.thumbnailSizes.contains(w), TrickplayInfo.thumbnailSizes.contains(h),
+              TrickplayInfo.tileCounts.contains(across), TrickplayInfo.tileCounts.contains(down)
+        else { return nil }
         return TrickplayInfo(
             itemId: itemId,
             width: w,
-            height: info.Height ?? Int(Double(w) * 0.5625),
-            tileWidth: info.TileWidth ?? 1,
-            tileHeight: info.TileHeight ?? 1,
+            height: h,
+            tileWidth: across,
+            tileHeight: down,
             interval: interval,
-            thumbnailCount: info.ThumbnailCount ?? 0
+            thumbnailCount: max(0, info.ThumbnailCount ?? 0)
         )
     }
 

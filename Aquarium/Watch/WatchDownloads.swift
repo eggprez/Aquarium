@@ -1696,7 +1696,7 @@ final class WatchDownloads: NSObject {
             try? FileManager.default.removeItem(at: url)
             WatchLog.error("downloads", "\(itemId) arrived short: \(seconds)s of \(expected)s")
             if fromPhone {
-                WatchLink.shared.send(.arrivedBad(itemId: itemId, send: nil, piece: nil, reason: "It measured \(Int(seconds))s of \(Int(expected))s on the watch"))
+                WatchLink.shared.send(.arrivedBad(itemId: itemId, send: nil, piece: nil, reason: "It measured \(Format.whole(seconds))s of \(Format.whole(expected))s on the watch"))
             }
             rec.relayAskedAt = nil
             rec.attempts += 1
@@ -1812,7 +1812,7 @@ final class WatchDownloads: NSObject {
               let url = JellyfinClient.shared.imageURL(for: record.asItem, width: 200) else { return }
         var req = URLRequest(url: url)
         for (k, v) in JellyfinClient.shared.authHeaders() { req.setValue(v, forHTTPHeaderField: k) }
-        guard let (data, response) = try? await URLSession.shared.data(for: req),
+        guard let (data, response) = try? await NetworkPrivacy.session.data(for: req),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false,
               !data.isEmpty else { return }
         try? data.write(to: file, options: .atomic)

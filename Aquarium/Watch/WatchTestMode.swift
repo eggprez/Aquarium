@@ -71,7 +71,7 @@ enum WatchTestMode {
         req.setValue(client.authHeaders()["Authorization"], forHTTPHeaderField: "Authorization")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["Username": user, "Pw": password])
         do {
-            let (data, _) = try await URLSession.shared.data(for: req)
+            let (data, _) = try await NetworkPrivacy.session.data(for: req)
             let auth = try JSONDecoder().decode(Auth.self, from: data)
             guard let token = auth.AccessToken, let id = auth.User?.Id else {
                 log.error("UI test mode: the server gave no session")

@@ -258,16 +258,26 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
         }
     }
 
+    /// The season and episode numbers a guide is believed about.
+    static let believableNumbers = 0...100_000
+
     /// `xmltv_ns` is "season.episode.part", each zero-based and any of them
     /// blank; `onscreen` is what a broadcaster prints — "S05E12", "S5 E12",
     /// "5x12" — and anything else is left alone. Nil where there is no
     /// episode number to read: a season alone names nothing.
+    ///
+    /// A guide is a file from anywhere, read at every launch. Numbers outside
+    /// `believableNumbers` are not numbers of episodes: the largest integer
+    /// there is, plus the one `xmltv_ns` adds, stopped the app each time it
+    /// opened until the guide's address was taken out.
     static func parseEpisodeNumber(_ text: String, system: String?) -> (season: Int?, episode: Int)? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if system == "xmltv_ns" || (system == nil && t.contains(".")) {
             let parts = t.split(separator: ".", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count >= 2, let e = Int(parts[1].split(separator: "/").first ?? "") else { return nil }
-            let s = Int(parts[0].split(separator: "/").first ?? "")
+            guard parts.count >= 2, let e = Int(parts[1].split(separator: "/").first ?? ""),
+                  believableNumbers.contains(e)
+            else { return nil }
+            let s = Int(parts[0].split(separator: "/").first ?? "").flatMap { believableNumbers.contains($0) ? $0 : nil }
             return (s.map { $0 + 1 }, e + 1)
         }
         let patterns = [#"[Ss](\d+)\s*[Ee](\d+)"#, #"(\d+)x(\d+)"#, #"[Ee](?:p(?:isode)?)?\.?\s*(\d+)"#]
@@ -275,6 +285,7 @@ final class XMLTVParser: NSObject, XMLParserDelegate {
             guard let match = t.range(of: pattern, options: .regularExpression) else { continue }
             let found = t[match]
             let numbers = found.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            guard numbers.allSatisfy(believableNumbers.contains) else { return nil }
             if index < 2, numbers.count == 2 { return (numbers[0], numbers[1]) }
             if index == 2, let e = numbers.first { return (nil, e) }
         }

@@ -506,8 +506,10 @@ extension StreamSeams {
     /// The faults in a line, for the Downloads page. Nil for none.
     static func describe(_ faults: [Fault]) -> String? {
         func length(_ seconds: Double) -> String {
-            let n = Int(seconds.rounded())
-            return n < 90 ? "\(max(1, n)) second\(n > 1 ? "s" : "")" : "\(Int((seconds / 60).rounded())) minutes"
+            // The times come from the file: `Format.whole` rather than
+            // `Int`, which stops the app on one too large to hold.
+            let n = Format.whole(seconds.rounded())
+            return n < 90 ? "\(max(1, n)) second\(n > 1 ? "s" : "")" : "\(Format.whole((seconds / 60).rounded())) minutes"
         }
         // A segment never saved leaves a hole as well: said once, as the hole.
         let placed = faults.filter { $0.at != nil }
@@ -1326,7 +1328,9 @@ enum DownloadRepair {
         // after before it answers.
         request.timeoutInterval = 90
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            // Never the shared session: the address carries the token, and
+            // a cached segment is megabytes kept twice.
+            let (data, response) = try await NetworkPrivacy.session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
             // A proxy answering for a server that is down or starting up.
             if let status, [502, 503, 504].contains(status) { return (nil, false) }
