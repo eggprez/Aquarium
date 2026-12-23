@@ -201,7 +201,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 |---|---|---|
 | config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 271 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 170 | CI only |
+| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 172 | CI only |
 
 Rust line coverage is not measured yet. The GTK/libmpv modules' pure logic was extracted into small
 functions (geometry, argument building, status mapping, test-hook parsing) that the tests drive; the
@@ -209,6 +209,13 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
 
 ## Manual checklist (real desktop only)
 
+- [ ] (2026-12-23) Subtitle files beside a stream. From a server off this machine, play an episode
+  that has dozens of text subtitle tracks and has not been played before (the server digs each
+  one out of the video the first time). Within a few seconds of the picture the bar shows the
+  position moving and the length, never 0:00 with "live"; go fullscreen straight away: moving the
+  pointer brings the bar up and Esc (after a click on the picture too) leaves fullscreen. The
+  Subtitles card fills in as the files arrive, the selected language first. Stop while they are
+  still arriving: the player closes at once and `debug.log` has no `sub-add failed` lines for it.
 - [ ] (2026-12-10) Auto quality on an unsteady line (the Apple 1.7 policy). Quality on Auto, a
   film streamed from a server off this machine, with `wondershaper` or `tc` (or a phone hotspot)
   to shape the link. Drop the line to about 4 Mbps under a Direct Play stream: the bar says
@@ -1898,6 +1905,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Player::stop_sync | src-tauri/src/player.rs:377 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source (no session) |
 | Player::sync_battery_profile | src-tauri/src/player.rs:240 | — | needs real Linux | untested: needs a live core and power state; manual checklist |
 | Player::play | src-tauri/src/player.rs:387 | — | needs real Linux | untested: needs the video surface, a window and libmpv; manual checklist |
+| add_subtitles | src-tauri/src/player.rs:845 | src-tauri/src/player.rs (mod tests) | unit, real libmpv | CI only: a real core and a FakeServer that holds its answer (asking returns at once, the core keeps answering, files come one at a time). That the supervisor loop in Player::play calls it rather than `sub-add` inline is on the manual checklist |
+| run_sub_adds | src-tauri/src/player.rs:859 | src-tauri/src/player.rs (mod tests) | unit | CI only: selected track first, a failure skipped, nothing started after the file ends |
 | wake_ui_for | src-tauri/src/player.rs:779 | — | needs real Linux | untested: needs a core with the bundled uosc and AppHandle<Wry>; manual checklist |
 | track_position | src-tauri/src/player.rs:800 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | apply_event | src-tauri/src/player.rs:822 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
