@@ -1023,7 +1023,9 @@ describe("a narrow (tiled) window", () => {
     const rail = Number(/--sidebar-w:\s*(\d+)px/.exec(body)?.[1]);
     expect(rail).toBeGreaterThan(0);
     expect(rail).toBeLessThanOrEqual(72);
-    expect(body).toMatch(/\.nav-item \.nav-label\s*\{\s*display:\s*none/);
+    // Several libraries share an icon, so the rail names each one under it.
+    expect(body).not.toMatch(/\.nav-label\s*\{[^}]*display:\s*none/);
+    expect(body).toMatch(/\.nav-item\s*\{[^}]*flex-direction:\s*column/);
     expect(body).toMatch(/\.brand \.wordmark\s*\{\s*display:\s*none/);
     expect(body).toMatch(/\.account-text[^{]*\{\s*display:\s*none/);
   });
@@ -1040,7 +1042,15 @@ describe("a narrow (tiled) window", () => {
     expect(Number(m![1])).toBeLessThan(686);
   });
 
-  it("still names every row and the account control once the labels are gone", async () => {
+  it("makes room for the Up Next card by putting the pills away", () => {
+    const { readFileSync } = require("node:fs") as typeof import("node:fs");
+    const { resolve } = require("node:path") as typeof import("node:path");
+    const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // How they fit is measured in the real engine (tests/e2e/server.py).
+    expect(css).toMatch(/@media\s*\(max-width:\s*1100px\)\s*\{[^@]*?#player-bar\.upnext \.pb-pill:not\(#pb-more\)\s*\{\s*display:\s*none/);
+  });
+
+  it("still names every row and the account control in their tooltips", async () => {
     await bootShell({ libraries: [{ Id: "a", Name: "Lib a", CollectionType: "movies" }] });
     await settle();
     for (const row of $("nav").querySelectorAll(".nav-item")) {

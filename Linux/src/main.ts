@@ -1306,6 +1306,8 @@ interface CardRow {
 
 interface BarCard {
   name: string;
+  /** The pill it sits over. */
+  anchorId: string;
   root: HTMLElement;
   body: HTMLElement;
   section(label: string): void;
@@ -1327,7 +1329,10 @@ function cardBand(): HTMLElement {
     // The band follows the card's height: a card that loads its rows late,
     // or the window being resized, must not leave picture under the card or
     // a dark strip above it.
-    cardBandWatch = new ResizeObserver(() => syncCardBand());
+    cardBandWatch = new ResizeObserver(() => {
+      placeCard();
+      syncCardBand();
+    });
     cardBandWatch.observe(band);
   }
   return band;
@@ -1339,6 +1344,20 @@ function syncCardBand(): void {
   if (px === cardBandPx) return;
   cardBandPx = px;
   invoke("player_set_card_band", { px }).catch(() => {});
+}
+
+/**
+ * Put the open card over its pill, kept inside the window. Run again whenever
+ * the band changes size, because tiling the window moves the pill.
+ */
+function placeCard(): void {
+  if (!openCard) return;
+  const { root, anchorId } = openCard;
+  const anchor = document.getElementById(anchorId)?.getBoundingClientRect();
+  const width = root.getBoundingClientRect().width;
+  const furthest = window.innerWidth - width - 20;
+  const left = anchor && anchor.width ? Math.min(furthest, anchor.left + anchor.width / 2 - width / 2) : furthest;
+  root.style.marginLeft = `${Math.max(20, left)}px`;
 }
 
 /** Light the pill whose card or strip is open. */
@@ -1397,6 +1416,7 @@ function toggleBarCard(
   ]);
   const card: BarCard = {
     name,
+    anchorId,
     root,
     body,
     section(label) {
@@ -1434,17 +1454,8 @@ function toggleBarCard(
   build(card);
   band.append(root);
   band.classList.remove("hidden");
-  // Over its pill, kept inside the window.
-  const anchor = document.getElementById(anchorId)?.getBoundingClientRect();
-  const width = root.getBoundingClientRect().width;
-  if (anchor && anchor.width) {
-    const centre = anchor.left + anchor.width / 2;
-    const left = Math.max(20, Math.min(window.innerWidth - width - 20, centre - width / 2));
-    root.style.marginLeft = `${left}px`;
-  } else {
-    root.style.marginLeft = `${Math.max(20, window.innerWidth - width - 20)}px`;
-  }
   openCard = card;
+  placeCard();
   // In fullscreen the bar must be up for the band to be cut (and stays up
   // while a card is open — see `fsArmHide`).
   if (videoFullscreen) fsPokeControls();

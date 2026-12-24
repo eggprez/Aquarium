@@ -15,7 +15,8 @@
 .mu-ibtn .ico { margin: 0; width: 20px; height: 20px; }
 
 /* ---------- Tabs ---------- */
-.mu-tabs { display: flex; gap: 4px; margin: 14px 0 20px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.mu-tabs { display: flex; gap: 4px; margin: 14px 0 20px; border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.mu-tabs::-webkit-scrollbar { display: none; }
 .mu-tab {
   padding: 9px 14px;
   color: var(--text-dim);
@@ -439,3 +440,28 @@
 .np-lead-kind { color: var(--text-dim); font-size: var(--fs-xs); }
 .mu-shelf-row:has(> .mu-station) { grid-auto-columns: 280px; }
 .np-sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 0; font-weight: 700; }
+
+/* ---------- Tiled windows ---------- */
+/* Half a laptop screen wide: a smaller cover beside the album's title. */
+@media (max-width: 760px) {
+  .mu-head { gap: 20px; }
+  .mu-head .mu-head-cover { width: 160px; height: 160px; }
+  .mu-head .btn { padding: 8px 13px; }
+}
+/* Half of one high: Now Playing lies on its side, the cover (or lyrics) on the
+   left and the song and its controls on the right, all of it in view. */
+@media (max-height: 560px) and (min-width: 640px) {
+  .np-body { padding: 14px 24px 14px 72px; }
+  .np-column {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-content: center; justify-items: center;
+    column-gap: 28px; row-gap: 10px;
+  }
+  .np-column > * { grid-column: 2; }
+  .np-column > .np-stage { grid-column: 1; grid-row: 1 / span 8; align-self: center; }
+  .np-cover { width: min(100%, 60vh); }
+  .np-stage > .np-panel { height: calc(100vh - 60px); }
+  .np-play { width: 50px; height: 50px; }
+}

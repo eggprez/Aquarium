@@ -66,7 +66,12 @@
   /* The top bar floats over the page, so its height is a layout constant
      rather than something the content can be laid out around: #content pads
      itself past it, and the heroes pull themselves back up underneath it. */
-  --topbar-h: 67px;
+  --topbar-base: 67px;
+  --topbar-h: var(--topbar-base);
+  /* The page's own margins: above its first line, and at its sides. The heroes
+     and sticky headers bleed back out by the same amounts. */
+  --page-top: 26px;
+  --page-x: 28px;
   /* The home hero's height, bar included. A fixed 516 was a 2.8:1 band in a
      1440-wide window and a 5:1 strip on a 2560-wide monitor, cut from a 16:9
      backdrop. It follows the width now — about 2.5:1 — but never takes more
@@ -398,29 +403,46 @@ body.browse-window #player-bar { display: none; }
 }
 
 /* A narrow window — half or a quarter of a laptop screen, which is where the
-   desktop's tiling puts it. The sidebar folds to a rail of icons so the page
-   keeps the width; each row's tooltip (set in `renderNav`) still names it, and
-   the section titles become plain rules. The window's minimum size in
-   tauri.conf.json is what lets a tile be this small at all. */
+   desktop's tiling puts it. The sidebar folds to a rail: each icon with its
+   name under it in small type, because three film libraries are three of the
+   same icon. The section titles become plain rules. The window's minimum size
+   in tauri.conf.json is what lets a tile be this small at all. */
 @media (max-width: 760px) {
-  :root { --sidebar-w: 64px; }
-  #sidebar { padding: 14px 8px 10px; }
+  :root { --sidebar-w: 72px; --page-x: 20px; }
+  #sidebar { padding: 14px 5px 10px; }
   .brand { justify-content: center; padding: 4px 0 12px; }
   .brand .wordmark { display: none; }
-  .nav-item { justify-content: center; padding: 0; position: relative; }
-  .nav-item .nav-label { display: none; }
+  /* The rail still scrolls; a bar in it would push the icons off centre. */
+  #nav { scrollbar-width: none; }
+  #nav::-webkit-scrollbar { display: none; }
+  .nav-item {
+    position: relative;
+    flex-direction: column; justify-content: center; gap: 4px;
+    height: auto; min-height: 48px;
+    padding: 5px 3px;
+  }
+  .nav-item .nav-label {
+    flex: none; max-width: 100%;
+    font-size: var(--fs-micro); line-height: 1.2; text-align: center;
+    /* Two lines: libraries often share a first word. */
+    white-space: normal; overflow-wrap: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
   .nav-sep {
     height: 1px;
     padding: 0;
-    margin: 7px 10px;
+    margin: 6px 12px;
     background: var(--border);
     font-size: 0;
     opacity: 1;
     flex-shrink: 0;
   }
-  .nav-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; padding: 0 4px; }
+  .nav-badge { position: absolute; top: 2px; right: 6px; min-width: 16px; padding: 0 4px; }
   .account-btn { justify-content: center; padding: 6px 0; }
   .account-text, .account-btn > .ico, .sidebar-footer .foot-version { display: none; }
+  /* "Now Playing" above the account: only its Play button fits. */
+  .sidebar-now { justify-content: center; margin: 0 0 8px; padding: 6px 0; }
+  .sidebar-now-text { display: none; }
   /* A page title and its tools (Downloads) no longer fit on one line: the
      tools drop under the title instead of squeezing it. */
   .section-head { flex-wrap: wrap; column-gap: 16px; }
@@ -430,6 +452,18 @@ body.browse-window #player-bar { display: none; }
    its 516px floor, which would otherwise be the whole window. */
 @media (max-height: 700px) {
   :root { --hero-h: max(300px, 66vh); }
+}
+/* Shorter still, half a laptop screen high: the bar and the margins close up,
+   and the sidebar's rows with them. */
+@media (max-height: 560px) {
+  :root { --topbar-base: 56px; --page-top: 12px; }
+  #sidebar { padding-top: 10px; }
+  .brand { padding-bottom: 8px; }
+  .nav-sep { margin-block: 3px; }
+}
+@media (max-height: 560px) and (min-width: 761px) {
+  .nav-item { height: 34px; }
+  .nav-sep { padding-top: 8px; }
 }
 
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
@@ -447,7 +481,7 @@ body.browse-window #player-bar { display: none; }
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 0 28px;
+  padding: 0 var(--page-x);
   background: transparent;
   border-bottom: 1px solid transparent;
   transition: background 0.25s ease, border-color 0.25s ease;
@@ -537,7 +571,7 @@ body.browse-window #player-bar { display: none; }
 
 /* Scrolls under the floating top bar, so the first line of a page still starts
    26px below it. */
-#content { flex: 1; overflow-y: auto; padding: calc(var(--topbar-h) + 26px) 28px 40px; scroll-behavior: smooth; }
+#content { flex: 1; overflow-y: auto; padding: calc(var(--topbar-h) + var(--page-top)) var(--page-x) 40px; scroll-behavior: smooth; }
 #content.has-player { padding-bottom: calc(var(--player-h) + 40px); }
 
 /* ---------- Login ---------- */
@@ -624,11 +658,11 @@ body.browse-window #player-bar { display: none; }
   position: relative;
   /* Bleeds past #content's padding on every side, including up behind the
      floating top bar. */
-  margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 30px;
+  margin: calc(-1 * (var(--topbar-h) + var(--page-top))) calc(-1 * var(--page-x)) 30px;
   min-height: var(--hero-h);
   display: flex;
   align-items: flex-end;
-  padding: calc(var(--topbar-h) + 40px) 28px 26px;
+  padding: calc(var(--topbar-h) + var(--page-top) + 14px) var(--page-x) 26px;
   overflow: hidden;
 }
 .hero-bg {
@@ -662,7 +696,7 @@ body.browse-window #player-bar { display: none; }
     linear-gradient(90deg, var(--hero-scrim-bottom) 0%, var(--hero-scrim-top) 58%, transparent 100%),
     linear-gradient(0deg, var(--bg) 0%, transparent 60%);
 }
-.home-hero.skeleton { margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 30px; }
+.home-hero.skeleton { margin: calc(-1 * (var(--topbar-h) + var(--page-top))) calc(-1 * var(--page-x)) 30px; }
 .home-hero.skeleton::before { display: none; }
 .hero-inner {
   position: relative;
@@ -750,7 +784,7 @@ body.browse-window #player-bar { display: none; }
    of flow — a stage sized by its contents would resize on each crossfade. */
 .hero-stage {
   position: relative;
-  margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 30px;
+  margin: calc(-1 * (var(--topbar-h) + var(--page-top))) calc(-1 * var(--page-x)) 30px;
   height: var(--hero-h);
 }
 .hero-stage .home-hero {
@@ -866,16 +900,18 @@ body.browse-window #player-bar { display: none; }
 /* The library's name, count and controls stay under the top bar while the
    grid scrolls, as the Apple app's header does. The page's own colour behind
    them, so posters don't show through. A sticky offset counts from inside
-   #content's padding (top bar + 26px), so -26px rests it on the bar. */
+   #content's padding (top bar + --page-top), so minus that rests it on the
+   bar. */
 .lib-sticky {
   position: sticky;
-  top: -26px;
+  top: calc(-1 * var(--page-top));
   z-index: 5;
   background: var(--bg);
-  margin: 0 -28px;
-  padding: 6px 28px 0;
+  margin: 0 calc(-1 * var(--page-x));
+  padding: 6px var(--page-x) 0;
 }
 .lib-sticky .filter-bar { margin-bottom: 0; padding-bottom: 14px; }
+.lib-sticky .lib-head { margin-bottom: 10px; }
 .lib-sticky + .card-grid { margin-top: 4px; }
 /* Smaller, the size slider and Bigger, at the end of the filter bar. */
 .thumb-size { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -959,6 +995,9 @@ button.lib-col:hover, .lib-col.sorted { color: var(--text); }
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
+/* A select is as tall as the buttons it sits between (WebKitGTK adds padding
+   of its own to one, and it stood 10px proud of the row). */
+.filter-bar select.control, .head-tools select.control { height: calc(1.4 * var(--fs-sm) + 14px); padding-block: 0; }
 .filter-bar .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 /* One definition for every select and text field in the app. The library sort
    dropdown, the downloads concurrency picker and the settings dropdowns used to
@@ -1105,8 +1144,8 @@ img.art.has-ph {
 /* ---------- Detail view ---------- */
 .detail-hero {
   position: relative;
-  margin: calc(-1 * (var(--topbar-h) + 26px)) -28px 24px;
-  padding: calc(var(--topbar-h) + 42px) 28px 26px;
+  margin: calc(-1 * (var(--topbar-h) + var(--page-top))) calc(-1 * var(--page-x)) 24px;
+  padding: calc(var(--topbar-h) + var(--page-top) + 16px) var(--page-x) 26px;
 }
 /* The frame the wash sits in. The clip can't go on the hero itself: the
    Quality and Download menus open inside it and would be cut off. */
@@ -1133,7 +1172,9 @@ img.art.has-ph {
      on, then eases to the lighter one over the poster and the title. */
   background: linear-gradient(180deg, var(--hero-scrim-bottom) 0%, var(--hero-scrim-top) 20%, var(--hero-scrim-bottom) 78%, var(--bg) 100%);
 }
-.detail-inner { position: relative; z-index: 2; display: flex; gap: 28px; }
+/* Top-aligned: stretched to a long synopsis beside it, the poster lost its
+   2:3 shape and was cropped to a sliver of itself. */
+.detail-inner { position: relative; z-index: 2; display: flex; align-items: flex-start; gap: 28px; }
 .detail-poster {
   position: relative;
   width: 210px; flex-shrink: 0;
@@ -1545,7 +1586,7 @@ img.art.has-ph {
   z-index: 59;
   height: var(--offline-h);
   display: flex; align-items: center; gap: 12px;
-  padding: 0 28px;
+  padding: 0 var(--page-x);
   background: var(--sidebar-bg);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -1554,8 +1595,8 @@ img.art.has-ph {
 /* The page measures everything it hangs from the top bar — its own padding,
    the heroes' pull back up under the bar, sticky headers — with --topbar-h.
    While the strip is up, that measure grows by the strip, for the page only
-   (67px is --topbar-h's own value; a property can't be defined from itself). */
-#offline-strip:not([hidden]) + #content { --topbar-h: calc(67px + var(--offline-h)); }
+   (--topbar-base, because a property can't be defined from itself). */
+#offline-strip:not([hidden]) + #content { --topbar-h: calc(var(--topbar-base) + var(--offline-h)); }
 /* No pulse: see .foot-dot above for what a perpetual animation costs. The
    strip is up for as long as the machine is offline, which is exactly when
    it's most likely to be on battery. */
@@ -1695,6 +1736,7 @@ img.art.has-ph {
   --track-empty: #34344a;
   --track-buffer: #4d4d68;
   --scrub-thumb: #fff;
+  --scrollbar: #3d3d52;
   /* The bar sits over video and stays dark in both themes (the vars above),
      but `color` itself isn't one of them — it's a real property, not a custom
      one, and without this line it keeps whatever `body` resolved it to. In
@@ -1776,6 +1818,7 @@ img.art.has-ph {
    taller, and wears the bar's own dark palette in both themes. */
 #player-cards {
   --text: #ececf4;
+  --scrollbar: #3d3d52;
   --text-dim: #9a9ab0;
   --bg-hover: #1e1e2a;
   --bg-raised: #16161f;
@@ -2018,12 +2061,13 @@ body.video-fs #shell { visibility: hidden; }
      the most useful thing in the bar. */
   #player-bar.upnext .pb-title { display: flex; }
 }
-/* A third or a quarter of the screen. The pills do not shrink, so past this
+/* A third of the screen, or half of a small one. The pills do not shrink, and
+   the full row needs 676px, so past this
    point they would slide under the volume and fullscreen buttons. The row
    closes up, and what has another way in steps aside: Stop (Back does the
    same), Info (i), Fill (pinch, or Settings → Video) and picture in picture
    (p). */
-@media (max-width: 600px) {
+@media (max-width: 680px) {
   #player-bar { column-gap: 8px; padding: 0 10px; }
   #player-bar .pb-row { gap: 6px; }
   #player-bar .pb-pills { gap: 4px; }
@@ -2108,6 +2152,41 @@ body.video-fs #shell { visibility: hidden; }
 @media (max-width: 1100px) {
   #player-bar.upnext .pb-title { width: 330px; }
   #player-bar .pb-upnext-thumb.on { display: none; }
+  /* The card's room comes out of the pills: they don't shrink, and ran under
+     the volume button and off the window. "…" stays while it fits; the rest
+     are back when the card goes. */
+  #player-bar.upnext .pb-pill:not(#pb-more) { display: none; }
+}
+@media (max-width: 760px) {
+  #player-bar.upnext .pb-title { width: 316px; }
+  #player-bar.upnext .pb-pills, #player-bar.upnext #pb-stop { display: none; }
+  /* With the pills gone nothing else holds the right-hand buttons right. */
+  #player-bar.upnext .pb-row > .pb-controls:first-child { margin-right: auto; }
+}
+/* Skip Intro and Skip Credits take their room from the pills too, for the
+   seconds they're up: the words first, then the two least missed. */
+@media (max-width: 1500px) {
+  #player-bar .pb-skip.on ~ .pb-pills .pb-pill-label { display: none; }
+}
+@media (min-width: 1301px) and (max-width: 1500px) {
+  #player-bar .pb-skip.on ~ .pb-pills > .pb-pill { padding: 0 9px; }
+}
+@media (max-width: 760px) {
+  #player-bar .pb-row:has(> .pb-skip.on) #pb-stop { display: none; }
+}
+@media (max-width: 860px) {
+  #player-bar .pb-skip.on ~ .pb-pills > #pb-info,
+  #player-bar .pb-skip.on ~ .pb-pills > #pb-fill { display: none; }
+}
+/* A third of the screen: the card, Play and the way out of the window. */
+@media (max-width: 680px) {
+  #player-bar.upnext #pb-back, #player-bar.upnext #pb-fwd,
+  #player-bar.upnext .pb-vol, #player-bar.upnext .pb-seek { display: none; }
+  #player-bar.upnext > .pb-row { grid-row: 1 / 3; }
+  #player-bar.upnext { grid-template-columns: auto minmax(0, 1fr) auto; }
+  #player-bar.upnext .pb-title { width: auto; }
+  #player-bar .pb-skip.on ~ .pb-pills > #pb-quality,
+  #player-bar .pb-skip.on ~ .pb-pills > #pb-audio { display: none; }
 }
 .pb-upnext-thumb {
   display: none;
@@ -3038,3 +3117,87 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 .intro-text { color: var(--text-dim); margin: 10px 0; line-height: 1.45; }
 .intro-text.warn { color: var(--warn); }
 .intro-value { font-weight: 600; }
+
+/* ---------- Tiled windows: pages ---------- */
+/* Half a laptop screen or less, 720px of a 1440 desktop. The rail and the
+   player bar have their own rules beside them; these are the pages. */
+@media (max-width: 760px) {
+  /* The rail lists the same libraries, so the chips take one line and scroll. */
+  .home-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 22px; }
+  .home-chips::-webkit-scrollbar { display: none; }
+  .home-chip { flex-shrink: 0; }
+
+  /* Sorting on one line, finding and layout on the next, edge to edge. */
+  .filter-bar select.control { max-width: 126px; text-overflow: ellipsis; }
+  .lib-filter { flex: 1 1 160px; width: auto; min-width: 0; margin-left: 0; }
+  .lib-filter ~ .lib-layout, .lib-filter ~ .thumb-size { margin-left: 0; }
+  .thumb-size input[type="range"] { width: 76px; }
+
+  .detail-inner { gap: 20px; }
+  .detail-poster { width: 160px; }
+  .detail-actions { gap: 8px; }
+  .detail-actions .btn { padding: 8px 13px; }
+
+  /* "Download season" beside the episode count, not on a line of its own. */
+  .ep-count + .season-actions { margin-top: -32px; }
+
+  .person-head { gap: 20px; }
+  .person-portrait { width: 130px; height: 195px; }
+
+  .guide { --guide-ch-w: 148px; }
+  .guide-ch { gap: 8px; padding: 0 9px; }
+  .guide-ch .channel-logo { width: 36px; height: 26px; }
+
+  .dialog-scrim { padding: 16px; }
+}
+/* What to do with a title comes before reading about it: beside a poster this
+   narrow, or in a window this short, a long synopsis put Play off the end. */
+@media (max-width: 760px), (max-height: 560px) {
+  .detail-info > .detail-overview,
+  .detail-info > .detail-crew,
+  .detail-info > .detail-source { order: 1; }
+}
+/* The list of columns is wider than the page: the title takes what's left. */
+@media (max-width: 760px) {
+  .lib-list, .lib-list-head { --lib-cols: minmax(0, 1fr) 48px 64px 52px 44px 52px; }
+  .lib-list-head, .lib-row { gap: 8px; }
+}
+
+/* Half a laptop screen high. */
+@media (max-height: 560px) {
+  .home-hero { padding-bottom: 18px; }
+  /* Three lines pushed the hero's first one up into the search box. */
+  .hero-overview { -webkit-line-clamp: 2; }
+  /* The header would hold a third of the window while the grid scrolled. */
+  .lib-sticky { position: static; }
+  .detail-hero { padding-top: calc(var(--topbar-h) + var(--page-top) + 4px); }
+  .detail-poster { width: 150px; }
+  .guide-scroll, #content.has-player .guide-scroll { max-height: calc(100vh - var(--topbar-h) - 24px); }
+  .menu { max-height: min(calc(100vh - 24px), 420px); }
+  .menu button { padding-block: 6px; }
+  .state { margin-top: 2vh; }
+  .dialog-scrim { padding: 12px; }
+  .dialog { max-height: 100%; padding: 18px 20px; }
+}
+
+/* ---------- Tiled windows: the player's cards ---------- */
+/* A card takes its whole band off the picture, however wide it is. In a tile
+   that was a slab of nothing beside a tall column; across the full width, with
+   its rows two abreast, the same choices take about half the height. */
+@media (max-width: 760px) {
+  .pb-card, .pb-card.wide { width: calc(100vw - 40px); }
+  .pb-card-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .pb-card-body > :not(.pb-card-row) { grid-column: 1 / -1; }
+  .pb-info-grid { grid-template-columns: 112px minmax(0, 1fr) 92px minmax(0, 1fr); gap: 5px 10px; }
+}
+@media (max-height: 560px) {
+  #player-cards { padding: 8px 0; }
+  .pb-card { border-radius: 14px; }
+  .pb-card-head { height: 36px; }
+  .pb-card-row { min-height: 34px; padding-block: 4px; }
+  .pb-card-section { padding-top: 6px; }
+  /* Never more than about half of the picture. */
+  .pb-card-body { max-height: max(120px, calc(50vh - 72px)); }
+  .pb-info-poster { width: 60px; height: 90px; }
+  .pb-info-overview { -webkit-line-clamp: 2; }
+}
