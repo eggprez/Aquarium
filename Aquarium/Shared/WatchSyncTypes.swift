@@ -84,10 +84,15 @@ struct PhoneContext: Codable, Sendable {
     var credentials: WatchCredentials?
     var mirror = WatchMirrorPlan()
     var sentAt = Date()
+    /// Whether the server lets the account in `credentials` download, so
+    /// that the watch doesn't fetch for itself what the phone would refuse
+    /// to. Nil from a phone too old to say, or one the server hasn't told
+    /// yet, and then read as allowed.
+    var mayDownload: Bool?
 }
 
 extension PhoneContext {
-    private enum CodingKeys: String, CodingKey { case revision, credentials, mirror, sentAt }
+    private enum CodingKeys: String, CodingKey { case revision, credentials, mirror, sentAt, mayDownload }
 
     /// Key by key, so a side of the link one field behind — a phone that
     /// hasn't sent `mirror` or `sentAt` yet — doesn't fail the whole context
@@ -99,6 +104,7 @@ extension PhoneContext {
         credentials = try c.decodeIfPresent(WatchCredentials.self, forKey: .credentials)
         mirror = try c.decodeIfPresent(WatchMirrorPlan.self, forKey: .mirror) ?? WatchMirrorPlan()
         sentAt = try c.decodeIfPresent(Date.self, forKey: .sentAt) ?? Date()
+        mayDownload = try c.decodeIfPresent(Bool.self, forKey: .mayDownload)
     }
 }
 
@@ -543,6 +549,11 @@ enum WatchDownloadSource {
 
 /// The metadata on a file the phone hands the watch.
 enum WatchFileTransfer {
+    /// The reason in a `.fetchFailed` when the account may not download at
+    /// all. The watch knows it by these words, and doesn't fetch the item
+    /// itself as it does when the phone gives up for any other reason.
+    static let mayNotDownload = "This server doesn't let your account download. Whoever runs the server can change that."
+
     /// What a file is: absent for an audio item, `logsKind` for a log,
     /// `playlistKind` for a kept playlist's songs (a `WatchPlaylistContents`,
     /// named by `playlistKey` rather than `itemKey`, which means audio),

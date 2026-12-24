@@ -482,23 +482,89 @@ describe("syncOfflineProgress", () => {
   });
 });
 
+// A file as the server describes it: its bitrate and the picture's size.
+const file = (bitrate: number | undefined, width?: number, height?: number): any => ({
+  ...(bitrate ? { Bitrate: bitrate } : {}),
+  MediaStreams: width && height ? [{ Type: "Video", Width: width, Height: height }] : [],
+});
+
+// The ladder is the Apple app's (2026-12-23); what Auto's top is, is too.
+describe("the ladder", () => {
+  it("is Apple's six rungs under Direct, each with its picture size", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.QUALITY_CHOICES.map((q) => [q.label, q.short, q.maxBitrate, q.maxWidth, q.maxHeight])).toEqual([
+      ["Direct Play (original)", "Original", undefined, undefined, undefined],
+      ["36 Mbps · 4K", "4K", 36_000_000, 3840, 2160],
+      ["20 Mbps · 1440p", "1440p", 20_000_000, 2560, 1440],
+      ["16 Mbps · 1080p", "1080p·16", 16_000_000, 1920, 1080],
+      ["10 Mbps · 1080p", "1080p·10", 10_000_000, 1920, 1080],
+      ["5 Mbps · 720p", "720p", 5_000_000, 1280, 720],
+      ["2.5 Mbps · 480p", "480p", 2_500_000, 854, 480],
+    ]);
+  });
+
+  it("a bitrate saved under the old ladder snaps to the smallest rung at or above it", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.snappedBitrate(35_000_000)).toBe(36_000_000);
+    expect(pb.snappedBitrate(18_000_000)).toBe(20_000_000);
+    expect(pb.snappedBitrate(4_000_000)).toBe(5_000_000);
+    expect(pb.snappedBitrate(10_000_000)).toBe(10_000_000);
+    expect(pb.snappedBitrate(80_000_000)).toBe(36_000_000);
+    expect(pb.snappedBitrate(undefined)).toBeUndefined();
+    expect(pb.snappedBitrate(NaN)).toBeUndefined();
+    expect(pb.rungIndex(35_000_000)).toBe(1);
+    expect(pb.rungIndex(18_000_000)).toBe(2);
+    expect(pb.rungIndex(undefined)).toBe(0);
+  });
+
+  it("the default quality saved as an old rung still means that picture size, not Direct", async () => {
+    const { pb } = await boot({ config: { default_bitrate: 18_000_000 } });
+    expect(pb.defaultBitrate()).toBe(20_000_000);
+  });
+
+  it("each ceiling has the size cap of its rung, or of the largest rung inside it", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.sizeCapFor(2_500_000)).toEqual({ width: 854, height: 480 });
+    expect(pb.sizeCapFor(16_000_000)).toEqual({ width: 1920, height: 1080 });
+    expect(pb.sizeCapFor(10_000_000)).toEqual({ width: 1920, height: 1080 });
+    // Auto's top raised to carry a heavy file's picture is no rung.
+    expect(pb.sizeCapFor(41_500_000)).toEqual({ width: 3840, height: 2160 });
+    expect(pb.sizeCapFor(18_000_000)).toEqual({ width: 1920, height: 1080 });
+    expect(pb.sizeCapFor(1_000_000)).toEqual({ width: 854, height: 480 });
+    expect(pb.sizeCapFor(undefined)).toBeNull();
+  });
+});
+
 // Auto is transcode-only (2026-12-15).
 describe("autoTopBitrate / autoRung", () => {
-  it("is the smallest rung carrying the file's rate and its sound, else the biggest", async () => {
+  it("is the best rung at the file's own picture size, the 4K rung when the size isn't known", async () => {
     const pb = await import("../../src/playback");
-    expect(pb.autoTopBitrate(8_000_000)).toBe(10_000_000);
-    expect(pb.autoTopBitrate(8_500_000)).toBe(10_000_000);
-    expect(pb.autoTopBitrate(9_000_000)).toBe(18_000_000);
-    expect(pb.autoTopBitrate(1_000_000)).toBe(2_500_000);
-    expect(pb.autoTopBitrate(80_000_000)).toBe(35_000_000);
-    expect(pb.autoTopBitrate(undefined)).toBe(35_000_000);
+    expect(pb.autoTopBitrate(file(8_000_000, 1920, 1080))).toBe(16_000_000);
+    expect(pb.autoTopBitrate(file(40_000_000, 1920, 1080))).toBe(16_000_000);
+    // A 1920×800 film is a 1080p film, though shorter than 1080.
+    expect(pb.autoTopBitrate(file(8_000_000, 1920, 800))).toBe(16_000_000);
+    expect(pb.autoTopBitrate(file(1_000_000, 1280, 720))).toBe(5_000_000);
+    expect(pb.autoTopBitrate(file(1_000_000, 640, 360))).toBe(2_500_000);
+    expect(pb.autoTopBitrate(file(20_000_000, 2560, 1440))).toBe(20_000_000);
+    expect(pb.autoTopBitrate(file(80_000_000, 3840, 2160))).toBe(36_000_000);
+    expect(pb.autoTopBitrate(file(8_000_000))).toBe(36_000_000);
+    expect(pb.autoTopBitrate(undefined)).toBe(36_000_000);
+  });
+
+  it("offers a file nothing bigger than it is, and always the smallest rung", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.choicesFor(file(8_000_000, 1280, 720)).map((q) => q.maxBitrate)).toEqual([undefined, 5_000_000, 2_500_000]);
+    expect(pb.choicesFor(file(1_000_000, 320, 240)).map((q) => q.maxBitrate)).toEqual([undefined, 2_500_000]);
+    expect(pb.choicesFor(undefined)).toHaveLength(7);
   });
 
   it("reads the original as the top, and holds anything bigger to it", async () => {
     const pb = await import("../../src/playback");
-    expect(pb.autoRung(undefined, 8_000_000)).toBe(10_000_000);
-    expect(pb.autoRung(35_000_000, 8_000_000)).toBe(10_000_000);
-    expect(pb.autoRung(5_000_000, 8_000_000)).toBe(5_000_000);
+    const f = file(8_000_000, 1920, 1080);
+    expect(pb.autoRung(undefined, f)).toBe(16_000_000);
+    expect(pb.autoRung(36_000_000, f)).toBe(16_000_000);
+    expect(pb.autoRung(16_000_000, f)).toBe(16_000_000);
+    expect(pb.autoRung(5_000_000, f)).toBe(5_000_000);
   });
 });
 
@@ -506,15 +572,63 @@ describe("autoTopBitrate / autoRung", () => {
 describe("autoTopCeiling", () => {
   it("is the rung, or the file and its sound where that is more", async () => {
     const pb = await import("../../src/playback");
-    expect(pb.autoTopCeiling(8_000_000)).toBe(10_000_000);
-    expect(pb.autoTopCeiling(40_000_000)).toBe(41_500_000);
-    expect(pb.autoTopCeiling(300_000_000)).toBe(pb.COPY_LIMIT);
-    expect(pb.autoTopCeiling(undefined)).toBe(35_000_000);
+    expect(pb.autoTopCeiling(file(8_000_000, 1920, 1080))).toBe(16_000_000);
+    expect(pb.autoTopCeiling(file(40_000_000, 1920, 1080))).toBe(41_500_000);
+    expect(pb.autoTopCeiling(file(300_000_000, 3840, 2160))).toBe(pb.COPY_LIMIT);
+    expect(pb.autoTopCeiling(undefined)).toBe(36_000_000);
   });
 
-  it("a measured rung at the top of a file the line can't carry as it is goes one below", async () => {
+  it("the top's need is the copy where that is more than the rung, else nothing", async () => {
     const pb = await import("../../src/playback");
-    expect(pb.autoRung(35_000_000, 40_000_000)).toBe(18_000_000);
-    expect(pb.autoRung(undefined, 40_000_000)).toBe(35_000_000);
+    expect(pb.autoTopNeed(file(8_000_000, 1920, 1080))).toBeNull();
+    expect(pb.autoTopNeed(file(40_000_000, 1920, 1080))).toBe(41_500_000);
+    expect(pb.autoTopNeed(undefined)).toBeNull();
+  });
+
+  it("the rungs that leave a file untouched allow both its bitrate and its picture size", async () => {
+    const pb = await import("../../src/playback");
+    // 6 Mbps 1080p: 4K, 1440p and both 1080p rungs send the same picture.
+    expect(pb.untouchedRung(file(6_000_000, 1920, 1080))).toBe(4);
+    expect(pb.untouchedRung(file(12_000_000, 1920, 1080))).toBe(3);
+    expect(pb.untouchedRung(file(40_000_000, 1920, 1080))).toBe(0);
+    expect(pb.untouchedRung(file(1_000_000, 640, 360))).toBe(6);
+    // Too little said to tell.
+    expect(pb.untouchedRung(file(6_000_000))).toBe(0);
+    expect(pb.untouchedRung(file(undefined, 1920, 1080))).toBe(0);
+  });
+});
+
+// What a measured line opens at (the Apple app's `Quality.fitting`, `autoFitting`).
+describe("fittingBitrate / autoFitting", () => {
+  it("is the original when the file fits the line with headroom, else the best rung that does", async () => {
+    const pb = await import("../../src/playback");
+    const f = file(15_000_000, 1920, 1080);
+    expect(pb.fittingBitrate(30_000_000, f)).toBeUndefined();
+    expect(pb.fittingBitrate(20_000_000, f)).toBe(10_000_000);
+    expect(pb.fittingBitrate(9_000_000, f)).toBe(5_000_000);
+    expect(pb.fittingBitrate(1_000_000, f)).toBe(2_500_000);
+  });
+
+  it("with no file bitrate known, a slow reading is still fitted (it used to open at the top)", async () => {
+    const pb = await import("../../src/playback");
+    expect(pb.fittingBitrate(9_000_000, undefined)).toBe(5_000_000);
+    expect(pb.fittingBitrate(9_000_000, file(undefined, 1920, 1080))).toBe(5_000_000);
+    // A line that would carry the biggest stream anyway: left untouched.
+    expect(pb.fittingBitrate(60_000_000, undefined)).toBeUndefined();
+  });
+
+  it("Auto opens at the top where the line carries it, and one below a top whose copy it can't", async () => {
+    const pb = await import("../../src/playback");
+    const light = file(8_000_000, 1920, 1080);
+    expect(pb.autoFitting(30_000_000, light)).toBe(16_000_000);
+    expect(pb.autoFitting(9_000_000, light)).toBe(5_000_000);
+    // 40 Mbps file: the top copies it and takes 41.5; a 30 Mbps line fits the
+    // 20 Mbps rung by the figures, which Auto holds to the 1080p top, and
+    // that top can't be carried: the rung below.
+    const heavy = file(40_000_000, 1920, 1080);
+    expect(pb.autoFitting(30_000_000, heavy)).toBe(10_000_000);
+    expect(pb.autoFitting(80_000_000, heavy)).toBe(16_000_000);
+    expect(pb.autoFitting(60_000_000, undefined)).toBe(36_000_000);
+    expect(pb.autoFitting(9_000_000, undefined)).toBe(5_000_000);
   });
 });

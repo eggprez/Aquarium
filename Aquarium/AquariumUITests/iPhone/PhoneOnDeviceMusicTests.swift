@@ -95,6 +95,36 @@ final class PhoneOnDeviceMusicTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    /// The downloaded song that is playing, removed from its own menu: the
+    /// music carries on from where it was, from the server, and the mark goes.
+    func testRemovingTheSongThatIsPlayingCarriesOnFromTheServer() throws {
+        let api = try self.api
+        let song = try track("Twelve Minutes")
+        launchThroughProxy()
+        _ = try openAlbum("FX Long Tracks")
+        let more = any(TestID.Music.songMore(song))
+        let mark = any(TestID.Music.downloadMark(song))
+        more.tapNow(10)
+        any(TestID.Music.menuDownload).tapNow(10)
+        XCTAssertTrue(wait(for: mark, "exists == true AND label == 'Downloaded'", timeout: 90), "never arrived")
+
+        playSong(song)
+        let toggle = any(TestID.MiniPlayer.playPause)
+        XCTAssertTrue(wait(for: toggle, "label == 'Pause'", timeout: 30), "not playing: \(toggle.label)")
+        let before = try XCTUnwrap(waitForServerPosition(api, itemId: song, atLeast: 5), "the server never heard it play")
+
+        more.tapNow(10)
+        any(TestID.Music.menuRemoveDownload).tapNow(10)
+        XCTAssertTrue(mark.waitToVanish(20), "still marked after Remove Download")
+        XCTAssertTrue(any(TestID.MiniPlayer.root).exists, "the player went with the download")
+        XCTAssertTrue(wait(for: toggle, "label == 'Pause'", timeout: 20), "stopped playing: \(toggle.label)")
+        XCTAssertNotNil(waitForServerPosition(api, itemId: song, atLeast: before + 12), "it did not carry on")
+        XCTAssertEqual(toggle.label, "Pause")
+        attachScreenshot("playing on after its download was removed")
+        toggle.tapNow(5)
+        wipeDownloads()
+    }
+
     /// A song on its way: its menu has a red Stop Downloading beside
     /// Downloading…, which takes it away and leaves Download offered again.
     func testSongMenuStopsADownloadOnItsWay() throws {

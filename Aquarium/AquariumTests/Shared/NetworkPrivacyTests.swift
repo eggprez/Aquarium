@@ -80,9 +80,17 @@ final class NetworkPrivacyTests: XCTestCase {
             .appendingPathComponent(bundleId, isDirectory: true).appendingPathComponent("Cache.db")
         ClientStub.install()
         defer { ClientStub.remove() }
+        // An address nothing else asks for. The host app's own shell sees the
+        // sign-in too and, when it gets a turn before this test's request is
+        // answered, probes the server and loads Home (`/System/Info/Public`,
+        // `/UserItems/Resume`, `/Shows/NextUp`…): counting every request, as
+        // this did, counted the shell's, and failed whenever it was quick.
+        let asked = "/NetworkPrivacyTests/asked"
         StubURLProtocol.stub("/System/Info/Public", json: #"{"ServerName":"Stub","Version":"10.11.0","Id":"stub-server"}"#)
-        _ = try? await JellyfinClient.shared.request("/System/Info/Public")
-        XCTAssertEqual(StubURLProtocol.requests.count, 1)
+        StubURLProtocol.stub(asked, json: #"{"ServerName":"Stub","Version":"10.11.0","Id":"stub-server"}"#)
+        let answer = try await JellyfinClient.shared.request(asked)
+        XCTAssertFalse(answer.isEmpty, "answered, by the stub")
+        XCTAssertEqual(StubURLProtocol.requests.filter { $0.url?.path == asked }.count, 1, "asked once")
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the system's cache file is back")
     }

@@ -52,16 +52,24 @@ final class WatchSyncQueue {
         Task { await flush() }
     }
 
-    func hasPending(for itemId: String) -> Bool { pending.contains { $0.itemId == itemId } }
+    /// Whether listening of the signed-in account's is waiting for this
+    /// item. Another account's, held here until they are back, says nothing
+    /// about where this one left the book.
+    func hasPending(for itemId: String) -> Bool {
+        pending.contains { $0.itemId == itemId && $0.belongs(to: currentAccountKey) }
+    }
 
     private var currentAccountKey: String? {
         JellyfinClient.shared.account.map { "\($0.server)|\($0.userId)" }
     }
 
-    /// Marked with whoever is signed in now, while that's still who heard it.
+    /// Marked with whoever is signed in now, while that's still who heard
+    /// it — or, signed out, with whoever the records' listening belongs to:
+    /// an event with no name on it goes to the server under whichever
+    /// account is signed in when it is sent.
     private func stamped(_ event: WatchProgressEvent) -> WatchProgressEvent {
         var event = event
-        event.accountKey = event.accountKey ?? currentAccountKey
+        event.accountKey = event.accountKey ?? currentAccountKey ?? WatchDownloads.shared.listeningAccount
         return event
     }
 
@@ -77,7 +85,8 @@ final class WatchSyncQueue {
             flushAgain = false
             // A book noted and never queued — the app put away between the
             // two — goes too, from its record.
-            let unsent = WatchDownloads.shared.unsentBookEvents(except: Set(pending.map(\.itemId)))
+            let mine = pending.filter { $0.belongs(to: currentAccountKey) }
+            let unsent = WatchDownloads.shared.unsentBookEvents(except: Set(mine.map(\.itemId)))
             if !unsent.isEmpty {
                 pending += unsent.map(stamped)
                 persist()
@@ -146,7 +155,9 @@ final class WatchSyncQueue {
         let ids = Set(done.map(\.id))
         pending.removeAll { ids.contains($0.id) }
         persist()
-        for event in done where event.isAudiobook {
+        // Only the signed-in account's: the records hold their listening,
+        // and another account's event reaching the server says nothing of it.
+        for event in done where event.isAudiobook && event.belongs(to: currentAccountKey) {
             WatchDownloads.shared.markSynced(itemId: event.itemId, through: event.at)
         }
     }
@@ -243,6 +254,13 @@ final class WatchLink: NSObject {
     @ObservationIgnored private var relayFailures = 0
     @ObservationIgnored private var relayRestsUntil = Date.distantPast
     #if DEBUG
+    /// Unit tests only: a time for a context that is newer than any taken
+    /// so far, and no further ahead than it has to be — a context dated
+    /// well into the future would make every later test's look old.
+    func testLaterThanAnyContext() -> Date {
+        max(lastContextSentAt ?? .distantPast, Date()).addingTimeInterval(1)
+    }
+
     /// Unit tests only: no relayed read has failed, and nothing answers one.
     func testResetRelay() {
         testRelay = nil
@@ -334,7 +352,21 @@ final class WatchLink: NSObject {
         WatchLog.note("link", "context from the phone: revision \(context.revision), \(context.credentials == nil ? "signed out" : "signed in"), \(context.mirror.bookIds.count) books, \(context.mirror.playlistIds.count) playlists")
         let client = JellyfinClient.shared
         if let credentials = context.credentials {
+            // What is playing is the last account's listening: stopped, and
+            // noted as theirs, while they are still who is signed in.
+            if WatchPlayer.shared.isActive, let listener = WatchDownloads.shared.listeningAccount,
+               listener != "\(credentials.server)|\(credentials.userId)" {
+                WatchLog.note("link", "another account signed in: what was playing is stopped")
+                WatchPlayer.shared.stop()
+            }
             client.install(credentials)
+            // Before anything below starts a fetch.
+            WatchDownloads.shared.notePermission(
+                mayDownload: context.mayDownload, account: "\(credentials.server)|\(credentials.userId)"
+            )
+            // Somebody else's sign-in: the listening changes hands before
+            // the plan, the queue or the server's places are acted on.
+            WatchDownloads.shared.accountChanged()
         } else if client.isSignedIn {
             client.signOut()
         }
@@ -747,6 +779,8 @@ extension WatchLink: WCSessionDelegate {
     /// whole. Apart from the session's delegate so the tests can hand files
     /// in any order, twice, or spoiled.
     nonisolated static func receive(_ file: URL, metadata m: [String: Any]?, itemId: String, folder: URL) -> Arrival {
+        pieceLock.lock()
+        defer { pieceLock.unlock() }
         let fm = FileManager.default
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let send = m?[WatchFileTransfer.sendKey] as? String
@@ -769,7 +803,10 @@ extension WatchLink: WCSessionDelegate {
         // the file it has. Cleared out first, it was left with none.
         // A name of its own, so two deliveries of the same item at once don't
         // remove each other's file before it is moved.
-        let destination = folder.appendingPathComponent("received-\(UUID().uuidString).\(ext)")
+        let destination = folder.appendingPathComponent("\(receivedPrefix)\(UUID().uuidString).\(ext)")
+        // Noted before the file is there: launch's sweep of files left
+        // unfiled by an earlier run must not take this one for one of them.
+        noteReceived(destination)
         let source: URL
         if let send {
             switch takePiece(file, metadata: m, send: send, itemId: itemId, folder: folder) {
@@ -791,6 +828,32 @@ extension WatchLink: WCSessionDelegate {
         let bytes = ((try? fm.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber)?.int64Value ?? 0
         return .whole(destination, bytes: bytes)
     }
+
+    /// What a whole file is called until the store files it. One still
+    /// under this name at the next launch was never filed — see
+    /// `WatchDownloads.adopt`.
+    nonisolated static let receivedPrefix = "received-"
+    /// The whole files set down in this run, by path.
+    private nonisolated static let receivedNow = OSAllocatedUnfairLock(initialState: Set<String>())
+    /// One transfer's file at a time is taken into a folder: the session
+    /// hands them over one by one, but a parked piece is also joined from
+    /// the store — see `joinParked`.
+    private nonisolated static let pieceLock = NSLock()
+
+    private nonisolated static func noteReceived(_ url: URL) {
+        receivedNow.withLock { _ = $0.insert(url.standardizedFileURL.path) }
+    }
+
+    /// Whether a whole file was set down by this run, and so is on its way
+    /// to the store already.
+    nonisolated static func receivedThisRun(_ url: URL) -> Bool {
+        receivedNow.withLock { $0.contains(url.standardizedFileURL.path) }
+    }
+
+    #if DEBUG
+    /// Unit tests only: as if the app had been started again.
+    nonisolated static func testForgetReceived() { receivedNow.withLock { $0 = [] } }
+    #endif
 
     enum PieceResult: Equatable {
         case whole(URL)
@@ -827,9 +890,12 @@ extension WatchLink: WCSessionDelegate {
         try? fm.createDirectory(at: incoming, withIntermediateDirectories: true)
         // The send's shape, kept beside it: what is held can then be told
         // from the folder alone, after a relaunch.
+        // The file's type goes last, and is not a number: `held` reads the
+        // three numbers and is the same with it or without.
         let shape = incoming.appendingPathComponent("shape")
         if !fm.fileExists(atPath: shape.path) {
-            try? Data("\(pieceBytes) \(count) \(total)".utf8).write(to: shape, options: .atomic)
+            let ext = (m?[WatchFileTransfer.extensionKey] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "m4a"
+            try? Data("\(pieceBytes) \(count) \(total) \(ext)".utf8).write(to: shape, options: .atomic)
         }
         let partial = incoming.appendingPathComponent("partial")
         if !fm.fileExists(atPath: partial.path) { fm.createFile(atPath: partial.path, contents: nil) }
@@ -865,6 +931,21 @@ extension WatchLink: WCSessionDelegate {
                 return .refused("The watch couldn't keep it")
             }
         }
+        guard joinWaiting(in: incoming, onto: out, from: &next, count: count, pieceBytes: pieceBytes, itemId: itemId) else {
+            // The piece is still here, parked; it joins when there is
+            // room — see `joinParked`. Nothing for the phone to send again.
+            return .partial(held(in: incoming, itemId: itemId))
+        }
+        WatchLog.note("link", "piece \(index + 1) of \(count) for \(itemId) arrived, \(next) in place, \(WatchLog.memory)")
+        return next == count ? .whole(partial) : .partial(held(in: incoming, itemId: itemId))
+    }
+
+    /// Join the pieces waiting beside a send onto its partial file, in
+    /// order from `next`, as far as they go. False when one couldn't be
+    /// written — the disk is full — and it is left parked, the partial cut
+    /// back to whole pieces.
+    private nonisolated static func joinWaiting(in incoming: URL, onto out: FileHandle, from next: inout Int, count: Int, pieceBytes: Int64, itemId: String) -> Bool {
+        let fm = FileManager.default
         while next < count {
             let waiting = incoming.appendingPathComponent("\(next).part")
             guard fm.fileExists(atPath: waiting.path), let input = try? FileHandle(forReadingFrom: waiting) else { break }
@@ -876,15 +957,71 @@ extension WatchLink: WCSessionDelegate {
             guard ok else {
                 try? out.truncate(atOffset: UInt64(Int64(next) * pieceBytes))
                 WatchLog.error("link", "couldn't add piece \(next + 1) of \(count) for \(itemId), \(WatchLog.disk)")
-                // The piece is still here, parked; it joins when there is
-                // room. Nothing for the phone to send again.
-                return .partial(held(in: incoming, itemId: itemId))
+                return false
             }
             try? fm.removeItem(at: waiting)
             next += 1
         }
-        WatchLog.note("link", "piece \(index + 1) of \(count) for \(itemId) arrived, \(next) in place, \(WatchLog.memory)")
-        return next == count ? .whole(partial) : .partial(held(in: incoming, itemId: itemId))
+        return true
+    }
+
+    /// The pieces parked beside an item's newest send, joined now that
+    /// there may be room. `.whole` when that completed the file, set down
+    /// as `receive` would have; `.waiting` with what is held when it
+    /// didn't; nil when there is no send to look at.
+    ///
+    /// A piece is parked when its turn came with the disk full. It used to
+    /// join only as another piece of the send arrived, so one parked last —
+    /// every piece across, the phone waiting to hear the file had landed —
+    /// was never joined at all.
+    nonisolated static func joinParked(itemId: String, folder: URL) -> Arrival? {
+        pieceLock.lock()
+        defer { pieceLock.unlock() }
+        let fm = FileManager.default
+        let dirs = ((try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("incoming-") }
+        let newest = dirs.max { a, b in
+            let x = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let y = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            return x < y
+        }
+        guard let incoming = newest,
+              let shape = try? String(contentsOf: incoming.appendingPathComponent("shape"), encoding: .utf8) else { return nil }
+        let words = shape.split(separator: " ").map(String.init)
+        let numbers = words.compactMap { Int64($0) }
+        guard numbers.count == 3, numbers[0] > 0, numbers[1] > 0 else { return nil }
+        let (pieceBytes, count, total) = (numbers[0], Int(numbers[1]), numbers[2])
+        // A send begun by a build that didn't write the type down was an
+        // .m4a far more often than not.
+        let ext = words.count > 3 ? words[3] : "m4a"
+        let partial = incoming.appendingPathComponent("partial")
+        guard let out = try? FileHandle(forWritingTo: partial) else { return nil }
+        var size = Int64((try? out.seekToEnd()) ?? 0)
+        var next: Int
+        if total > 0, size == total {
+            next = count
+        } else {
+            if size % pieceBytes != 0 {
+                size -= size % pieceBytes
+                try? out.truncate(atOffset: UInt64(size))
+            }
+            next = Int(size / pieceBytes)
+        }
+        let joined = joinWaiting(in: incoming, onto: out, from: &next, count: count, pieceBytes: pieceBytes, itemId: itemId)
+        try? out.close()
+        guard joined, next == count else { return .waiting(held(in: incoming, itemId: itemId)) }
+        let destination = folder.appendingPathComponent("\(receivedPrefix)\(UUID().uuidString).\(ext)")
+        noteReceived(destination)
+        do {
+            try fm.moveItem(at: partial, to: destination)
+        } catch {
+            WatchLog.error("link", "couldn't keep the joined file for \(itemId): \(error.localizedDescription), \(WatchLog.disk)")
+            return .waiting(held(in: incoming, itemId: itemId))
+        }
+        removeIncoming(in: folder)
+        let bytes = ((try? fm.attributesOfItem(atPath: destination.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        WatchLog.note("link", "the parked pieces for \(itemId) are joined: \(count) in place")
+        return .whole(destination, bytes: bytes)
     }
 
     /// What a send's folder holds, read from the folder alone.

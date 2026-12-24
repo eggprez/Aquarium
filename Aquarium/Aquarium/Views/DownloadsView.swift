@@ -154,11 +154,26 @@ struct DownloadsView: View {
                                     // Why the app put it back here itself — a
                                     // dropped connection, a stall — and how long
                                     // it is waiting before asking again.
-                                    if let reason = entry.reason {
+                                    // Another account's: it waits for that
+                                    // account, and says so, unless this one
+                                    // starts it for itself.
+                                    let held = downloads.heldNote(for: entry)
+                                    if let held {
+                                        Text(held).font(.caption).foregroundStyle(Theme.warn)
+                                            .accessibilityIdentifier(TestID.Downloads.queuedHeldNote(entry.itemId))
+                                    } else if let reason = entry.reason {
                                         Text(reason).font(.caption).foregroundStyle(Theme.warn)
                                     }
                                 }
                                 Spacer()
+                                if downloads.isHeld(entry) {
+                                    Button("Start") { downloads.startHeld(entry.itemId) }
+                                        .buttonStyle(.plain)
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.accent)
+                                        .accessibilityLabel("Start \(entry.title) now")
+                                        .accessibilityIdentifier(TestID.Downloads.queuedStart(entry.itemId))
+                                }
                                 Button("Remove") { downloads.cancelQueued(entry.itemId) }
                                     .buttonStyle(.plain)
                                     .font(.caption)
@@ -549,40 +564,36 @@ struct DownloadsView: View {
     @ViewBuilder
     private var summary: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(completeCount.formatted()) item\(completeCount == 1 ? "" : "s") on this device")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.text)
-                        .accessibilityIdentifier(TestID.Downloads.itemCount)
-                    Text(Format.bytes(downloads.totalBytesOnDisk)
-                        + (freeSpace.map { " · \(Format.bytes($0)) free" } ?? ""))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textDim)
-                        .accessibilityIdentifier(TestID.Downloads.storage)
-                }
-                Spacer()
-                if downloads.pendingSyncCount > 0 {
-                    Button {
-                        Task {
-                            isSyncing = true
-                            let result = await OfflineProgress.sync()
-                            isSyncing = false
-                            app.toast(Self.syncMessage(result), tone: result.failed > 0 ? .error : .ok)
-                        }
-                    } label: {
-                        if isSyncing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Sync \(downloads.pendingSyncCount)", systemImage: "arrow.triangle.2.circlepath")
+            HStack(alignment: .top, spacing: 12) {
+                // One row where it all fits; on a narrow screen with both
+                // buttons up, the buttons go under the text. The menu stays
+                // outside, so a change of layout never closes it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        storageText
+                        Spacer(minLength: 0)
+                        syncButton
+                        pauseButton
+                    }
+                    VStack(alignment: .leading, spacing: 10) {
+                        storageText
+                        if showsSync || showsPause {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 12) {
+                                    syncButton
+                                    pauseButton
+                                }
+                                VStack(alignment: .leading, spacing: 10) {
+                                    syncButton
+                                    pauseButton
+                                }
+                            }
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(isSyncing || client.isOffline)
-                    .accessibilityIdentifier(TestID.Downloads.sync)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                pauseButton
                 manageMenu
+                    .padding(.top, 4)
             }
 
             #if os(iOS)
@@ -642,6 +653,49 @@ struct DownloadsView: View {
         .padding(.horizontal, Metrics.gutter)
     }
 
+    /// What is on the device and the room left.
+    private var storageText: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(completeCount.formatted()) item\(completeCount == 1 ? "" : "s") on this device")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.text)
+                .accessibilityIdentifier(TestID.Downloads.itemCount)
+            Text(Format.bytes(downloads.totalBytesOnDisk)
+                + (freeSpace.map { " · \(Format.bytes($0)) free" } ?? ""))
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
+                .accessibilityIdentifier(TestID.Downloads.storage)
+        }
+    }
+
+    private var showsSync: Bool { downloads.pendingSyncCount > 0 }
+
+    /// Sends watched progress kept while offline to the server.
+    @ViewBuilder
+    private var syncButton: some View {
+        if showsSync {
+            Button {
+                Task {
+                    isSyncing = true
+                    let result = await OfflineProgress.sync()
+                    isSyncing = false
+                    app.toast(Self.syncMessage(result), tone: result.failed > 0 ? .error : .ok)
+                }
+            } label: {
+                if isSyncing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Label("Sync \(downloads.pendingSyncCount)", systemImage: "arrow.triangle.2.circlepath")
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isSyncing || client.isOffline)
+            .accessibilityIdentifier(TestID.Downloads.sync)
+        }
+    }
+
     #if os(iOS)
     /// Whether the switch above has anything to hold the screen on for:
     /// a download running here, or a file on its way to the watch.
@@ -658,18 +712,22 @@ struct DownloadsView: View {
     }
     #endif
 
+    private var showsPause: Bool { downloads.isPaused || !downloads.queue.isEmpty || !running.isEmpty }
+
     /// Pause or resume the queue, from the card at the top of the page. It
     /// is shown whenever there is something for it to act on — a transfer
     /// running, entries waiting, or a pause in force — and nowhere else, so
     /// it is always in the same place.
     @ViewBuilder
     private var pauseButton: some View {
-        if downloads.isPaused || !downloads.queue.isEmpty || !running.isEmpty {
+        if showsPause {
             Button {
                 downloads.setPaused(!downloads.isPaused)
             } label: {
                 Label(downloads.isPaused ? "Resume" : "Pause",
                       systemImage: downloads.isPaused ? "play.fill" : "pause.fill")
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .buttonStyle(.bordered)
             .tint(downloads.isPaused ? Theme.accent : nil)
@@ -691,8 +749,11 @@ struct DownloadsView: View {
                     Task { await planAllMusic() }
                 } label: {
                     Label("Download All Music", systemImage: "music.note.list")
+                    // An account the server won't let download: where it
+                    // would be, greyed out, saying so.
+                    if !downloads.mayDownload { Text(TranscodeRights.downloadUnavailable) }
                 }
-                .disabled(musicSweep != nil)
+                .disabled(musicSweep != nil || !downloads.mayDownload)
                 .accessibilityIdentifier(TestID.Downloads.manageDownloadAllMusic)
                 Divider()
             }
@@ -757,27 +818,11 @@ struct DownloadsView: View {
     private func planAllMusic() async {
         musicSweep = (0, 0)
         defer { musicSweep = nil }
-        let songs: [BaseItem]
-        do {
-            songs = try await MusicDownloads.everySong { musicSweep = ($0, $1) }
-        } catch is CancellationError {
-            return
-        } catch {
-            return app.toast("Couldn't read the music library: \(error.localizedDescription)", tone: .error)
+        switch await AllMusicPlan.make(onProgress: { musicSweep = ($0, $1) }) {
+        case .plan(let plan): allMusicPlan = plan
+        case .say(let text, let tone): app.toast(text, tone: tone)
+        case .nothing: break
         }
-        guard !songs.isEmpty else { return app.toast("There's no music on this server", tone: .info) }
-        let fresh = songs.filter {
-            downloads.record(for: $0.Id)?.status != .complete && !downloads.isQueuedOrRunning($0.Id)
-        }
-        guard !fresh.isEmpty else {
-            return app.toast("All \(songs.count.formatted()) songs are already on this device or on their way", tone: .ok)
-        }
-        let original = DownloadQualities.all.first { $0.original } ?? DownloadQualities.all[0]
-        allMusicPlan = AllMusicPlan(
-            fresh: fresh,
-            alreadyHere: songs.count - fresh.count,
-            verdict: DownloadManager.checkSpace(for: fresh, quality: original)
-        )
     }
     #endif
 
@@ -816,6 +861,46 @@ struct DownloadsView: View {
 }
 
 // MARK: - Download All Music
+
+extension AllMusicPlan {
+    enum Outcome {
+        case plan(AllMusicPlan)
+        /// Nothing to confirm: this is what to say instead.
+        case say(String, Toast.Tone)
+        case nothing
+    }
+
+    /// Read the whole music library, take out what is already here or on its
+    /// way, and put the rest — counted and weighed — in front of the person
+    /// before anything is queued. A music library can be bigger than a
+    /// phone. For the iPhone's and iPad's Downloads page and the Mac's.
+    @MainActor
+    static func make(onProgress: (_ found: Int, _ total: Int) -> Void) async -> Outcome {
+        let downloads = DownloadManager.shared
+        guard downloads.mayDownload else { return .say(DownloadManager.refusedNote, .error) }
+        let songs: [BaseItem]
+        do {
+            songs = try await MusicDownloads.everySong(onProgress: onProgress)
+        } catch is CancellationError {
+            return .nothing
+        } catch {
+            return .say("Couldn't read the music library: \(error.localizedDescription)", .error)
+        }
+        guard !songs.isEmpty else { return .say("There's no music on this server", .info) }
+        let fresh = songs.filter {
+            downloads.record(for: $0.Id)?.status != .complete && !downloads.isQueuedOrRunning($0.Id)
+        }
+        guard !fresh.isEmpty else {
+            return .say("All \(songs.count.formatted()) songs are already on this device or on their way", .ok)
+        }
+        let original = DownloadQualities.all.first { $0.original } ?? DownloadQualities.all[0]
+        return .plan(AllMusicPlan(
+            fresh: fresh,
+            alreadyHere: songs.count - fresh.count,
+            verdict: DownloadManager.checkSpace(for: fresh, quality: original)
+        ))
+    }
+}
 
 /// What a sweep of the music library found, as the confirmation words it.
 struct AllMusicPlan {
@@ -1234,21 +1319,9 @@ struct TransferRow: View {
                 .font(.caption)
                 .foregroundStyle(Theme.warn)
                 .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
-            } else if awaitingEncode, DownloadManager.shared.isWaitingItsTurn(record.itemId) {
-                // Handed to the system with the rest of its batch, which
-                // runs a few at a time. The server hasn't been asked for it.
-                Label("Waiting its turn", systemImage: "hourglass")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textDim)
-                    .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
-            } else if awaitingEncode {
-                // A transcode at 0% is the server encoding, not the app
-                // stuck: Jellyfin starts ffmpeg on the first request and the
-                // first segment of a 1080p encode can be a minute coming —
-                // longer after a force quit, which throws the encode away
-                // and starts it again. Unexplained, that minute is exactly
-                // when people force-quit the app, which starts it over.
-                Label("Waiting for the server to encode the start — this can take a minute", systemImage: "hourglass")
+            } else if let waiting = TransferWaitNote.text(
+                for: record, waitingItsTurn: DownloadManager.shared.isWaitingItsTurn(record.itemId)) {
+                Label(waiting, systemImage: "hourglass")
                     .font(.caption)
                     .foregroundStyle(Theme.textDim)
                     .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
@@ -1256,14 +1329,34 @@ struct TransferRow: View {
         }
         .testAnchor(TestID.Downloads.transfer(record.itemId))
     }
+}
+
+/// Why a transfer that has fetched nothing yet is not stuck, for its row on
+/// either Downloads page. The Mac's row had no such line: a transcode sat
+/// at nothing there with no word of why.
+enum TransferWaitNote {
+    /// Handed to the system with the rest of its batch, which runs a few at
+    /// a time. The server hasn't been asked for it.
+    static let itsTurn = "Waiting its turn"
+    /// A transcode at 0% is the server encoding, not the app stuck: Jellyfin
+    /// starts ffmpeg on the first request and the first segment of a 1080p
+    /// encode can be a minute coming — longer after a force quit, which
+    /// throws the encode away and starts it again. Unexplained, that minute
+    /// is exactly when people force-quit the app, which starts it over.
+    static let encoding = "Waiting for the server to encode the start — this can take a minute"
 
     /// A stream with no segment yet: the only bytes are its playlists. By
     /// bytes as well as by the loaded share, because the share is what the
     /// task has reported, and after a relaunch or a trip to the background
     /// it has reported nothing while the package on disk is nearly whole —
     /// the row read 96% over "waiting for the server to encode the start".
-    private var awaitingEncode: Bool {
+    static func awaitingEncode(_ record: DownloadRecord) -> Bool {
         record.transport == .hls && (record.loadedFraction ?? 0) == 0 && record.receivedBytes < 512 << 10
+    }
+
+    static func text(for record: DownloadRecord, waitingItsTurn: @autoclosure () -> Bool) -> String? {
+        guard awaitingEncode(record) else { return nil }
+        return waitingItsTurn() ? itsTurn : encoding
     }
 }
 

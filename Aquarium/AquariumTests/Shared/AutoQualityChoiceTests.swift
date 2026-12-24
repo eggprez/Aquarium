@@ -15,6 +15,7 @@ final class AutoQualityChoiceTests: XCTestCase {
         ClientStub.install()
         saved = (prefs.adaptiveQuality, prefs.defaultBitrate)
         player.qualityPinned = false
+        player.speedMemory = nil
         player.clearBitrateNotice()
         player.clearStarvation()
         player.errorMessage = nil
@@ -39,6 +40,7 @@ final class AutoQualityChoiceTests: XCTestCase {
         player.clearBitrateNotice()
         player.clearStarvation()
         player.qualityPinned = false
+        player.speedMemory = nil
         prefs.adaptiveQuality = saved.adaptive
         prefs.defaultBitrate = saved.bitrate
         ClientStub.remove()
@@ -102,6 +104,135 @@ final class AutoQualityChoiceTests: XCTestCase {
         }
         await opening.value
         XCTAssertTrue(said)
+    }
+
+    // MARK: The next title (2026-12-23)
+
+    private func episode(_ id: String, bitrate: Int, width: Int, height: Int) -> BaseItem {
+        var source = MediaSource(Container: "mkv", MediaStreams: [MediaStream(Index: 0, type: "Video", Codec: "h264")])
+        source.Id = id
+        source.Bitrate = bitrate
+        source.MediaStreams?[0].Width = width
+        source.MediaStreams?[0].Height = height
+        var item = BaseItem()
+        item.Id = id
+        item.type = "Episode"
+        item.MediaSources = [source]
+        return item
+    }
+
+    /// What the server was last asked to send `id` at.
+    private func askedBitrate(for id: String) -> Int? {
+        StubURLProtocol.requests.last { $0.url?.path.hasSuffix("/Items/\(id)/PlaybackInfo") == true }
+            .flatMap(StubURLProtocol.jsonBody(of:))?["MaxStreamingBitrate"] as? Int
+    }
+
+    /// Plays `first` at `bitrate` under Auto, then starts `next` as the
+    /// next episode is started. The server doesn't answer: what was asked
+    /// of it is the test.
+    private func follow(_ first: BaseItem, at bitrate: Int, with next: BaseItem, line: Double? = nil) async throws {
+        prefs.adaptiveQuality = true
+        try XCTSkipIf(player.powerCapBitrate != nil, "this machine is holding streams down")
+        player.item = first
+        player.options = StreamOptions(maxBitrate: bitrate, bitrateIsChosen: true)
+        player.currentBitrate = bitrate
+        remember(line, of: first)
+        StubURLProtocol.stub("/Items/\(next.Id)/PlaybackInfo", .init(error: .notConnectedToInternet))
+        var opts = player.options
+        opts.startSeconds = nil
+        await player.play(item: next, options: opts, meta: StartMeta(inherited: true, quiet: true))
+    }
+
+    /// What the title playing has learnt of the line, as a check or a
+    /// climb leaves it.
+    private func remember(_ line: Double?, of item: BaseItem) {
+        player.speedMemory = line.map {
+            SpeedMemory(item: item, bitsPerSecond: $0, interface: player.client.lastInterface)
+        }
+    }
+
+    /// A 4K episode after a 1080p one at its top was asked for at the 1080p
+    /// rung, and could never climb to 4K; then at 4K whatever the line.
+    /// With a line known to carry it, it is asked for at its own top.
+    func testABiggerNextTitleIsAskedForAtItsOwnTopOnALineKnownToCarryIt() async throws {
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        try await follow(hd, at: 16_000_000, with: uhd, line: 60_000_000)
+        XCTAssertEqual(askedBitrate(for: uhd.Id), 36_000_000)
+        XCTAssertEqual(player.currentBitrate, 36_000_000)
+    }
+
+    /// With nothing known of the line it opens where the last one played,
+    /// and the checks climb from there.
+    func testABiggerNextTitleWithNoLineKnownIsAskedForAtTheRungThatWasPlaying() async throws {
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        try await follow(hd, at: 16_000_000, with: uhd)
+        XCTAssertEqual(askedBitrate(for: uhd.Id), 16_000_000)
+    }
+
+    /// On a line known to carry something in between, that.
+    func testABiggerNextTitleIsAskedForAtTheBestRungTheKnownLineCarries() async throws {
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 60_000_000, width: 3840, height: 2160)
+        try await follow(hd, at: 16_000_000, with: uhd, line: 40_000_000)
+        XCTAssertEqual(askedBitrate(for: uhd.Id), 20_000_000)
+    }
+
+    /// What another title, or another network, learnt is not about this line.
+    func testALineRememberedOfAnotherTitleIsNotUsed() async throws {
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        prefs.adaptiveQuality = true
+        player.item = hd
+        player.options = StreamOptions(maxBitrate: 16_000_000, bitrateIsChosen: true)
+        player.currentBitrate = 16_000_000
+        remember(60_000_000, of: episode("auto-next-other", bitrate: 6_000_000, width: 1920, height: 1080))
+        XCTAssertEqual(player.carriedBitrate(to: uhd, options: player.options), 16_000_000)
+    }
+
+    /// A heavy 1080p file after a 4K one at its top was asked for at the 4K
+    /// rung, which is not its top, so its picture was re-encoded.
+    func testASmallerNextTitleIsAskedForAtItsOwnTopWithItsCopyCeiling() async throws {
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        let remux = episode("auto-next-remux", bitrate: 40_000_000, width: 1920, height: 1080)
+        try await follow(uhd, at: 36_000_000, with: remux)
+        XCTAssertEqual(player.currentBitrate, 16_000_000)
+        XCTAssertEqual(askedBitrate(for: remux.Id), 41_500_000, "the file's own picture, copied")
+    }
+
+    /// Held under its top by the line, the rung comes along.
+    func testARungBelowTheTopIsCarriedToTheNextTitle() async throws {
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        try await follow(hd, at: 5_000_000, with: uhd)
+        XCTAssertEqual(askedBitrate(for: uhd.Id), 5_000_000)
+    }
+
+    /// The stream fetched ahead of time is the one `play` then asks for.
+    func testTheStreamFetchedAheadIsAskedForAtTheSameRung() async throws {
+        prefs.adaptiveQuality = true
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        player.item = hd
+        player.options = StreamOptions(maxBitrate: 16_000_000, bitrateIsChosen: true)
+        player.currentBitrate = 16_000_000
+        XCTAssertEqual(player.carriedBitrate(to: uhd, options: player.options), 16_000_000, "no line known")
+        remember(60_000_000, of: hd)
+        XCTAssertEqual(player.carriedBitrate(to: uhd, options: player.options), 36_000_000)
+        StubURLProtocol.stub("/Items/\(uhd.Id)/PlaybackInfo", .init(error: .notConnectedToInternet))
+        await player.prefetchNext(uhd)
+        XCTAssertEqual(askedBitrate(for: uhd.Id), 36_000_000)
+    }
+
+    /// With a quality held by hand nothing is redrawn: it is the rung asked for.
+    func testAHeldQualityIsCarriedAsItIs() async throws {
+        prefs.adaptiveQuality = false
+        let hd = episode("auto-next-hd", bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = episode("auto-next-uhd", bitrate: 20_000_000, width: 3840, height: 2160)
+        player.item = hd
+        player.options = StreamOptions(maxBitrate: 16_000_000, bitrateIsChosen: true)
+        XCTAssertEqual(player.carriedBitrate(to: uhd, options: player.options), 16_000_000)
     }
 
     // MARK: Paused

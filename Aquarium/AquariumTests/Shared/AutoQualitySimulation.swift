@@ -21,6 +21,19 @@
 //    one segment has to arrive before the first frame. Handed over (the old
 //    stream was playing), the old picture plays on meanwhile; otherwise it
 //    is a cut and the wait is a stall.
+//  - An opening Auto judges (`AdaptiveQuality.judgesOpening`, with the
+//    speed check off): the player's watch looks every two seconds at what
+//    arrived since its last look, the bytes over the clock ±20%, nothing
+//    while the server is still starting the encode, and the 25-second
+//    limit on a slow opening holds as it does after a step down. Both
+//    engines are given the reading: mpv's cache is empty, so by the rule
+//    above it reads. (A real mpv answers only once it has the playlist
+//    open; how long it then goes without a picture is not modelled.)
+//  - An engine that shows its first frame early (`firstFrameAfter`): mpv
+//    with one short segment in, which then stalls on a line that can't
+//    carry the stream. The player's stall watch looks every two seconds at
+//    what arrived, as the opening's watch does
+//    (`AdaptiveQuality.noteEarlyStallReading`).
 //  - A speed check: two seconds, the line's mean over them ±10%.
 
 import Foundation
@@ -49,8 +62,22 @@ final class AutoQualitySimulation {
         /// Mean of the line, in Mbps.
         var lineMbps = 0.0
         var log: [String] = []
+        /// Each stream as its first frame showed: the second, and its rung.
+        var shown: [(at: Int, bitrate: Int?)] = []
+        /// The seconds that had no moving picture, in order.
+        var darkSeconds: [Int] = []
+
+        /// Seconds without a moving picture before `second`.
+        func darkSeconds(before second: Int) -> Int { darkSeconds.filter { $0 < second }.count }
 
         var switches: Int { ups + downs }
+
+        /// How long after `second` the picture was next at `bitrate`, counted
+        /// from the first frame of the stream that brought it there. Nil
+        /// when it never was again.
+        func secondsUntil(_ bitrate: Int, after second: Int) -> Int? {
+            shown.first { $0.at >= second && $0.bitrate == bitrate }.map { $0.at - second }
+        }
         var stalledShare: Double { seconds > 0 ? Double(stalledSeconds) / Double(seconds) : 0 }
 
         var description: String {
@@ -76,6 +103,13 @@ final class AutoQualitySimulation {
     let resumeAt = 3.0
     let serverStart = 3.0
     let segment = 6.0
+    /// How much of a stream must be in before its first frame shows:
+    /// a whole segment, or less for an engine that shows one early.
+    var firstFrameAfter = 6.0
+    /// Whether the engine says what is arriving for a stream with no picture
+    /// yet. Off, it is an mpv still opening its playlist: nothing to read,
+    /// and only the limit on a slow opening to go by.
+    var readsWhileOpening = true
     /// How long a climb's stream is waited for (`AVEngine.handoverLimit`).
     let climbLimit = 30.0
 
@@ -99,6 +133,9 @@ final class AutoQualitySimulation {
     private var opening: (rung: Int?, ready: Double, downloaded: Double, handOver: Bool, first: Bool)?
     private var openingAfterDrop = false
     private var openingFor = 0.0
+    /// Bits that arrived for the stream being opened since the watch last
+    /// looked (`PlaybackEngine.takeOpeningReading`).
+    private var arrivedSinceLook = 0.0
     private var checkWaitingSince: Int?
     private var checkDue: (at: Int, from: Int, afterNetworkChange: Bool)?
     private var lastUpAt: Int?
@@ -138,21 +175,30 @@ final class AutoQualitySimulation {
         let fit = checks ? Quality.fitting(line(0), source: source) : nil
         let opening: Int? = start ?? fit.map { Quality.rungIndex($0) > Quality.rungIndex(top) ? $0 : top } ?? top
         bitrate = opening
-        policy.begin(inherited: false, ceiling: top, powerCap: nil, untouched: untouched, top: top, checks: checks)
+        // Auto's own opening, as the player marks it: not a rung somebody
+        // picked, so it is watched from the off. Where a test names the
+        // rung, it is the one carried from the title before.
+        // With no check to fit it to the line, the opening is judged.
+        policy.begin(inherited: false, ceiling: top, powerCap: nil, untouched: untouched, top: top, checks: checks,
+                     chosen: false, judged: !checks)
         open(opening, handOver: false, at: 0)
 
         var lineTotal = 0.0
         var playedTotal = 0.0
+        var dark: [Int] = []
         for t in 0..<seconds {
             now = Date(timeIntervalSinceReferenceDate: TimeInterval(t + 1))
             let rate = max(line(t), 1)
             lineTotal += rate
+            let stalledBefore = report.stalledSeconds
             tick(t, rate: rate)
+            if report.stalledSeconds > stalledBefore { dark.append(t) }
             let label = Quality.choices[Quality.rungIndex(bitrate)].short
             report.timeAt[label, default: 0] += 1
             if !buffering { playedTotal += consumption(bitrate) }
         }
         report.seconds = seconds
+        report.darkSeconds = dark
         report.lineMbps = lineTotal / Double(seconds) / 1e6
         report.meanMbps = playedTotal / Double(max(seconds - report.stalledSeconds, 1)) / 1e6
         return report
@@ -161,6 +207,7 @@ final class AutoQualitySimulation {
     private func open(_ rung: Int?, handOver: Bool, at t: Int) {
         opening = (rung, Double(t) + serverStart, 0, handOver, t == 0)
         openingFor = 0
+        arrivedSinceLook = 0
         if !handOver {
             buffer = 0
             buffering = true
@@ -182,21 +229,24 @@ final class AutoQualitySimulation {
                 return
             }
             if Double(t) >= next.ready {
-                let size = segment * consumption(next.rung)
+                let size = firstFrameAfter * consumption(next.rung)
                 let take = min(budget, size - next.downloaded)
                 next.downloaded += take
+                arrivedSinceLook += take
                 budget -= take
                 fetched = take > 0
                 if next.downloaded >= size {
                     // First frame of the new stream.
                     opening = nil
                     bitrate = next.rung
-                    buffer = segment
+                    report.shown.append((t, next.rung))
+                    buffer = firstFrameAfter
                     if buffering { endStall() }
                     buffering = false
                     // A switch of the policy's own: the player passes the
                     // rung it opened as the one asked for. The title's own
-                    // opening began at the start.
+                    // opening began at the start, and a stream reopened
+                    // while it was still opening as it was asked for.
                     if !next.first {
                         policy.begin(inherited: true, ceiling: next.rung, powerCap: nil, untouched: untouched,
                                      top: top, checks: checks)
@@ -215,8 +265,19 @@ final class AutoQualitySimulation {
                 } else {
                     report.stalledSeconds += 1
                 }
-                if openingAfterDrop, Int(openingFor) % 2 == 0, policy.noteSlowOpening(for: openingFor) {
-                    adapt(t)
+                // `watchProgress`, every two seconds of an opening.
+                // Only of a stream being cut to: handed over, the player is
+                // not opening, it is playing the old one.
+                if !next.handOver, Int(openingFor) % 2 == 0, openingAfterDrop || policy.judgesOpening {
+                    var asked = false
+                    if policy.judgesOpening {
+                        // The look before this one marked where the count stood.
+                        let arriving = readsWhileOpening && openingFor >= 4 && arrivedSinceLook > 0
+                            ? arrivedSinceLook / 2 * noise(0.2) : nil
+                        arrivedSinceLook = 0
+                        asked = policy.noteOpeningReading(arriving, for: openingFor, needed: needed(next.rung))
+                    }
+                    if asked || policy.noteSlowOpening(for: openingFor) { adapt(t, reopening: true) }
                 }
                 if engine == .av, fetched { estimator.add(rate * noise(0.2)) }
                 return
@@ -228,6 +289,7 @@ final class AutoQualitySimulation {
         if want > 0 {
             let seconds = min(want, budget / consumption(bitrate))
             buffer += seconds
+            arrivedSinceLook += seconds * consumption(bitrate)
             fetched = seconds > 0.01
         }
         let reads: Bool = {
@@ -244,7 +306,17 @@ final class AutoQualitySimulation {
         // The stall watch.
         if buffering {
             stalledFor += 1
-            if stallCounted, policy.noteStillStalled(for: stalledFor) { adapt(t) }
+            if stallCounted {
+                // The stall watch's look at a judged opening that stalled
+                // just after its first frame, every two seconds.
+                var asked = false
+                if policy.judgesEarlyStall, Int(stalledFor) % 2 == 0 {
+                    let arriving = readsWhileOpening && arrivedSinceLook > 0 ? arrivedSinceLook / 2 * noise(0.2) : nil
+                    arrivedSinceLook = 0
+                    asked = policy.noteEarlyStallReading(arriving, for: stalledFor, needed: needed(bitrate))
+                }
+                if asked || policy.noteStillStalled(for: stalledFor) { adapt(t) }
+            }
         }
 
         if let trace, trace.contains(t) {
@@ -253,7 +325,8 @@ final class AutoQualitySimulation {
         // onPositionTick.
         policy.sample(position: position, buffered: position + buffer, paused: false,
                       buffering: buffering, droppedFrames: 0,
-                      throughput: estimator.estimate, needed: needed(bitrate))
+                      throughput: estimator.estimate, needed: needed(bitrate),
+                      throughputIsFresh: estimator.isFresh(within: 45))
         adapt(t)
         maybeCheck(t, fetching: buffer < readahead - 0.5)
         finishCheck(t)
@@ -277,6 +350,8 @@ final class AutoQualitySimulation {
             report.log.append("\(t)s stall at \(label(bitrate))")
             if opening == nil {
                 stallCounted = true
+                // The watch's first look marks where the count stands.
+                arrivedSinceLook = 0
                 policy.noteStall()
                 adapt(t)
             }
@@ -292,12 +367,15 @@ final class AutoQualitySimulation {
 
     private func label(_ rung: Int?) -> String { Quality.choices[Quality.rungIndex(rung)].short }
 
-    /// `maybeAdapt`.
-    private func adapt(_ t: Int) {
-        guard opening == nil,
-              let decision = policy.decide(currentBitrate: bitrate, measured: estimator.estimate),
+    /// `maybeAdapt`. `reopening` is a move asked for while the stream is
+    /// still opening: it is the rung being opened that is given up, and
+    /// with no picture playing the new one is a cut.
+    private func adapt(_ t: Int, reopening: Bool = false) {
+        guard opening == nil || reopening else { return }
+        if reopening, let next = opening { bitrate = next.rung }
+        guard let decision = policy.decide(currentBitrate: bitrate, measured: estimator.estimate),
               decision.bitrate != bitrate else { return }
-        let handOver = !buffering
+        let handOver = !buffering && !reopening
         if decision.isDrop {
             report.downs += 1
             if let up = lastUpAt, t - up < 120 { report.flaps += 1 }
@@ -309,6 +387,13 @@ final class AutoQualitySimulation {
             + " (\(decision.reason); line \(Int(line(t) / 1e6)) Mbps, est \(estimator.estimate.map { String(Int($0 / 1e6)) } ?? "–"), buffer \(Int(buffer)) s)")
         openingAfterDrop = decision.isDrop
         open(decision.bitrate, handOver: handOver, at: t)
+        if reopening {
+            // The player tells the policy of a stream as it is loaded
+            // (`play`); the simulator otherwise does at its first frame.
+            policy.begin(inherited: true, ceiling: decision.bitrate, powerCap: nil, untouched: untouched,
+                         top: top, checks: checks)
+            opening?.first = true
+        }
     }
 
     /// `maybeCheckSpeed`.
@@ -318,7 +403,7 @@ final class AutoQualitySimulation {
             return
         }
         if estimator.isFresh(within: 120), let estimate = estimator.estimate,
-           case let free = estimator.climbable(estimate),
+           case let free = estimator.climbable(estimate, troubledAt: policy.troubledAt),
            policy.noteCheck(free, currentBitrate: bitrate, free: true) {
             report.log.append("\(t)s free reading \(Int(free / 1e6)) Mbps has room")
             checkWaitingSince = nil
@@ -340,7 +425,7 @@ final class AutoQualitySimulation {
         let measured = (due.from..<due.at).map(line).reduce(0, +) / Double(due.at - due.from) * noise(0.1)
         estimator.addCheck(measured)
         guard opening == nil else { return }
-        let figure = due.afterNetworkChange ? measured : estimator.climbable(measured)
+        let figure = due.afterNetworkChange ? measured : estimator.climbable(measured, troubledAt: policy.troubledAt)
         let moved = policy.noteCheck(figure, currentBitrate: bitrate, afterNetworkChange: due.afterNetworkChange, measured: measured)
         report.log.append("\(t)s check \(Int(measured / 1e6)) Mbps at \(label(bitrate)): \(moved ? "moving" : "staying")")
         if moved { adapt(t) }

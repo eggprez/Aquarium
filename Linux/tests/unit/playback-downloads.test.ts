@@ -87,6 +87,8 @@ describe("startDownload", () => {
       quality: "1080p · 9 Mbps",
       position_ticks: 5,
       played: true,
+      owner: "user-1",
+      owner_name: "tester",
     });
     expect(toasts()).toEqual(["Download started: Episode 3 (1080p · 9 Mbps)"]);
   });
@@ -827,7 +829,7 @@ describe("restoreDownloadQueue", () => {
     expect(queued(pb)).toEqual(["x"]);
   });
 
-  it("adopts what the backend resumed at launch, instead of starting a second transfer beside it", async () => {
+  it("adopts a transfer still running (the page reloaded under it), instead of starting a second beside it", async () => {
     const { pb, state, Q } = await booted();
     state.downloads = [
       download("live", { status: "downloading", title: "Live one", request: { url: `${SERVER}/Videos/live/stream.mkv` } }),
@@ -841,7 +843,7 @@ describe("restoreDownloadQueue", () => {
     expect(starts()).toEqual(["a"]);
   });
 
-  it("rechecks after 5 s in case the resumed transfer ended before the listener was there (regression: queue stalled for good)", async () => {
+  it("rechecks after 5 s in case the running transfer ended before the listener was there (regression: queue stalled for good)", async () => {
     const { pb, state, Q } = await booted();
     state.downloads = [download("live", { status: "downloading" })];
     save([{ item: film("a"), q: Q["720p"] }]);
@@ -875,7 +877,7 @@ describe("restoreDownloadQueue", () => {
     expect(errorToasts()).toEqual([]);
   });
 
-  it("sets aside a transfer the backend resumed while downloads are paused", async () => {
+  it("sets aside a transfer still running while downloads are paused", async () => {
     const { pb, state } = await booted({ config: { downloads_paused: true } });
     state.downloads = [download("live", { status: "downloading", name: "Named", title: undefined, quality: "Original quality" })];
     await pb.restoreDownloadQueue();
@@ -983,7 +985,9 @@ describe("downloading again and Stop Downloading", () => {
     await settle();
     expect(queued(pb)).toEqual([]); // "other" started when "a" ended
     expect(starts()).toEqual(["a", "other"]);
-    expect(invokeCalls("download_delete").map((c) => c.args.itemId)).toEqual(["r"]);
+    expect(invokeCalls("download_discard").map((c) => c.args.itemId)).toEqual(["r"]);
+    // Never the command that would take a finished copy with it.
+    expect(invokeCalls("download_delete")).toEqual([]);
     expect(invokeCalls("download_cancel").map((c) => c.args.itemId)).toEqual(["a"]);
     expect(await pb.stopDownloads(["a", "b"])).toBe(0);
   });

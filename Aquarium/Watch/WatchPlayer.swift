@@ -424,6 +424,7 @@ final class WatchPlayer: NSObject {
     }
 
     private func failedToOpen(_ error: Error) {
+        if fileWontPlay(error) { return }
         if recoverStream(after: error) { return }
         isBuffering = false
         isPlaying = false
@@ -437,6 +438,40 @@ final class WatchPlayer: NSObject {
         }
         WatchLog.error("player", "open failed: \(self.errorMessage ?? "")")
         updateNowPlaying()
+    }
+
+    // MARK: - A download that won't play
+
+    /// The file on the watch wouldn't open, or stopped part-way: a
+    /// download that came down wrong, or was damaged since. It goes, and is
+    /// fetched again (`WatchDownloads.wontPlay`); meanwhile this plays from
+    /// the server when the watch can reach it, and otherwise says what is
+    /// happening, in place of AVFoundation's "Cannot Open". True when this
+    /// was a file on the watch and has been dealt with.
+    private func fileWontPlay(_ error: Error) -> Bool {
+        guard isLocal, let item = current, currentIsOnWatch else { return false }
+        let again = downloads.wontPlay(item.Id, why: error.localizedDescription)
+        isLocal = false
+        if client.isSignedIn, !client.isOffline, isActive, !userPaused {
+            // No longer on the watch, so this opens it from the server.
+            WatchLog.note("player", "\(item.Id) wouldn't play from the watch: playing it from the server")
+            startCurrent(startAt: positionKnown ? position : openingAt)
+            return true
+        }
+        isBuffering = false
+        isPlaying = false
+        errorMessage = Self.wontPlayMessage(fetchingAgain: again)
+        WatchLog.error("player", "open failed: \(self.errorMessage ?? "")")
+        updateNowPlaying()
+        return true
+    }
+
+    /// What is said when a download wouldn't play and the server can't be
+    /// reached to play it from.
+    nonisolated static func wontPlayMessage(fetchingAgain: Bool) -> String {
+        fetchingAgain
+            ? "This download wouldn't play. It has been removed and is being downloaded again."
+            : "This won't play from the watch. It has been removed; try downloading it again later."
     }
 
     // MARK: - Holding on to a stream
@@ -918,12 +953,20 @@ final class WatchPlayer: NSObject {
         lastReportAt = .distantPast
     }
 
+    /// Unit tests only: the file being played from the watch failed, as
+    /// the player item would report it.
+    func testFailLocalFile(_ error: Error = APIError.message("Cannot Open")) {
+        isLocal = true
+        failedToOpen(error)
+    }
+
     /// Unit tests only: as if nothing had ever played. Silent: nothing is
     /// noted or reported.
     func testReset() {
         generation &+= 1
         positionKnown = false
         isActive = false
+        isLocal = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []

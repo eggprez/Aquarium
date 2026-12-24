@@ -681,7 +681,8 @@ async fn report_start(rep: &Reporting, track: &AudioTrack, st: &AudioStatus) {
 async fn report_progress(rep: &Reporting, track: &AudioTrack, st: &AudioStatus) {
     if track.is_local {
         let played = track.duration > 0.0 && st.position / track.duration > 0.92;
-        progress::store_local(&track.item_id, (st.position.max(0.0) * TICKS_PER_SECOND) as u64, played);
+        let ticks = (st.position.max(0.0) * TICKS_PER_SECOND) as u64;
+        progress::store_local_for(rep.server_url.as_deref(), rep.user_id.as_deref(), &track.item_id, ticks, played);
         return;
     }
     let Some((server, token, device)) = creds(rep) else { return };
@@ -695,7 +696,8 @@ async fn report_stopped(rep: &Reporting, track: &AudioTrack, position: f64, fini
     let position = if finished && track.duration > 0.0 { track.duration } else { position };
     if track.is_local {
         let played = finished || (track.duration > 0.0 && position / track.duration > 0.92);
-        progress::store_local(&track.item_id, (position.max(0.0) * TICKS_PER_SECOND) as u64, played);
+        let ticks = (position.max(0.0) * TICKS_PER_SECOND) as u64;
+        progress::store_local_for(rep.server_url.as_deref(), rep.user_id.as_deref(), &track.item_id, ticks, played);
         if let (Some(server), Some(token), Some(user)) =
             (&rep.server_url, crate::secret::token(), &rep.user_id)
         {
@@ -1037,6 +1039,21 @@ mod tests {
         report_stopped(&rep, &t, 95.0, false).await;
         assert!(server.requests().is_empty());
         assert_eq!(crate::progress::pending_count(), 1);
+    }
+
+    /// A switch of account stops the music after the switch: where it stopped
+    /// is the account's that was listening.
+    #[tokio::test]
+    async fn a_downloaded_track_is_filed_under_who_was_listening() {
+        let _s = sandbox();
+        let server = FakeServer::start(|_| Resp::status(204));
+        sign_in(&server.url);
+        let rep = Reporting { server_url: Some(server.url.clone()), user_id: Some("before".into()), device_id: None };
+        let mut t = track("local3", 100.0);
+        t.is_local = true;
+        report_stopped(&rep, &t, 30.0, false).await;
+        assert_eq!(crate::progress::pending_count(), 0);
+        assert!(server.requests().is_empty(), "sent as the account signed in now");
     }
 
     /// With a user id, a downloaded track's stop is followed by a sync of the

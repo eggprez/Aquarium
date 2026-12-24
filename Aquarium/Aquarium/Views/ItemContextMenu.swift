@@ -599,11 +599,14 @@ struct ItemMenu: View {
     @ViewBuilder
     private var downloadActions: some View {
         if isPlayableItself {
-            if DownloadManager.shared.status(of: item.Id) == .complete {
+            // By what it is, not by id alone: one the server has given a new
+            // id is still on the device under its old one.
+            if DownloadManager.shared.status(matching: item) == .complete {
                 #if os(macOS)
                 Button {
                     // Read as it is chosen, not while the menu is open.
-                    if let record = DownloadManager.shared.record(for: item.Id),
+                    if let id = DownloadManager.shared.downloadedId(matching: item),
+                       let record = DownloadManager.shared.record(for: id),
                        let url = DownloadManager.shared.mediaURL(for: record) {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
@@ -613,7 +616,7 @@ struct ItemMenu: View {
                 .accessibilityIdentifier(TestID.Item.menuShowInFinder)
                 #endif
                 Button(role: .destructive) {
-                    DownloadManager.shared.delete(item.Id)
+                    DownloadManager.shared.delete(DownloadManager.shared.downloadedId(matching: item) ?? item.Id)
                     app.toast("Download deleted", tone: .ok)
                 } label: {
                     Label("Delete Download", systemImage: "trash")
@@ -646,7 +649,9 @@ struct ItemMenu: View {
                     Section {
                         TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
                                               converts: { !$0.original },
-                                              lineId: TestID.Transcode.itemMenuDownload) { quality in
+                                              lineId: TestID.Transcode.itemMenuDownload,
+                                              downloads: true,
+                                              downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
                             Button { MenuChoice.act { redownload(quality) } } label: {
                                 #if os(macOS)
                                 DownloadChoiceLabel(quality.label, size: sizeText(quality, startingOver: true))
@@ -681,12 +686,14 @@ struct ItemMenu: View {
                                 .tag(Optional(quality))
                                 // Everything but Original is the server
                                 // converting video.
-                                .transcodeGated(!quality.original && !TranscodeAccess.shared.rights.video)
+                                .transcodeGated(TranscodeAccess.shared.rights.downloadRefusal(original: quality.original) != nil)
                         }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()
-                    if !TranscodeAccess.shared.rights.video {
+                    if !TranscodeAccess.shared.rights.downloads {
+                        DownloadUnavailableMenuLine(id: TestID.Transcode.itemMenuDownloadRefused)
+                    } else if !TranscodeAccess.shared.rights.video {
                         TranscodeUnavailableMenuLine(id: TestID.Transcode.itemMenuDownload)
                     }
                     #else
@@ -696,7 +703,9 @@ struct ItemMenu: View {
                     // than a small phone has room for under the row being held.
                     TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
                                           converts: { !$0.original },
-                                          lineId: TestID.Transcode.itemMenuDownload) { quality in
+                                          lineId: TestID.Transcode.itemMenuDownload,
+                                          downloads: true,
+                                          downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
                         Button { MenuChoice.act { download(quality) } } label: {
                             DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
                         }
@@ -733,6 +742,9 @@ struct ItemMenu: View {
     }
 
     private func queueDownload(_ quality: DownloadQuality, replacing: Bool = false) async {
+        guard DownloadManager.shared.mayDownload else {
+            return app.toast(DownloadManager.refusedNote, tone: .error)
+        }
         // Grids and shelves leave the media sources out of what they ask for
         // (see `JellyfinClient.listFields`), and a download needs them: which
         // file the server holds decides whether it can come down as it is, and
@@ -765,7 +777,11 @@ struct ItemMenu: View {
             return
         }
         guard DownloadManager.shared.enqueue(item: item, quality: quality) else {
-            app.toast("Already downloaded or on its way", tone: .ok)
+            if DownloadManager.shared.mayDownload {
+                app.toast("Already downloaded or on its way", tone: .ok)
+            } else {
+                app.toast(DownloadManager.refusedNote, tone: .error)
+            }
             return
         }
         // The rung the download will actually use, which is the original file

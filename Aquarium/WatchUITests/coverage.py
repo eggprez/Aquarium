@@ -126,6 +126,8 @@ MANUAL = [
     ("Watch/WatchDownloads.swift:taskItem", "UI", "WatchDownloadUITests"),
     ("Watch/WatchDownloads.swift:rejoin", "manual", "runs once at launch against the background session; relaunch mid-download, MANUAL.md §1.5"),
     ("Watch/WatchDownloads.swift:cacheArt", "UI", "WatchDownloadUITests (covers of downloads); unit: WatchImagesTests"),
+    ("Watch/WatchDownloads.swift:notePermission", "unit", "through WatchLink.apply (WatchDownloadRepairsTests, section 12)"),
+    ("Watch/WatchDownloads.swift:loadRefusedAccounts", "unit", "through testReloadRefusedAccounts (WatchDownloadRepairsTests, section 12)"),
     ("Watch/WatchDownloads.swift:loadRecords", "manual", "read once in init; a relaunch keeping state is WatchPlaybackTests.testPausingABookKeepsItsPlaceOnTheServer"),
     ("Watch/WatchDownloads.swift:loadWants", "manual", "read once in init (wants.json is checked written: WatchWantsTests.testTheWantsListSurvivesOnDisk)"),
     ("Watch/WatchDownloads.swift:loadPlaylists", "manual", "read once in init"),

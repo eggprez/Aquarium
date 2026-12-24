@@ -45,13 +45,22 @@ enum DownloadSubtitles {
         /// Every text stream the source listed was fetched. False leaves the
         /// next call to try the ones that failed.
         var complete: Bool
-        /// Goes it has taken. A stream the server always refuses — closed
-        /// captions, a codec it can't convert — left the index incomplete
-        /// for good, and every play asked for the item and that stream again.
+        /// Goes the server answered and still refused a stream. One it
+        /// always refuses — closed captions, a codec it can't convert — left
+        /// the index incomplete for good, and every play asked for the item
+        /// and that stream again. A go that got no answer is not one of
+        /// these: three on a bad line used to mark a download's subtitles
+        /// done for ever with none of them fetched.
         var attempts: Int?
+        /// Goes in a row on which the server was in trouble over a stream (a
+        /// 5xx), and when the next is due. Never given up on; asked further
+        /// apart each time, a day at most.
+        var faults: Int?
+        var retryAfter: Date?
     }
 
-    /// Goes before an incomplete index is left as it is.
+    /// Goes, answered by the server, before an incomplete index is left as
+    /// it is.
     private static let maxAttempts = 3
 
     // MARK: Reading
@@ -79,27 +88,41 @@ enum DownloadSubtitles {
     /// throws — a download without subtitles is still a download. Nothing is
     /// written once the folder has gone, which is what deleting the download
     /// mid-fetch does.
-    @MainActor
-    static func fetch(for item: BaseItem, source: MediaSource?, into folder: URL) async {
-        guard !item.isAudio else { return }
+    ///
+    /// Only the server's own word counts towards leaving a stream: it sent
+    /// the file, or it refused. A request that got no answer ends the go
+    /// there and counts for nothing; see `DownloadSidecars`, which reads the
+    /// outcome.
+    @MainActor @discardableResult
+    static func fetch(for item: BaseItem, source: MediaSource?, into folder: URL) async -> SidecarOutcome {
+        guard !item.isAudio else { return .settled }
         let earlier = index(in: folder)
-        if let existing = earlier, existing.complete,
-           existing.entries.count == local(in: folder).count { return }
+        if let existing = earlier {
+            if existing.complete, existing.entries.count == local(in: folder).count { return .settled }
+            if let due = existing.retryAfter, due > DownloadSidecars.now() { return .skipped }
+        }
 
         // A list item can arrive without its streams; the full item has them.
         var source = source ?? item.MediaSources?.first
         if source?.MediaStreams == nil {
             let sourceId = source?.Id
-            let full = try? await JellyfinClient.shared.item(item.Id)
-            source = full?.MediaSources?.first(where: { $0.Id == sourceId }) ?? full?.MediaSources?.first
+            do {
+                let full = try await JellyfinClient.shared.itemFromServer(item.Id)
+                source = full.MediaSources?.first(where: { $0.Id == sourceId }) ?? full.MediaSources?.first
+            } catch {
+                return DownloadSidecars.failure(error) == .refused ? .hidden : .unreached
+            }
         }
-        guard let source else { return }
+        guard let source else { return .unreached }
         let mediaSourceId = source.Id ?? item.Id
         let wanted = source.subtitleStreams.filter { !$0.isImageSubtitle && $0.Index != nil }
 
         let fm = FileManager.default
         var entries: [Entry] = []
         var complete = true
+        /// The server was in trouble over a stream; the line gave out.
+        var faulted = false
+        var unreached = false
         for stream in wanted {
             guard let index = stream.Index else { continue }
             let format = Self.format(for: stream.Codec)
@@ -111,6 +134,12 @@ enum DownloadSubtitles {
             let url = folder.appendingPathComponent(entry.fileName)
             if fm.fileExists(atPath: url.path) {
                 entries.append(entry)
+                continue
+            }
+            // The line gave out on an earlier stream: the rest wait for the
+            // next go rather than each time out in turn.
+            guard !unreached else {
+                complete = false
                 continue
             }
             do {
@@ -129,19 +158,48 @@ enum DownloadSubtitles {
                 // that can't convert a codec, answer with an error; the rest
                 // are still worth having.
                 complete = false
+                switch DownloadSidecars.failure(error) {
+                case .refused: break
+                case .fault: faulted = true
+                case .unreached: unreached = true
+                }
                 log.notice("subtitle \(index) of \(item.Id, privacy: .public) not fetched: \(String(describing: error), privacy: .public)")
             }
         }
 
-        guard fm.fileExists(atPath: folder.path) else { return }
-        let attempts = (earlier?.attempts ?? 0) + 1
-        let saved = Index(
+        guard fm.fileExists(atPath: folder.path) else { return .settled }
+        // A go counts only when every stream got the server's own answer.
+        let answered = !faulted && !unreached
+        let attempts = (earlier?.attempts ?? 0) + (answered ? 1 : 0)
+        var saved = Index(
             mediaSourceId: source.Id, defaultIndex: source.DefaultSubtitleStreamIndex,
-            entries: entries, complete: complete || attempts >= maxAttempts, attempts: attempts)
-        guard let data = try? JSONEncoder().encode(saved) else { return }
-        let url = folder.appendingPathComponent(indexName)
-        try? data.write(to: url, options: .atomic)
-        excludeFromBackup(url)
+            entries: entries, complete: complete || (answered && attempts >= maxAttempts), attempts: attempts)
+        if faulted, !saved.complete {
+            let faults = (earlier?.faults ?? 0) + 1
+            saved.faults = faults
+            saved.retryAfter = DownloadSidecars.now().addingTimeInterval(DownloadSidecars.delay(afterFailures: faults))
+        }
+        if let data = try? JSONEncoder().encode(saved) {
+            let url = folder.appendingPathComponent(indexName)
+            try? data.write(to: url, options: .atomic)
+            excludeFromBackup(url)
+        }
+        if saved.complete { return .settled }
+        if unreached { return .unreached }
+        // In trouble over one stream while it answered for the item: the
+        // index's own wait covers it, and the downloads behind this one are
+        // still worth asking about.
+        return .pending
+    }
+
+    /// The version of `item` that `record` is a download of, which its
+    /// address names; the first of several versions has its own, differently
+    /// numbered, subtitle streams.
+    static func downloadedSource(of item: BaseItem, record: DownloadRecord?) -> MediaSource? {
+        let downloaded = record
+            .flatMap { URLComponents(string: $0.sourceURL)?.queryItems }?
+            .first { $0.name.caseInsensitiveCompare("MediaSourceId") == .orderedSame }?.value
+        return item.MediaSources?.first { $0.Id == downloaded } ?? item.MediaSources?.first
     }
 
     /// The same, for a download known only by its id — a retry, or one that
@@ -157,14 +215,13 @@ enum DownloadSubtitles {
         // `DownloadAudioList`.
         let haveAudioList = record?.isAudio == true || DownloadAudioList.exists(in: folder)
         if haveSubtitles, haveAudioList { return }
-        guard let item = try? await JellyfinClient.shared.item(itemId) else { return }
-        // The version that was downloaded, which its address names; the
-        // first of several versions has its own, differently numbered,
-        // subtitle streams.
-        let downloaded = record
-            .flatMap { URLComponents(string: $0.sourceURL)?.queryItems }?
-            .first { $0.name.caseInsensitiveCompare("MediaSourceId") == .orderedSame }?.value
-        let source = item.MediaSources?.first { $0.Id == downloaded } ?? item.MediaSources?.first
+        // Put off after the server was in trouble over a stream: not asked
+        // for the item either, on every play, to be told the same.
+        if haveAudioList, let due = index(in: folder)?.retryAfter, due > DownloadSidecars.now() { return }
+        // The server's own copy or nothing: the library's, which answers
+        // when the server can't, does not know every stream.
+        guard let item = try? await JellyfinClient.shared.itemFromServer(itemId) else { return }
+        let source = downloadedSource(of: item, record: record)
         if !haveAudioList, let record, let source, source.MediaStreams != nil {
             DownloadAudioList.save(
                 source: source, sourceURL: record.sourceURL, isStream: record.hlsPath != nil, into: folder)

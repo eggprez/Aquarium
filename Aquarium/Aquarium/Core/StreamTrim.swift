@@ -87,11 +87,18 @@ extension StreamSeams {
         // (`SeamSlip`), and one that has been is not cut twice.
         var tried: Set<String> = []
         for _ in 0..<mostRepeats {
-            guard let read = examine(package),
-                  let found = repeats(read).first(where: { !tried.contains(read.parts[$0.index].file.lastPathComponent) })
-            else { break }
-            tried.insert(read.parts[found.index].file.lastPathComponent)
-            if trim(found, of: read, in: package, unless: busy) { cut += 1 }
+            // Each cut holds whole segments in memory, and what Foundation
+            // lends out is only given back as a pool drains: one for each,
+            // or a long title's cuts were all held until the last.
+            let went: Bool = autoreleasepool {
+                guard let read = examine(package),
+                      let found = repeats(read).first(where: { !tried.contains(read.parts[$0.index].file.lastPathComponent) })
+                else { return false }
+                tried.insert(read.parts[found.index].file.lastPathComponent)
+                if trim(found, of: read, in: package, unless: busy) { cut += 1 }
+                return true
+            }
+            if !went { break }
         }
         if cut > 0 { forget(package: package) }
         return cut

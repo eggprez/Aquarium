@@ -67,7 +67,8 @@ final class WatchWantsTests: WatchUnitTestCase {
         downloads.keep(album, items: songs)
         downloads.apply(plan: WatchMirrorPlan(wants: [album]))
         await downloads.mirrorSettled(within: .seconds(5))
-        downloads.testUpdate("s1") { $0.status = .error; $0.errorMessage = "x" }
+        // Failed just now: the pump's own retry (`retryPassingFailures`) isn't due.
+        downloads.testUpdate("s1") { $0.status = .error; $0.errorMessage = "x"; $0.failedAt = Date() }
         downloads.testSetWantRetried("s1", at: Date().addingTimeInterval(-30 * 60))
         await pass()
         XCTAssertEqual(status("s1"), .error, "retried half an hour ago")

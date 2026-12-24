@@ -1,0 +1,27 @@
+# Made into PhoneHelper.xcodeproj by `./phone build` (xcodegen).
+name: PhoneHelper
+options:
+  bundleIdPrefix: scottai.phonehelper
+targets:
+  PhoneHelper:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [Sources]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: scottai.phonehelper
+      GENERATE_INFOPLIST_FILE: YES
+      CODE_SIGN_STYLE: Automatic
+      DEVELOPMENT_TEAM: 6S26L64S3C
+      TARGETED_DEVICE_FAMILY: "1,2"
+      SWIFT_VERSION: 5
+schemes:
+  PhoneHelper:
+    build:
+      targets:
+        PhoneHelper: [test]
+    test:
+      targets: [PhoneHelper]
+      # Not a film of the screen: iOS counts that as the screen being
+      # captured, and then refuses HDR streams (-11868).
+      preferredScreenCaptureFormat: screenshots

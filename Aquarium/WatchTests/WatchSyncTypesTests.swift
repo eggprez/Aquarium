@@ -88,7 +88,9 @@ final class WatchSyncTypesTests: XCTestCase {
     func testPhoneContextRoundTripsWithEverything() throws {
         let want = WatchDownloadRequest(kind: .artist, id: "ar", title: "FX Band")
         let plan = WatchMirrorPlan(bookIds: ["b1"], playlistIds: ["p1", "p2"], wants: [want])
-        try assertSameWire(PhoneContext(revision: 9, credentials: WX.credentials, mirror: plan, sentAt: Date(timeIntervalSince1970: 5)))
+        let context = PhoneContext(revision: 9, credentials: WX.credentials, mirror: plan, sentAt: Date(timeIntervalSince1970: 5), mayDownload: false)
+        try assertSameWire(context)
+        XCTAssertEqual(try roundTrip(context).mayDownload, false)
     }
 
     /// Regression, f66fe9c "Watch sync … decode key by key so a side one build
@@ -97,6 +99,7 @@ final class WatchSyncTypesTests: XCTestCase {
     func testPhoneContextFromAnOlderPhoneStillDecodes() throws {
         let json = #"{"revision":4,"credentials":{"server":"http://s","userId":"u","userName":"n","token":"t"}}"#
         let context = try JSONDecoder().decode(PhoneContext.self, from: Data(json.utf8))
+        XCTAssertNil(context.mayDownload)
         XCTAssertEqual(context.revision, 4)
         XCTAssertEqual(context.credentials?.token, "t")
         XCTAssertNil(context.credentials?.serverId)

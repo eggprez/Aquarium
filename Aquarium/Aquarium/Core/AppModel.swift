@@ -1776,7 +1776,9 @@ final class AppModel {
     /// A sign-out and a sign-in with the two network calls taken out: the
     /// account being left stays signed in, and the one being entered already
     /// is. Everything else is the same teardown, for the same reason — the
-    /// next person doesn't get this one's pages, queue or channels.
+    /// next person doesn't get this one's pages or channels. What this one
+    /// had downloading waits for it, on the Downloads page, until it is
+    /// switched back to.
     func switchAccount(to account: SavedSession) async {
         guard account.accountKey != client.session?.accountKey, switchingTo == nil else { return }
         // Found out first, before anything is stopped for a switch that
@@ -1796,7 +1798,9 @@ final class AppModel {
         if !client.isOffline, OfflineProgress.pendingCount > 0 { await OfflineProgress.sync() }
         #endif
         let closing = [PlayerModel.shared.stop(reason: "switching account"), MusicPlayer.shared.stop()]
-        stopSessionActivity()
+        // Both accounts stay signed in, so what this one's downloads had
+        // fetched is kept to carry on from when it is switched back to.
+        stopSessionActivity(tokenEnds: false)
         // Each stop only starts a task, and a request reads the session when it
         // runs: not waiting sent this account's closing reports under the next
         // one. A server that has gone away mustn't hold up the switch, and what
@@ -1811,6 +1815,11 @@ final class AppModel {
             return
         }
         clearSessionState()
+        #if !os(tvOS)
+        // Before anything is drawn for the new account: the downloads show
+        // where *it* left them, and what it had waiting carries on.
+        DownloadManager.shared.sessionChanged()
+        #endif
         // The rest — connectivity, libraries, the copy — is RootView's task,
         // which is keyed on the session and has just been given a new one.
         toast("Switched to \(account.userName)", tone: .ok)
@@ -1823,9 +1832,13 @@ final class AppModel {
         // The old account's token has already been replaced, so nothing here
         // can tell its server. A stream it leaves running times out over there.
         PlayerModel.shared.stop(reason: "signed in to another account", tellServer: false)
-        MusicPlayer.shared.stop(tellServer: false)
-        stopSessionActivity()
+        MusicPlayer.shared.stop(tellServer: false, accountGone: true)
+        // The account replaced is still signed in on this device.
+        stopSessionActivity(tokenEnds: false)
         clearSessionState()
+        #if !os(tvOS)
+        DownloadManager.shared.sessionChanged()
+        #endif
         LibraryIndex.shared.wipe()
         #if os(tvOS)
         TopShelf.clear()
@@ -1861,8 +1874,8 @@ final class AppModel {
 
     /// The server stopped honouring the token. The client has already dropped
     /// the session (see `JellyfinClient.expireSession`); this is the rest of a
-    /// sign-out, so the next account doesn't inherit this one's pages,
-    /// downloads queue and channels.
+    /// sign-out, so the next account doesn't inherit this one's pages and
+    /// channels. Its downloads queue waits for it to sign in again.
     func sessionExpired() {
         stopSessionActivity()
         clearSessionState()
@@ -1887,10 +1900,15 @@ final class AppModel {
 
     /// The half of a sign-out that has to happen while the session is still
     /// there: whatever is talking to the server on its behalf stops first.
-    private func stopSessionActivity() {
+    ///
+    /// `tokenEnds` is whether the account's sign-in is over with it — a
+    /// sign-out, an expiry — rather than set aside for another account's.
+    /// Either way the downloads it had waiting are kept for it; see
+    /// `DownloadManager.endSession`.
+    private func stopSessionActivity(tokenEnds: Bool = true) {
         stopRetrying()
         #if !os(tvOS)
-        DownloadManager.shared.endSession()
+        DownloadManager.shared.endSession(tokenEnds: tokenEnds)
         #endif
         MusicPlayer.shared.stop()
         musicLibraries = []

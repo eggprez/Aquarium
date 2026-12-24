@@ -1,6 +1,15 @@
 use crate::{config, jellyfin};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// Held while the queue file is read, changed and written back. Never across
+/// an await: a sync sends without it and takes it again at the end.
+static QUEUE: Mutex<()> = Mutex::new(());
+
+/// How much newer the server's date has to be before its word is taken over
+/// ours: the two clocks are never quite the same. The Apple app's allowance.
+const CLOCK_SLACK: u64 = 5;
 
 fn queue_path() -> PathBuf {
     config::data_dir().join("progress-queue.json")
@@ -16,15 +25,20 @@ fn read_queue() -> Vec<Value> {
 fn write_queue(q: &[Value]) {
     let _ = std::fs::create_dir_all(config::data_dir());
     if let Ok(s) = serde_json::to_string_pretty(q) {
-        let _ = std::fs::write(queue_path(), s);
+        let _ = config::write_atomic(&queue_path(), s.as_bytes());
     }
 }
 
 /// Who is signed in, as the `owner` a queue entry carries.
-fn current_owner() -> Option<String> {
+pub fn current_owner() -> Option<String> {
     let cfg = config::load();
-    let server = cfg.get("server")?.as_str()?.trim_end_matches('/');
-    let user = cfg.get("user_id")?.as_str()?;
+    owner_of(cfg.get("server")?.as_str(), cfg.get("user_id")?.as_str())
+}
+
+/// The `owner` for a server and a user, when both are known.
+pub fn owner_of(server: Option<&str>, user: Option<&str>) -> Option<String> {
+    let server = server?.trim_end_matches('/');
+    let user = user?;
     if server.is_empty() || user.is_empty() {
         return None;
     }
@@ -46,6 +60,26 @@ fn is_owned(entry: &Value, owner: &str) -> bool {
 /// Downloads UI can offer resume. Played signed out, it stays local: nobody's
 /// history is the right place for it.
 pub fn store_local(item_id: &str, position_ticks: u64, played: bool) {
+    store(current_owner(), item_id, position_ticks, played, false);
+}
+
+/// The same for something that played under `server` and `user`, which may
+/// not be who is signed in by the time its last position arrives: a switch of
+/// account stops the player after the switch. Played with neither known, it
+/// goes to whoever is signed in.
+pub fn store_local_for(server: Option<&str>, user: Option<&str>, item_id: &str, position_ticks: u64, played: bool) {
+    let owner = owner_of(server, user).or_else(current_owner);
+    store(owner, item_id, position_ticks, played, false);
+}
+
+/// Mark watched or unwatched, from a menu. Unwatched has to be said to the
+/// server outright: a report of position 0 leaves its watched mark standing,
+/// and the next refresh brought it back here.
+pub fn mark_local(item_id: &str, position_ticks: u64, played: bool) {
+    store(current_owner(), item_id, position_ticks, played, !played && position_ticks == 0);
+}
+
+fn store(owner: Option<String>, item_id: &str, position_ticks: u64, played: bool, unplayed: bool) {
     // The id becomes a path under the downloads folder below and a server
     // path at sync time, so it gets the same check a download's folder does.
     let dir = match crate::downloads::item_dir(item_id) {
@@ -55,13 +89,14 @@ pub fn store_local(item_id: &str, position_ticks: u64, played: bool) {
             return;
         }
     };
-    if let Some(owner) = current_owner() {
+    if let Some(owner) = &owner {
+        let _held = QUEUE.lock().unwrap();
         let mut q = read_queue();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let entry = json!({
+        let mut entry = json!({
             "item_id": item_id,
             "owner": owner,
             "position_ticks": if played { 0 } else { position_ticks },
@@ -69,30 +104,40 @@ pub fn store_local(item_id: &str, position_ticks: u64, played: bool) {
             "updated_at": now,
         });
         if let Some(e) = q.iter_mut().find(|e| {
-            e.get("item_id").and_then(|v| v.as_str()) == Some(item_id) && is_owned(e, &owner)
+            e.get("item_id").and_then(|v| v.as_str()) == Some(item_id) && is_owned(e, owner)
         }) {
+            // Marked unwatched and then started again, both unsent: the
+            // server still has to hear the first.
+            if unplayed || (!played && e["unplayed"] == true) {
+                entry["unplayed"] = json!(true);
+            }
             *e = entry;
         } else {
+            if unplayed {
+                entry["unplayed"] = json!(true);
+            }
             q.push(entry);
         }
         write_queue(&q);
     }
 
-    // Mirror into download metadata for the Downloads view.
-    let meta_path = dir.join("meta.json");
-    if let Ok(s) = std::fs::read_to_string(&meta_path) {
-        if let Some(mut meta) = serde_json::from_str::<Value>(&s).ok().filter(Value::is_object) {
-            meta["position_ticks"] = json!(if played { 0 } else { position_ticks });
-            meta["played"] = json!(played);
-            if let Ok(out) = serde_json::to_string_pretty(&meta) {
-                let _ = std::fs::write(&meta_path, out);
-            }
-        }
+    // Mirror into download metadata for the Downloads view, which shows the
+    // account signed in: another's last position stays in the queue.
+    let now = current_owner();
+    if owner.is_some() && now.is_some() && owner != now {
+        return;
     }
+    crate::downloads::edit_meta(&dir, |meta| {
+        meta["position_ticks"] = json!(if played { 0 } else { position_ticks });
+        meta["played"] = json!(played);
+        if let Some(o) = &owner {
+            meta["watch_owner"] = json!(o);
+        }
+    });
 }
 
 /// The queue entries that belong to whoever is signed in.
-fn owned_entries() -> Vec<Value> {
+pub fn owned_entries() -> Vec<Value> {
     let Some(owner) = current_owner() else {
         return Vec::new();
     };
@@ -115,17 +160,21 @@ pub fn pending_item_ids() -> Vec<String> {
 
 /// Push queued offline progress to the server. Resume positions are reported
 /// via a playback-stopped report (which Jellyfin uses to set the resume
-/// point); fully-watched items are marked played.
+/// point); fully-watched items are marked played. An item played somewhere
+/// else since is left as the server has it.
 pub async fn sync(server: &str, token: &str, device_id: &str, user_id: &str) -> Value {
-    let q = read_queue();
-    let mut remaining: Vec<Value> = Vec::new();
-    let mut held: Vec<Value> = Vec::new();
+    let mut settled: Vec<Value> = Vec::new();
     let mut synced = 0usize;
-    let owner = current_owner();
+    let mut failed = 0usize;
+    // The token is whoever's is signed in. A caller still holding the last
+    // account's details has nothing to send with it.
+    let owner = match current_owner() {
+        Some(o) if owner_of(Some(server), Some(user_id)).as_ref() == Some(&o) => o,
+        _ => return json!({ "synced": 0, "failed": 0 }),
+    };
 
-    for entry in q {
-        if !owner.as_deref().is_some_and(|o| is_owned(&entry, o)) {
-            held.push(entry);
+    for entry in read_queue() {
+        if !is_owned(&entry, &owner) {
             continue;
         }
         let item_id = entry
@@ -139,11 +188,30 @@ pub async fn sync(server: &str, token: &str, device_id: &str, user_id: &str) -> 
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
         if item_id.is_empty() {
+            settled.push(entry);
             continue;
         }
 
+        let path = format!("/Items/{item_id}?userId={user_id}");
+        let Ok((_, item)) = jellyfin::get_json(server, token, device_id, &path).await else {
+            // No answer: nothing sent now would arrive either.
+            failed += 1;
+            continue;
+        };
+        let last_played = item["UserData"]["LastPlayedDate"].as_str();
+        if server_is_newer(entry["updated_at"].as_u64(), last_played) {
+            settled.push(entry);
+            continue;
+        }
+
+        // A position after an unwatched mark goes once the mark has landed.
+        let unplayed = entry["unplayed"] == true;
         let ok = if played {
             mark_played(server, token, device_id, user_id, &item_id).await
+        } else if unplayed && !mark_unplayed(server, token, device_id, user_id, &item_id).await {
+            false
+        } else if unplayed && ticks == 0 {
+            true
         } else {
             let body = json!({
                 "ItemId": item_id,
@@ -158,15 +226,54 @@ pub async fn sync(server: &str, token: &str, device_id: &str, user_id: &str) -> 
 
         if ok {
             synced += 1;
+            settled.push(entry);
         } else {
-            remaining.push(entry);
+            failed += 1;
         }
     }
 
-    let failed = remaining.len();
-    remaining.append(&mut held);
-    write_queue(&remaining);
+    // Against the queue as it is now, not as it was read above: what was
+    // noted while these were on their way stays, and goes next time.
+    if !settled.is_empty() {
+        let _held = QUEUE.lock().unwrap();
+        let mut q = read_queue();
+        q.retain(|e| !settled.contains(e));
+        write_queue(&q);
+    }
     json!({ "synced": synced, "failed": failed })
+}
+
+/// Whether the server's record of an item is newer than an entry noted at
+/// `noted`. With either date missing or unreadable the entry goes.
+fn server_is_newer(noted: Option<u64>, last_played: Option<&str>) -> bool {
+    match (noted, last_played.and_then(utc_seconds)) {
+        (Some(noted), Some(theirs)) => theirs > noted + CLOCK_SLACK,
+        _ => false,
+    }
+}
+
+/// Seconds since the epoch of a date as Jellyfin writes it,
+/// `2026-12-21T10:11:12.1234567Z`. None for anything else.
+fn utc_seconds(date: &str) -> Option<u64> {
+    let (day, time) = date.strip_suffix('Z')?.split_once('T')?;
+    let mut d = day.split('-').map(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (d.next()??, d.next()??, d.next()??);
+    let whole = time.split('.').next()?;
+    let mut t = whole.split(':').map(|p| p.parse::<i64>().ok());
+    let (h, m, s) = (t.next()??, t.next()??, t.next()??);
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || year < 1970 {
+        return None;
+    }
+    // Days since 1970, counting years from March so a leap day comes last.
+    let y = if month <= 2 { year - 1 } else { year };
+    let from_march = (month + 9) % 12;
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (from_march * 306 + 5) / 10 + day - 1 - 719_468;
+    u64::try_from(days * 86_400 + h * 3600 + m * 60 + s).ok()
+}
+
+async fn mark_unplayed(server: &str, token: &str, device_id: &str, user_id: &str, item_id: &str) -> bool {
+    let path = format!("/UserPlayedItems/{item_id}?userId={user_id}");
+    matches!(jellyfin::delete(server, token, device_id, &path).await, Ok(s) if s.is_success())
 }
 
 async fn mark_played(
@@ -506,6 +613,119 @@ mod tests {
             }
         })
         .await;
+    }
+
+    // ---------- Dates, unwatched, and changes while a sync runs ----------
+
+    #[test]
+    fn jellyfin_dates_are_read_as_utc_seconds() {
+        assert_eq!(utc_seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(utc_seconds("2000-02-29T12:00:00.0000000Z"), Some(951_825_600));
+        assert_eq!(utc_seconds("2026-12-21T10:11:12.1234567Z"), Some(1_797_847_872));
+        for bad in ["", "yesterday", "2026-12-21", "2026-13-01T00:00:00Z", "2026-12-21T10:11Z", "2026-12-21T10:11:12+02:00"] {
+            assert_eq!(utc_seconds(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_server_wins_only_with_a_date_clearly_after_ours() {
+        let theirs = Some("2000-02-29T12:00:00Z");
+        assert!(server_is_newer(Some(951_825_600 - CLOCK_SLACK - 1), theirs));
+        assert!(!server_is_newer(Some(951_825_600 - CLOCK_SLACK), theirs));
+        assert!(!server_is_newer(None, theirs));
+        assert!(!server_is_newer(Some(0), None));
+        assert!(!server_is_newer(Some(0), Some("junk")));
+    }
+
+    /// A server that says every item was last played at `date`.
+    fn last_played_server(date: &'static str) -> FakeServer {
+        FakeServer::start(move |req| {
+            if req.method == "GET" {
+                return Resp::json(200, json!({ "UserData": { "LastPlayedDate": date } }));
+            }
+            Resp::status(204)
+        })
+    }
+
+    #[tokio::test]
+    async fn a_place_older_than_the_servers_is_dropped_not_sent() {
+        let _s = sandbox();
+        let server = last_played_server("2999-01-01T00:00:00.0000000Z");
+        sign_in(&server.url);
+        store_local("ep", 10, false);
+        assert_eq!(sync(&server.url, TEST_TOKEN, "d", TEST_USER).await, json!({ "synced": 0, "failed": 0 }));
+        assert!(server.requests_to("/Sessions/Playing/Stopped").is_empty());
+        assert_eq!(pending_count(), 0);
+
+        let server = last_played_server("2001-01-01T00:00:00.0000000Z");
+        sign_in(&server.url);
+        store_local("ep", 10, false);
+        assert_eq!(sync(&server.url, TEST_TOKEN, "d", TEST_USER).await["synced"], json!(1));
+        assert_eq!(server.requests_to("/Sessions/Playing/Stopped").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn unwatched_is_said_outright_and_a_later_place_follows_it() {
+        let _s = sandbox();
+        let server = FakeServer::start(|_| Resp::status(204));
+        sign_in(&server.url);
+        let sent = |method: &str| {
+            server.requests_to("/UserPlayedItems/ep").iter().filter(|r| r.method == method).count()
+        };
+        mark_local("ep", 0, false);
+        sync(&server.url, TEST_TOKEN, "d", TEST_USER).await;
+        assert_eq!((sent("DELETE"), sent("POST")), (1, 0));
+        assert!(server.requests_to("/Sessions/Playing/Stopped").is_empty());
+        assert_eq!(pending_count(), 0);
+
+        // Started again before the mark was sent: both go.
+        mark_local("ep", 0, false);
+        store_local("ep", 77, false);
+        sync(&server.url, TEST_TOKEN, "d", TEST_USER).await;
+        assert_eq!(sent("DELETE"), 2);
+        assert_eq!(server.requests_to("/Sessions/Playing/Stopped")[0].json()["PositionTicks"], json!(77));
+
+        // Watched to the end after it: only that.
+        mark_local("ep", 0, false);
+        store_local("ep", 0, true);
+        sync(&server.url, TEST_TOKEN, "d", TEST_USER).await;
+        assert_eq!((sent("DELETE"), sent("POST")), (2, 1));
+    }
+
+    #[tokio::test]
+    async fn progress_noted_during_a_sync_is_not_lost_with_it() {
+        let _s = sandbox();
+        let server = FakeServer::start(|req| {
+            if req.path() == "/Sessions/Playing/Stopped" {
+                // While the report is on its way, playback moves on.
+                store_local("ep", 20, false);
+                store_local("other", 5, false);
+            }
+            Resp::status(204)
+        });
+        sign_in(&server.url);
+        store_local("ep", 10, false);
+        assert_eq!(sync(&server.url, TEST_TOKEN, "d", TEST_USER).await["synced"], json!(1));
+        let q = read_queue();
+        assert_eq!(q.len(), 2, "{q:?}");
+        assert_eq!(q[0]["position_ticks"], json!(20));
+    }
+
+    #[tokio::test]
+    async fn a_place_kept_after_a_switch_stays_with_who_watched() {
+        let _s = sandbox();
+        let server = FakeServer::start(|_| Resp::status(204));
+        sign_in(&server.url);
+        let dir = download_with_meta("ep", r#"{"position_ticks":3}"#);
+        // The player of the account just left reports its last position.
+        store_local_for(Some(&server.url), Some("before"), "ep", 900, false);
+        assert_eq!(pending_count(), 0);
+        assert_eq!(read_queue()[0]["owner"], json!(format!("{}|before", server.url)));
+        assert_eq!(meta(&dir)["position_ticks"], json!(3), "not shown as this account's");
+        // And its own sync, with this account's token, sends nothing.
+        assert_eq!(sync(&server.url, TEST_TOKEN, "d", "before").await, json!({ "synced": 0, "failed": 0 }));
+        assert!(server.requests().is_empty());
+        assert_eq!(read_queue().len(), 1);
     }
 
     #[tokio::test]

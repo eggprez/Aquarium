@@ -1226,3 +1226,254 @@ build from before the change:
       `Library/Caches/<bundle id>/Cache.db`, and
       `Library/Caches/PictureCache/Cache.db` is there.
 - [ ] Offline (Airplane Mode), posters already seen still draw.
+
+## Downloads and a change of account (2026-12-23)
+
+Switching account, signing out, or a sign-in the server stopped honouring
+used to throw away the queue and every unfinished download, and a title being
+downloaded again lost the copy that played. They are kept now, as the leaving
+account's, and each account's place in a shared download is its own. The
+simulator and the unit tests cover the logic; what they cannot show is the
+system carrying real transfers across the change. With two accounts on one
+server, and a season queued at a converted quality on a real iPhone:
+
+- [ ] Switch to the other account (Settings › Accounts) while an episode is
+      arriving: Downloads lists every episode under Up next, each saying
+      "Waiting for <the first account>, who asked for it", and nothing is
+      downloading. The server's dashboard shows the first account's encode
+      stopping within a minute.
+- [ ] Switch back: the episode that was arriving carries on from where it had
+      got to (its bar does not start from nothing), and the rest follow.
+- [ ] Under the other account, tap Start on one: it downloads from the
+      beginning as that account. Remove takes one away.
+- [ ] Sign out with episodes waiting, sign in again as the same account: they
+      are still listed and start again by themselves (from the beginning;
+      what was fetched with the old sign-in can't be carried on).
+- [ ] With a finished download that says it is being downloaded again, switch
+      account in the middle: the title still plays for both accounts.
+- [ ] Watch ten minutes of a download as one account with the server out of
+      reach, switch, and open the same download as the other: it starts from
+      the beginning, not ten minutes in. Back on the server, each account's
+      Continue Watching shows only its own place.
+
+## Transfers: Wi-Fi only, stopping conversions, lookups and Retry (2026-12-23)
+
+Six things about a transfer changed together: Wi-Fi only turned on now stops
+what is already running and starts it again under the rule; a conversion that
+is cancelled, paused or deleted tells the server to stop converting; a lookup
+the server couldn't answer is asked again by itself; Retry asks the server
+afresh instead of replaying a refused address; a file is judged whole by the
+size the server stated; and an add is written at once. The unit tests
+(`DownloadWiFiOnlyTests`, `DownloadStopEncodeTests`, `DownloadLookupTests`,
+`DownloadFailureTests`, `DownloadQueueTests`) cover the logic with transfers
+spoken for by hand. Only a real iPhone on a real cellular line shows the
+system obeying it. Resume data rewritten to keep off cellular was carried on
+from against Jellyfin on a Mac only; the first step below is its test on iOS.
+
+- [ ] Wi-Fi off, Wi-Fi only off, on cellular: start a large film at Original
+      quality and let it reach a few percent. Turn on Settings › Downloads ›
+      Wi-Fi only. Within a few seconds the row stops moving and says "Waiting
+      for Wi-Fi"; the cellular data counter for Aquarium (Settings › Mobile
+      Service) stops rising. Turn Wi-Fi on: it carries on from the percentage
+      it had, not from nothing.
+- [ ] The same with a film at a converted quality: it waits, and on Wi-Fi
+      carries on from where it was. While it waits the server's dashboard
+      shows its encode stopped.
+- [ ] On Wi-Fi with Wi-Fi only off, start a large Original-quality film; turn
+      Wi-Fi only on (the row pauses for a moment and carries on with its
+      percentage kept), then turn Wi-Fi off: the download stops and waits
+      rather than moving to cellular. Wi-Fi back on: it carries on.
+- [ ] Queue a season, lock the phone so the system holds the batch, and from
+      another device turn Wi-Fi only on (it syncs through iCloud). Leave
+      Wi-Fi. Open the app a minute later: nothing has advanced over cellular,
+      and the episodes say they are waiting for Wi-Fi.
+- [ ] Start a film at a converted quality, and a minute in cancel it (and,
+      separately, pause it; delete it). The server's dashboard (Active
+      Devices, or its log's FFmpeg lines) shows that download's encode stop
+      within a few seconds, not after the minute or more its own time-out
+      takes. With a film playing on the same device at the same time, the
+      film goes on playing.
+- [ ] Queue a season at a converted quality and stop Jellyfin for twenty
+      seconds as one episode finishes and the next is about to start. No
+      episode ends under Failed: the one being looked up says "Couldn't reach
+      the server" or "waiting for a connection" and starts by itself once the
+      server is back.
+- [ ] With a failed download on the page (stop the server long enough for
+      five goes, or delete and re-add the title's file on the server so its
+      source changes), bring the server back and tap Retry: it downloads,
+      where before it failed the same way at every tap.
+
+## Subtitles and skip markers for a download that finished behind (2026-12-23)
+
+A download's subtitles, skip markers and Info page are fetched when it
+finishes, and that used to be in a task the app did not wait for: a season
+that finished with the app in the background mostly never got them, three
+goes on a bad line marked the subtitles done for ever, and nothing tried
+again until the download was played with the server in reach. They are now
+fetched inside the background time the finish holds, and caught up whenever
+the app comes forward or the server answers again. The unit tests
+(`DownloadSidecarCatchUpTests`) cover the logic; only a real iPhone shows
+whether the system gives a finish in the background the time. With a season
+that has text subtitles and intro markers on the server:
+
+- [ ] Queue the season, lock the phone, and leave it until the server's dashboard
+      shows the last episode done. Turn on Airplane Mode *before* opening the app, then
+      open it and play a late episode from Downloads: the Subtitles card
+      lists the text subtitles, Skip Intro appears, and the Info page has the
+      overview. (Any episode without them finished too late for its
+      background time; the next step is what puts it right.)
+- [ ] With the server back in reach, bring the app forward and wait a minute
+      without playing anything. Take the server away again: every episode of
+      the season now has its subtitles and Skip Intro offline.
+- [ ] Start a season downloading and take the server away as an episode
+      finishes (stop Jellyfin, or leave the Wi-Fi it is on). Bring the server
+      back ten minutes later with the app in front, wait a minute, go
+      offline: that episode has its subtitles and markers too.
+
+## Mending downloads with no server, no room, or music playing (2026-12-23)
+
+The mending of a finished stream download now does what needs no server
+whenever the files can be read, keeps the fault of a download whose second
+copy never landed, and keeps off a download the music player has loaded.
+The unit tests (`DownloadRepairResilienceTests`) cover the logic with made
+packages and a named free space; these need a real iPhone, a real server and
+real files.
+
+- [ ] A season finished behind, then opened offline: queue a converted
+      season, lock the phone and leave it until the server's dashboard shows the last episode done,
+      take the network away *before* opening the app, open it and wait a
+      minute on Downloads. Save the diagnostic log (Settings > About): each
+      episode has a "checked N of N segments" line, written offline, and any
+      "stretches there twice, cut out" line is from this launch. An episode
+      that needs parts from the server shows "waiting for the server" and is
+      fixed within a minute of the network coming back.
+- [ ] A second copy with no room for it: with a download the log says is
+      "to be downloaded again", fill the device until less than the
+      download's size is free. The log says "not made again yet — no room on
+      the device for a second copy", the download still plays, and its row
+      stays under Downloading as waiting. Free the space and bring the app
+      forward: the new copy begins by itself.
+- [ ] A disk that fills part-way: as above, but fill the device while the
+      new copy is coming down. The first copy is back and plays, the log
+      says "the new copy didn't come (go 1 of 3); to be begun again", and
+      with room made it is begun again. (Before, it was put down as done
+      and never made again.)
+- [ ] A song packaged as a stream, playing: download an album at a
+      converted quality, start it playing from Downloads straight after it
+      finishes, and leave it playing through the next song. The log has no
+      "cut out" or "mended" line for a song while it is the one playing or
+      the next up, and playback never stops or skips; the lines come once
+      the queue has moved past it or the player is closed.
+- [ ] The server at a new address: with a converted download made at home
+      over the house address, sign in to the same server by its outside
+      address (same account). A download with parts still to fetch is mended;
+      the log says "its parts were fetched from another address of this
+      server; asked for at the one it has now".
+
+## Auto quality audit fixes (2026-12-23)
+
+The fixes from `AUTO-QUALITY-AUDIT.md` (repo root) are unit-tested
+(`AdaptiveQualityTests`, `AutoQualityScenarioTests`, `AutoOpeningTests`,
+`AutoQualityChoiceTests`, `ThroughputEstimatorTests`, `SpeedCheckTests`,
+`PlayerChangeQueueTests`, `AutoSharedNumbersTests`). None of them has been
+watched on a real stream. Same set-up as "Auto quality on a changing line":
+an iPad simulator or a Duo, the QA server through the 8098 throttle proxy,
+never under 2.6 Mbps. They apply to iPhone, iPad and Mac alike.
+
+- [ ] A first opening on a slow line. Advanced mode, Speed check off, Auto
+      on, the proxy at 3 Mbps, play a 1080p title from the start: a picture
+      within about 15 seconds, at 480p, and no stall after it. (Before: the
+      first picture at about 35 seconds, then stalls until a step down.)
+      Then resume a half-watched title the same way: it opens at the resume
+      point, not at the beginning.
+- [ ] The same on a fast line with a slow server (a 4K title that makes the
+      QA server's encoder take several seconds to start): the opening is
+      not reopened lower.
+- [ ] A freeze after a step down. Proxy at 40 Mbps, then 4 Mbps until Auto
+      steps down, then 2.6 Mbps as soon as the new stream shows: the next
+      step down comes within about 20 seconds of the picture freezing, not
+      45.
+- [ ] A bigger title after a smaller one. Queue a 4K film after a 1080p
+      episode on an unthrottled line, with Auto: the film reaches 4K (it
+      opens there when the line is known to carry it, otherwise it climbs
+      after a speed check). The other way round, the 1080p title's pill
+      reads 1080p.
+- [ ] Play from a grid card. Long-press a 1080p film in a library grid and
+      choose Play, without opening its page: the pill reads 1080p, not 4K,
+      and a file heavier than 36 Mbps is copied, not re-encoded (the
+      server's dashboard says the video is direct-streamed).
+- [ ] An old slow figure. Open a title through the proxy at 4 Mbps with
+      Speed check on, lift the throttle, let Auto climb, and twenty minutes
+      later make two short stalls (drop to 2.6 Mbps for a few seconds,
+      twice): the step down is one rung or two, not straight to 480p.
+- [ ] Speed check off, steady 3 Mbps: Auto stays at 480p and does not climb
+      into a stall every few minutes.
+- [ ] The longer speed check. On a line faster than about 45 Mbps with
+      Speed check on, a heavy 4K title opens at its top; the `player` log
+      shows a figure above 43 Mbps, which one 8 MB read could not show.
+- [ ] A slow server start (AVPlayer). On an unthrottled line, play a 4K title
+      whose encode takes the QA server several seconds to start (or put
+      the proxy's start delay in front of it), with the `player` log open:
+      the first line reading after the first picture is near the line's
+      speed, not a fifth of it. (Before: 50 Mbps with a 10 s start read
+      about 9 Mbps, because AVPlayer counts the server's wait in the first
+      segment's transfer time.) `AutoOpeningTests` covers the arithmetic on
+      a recorded access log; that the log behaves the same on a real phone
+      is what this checks.
+- [ ] An early frame, then a stall (mpv engine: an MKV the phone can't play
+      natively, Speed check off, proxy at 3 to 6 Mbps, Auto's own opening).
+      If the first picture shows within a few seconds and then freezes, the
+      log says "picture stopped … just after an opening Auto chose" about
+      4 seconds into the freeze and the stream reopens at a rung the line
+      carries; with no reading, one rung down 8 seconds in. A seek in those
+      seconds, a hand pick or a speed-check opening keep the 15 s grace.
+- [ ] A swinging line on the mpv engine (proxy scripted between 5 and 40
+      Mbps every minute or two): climbs followed by a step down within two
+      minutes should be about a quarter of all climbs; a line that comes
+      good and stays good is still back at the top within about 5 minutes.
+
+## Download menus, the right to download, and deleting what plays (2026-12-23)
+
+The tests stand in for the server's answer (`-AquariumTestNoDownloads YES`)
+and for the player; these need a real server, a real account and real
+hardware.
+
+- [ ] In the Jellyfin dashboard, turn "Allow media downloads" off for an
+      account and sign in as it. A film's Download menu, a show's Whole
+      Series and season menus, a card's long-press Download, a song's and an
+      album's menus, Downloads › Manage › Download All Music and Settings ›
+      Storage all say "Download Not Available", greyed out; nothing can be
+      queued. VoiceOver reads the words and calls the choices dimmed.
+- [ ] Turn it back on with a title's page open: within a minute Download
+      offers everything again.
+- [ ] "Hey Siri, download <film> in Aquarium" as that account: it says the
+      server doesn't let the account download, and nothing is queued.
+- [ ] Shortcuts with the app closed or behind: run "Download <film>". The
+      answer says it starts when Aquarium is next opened, or that it has
+      started and iOS may hold it; open the app and it is arriving. With the
+      app in front the answer is just "Queued <film>." (What iOS does with a
+      transfer begun behind was reasoned from the 2026-10-23 findings and
+      is not measured for a shortcut.)
+- [ ] Open a show's page with every episode downloaded, add an episode to
+      the server, pull to refresh (or leave and come back to the page): the
+      Download menu's Whole Series stops saying all are downloaded and offers
+      the new one, without relaunching.
+- [ ] Play a downloaded film and, on another device's dashboard or from
+      Downloads in a second window (iPad), delete it while it plays: the
+      player closes, and the server's Continue Watching has it where it was
+      left. Offline, the same; the place goes up when the server is back.
+- [ ] Play a downloaded album and delete the song that is playing from its
+      menu: online, the song carries on from the server at the same place
+      (a short gap); in Airplane Mode the next song starts, or the player
+      stops if it was the only one.
+- [ ] Whole Series on a show while the server is restarting or one season
+      is unreadable: the toast names the season left out and the rest queue.
+- [ ] Watch a downloaded episode to ten minutes here, then to forty on a
+      television, and start it from its page here without leaving the app:
+      it opens at forty.
+- [ ] Two accounts on one phone, both with downloaded music: each sees its
+      own stars, play counts and playlists in Music with no server; a star
+      given offline by one is not on the other's account afterwards.
+- [ ] A playlist kept on the device with the phone nearly full: add songs to
+      it on the server; the app says the new songs weren't downloaded and
+      how much room they need.

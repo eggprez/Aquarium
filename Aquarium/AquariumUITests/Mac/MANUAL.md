@@ -600,3 +600,150 @@ build from before the change:
       `Library/Caches/<bundle id>/Cache.db`, and
       `Library/Caches/PictureCache/Cache.db` is there.
 - [ ] Offline (Airplane Mode), posters already seen still draw.
+
+## Downloads and a change of account (2026-12-23)
+
+Switching account, signing out, or a sign-in the server stopped honouring
+used to throw away the queue and every unfinished download, and a title being
+downloaded again lost the copy that played. They are kept now, as the leaving
+account's, and each account's place in a shared download is its own. The
+simulator and the unit tests cover the logic; what they cannot show is the
+system carrying real transfers across the change. With two accounts on one
+server, and a season queued at a converted quality on a Mac:
+
+- [ ] Switch to the other account (Settings › Accounts) while an episode is
+      arriving: Downloads lists every episode under Up next, each saying
+      "Waiting for <the first account>, who asked for it", and nothing is
+      downloading. The server's dashboard shows the first account's encode
+      stopping within a minute.
+- [ ] Switch back: the episode that was arriving carries on from where it had
+      got to (its bar does not start from nothing), and the rest follow.
+- [ ] Under the other account, tap Start on one: it downloads from the
+      beginning as that account. Remove takes one away.
+- [ ] Sign out with episodes waiting, sign in again as the same account: they
+      are still listed and start again by themselves (from the beginning;
+      what was fetched with the old sign-in can't be carried on).
+- [ ] With a finished download that says it is being downloaded again, switch
+      account in the middle: the title still plays for both accounts.
+- [ ] Watch ten minutes of a download as one account with the server out of
+      reach, switch, and open the same download as the other: it starts from
+      the beginning, not ten minutes in. Back on the server, each account's
+      Continue Watching shows only its own place.
+
+## Transfers: Wi-Fi only, stopping conversions, lookups and Retry (2026-12-23)
+
+Six things about a transfer changed together: Wi-Fi only turned on now stops
+what is already running and starts it again under the rule; a conversion that
+is cancelled, paused or deleted tells the server to stop converting; a lookup
+the server couldn't answer is asked again by itself; Retry asks the server
+afresh instead of replaying a refused address; a file is judged whole by the
+size the server stated; and an add is written at once. The unit tests
+(`DownloadWiFiOnlyTests`, `DownloadStopEncodeTests`, `DownloadLookupTests`,
+`DownloadFailureTests`, `DownloadQueueTests`) cover the logic with transfers
+spoken for by hand. A Mac has no cellular line, so Wi-Fi only is the
+iPhone's and iPad's to check; what is left here needs a real server.
+
+- [ ] Start a film at a converted quality, and a minute in cancel it (and,
+      separately, pause it; delete it). The server's dashboard (Active
+      Devices, or its log's FFmpeg lines) shows that download's encode stop
+      within a few seconds, not after the minute or more its own time-out
+      takes. With a film playing on the same device at the same time, the
+      film goes on playing.
+- [ ] Queue a season at a converted quality and stop Jellyfin for twenty
+      seconds as one episode finishes and the next is about to start. No
+      episode ends under Failed: the one being looked up says "Couldn't reach
+      the server" or "waiting for a connection" and starts by itself once the
+      server is back.
+- [ ] With a failed download on the page (stop the server long enough for
+      five goes, or delete and re-add the title's file on the server so its
+      source changes), bring the server back and tap Retry: it downloads,
+      where before it failed the same way at every tap.
+
+## Subtitles and skip markers for a download that finished behind (2026-12-23)
+
+A download's subtitles, skip markers and Info page are fetched when it
+finishes, and that used to be in a task the app did not wait for: a season
+that finished with the app in the background mostly never got them, three
+goes on a bad line marked the subtitles done for ever, and nothing tried
+again until the download was played with the server in reach. They are now
+fetched inside the background time the finish holds, and caught up whenever
+the app comes forward or the server answers again. The unit tests
+(`DownloadSidecarCatchUpTests`) cover the logic; only a real Mac shows
+whether the system gives a finish in the background the time. With a season
+that has text subtitles and intro markers on the server:
+
+- [ ] Queue the season, hide the app (⌘H) and leave the Mac awake, and leave it until the server's dashboard
+      shows the last episode done. Turn Wi-Fi off *before* opening the app, then
+      open it and play a late episode from Downloads: the Subtitles card
+      lists the text subtitles, Skip Intro appears, and the Info page has the
+      overview. (Any episode without them finished too late for its
+      background time; the next step is what puts it right.)
+- [ ] With the server back in reach, bring the app forward and wait a minute
+      without playing anything. Take the server away again: every episode of
+      the season now has its subtitles and Skip Intro offline.
+- [ ] Start a season downloading and take the server away as an episode
+      finishes (stop Jellyfin, or leave the Wi-Fi it is on). Bring the server
+      back ten minutes later with the app in front, wait a minute, go
+      offline: that episode has its subtitles and markers too.
+
+## Mending downloads with no server, no room, or music playing (2026-12-23)
+
+The mending of a finished stream download now does what needs no server
+whenever the files can be read, keeps the fault of a download whose second
+copy never landed, and keeps off a download the music player has loaded.
+The unit tests (`DownloadRepairResilienceTests`) cover the logic with made
+packages and a named free space; these need a real Mac, a real server and
+real files.
+
+- [ ] A season finished behind, then opened offline: queue a converted
+      season, hide the app (⌘H), leave the Mac awake, until the server's dashboard shows the last episode done,
+      take the network away *before* opening the app, open it and wait a
+      minute on Downloads. Save the diagnostic log (Settings > About): each
+      episode has a "checked N of N segments" line, written offline, and any
+      "stretches there twice, cut out" line is from this launch. An episode
+      that needs parts from the server shows "waiting for the server" and is
+      fixed within a minute of the network coming back.
+- [ ] A second copy with no room for it: with a download the log says is
+      "to be downloaded again", fill the device until less than the
+      download's size is free. The log says "not made again yet — no room on
+      the device for a second copy", the download still plays, and its row
+      stays under Downloading as waiting. Free the space and bring the app
+      forward: the new copy begins by itself.
+- [ ] A disk that fills part-way: as above, but fill the device while the
+      new copy is coming down. The first copy is back and plays, the log
+      says "the new copy didn't come (go 1 of 3); to be begun again", and
+      with room made it is begun again. (Before, it was put down as done
+      and never made again.)
+- [ ] A song packaged as a stream, playing: download an album at a
+      converted quality, start it playing from Downloads straight after it
+      finishes, and leave it playing through the next song. The log has no
+      "cut out" or "mended" line for a song while it is the one playing or
+      the next up, and playback never stops or skips; the lines come once
+      the queue has moved past it or the player is closed.
+- [ ] The server at a new address: with a converted download made at home
+      over the house address, sign in to the same server by its outside
+      address (same account). A download with parts still to fetch is mended;
+      the log says "its parts were fetched from another address of this
+      server; asked for at the one it has now".
+
+
+## Downloads on the Mac: All Music, waiting notes, Show in Finder (2026-12-23)
+
+The Mac UI tests for these were built but not run on 2026-12-23 (Aquarium
+was open on the Mac; a run would have quit it).
+
+- [ ] Downloads › Manage › Download All Music…: the toolbar's subtitle says
+      the library is being read, then an alert counts and weighs the songs;
+      Download queues them, Cancel queues nothing. With no room it says so
+      and offers only OK.
+- [ ] A converted download at 0%: its row says "Waiting for the server to
+      encode the start", and with several queued and handed over, "Waiting
+      its turn" on those behind.
+- [ ] Show in Finder on a row whose file has gone (delete its folder by
+      hand first): Finder opens the downloads folder, and no empty folder
+      named for the item is made in it.
+- [ ] With "Allow media downloads" off for the account: Download All Music
+      is greyed out and says "Download Not Available", as do a title's
+      Download menu, the context menu's Download and Settings › Storage.
+- [ ] Delete the downloaded film that is playing (Downloads window beside
+      the player): the player closes; the server has where it was left.

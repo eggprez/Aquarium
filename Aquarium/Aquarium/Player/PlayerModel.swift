@@ -56,6 +56,11 @@ struct StartMeta: Sendable {
     var reopening: Bool = false
     /// The player quietly reopening after the session behind it went bad.
     var recovering: Bool = false
+    /// Try again, on the error card.
+    var triedAgain: Bool = false
+    /// The line this opens on is the one that just failed the title: Auto
+    /// watches the opening (`PlayerModel.opensJudged`).
+    var followsFailure: Bool { recovering || triedAgain }
     /// Autoplay carrying a subtitle-forced transcode into the next episode,
     /// and with it the way back to direct play once that subtitle is off.
     var carriesSubtitleTranscode: Bool = false
@@ -214,6 +219,12 @@ final class PlayerModel {
     @ObservationIgnored var linedUpSession: String?
     /// Changes asked for that have not had their turn yet.
     @ObservationIgnored var changesWaiting = 0
+    /// Of those, Auto's steps down: a stream being brought in ahead of one
+    /// makes way for it — see `autoMoveShouldYield`.
+    @ObservationIgnored var dropsWaiting = 0
+    /// The picture has been held too long for the stream being lined up:
+    /// see `heldHandOverPatience`.
+    @ObservationIgnored var handOverGivenUp = false
     /// The stream failed while paused and is waiting for play to reopen it.
     @ObservationIgnored var failedWhilePaused = false
     /// The outgoing stream has been stopped for a reopen and nothing is
@@ -767,7 +778,8 @@ final class PlayerModel {
         applyFraming()
         refreshPowerProfile()
         // mpv's new stream is slower to line up — see `handOverRunway`.
-        adaptive.handOverRunway = engine.kind == .mpv ? 40 : 20
+        adaptive.handOverRunway = engine.kind == .mpv
+            ? AdaptiveQuality.handOverRunwayMPV : AdaptiveQuality.handOverRunwayAV
         NowPlaying.shared.attach(to: self)
     }
 
@@ -1126,7 +1138,10 @@ final class PlayerModel {
         duration = 0
 
         #if !os(tvOS)
-        if let closingLocalId {
+        // Not when the account has already been replaced (`tellServer` is
+        // false for that alone): noted now, where this account left a
+        // download would be filed as the next one's. Its last beat stands.
+        if let closingLocalId, tellServer {
             DownloadManager.shared.noteProgress(itemId: closingLocalId, positionSeconds: finalPosition)
             if let closingLocalSession {
                 Task { await OfflineProgress.end(closingLocalSession) }
@@ -1176,9 +1191,14 @@ final class PlayerModel {
         if let item {
             var opts = options
             opts.startSeconds = position > 1 ? position : nil
-            await play(item: item, options: opts, meta: StartMeta(inherited: true))
+            await play(item: item, options: opts, meta: Self.tryAgainMeta)
         }
     }
+
+    /// How Try again starts the title: the quality it had, watched as it
+    /// opens. Unwatched, a line too slow for that quality failed the same
+    /// way at every press.
+    nonisolated static let tryAgainMeta = StartMeta(inherited: true, triedAgain: true)
 
     var canRetry: Bool { externalChannel != nil || item != nil }
 

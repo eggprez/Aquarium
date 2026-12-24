@@ -12,12 +12,16 @@
 //  dropped, which buffering can't fix; and, before either, a read-ahead that
 //  keeps shrinking while less arrives than the stream needs — caught while
 //  there is still picture in hand, so the switch is handed over rather than
-//  cut over. Going up, where the speed check is on, a short check after a
+//  cut over. A stream opened at a rung nobody chose and no speed check
+//  fitted is judged while it opens, before there is a picture to stall
+//  (`judgesOpening`), and through its first seconds of picture, where a
+//  stall is not waited out (`openedJudged`). Going up, where the speed check is on, a short check after a
 //  clean minute and a quarter says how far the line can climb; without it a
-//  long clean stretch climbs one rung blind. A rung that failed on the way up
-//  is held off for five minutes, then ten, then twenty: long enough not to
-//  spend the evening rediscovering it, short enough that a line that lurched
-//  once isn't held at 480p for the rest of the film.
+//  long clean stretch climbs one rung blind, unless a fresh reading of the
+//  line says the rung won't fit. A rung that failed on the way up is held off
+//  for ten minutes, then twenty, then forty: long enough not to spend the
+//  evening rediscovering it, short enough that a line that lurched once isn't
+//  held at 480p for the rest of the film.
 
 import Foundation
 
@@ -44,7 +48,10 @@ final class AdaptiveQuality {
     private let sameStall: TimeInterval = 5
     /// One stall this long is damning on its own — nobody waits it out twice.
     private let longStall: TimeInterval = 8
+    /// The same, for the player's log.
+    var longStallSeconds: TimeInterval { longStall }
     /// Every stream buffers as it opens; that isn't evidence of anything.
+    /// (Of one opened too big it is: see `openedJudged`.)
     private let startupGrace: TimeInterval = 15
     /// After a switch of our own, say nothing until the new stream has settled.
     private let switchCooldown: TimeInterval = 45
@@ -81,6 +88,14 @@ final class AdaptiveQuality {
     private let healthyRunway: Double = 12
     /// How long it has to stay comfortable before trying a better rung.
     private let upshiftAfter: TimeInterval = 5 * 60
+    /// A blind climb a fresh reading said no to is looked at again this
+    /// soon: nothing was tried and nothing failed, so there is no hold to
+    /// serve, only a line to look at again once it has had time to change.
+    private let blindRetry: TimeInterval = 60
+    /// What the line is carrying, from the last sample, where the engine's
+    /// reading is fresh; nil where it has none or it has gone stale. Only
+    /// ever a reason not to climb blind — see `decide`.
+    private var freshReading: Double?
     /// A stall this soon after moving up means the rung is out of reach.
     private let upshiftProbation: TimeInterval = 90
     /// How long a rung that failed that way is held off: longer each time.
@@ -123,7 +138,7 @@ final class AdaptiveQuality {
     /// on a 4 Mbps line a 480p stream took 15 s to be ready — asked for with
     /// ten seconds in hand, the picture stood for five (2026-12-11). Set as
     /// an engine becomes the one playing (`PlayerModel.configure`).
-    var handOverRunway: TimeInterval = 20
+    var handOverRunway: TimeInterval = AdaptiveQuality.handOverRunwayAV
     private let drainDeficit = 1.0
     /// How steeply the read-ahead must fall, in seconds a second, to be
     /// taken for a slow line when the engine has no reading of it. Above
@@ -216,6 +231,16 @@ final class AdaptiveQuality {
     /// The last switch was the policy's own climb: a stall in its cooldown
     /// is the climb failing, not a new stream settling, and counts.
     private var lastSwitchWasClimb = false
+    /// The last move decided was a step down, until the stream it asked for
+    /// begins (or the move turns out not to have been made).
+    private var lastDecisionWasDrop = false
+    /// The stream playing is one the policy stepped down to. A long stall on
+    /// it counts once its start-up grace is over, cooldown or not — see
+    /// `settling(forLongStall:)`.
+    private var steppedDownTo = false
+    /// The step down queued is for one long stall, so `decide` holds it to
+    /// the same rule that queued it.
+    private var wantDownForLongStall = false
     /// While this is in the future, the rung playing was chosen by hand and the
     /// policy keeps out of it.
     private var manualUntil = Date.distantPast
@@ -224,6 +249,13 @@ final class AdaptiveQuality {
     private var lastPosition: Double = 0
     private var lastSampleAt: Date?
     private var stallTimes: [Date] = []
+    /// When the picture last stalled, or the policy last stepped down or
+    /// was told the network changed: the line was not what a speed check
+    /// before then said it was. Read by the player for
+    /// `ThroughputEstimator.climbable`, which lets two checks in a row
+    /// outvote older readings only where none of this came between them. A
+    /// seek's refill is not trouble.
+    private(set) var troubledAt: Date?
     private var stallSince: Date?
     private var healthySince: Date?
     private var dropSample: (at: Date, frames: Int)?
@@ -234,6 +266,49 @@ final class AdaptiveQuality {
     /// Said so once for this stream, and the step it asks for skips the
     /// cooldown the policy's own switch started.
     private var slowOpeningNoted = false
+
+    // The first opening, judged. A stream the policy opened at a rung of
+    // its own choosing, with no speed check to fit it to the line, used to
+    // be left to open however long that took: on a 3 Mbps line the 1080p
+    // stream showed its first picture after 35 seconds, and stalled on to
+    // 480p from there. It is watched as it opens instead, two ways. What is
+    // arriving is itself a reading of the line: with no picture after
+    // `openingJudgedAfter`, and the bytes coming in at a rate that does not
+    // carry the stream with the usual headroom, it is reopened once at the
+    // rung that rate fits (`noteOpeningReading`). And with no such reading
+    // to go by, `slowOpening` holds for it as it does after a step down.
+    //
+    // Only bytes actually arriving are a reading. A server that is slow to
+    // start its encoder on a fast line sends nothing and then a burst, so a
+    // look that found nothing arriving starts the count over, and
+    // `openingReadingsNeeded` looks in a row must each have found some: the
+    // first of a burst may have caught only its start, and reads low. The
+    // best of the run says whether the line carries the stream; the middle
+    // one sizes the reopen.
+    private(set) var judgesOpening = false
+    private let openingJudgedAfter: TimeInterval = 8
+    private let openingReadingsNeeded = 2
+    // And through its first seconds of picture. An engine can show its
+    // first frame on one short segment and stall straight after (mpv does,
+    // where AVPlayer waits for more): the opening was never judged, there
+    // being a picture, and the stall was then waited out for the whole
+    // start-up grace, which exists because every stream buffers as it opens
+    // and says nothing of one opened too big. So on a stream that showed its
+    // first picture while being judged, a stall that begins inside
+    // `startupGrace` is not held off by it. What is arriving is looked at as
+    // it was before the picture: with the picture stopped for
+    // `earlyStallJudgedAfter` and the same run of looks saying the line does
+    // not carry the stream, it is reopened once at the rung that rate fits
+    // (`noteEarlyStallReading`); with no reading, one long stall counts at
+    // its usual `longStall`. A seek ends it, and nothing else earns it: a
+    // rung picked by hand, a stream a speed check fitted and the policy's
+    // own moves keep their grace.
+    private var openedJudged = false
+    private let earlyStallJudgedAfter: TimeInterval = 4
+    /// What each look in a row found arriving, in bits per second.
+    private var openingReadings: [Double] = []
+    /// What the opening showed the line carrying, for sizing the reopen.
+    private var openingShowed: Double?
     private var urgentDown = false
     /// Said "this is as low as it goes" once for this stream.
     private var floorNoted = false
@@ -246,6 +321,86 @@ final class AdaptiveQuality {
 
     /// The time, for tests to move along.
     var clock: () -> Date = { Date() }
+
+    // Figures the player keeps for the policy, named here so they are pinned
+    // with the rest (`sharedNumbers`).
+    /// How young the line's reading must be to stand against a blind climb
+    /// or a fall (`sample(throughputIsFresh:)`).
+    static let vetoReadingFresh: TimeInterval = 45
+    /// How young the stream's own reading must be to stand in for a speed
+    /// check, and how long a check waits for the engine to stop fetching.
+    static let freeReadingFresh: TimeInterval = 120
+    static let checkQuietWait: TimeInterval = 20
+    /// `handOverRunway` for the mpv engine, whose new stream is slower to
+    /// line up than AVPlayer's (`PlayerModel.configure`).
+    static let handOverRunwayMPV: TimeInterval = 40
+    /// And for AVPlayer, which is also where the policy starts.
+    static let handOverRunwayAV: TimeInterval = 20
+
+    /// Every number here that the Linux app's port of this policy shares
+    /// (`Linux/src/adaptive.ts`), by the name both apps' tests know it by:
+    /// `AutoSharedNumbersTests` holds them to one table, the same table as
+    /// `Linux/tests/unit/auto-shared-numbers.test.ts`, so neither app is
+    /// retuned alone. Times in seconds, sizes in megabits a second
+    /// (megabytes for the speed check's downloads).
+    var sharedNumbers: [String: [Double]] {
+        let rungs = Quality.choices.dropFirst()
+        return [
+            "ladderMbps": rungs.map { Double($0.maxBitrate ?? 0) / 1e6 },
+            "ladderWidths": rungs.map { Double($0.maxWidth ?? 0) },
+            "ladderHeights": rungs.map { Double($0.maxHeight ?? 0) },
+            "copyMarginMbps": [Double(Quality.copyMargin) / 1e6],
+            "copyCeilingLimitMbps": [Double(Quality.copyCeilingLimit) / 1e6],
+            "headroom": [SpeedCheck.headroom],
+            "climbShare": [Self.climbShare],
+            "stallWindow": [stallWindow],
+            "stallsToDrop": [Double(stallsToDrop)],
+            "sameStall": [sameStall],
+            "longStall": [longStall],
+            "startupGrace": [startupGrace],
+            "switchCooldown": [switchCooldown],
+            "manualGrace": [manualGrace],
+            "seekGrace": [seekGrace],
+            "seekRefillLimit": [seekRefillLimit],
+            "seekJump": [seekJump],
+            "dropWindow": [dropWindow],
+            "dropsToDrop": [Double(dropsToDrop)],
+            "healthyRunway": [healthyRunway],
+            "upshiftAfter": [upshiftAfter],
+            "blindRetry": [blindRetry],
+            "vetoReadingFresh": [Self.vetoReadingFresh],
+            "upshiftProbation": [upshiftProbation],
+            "holdTimes": holdTimes,
+            "lowRunway": [lowRunway],
+            "drainBy": [drainBy],
+            "drainSettle": [drainSettle],
+            "handOverRunwayMPV": [Self.handOverRunwayMPV],
+            "drainDeficit": [drainDeficit],
+            "blindFall": [blindFall],
+            "blindFloor": [blindFloor],
+            "blindShare": [blindShare],
+            "trailSpan": [trailSpan],
+            "longTrailSpan": [longTrailSpan],
+            "longTrailSettle": [longTrailSettle],
+            "fallShowedFor": [fallShowedFor],
+            "lowStuck": [lowStuck],
+            "vanishRate": [vanishRate],
+            "vanishSlack": [vanishSlack],
+            "refillMargin": [refillMargin],
+            "checkAfter": [checkAfter],
+            "checkBackoff": checkBackoff,
+            "freeReadingFresh": [Self.freeReadingFresh],
+            "checkQuietWait": [Self.checkQuietWait],
+            "stepMemory": [SpeedCheck.stepMemory],
+            "lineMemory": [SpeedCheck.memoryLifetime],
+            "slowOpening": [slowOpening],
+            "openingJudgedAfter": [openingJudgedAfter],
+            "earlyStallJudgedAfter": [earlyStallJudgedAfter],
+            "speedCheckMB": [Double(SpeedCheck.firstBytes) / 1e6],
+            "speedCheckShortRead": [SpeedCheck.shortRead],
+            "speedCheckLongerMB": [Double(SpeedCheck.longerBytes) / 1e6],
+        ]
+    }
 
     /// A stall that began this soon after a seek — or was under way when one
     /// came — is the seek's refill rather than the connection.
@@ -282,8 +437,21 @@ final class AdaptiveQuality {
     /// that ran out (35 s, 2026-12-11).
     ///
     /// `top` is the bitrate of the best rung Auto may be at — see `top`.
+    ///
+    /// `newTitle` marks an inherited start that is another title under Auto:
+    /// the next episode, Play Next, the queue. What earlier checks found is
+    /// kept, as for any inherited start, but the line the policy climbs back
+    /// to is this title's own top. Kept from the title before, a 4K film
+    /// after a 1080p one could never reach 4K.
+    ///
+    /// `judged` marks an opening of the policy's own choosing that no speed
+    /// check has just fitted to the line: Auto's top for a title started
+    /// afresh, or the rung carried to the next one. It is watched while it
+    /// opens — see `judgesOpening`. Never a rung picked by hand, nor one of
+    /// the policy's own moves, which has `noteSlowOpening` already.
     func begin(inherited: Bool, ceiling requested: Int?, powerCap capBitrate: Int?, untouched: Int = 0,
-               top topBitrate: Int? = nil, topNeed: Int? = nil, checks: Bool = false, chosen: Bool = true) {
+               top topBitrate: Int? = nil, topNeed: Int? = nil, checks: Bool = false, chosen: Bool = true,
+               newTitle: Bool = false, judged: Bool = false) {
         let index = rungIndex(requested)
         powerCap = capBitrate.map(rungIndex)
         self.untouched = untouched
@@ -291,6 +459,7 @@ final class AdaptiveQuality {
         self.topNeed = topNeed
         self.checks = checks
         resetStream()
+        judgesOpening = judged
         // A title, or a rung, somebody chose starts the checks over; our own
         // switches keep what earlier checks found.
         if !inherited {
@@ -302,13 +471,24 @@ final class AdaptiveQuality {
         // up over a pause, that can be minutes after it was decided.
         if lastSwitchWasClimb, lastUpshiftAt != nil { lastUpshiftAt = streamStartedAt }
         lastSwitchAt = inherited ? streamStartedAt : .distantPast
+        // The stream a step down of the policy's own asked for: see
+        // `settling(forLongStall:)`.
+        steppedDownTo = inherited && lastDecisionWasDrop
+        lastDecisionWasDrop = false
         // A rung nobody chose is watched from the off; one that was chosen gets
         // long enough to prove itself first.
         manualUntil = inherited || !chosen ? .distantPast : streamStartedAt.addingTimeInterval(manualGrace)
         // Picking a quality by hand is the user redrawing the line the policy
         // climbs back to. Anything inherited keeps the line where it was, but
-        // can't leave it below what's actually playing.
-        ceiling = inherited ? min(ceiling, index) : index
+        // can't leave it below what's actually playing. Another title has a
+        // top of its own, and the line is drawn there.
+        if !inherited {
+            ceiling = index
+        } else if newTitle {
+            ceiling = top
+        } else {
+            ceiling = min(ceiling, index)
+        }
     }
 
     /// Auto switched on over a stream at a rung picked by hand. The stream
@@ -322,6 +502,9 @@ final class AdaptiveQuality {
         manualUntil = .distantPast
         lastUpshiftAt = nil
         lastSwitchWasClimb = false
+        steppedDownTo = false
+        lastDecisionWasDrop = false
+        judgesOpening = false
     }
 
     func reset() {
@@ -333,6 +516,10 @@ final class AdaptiveQuality {
         topNeed = nil
         lastUpshiftAt = nil
         manualUntil = .distantPast
+        steppedDownTo = false
+        lastDecisionWasDrop = false
+        judgesOpening = false
+        troubledAt = nil
     }
 
     // MARK: - The device
@@ -379,6 +566,12 @@ final class AdaptiveQuality {
     /// can be sustained, so the startup grace is measured from here.
     func noteOpened() {
         streamStartedAt = clock()
+        // The picture is here: the opening is over, and has been judged.
+        // Its first seconds of picture still are (`openedJudged`).
+        openedJudged = judgesOpening
+        judgesOpening = false
+        openingReadings = []
+        openingShowed = nil
         stallTimes = []
         stallSince = nil
         dropSample = nil
@@ -392,13 +585,19 @@ final class AdaptiveQuality {
         stallSince = nil
         stallStartedAt = nil
         healthySince = nil
+        freshReading = nil
         dropSample = nil
         lastPosition = 0
         lastSampleAt = nil
         lastSeekAt = .distantPast
         floorNoted = false
         slowOpeningNoted = false
+        judgesOpening = false
+        openedJudged = false
+        openingReadings = []
+        openingShowed = nil
         urgentDown = false
+        wantDownForLongStall = false
         pendingDecision = nil
         drainSince = nil
         drainShowed = nil
@@ -430,12 +629,47 @@ final class AdaptiveQuality {
     }
 
     /// True while anything recent would make a stall someone else's fault.
-    private var settling: Bool {
+    private var settling: Bool { settling(forLongStall: false) }
+
+    /// The same, asked of one long stall where `forLongStall` is set. On a
+    /// stream the policy stepped down to, the cooldown doesn't hold that
+    /// off: a picture frozen for eight seconds is not a new stream settling,
+    /// it is a step that wasn't big enough, and waiting the cooldown out
+    /// left it frozen for up to 42 seconds. The stream's own start-up grace
+    /// still does (but for a judged opening: `longStallCounts`), and a rung
+    /// picked by hand and a seek as ever; and the cooldown still holds off
+    /// two short stalls and everything else.
+    ///
+    /// Nor does the cooldown hold a long stall off while the stream a step
+    /// down asked for is still being brought in (`lastDecisionWasDrop`).
+    /// The picture stopped for eight seconds then is the stream being left
+    /// run dry with the new one not come, on a line that can't bring it in
+    /// time: an iPad's sat stopped for the 26 seconds left of the cooldown
+    /// before the next step was asked for (measured 2026-12-23).
+    private func settling(forLongStall: Bool) -> Bool {
+        graceInForce(forLongStall: forLongStall) != nil
+    }
+
+    /// Which of those is in force, in words for the log, or nil when a
+    /// stall counts. A stall that moved nothing is then explained by the
+    /// log it is in, instead of by working the clocks out afterwards.
+    func graceInForce(forLongStall: Bool = false) -> String? {
         let now = clock()
-        return now < manualUntil
-            || now.timeIntervalSince(streamStartedAt) < startupGrace
-            || (now.timeIntervalSince(lastSwitchAt) < switchCooldown && !lastSwitchWasClimb)
-            || now.timeIntervalSince(lastSeekAt) < seekGrace
+        func ago(_ date: Date) -> String { "\(Int(now.timeIntervalSince(date))) s ago" }
+        if now < manualUntil {
+            return "a quality picked by hand is left alone for \(Int(manualUntil.timeIntervalSince(now))) s more"
+        }
+        if now.timeIntervalSince(streamStartedAt) < startupGrace {
+            return "the stream started \(ago(streamStartedAt)), within its \(Int(startupGrace)) s start-up grace"
+        }
+        if now.timeIntervalSince(lastSwitchAt) < switchCooldown, !lastSwitchWasClimb,
+           !(forLongStall && (steppedDownTo || lastDecisionWasDrop)) {
+            return "the quality changed \(ago(lastSwitchAt)), within the \(Int(switchCooldown)) s cooldown"
+        }
+        if now.timeIntervalSince(lastSeekAt) < seekGrace {
+            return "a seek \(ago(lastSeekAt)), within its \(Int(seekGrace)) s grace"
+        }
+        return nil
     }
 
     // MARK: - Signals
@@ -444,6 +678,9 @@ final class AdaptiveQuality {
     func noteStall() {
         let now = clock()
         stallStartedAt = now
+        if !isSeekRefill(startedAt: now) { troubledAt = now }
+        // A stall to be judged by what arrives is judged on its own looks.
+        if isEarlyStall(startedAt: now) { openingReadings = [] }
         guard !settling else { return }
         stallTimes = stallTimes.filter { now.timeIntervalSince($0) < stallWindow }
         // One hiccup, reported twice: AVPlayer stops, starts for a frame or
@@ -459,6 +696,31 @@ final class AdaptiveQuality {
 
     func noteSeek() {
         lastSeekAt = clock()
+        openedJudged = false
+    }
+
+    /// Whether a stall that began at `start` is one in the first seconds of
+    /// picture of an opening that was judged — see `openedJudged`.
+    private func isEarlyStall(startedAt start: Date) -> Bool {
+        openedJudged && start.timeIntervalSince(streamStartedAt) < startupGrace
+    }
+
+    /// Whether the stall the player last reported is such a one, for the
+    /// player to know to look at what is arriving
+    /// (`noteEarlyStallReading`).
+    var judgesEarlyStall: Bool {
+        stallStartedAt.map(isEarlyStall) ?? false
+    }
+
+    /// Whether one long stall that began at `start` counts now. Anything
+    /// settling holds it off, except on a judged opening in its first
+    /// seconds of picture: there it counts, once, and the step it asks for
+    /// is not held to the grace it was let past.
+    private func longStallCounts(startedAt start: Date) -> Bool {
+        guard isEarlyStall(startedAt: start) else { return !settling(forLongStall: true) }
+        openedJudged = false
+        urgentDown = true
+        return true
     }
 
     /// The stall reported by `noteStall` is over. One a seek caused starts the
@@ -476,23 +738,77 @@ final class AdaptiveQuality {
     /// queued for `decide`.
     func noteStillStalled(for seconds: TimeInterval) -> Bool {
         let start = clock().addingTimeInterval(-seconds)
-        guard seconds >= longStallLimit(startedAt: start), !settling else { return false }
+        guard seconds >= longStallLimit(startedAt: start), longStallCounts(startedAt: start) else { return false }
         stallSince = nil
         stallTimes = []
+        queueStepDown(reason: .stall, forLongStall: true)
+        return true
+    }
+
+    /// The stream the policy last stepped down to, or a first opening it is
+    /// judging (`judgesOpening`), has been opening for `seconds` with no
+    /// picture yet. Returns whether a step down is now queued for `decide` —
+    /// once per stream, and without waiting out the cooldown, which exists
+    /// to let a new stream settle and has nothing to say about one that
+    /// can't even start.
+    func noteSlowOpening(for seconds: TimeInterval) -> Bool {
+        guard seconds >= slowOpening, !slowOpeningNoted else { return false }
+        slowOpeningNoted = true
+        judgesOpening = false
+        urgentDown = true
         queueStepDown(reason: .stall)
         return true
     }
 
-    /// The stream the policy last stepped down to has been opening for
-    /// `seconds` with no picture yet. Returns whether a further step down is
-    /// now queued for `decide` — once per stream, and without waiting out
-    /// the cooldown, which exists to let a new stream settle and has nothing
-    /// to say about one that can't even start.
-    func noteSlowOpening(for seconds: TimeInterval) -> Bool {
-        guard seconds >= slowOpening, !slowOpeningNoted else { return false }
-        slowOpeningNoted = true
+    /// One look at an opening being judged, `seconds` into it with no
+    /// picture yet: `arriving` is the rate the stream's own bytes came in at
+    /// since the last look, nil when none did, and `needed` what the stream
+    /// being opened takes. Returns whether a reopen at the rung that rate
+    /// fits is now queued for `decide` — once per opening; the stream it
+    /// asks for is one the policy stepped down to, and is watched as such.
+    /// See `judgesOpening` for the rule.
+    func noteOpeningReading(_ arriving: Double?, for seconds: TimeInterval, needed: Double?) -> Bool {
+        guard judgesOpening, readsTooSmall(arriving, ready: seconds >= openingJudgedAfter, needed: needed)
+        else { return false }
+        judgesOpening = false
         urgentDown = true
         queueStepDown(reason: .stall)
+        return true
+    }
+
+    /// The same look, of a judged opening that showed its first picture
+    /// and then stalled inside its start-up grace (`openedJudged`):
+    /// `seconds` is how long the picture has been stopped. Returns whether
+    /// a reopen at the rung that rate fits is now queued for `decide` —
+    /// once per stream.
+    func noteEarlyStallReading(_ arriving: Double?, for seconds: TimeInterval, needed: Double?) -> Bool {
+        guard isEarlyStall(startedAt: clock().addingTimeInterval(-seconds)),
+              readsTooSmall(arriving, ready: seconds >= earlyStallJudgedAfter, needed: needed) else { return false }
+        openedJudged = false
+        stallSince = nil
+        stallTimes = []
+        urgentDown = true
+        queueStepDown(reason: .stall)
+        return true
+    }
+
+    /// One look at what is arriving for a stream being judged, added to the
+    /// run of them. True when the run is long enough, `ready` says it has
+    /// been watched long enough, and the best of it does not carry a stream
+    /// that takes `needed` with the usual headroom; the middle of the run
+    /// is then kept for sizing the reopen (`openingShowed`). A look that
+    /// found nothing arriving starts the run over.
+    private func readsTooSmall(_ arriving: Double?, ready: Bool, needed: Double?) -> Bool {
+        guard let arriving, arriving > 0, arriving.isFinite else {
+            openingReadings = []
+            return false
+        }
+        openingReadings.append(arriving)
+        guard ready, openingReadings.count >= openingReadingsNeeded,
+              let needed, needed > 0, let best = openingReadings.max(),
+              best * SpeedCheck.headroom < needed else { return false }
+        openingShowed = openingReadings.sorted()[openingReadings.count / 2]
+        openingReadings = []
         return true
     }
 
@@ -515,7 +831,10 @@ final class AdaptiveQuality {
         if let last = lastSampleAt {
             let elapsed = now.timeIntervalSince(last)
             let moved = position - lastPosition
-            if moved - elapsed > seekJump || moved < -1 { lastSeekAt = now }
+            if moved - elapsed > seekJump || moved < -1 {
+                lastSeekAt = now
+                openedJudged = false
+            }
         }
         lastPosition = position
         lastSampleAt = now
@@ -525,10 +844,12 @@ final class AdaptiveQuality {
         if isBuffering, !isPaused {
             if stallSince == nil {
                 stallSince = now
-            } else if let since = stallSince, now.timeIntervalSince(since) >= longStallLimit(startedAt: since), !settling {
+                if !isSeekRefill(startedAt: now) { troubledAt = now }
+            } else if let since = stallSince, now.timeIntervalSince(since) >= longStallLimit(startedAt: since),
+                      longStallCounts(startedAt: since) {
                 stallSince = nil
                 stallTimes = []
-                queueStepDown(reason: .stall)
+                queueStepDown(reason: .stall, forLongStall: true)
             }
         } else {
             stallSince = nil
@@ -548,6 +869,7 @@ final class AdaptiveQuality {
             }
         }
 
+        freshReading = throughputIsFresh ? throughput : nil
         let runway = buffered - position
         noteRunway(runway, at: now, throughput: throughput, needed: needed,
                    blind: throughput == nil || !throughputIsFresh)
@@ -724,7 +1046,8 @@ final class AdaptiveQuality {
 
     /// Whether a line of `bitsPerSecond` carries the stream at `index`: only
     /// ever in doubt at a top that takes more than its rung. No reading is
-    /// no doubt — a blind climb is blind.
+    /// no doubt — a blind climb is blind. (A fresh reading short of the
+    /// rung itself stops a blind climb in `decide`.)
     private func carries(_ index: Int, _ bitsPerSecond: Double?) -> Bool {
         guard index == top, let need = topNeed, let bitsPerSecond else { return true }
         return bitsPerSecond * SpeedCheck.headroom >= Double(need)
@@ -783,12 +1106,55 @@ final class AdaptiveQuality {
 
     /// A climb given up for something the viewer asked for: nothing was
     /// learnt about the line.
-    /// A move that was never made because the server couldn't be asked for
-    /// it. Nothing has changed, so nothing is settling: what asked for a
-    /// step down may ask again as soon as it next sees cause.
+    /// A move that was never made: the server couldn't be asked for it, or
+    /// by its turn the player was already on the rung it asked for. Nothing
+    /// has changed, so nothing is settling: what asked for a step down may
+    /// ask again as soon as it next sees cause.
     func noteMoveNotMade(wasDown: Bool) {
         guard wasDown else { return noteClimbAbandoned() }
         lastSwitchAt = .distantPast
+        lastDecisionWasDrop = false
+    }
+
+    /// A move that was decided and then never asked for: something else was
+    /// asked of the player first (another title, a reopen, a recovery), and
+    /// the move's turn ended without it. Where no stream has begun since the
+    /// decision nothing changed, as for `noteMoveNotMade`. Where one has, it
+    /// took the decision's marks for its own as it began, and they are taken
+    /// back: it is not the stream a step down asked for, nor one a climb put
+    /// on probation.
+    /// A stream that failed, was asked for again and failed again inside
+    /// the recovery budget, with Auto choosing: the rung to ask for the
+    /// third time, or nil at the lowest. A line too poor for a stream
+    /// doesn't always stall it; AVPlayer also gives the stream up (a
+    /// connection lost, a segment timed out), and the recovery asked for
+    /// the same rung until its budget was spent and the error card went up,
+    /// with no step down made. One rung at least, further where a reading
+    /// of the line says so. Counted as a step down like any other.
+    func stepDownAfterFailure(currentBitrate: Int?, measured: Double?) -> Int? {
+        let index = effectiveIndex(currentBitrate)
+        guard index < lowest else { return nil }
+        var next = index + 1
+        if let measured, measured > 0 {
+            next = max(next, rungIndex(Quality.fitting(measured, source: nil)))
+        }
+        next = min(next, lowest)
+        lastUpshiftAt = nil
+        lastSwitchAt = clock()
+        lastSwitchWasClimb = false
+        lastDecisionWasDrop = true
+        failedChecks = 0
+        nextCheckAt = .distantPast
+        return Quality.choices[next].maxBitrate
+    }
+
+    func noteMoveOvertaken(wasDown: Bool) {
+        guard streamStartedAt >= lastSwitchAt else { return noteMoveNotMade(wasDown: wasDown) }
+        if wasDown {
+            steppedDownTo = false
+        } else {
+            noteClimbAbandoned()
+        }
     }
 
     func noteClimbAbandoned() {
@@ -811,6 +1177,7 @@ final class AdaptiveQuality {
     /// holds, and the checks start over.
     func noteNetworkChanged() {
         resetChecks()
+        troubledAt = clock()
         healthySince = nil
         drainSince = nil
         lowSince = nil
@@ -831,10 +1198,12 @@ final class AdaptiveQuality {
     private var wantDown = false
     private var wantUp = false
 
-    private func queueStepDown(reason: DropReason) {
+    private func queueStepDown(reason: DropReason, forLongStall: Bool = false) {
+        troubledAt = clock()
         wantDown = true
         wantUp = false
         lastReason = reason
+        wantDownForLongStall = forLongStall
     }
 
     private func queueStepUp() {
@@ -862,6 +1231,7 @@ final class AdaptiveQuality {
             if let cap = powerCap, index < cap {
                 lastSwitchAt = clock()
                 lastSwitchWasClimb = false
+                lastDecisionWasDrop = true
                 lastUpshiftAt = nil
                 let label = Quality.choices[cap].label
                 return Decision(
@@ -879,12 +1249,16 @@ final class AdaptiveQuality {
             wantDown = false
             let urgent = urgentDown
             urgentDown = false
-            guard urgent || !settling else { return nil }
+            let forLongStall = wantDownForLongStall
+            wantDownForLongStall = false
+            guard urgent || !settling(forLongStall: forLongStall) else { return nil }
             guard index < lowest else {
                 // Nothing left to give. Say so once — a picture that keeps
                 // stopping with no explanation reads as a broken app rather
-                // than a struggling network.
-                guard !floorNoted else { return nil }
+                // than a struggling network. Not while the lowest rung is
+                // still being brought in (a long stall then is the stream
+                // being left running dry): it has not been tried yet.
+                guard !floorNoted, !lastDecisionWasDrop else { return nil }
                 floorNoted = true
                 return Decision(
                     bitrate: currentBitrate,
@@ -898,6 +1272,12 @@ final class AdaptiveQuality {
             if let checked = downTarget {
                 downTarget = nil
                 next = max(next, checked)
+            } else if let showed = openingShowed {
+                // A judged opening is sized by what it showed arriving and
+                // nothing else: there is no older figure about this stream.
+                let fit = rungIndex(Quality.fitting(showed, source: nil))
+                if fit > next { next = fit }
+                sizedBy = showed
             } else if !lastReasonWasDrop,
                       let speed = [measured(), lastReason == .drain ? drainShowed : nil, recentFall].compactMap({ $0 }).min() {
                 let fit = rungIndex(Quality.fitting(speed, source: nil))
@@ -905,6 +1285,7 @@ final class AdaptiveQuality {
                 sizedBy = speed
             }
             drainShowed = nil
+            openingShowed = nil
             next = min(next, lowest)
             // A stall straight after climbing means that rung is beyond this
             // connection. Hold the climb here, longer each time, so the
@@ -917,6 +1298,7 @@ final class AdaptiveQuality {
             lastUpshiftAt = nil
             lastSwitchAt = clock()
             lastSwitchWasClimb = false
+            lastDecisionWasDrop = true
             // A line that just fell is a different line: the waits that
             // checks at the old rung earned don't hold, or a lurch down left
             // it ten minutes at 480p after the line came back.
@@ -962,9 +1344,22 @@ final class AdaptiveQuality {
             if checked == nil, !carries(next, measured()) { next += 1 }
             guard next < index, next >= bestAllowed, next >= 0,
                   checked != nil || !settling else { return nil }
+            // Blind is for when there is nothing to go by. A fresh reading
+            // of the line that doesn't carry the rung says no: at a steady
+            // 3 Mbps the climb from 480p to 720p was made every time its
+            // wait ran out, stalled, and was back down in 25 seconds. It
+            // never says yes — that is a check's to say — and a climb it
+            // stops is not one that failed: no hold, and the same clean
+            // stretch asks again in `blindRetry`.
+            if checked == nil, let reading = freshReading, let rung = Quality.choices[next].maxBitrate,
+               reading * SpeedCheck.headroom < Double(rung) {
+                healthySince = clock().addingTimeInterval(blindRetry - upshiftAfter)
+                return nil
+            }
             lastUpshiftAt = clock()
             lastSwitchAt = clock()
             lastSwitchWasClimb = true
+            lastDecisionWasDrop = false
             // The climb takes some seconds to make, with the old stream
             // still playing and this policy still its judge: no check is
             // wanted until the new stream has had its own clean stretch.

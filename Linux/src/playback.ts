@@ -2,6 +2,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "./api";
+import {
+  canHandOver,
+  handOverLead,
+  primeEncode,
+  PRIMER_USER_AGENT,
+  readyingVerdict,
+  type MoveOutcome,
+  type Picture,
+} from "./handover";
+import { heldReason, isHeldFor, isSignInRefused, itemForQueue, mayBeOutage, type Owned } from "./downloadQueue";
 import { iptvUserAgent } from "./iptv";
 import { expectsPicture, noPictureDetail, NoPictureWatch } from "./noPicture";
 import { el, openDialog, toast } from "./ui";
@@ -64,10 +74,11 @@ export interface StreamOptions {
  */
 export interface StartMeta {
   /** The bitrate wasn't a fresh choice by the user — it was carried over from
-   *  the last stream (an automatic quality change, the next episode, an episode
-   *  picked from the in-player queue). Adaptive quality keeps its ceiling
-   *  across these, so one bad stretch of network doesn't permanently pin a
-   *  whole binge to 2.5 Mbps. */
+   *  the last stream (an automatic quality change, another soundtrack, the
+   *  next episode, an episode picked from the in-player queue). Adaptive
+   *  quality keeps what its checks found across these, and its ceiling within
+   *  a title, so one bad stretch of network doesn't permanently pin a whole
+   *  binge to 2.5 Mbps; another title's ceiling is that title's own top. */
   inherited?: boolean;
   /** Skip the "Starting…" toast because the caller says something better. */
   quiet?: boolean;
@@ -244,7 +255,7 @@ export async function playQueued(id: string): Promise<void> {
   const np = nowPlaying;
   await playItem(
     next,
-    { resume: true, maxBitrate: np && !np.isLocal ? np.opts.maxBitrate : undefined },
+    { resume: true, maxBitrate: np ? carriedBitrate(np, next) : undefined },
     { inherited: !!np && !np.isLocal, continuation: !!np }
   );
 }
@@ -291,13 +302,16 @@ async function maybePrefetch(st: any): Promise<void> {
   // Only a server item streams; a downloaded next episode plays from disk.
   if (!next?.Id || nowPlaying !== np) return;
   if (await findDownload(next.Id)) return;
-  const maxBitrate = np.isLocal ? undefined : np.opts.maxBitrate;
+  // The rung the start will then ask for, or what is fetched here is thrown
+  // away for not matching it.
+  const maxBitrate = carriedBitrate(np, next);
   const startTicks = resumeEnabled() ? next.UserData?.PlaybackPositionTicks ?? 0 : 0;
   try {
     const src = await api.resolvePlayback(next.Id, {
       maxBitrate,
       forceTranscode: maxBitrate !== undefined,
       copiesUpTo: copiesUpTo(next, maxBitrate),
+      sizeCap: sizeCapFor(copiesUpTo(next, maxBitrate) ?? maxBitrate),
       startTicks,
       audio: maxBitrate !== undefined ? transcodeAudio(next) : undefined,
     });
@@ -651,7 +665,9 @@ export async function switchStreamAudio(index: number): Promise<void> {
   await playItem(
     np.item,
     { ...np.opts, startSeconds: np.opts.live ? undefined : pos, audio: { mediaSourceId: src.mediaSourceId, index } },
-    { stream: true, continuation: true, quiet: true }
+    // Inherited: the bitrate is the one that was playing, not a pick, so
+    // adaptive quality keeps its ceiling and what its checks found.
+    { stream: true, continuation: true, quiet: true, inherited: true }
   );
 }
 
@@ -715,9 +731,13 @@ export function itemTitle(item: any): string {
   return item.Name ?? "Aquarium";
 }
 
+/** Downloads whose file wouldn't open this run: not picked again over the
+ *  server's copy until they have been fetched again. */
+const unopenable = new Set<string>();
+
 /** The finished download of a server item, or null when there isn't one. */
 async function findDownload(itemId: string): Promise<any | null> {
-  if (!itemId) return null;
+  if (!itemId || unopenable.has(itemId)) return null;
   const items = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
   return items.find((d: any) => d.item_id === itemId && d.status === "complete" && d.path) ?? null;
 }
@@ -725,43 +745,51 @@ async function findDownload(itemId: string): Promise<any | null> {
 /** Bytes asked for by the pre-flight bandwidth probe. The backend reads the
  *  body for a second and a half (three on a slow line) and stops, taking the
  *  median of quarter-second slices after a warm-up (server.rs `speed_rate`),
- *  so this is an upper bound that a fast line never runs out of, not a
- *  download anyone waits for in full. */
+ *  so this is an upper bound, not a download anyone waits for in full. A line
+ *  fast enough to bring all of it in before the read is up is read once more
+ *  with a bigger one (api.ts `probeBandwidth`). */
 const BITRATE_PROBE_BYTES = 8_000_000;
-/** How much of the measured throughput to actually plan around. A number
- *  measured once, over Wi-Fi, on a link other things may also be using, is
- *  optimistic almost by definition — planning against all of it is exactly
- *  how a probe like this ends up causing the stall it was meant to avoid. */
-const BITRATE_PROBE_SAFETY = 0.7;
+/** How much of the measured throughput to actually plan around (the Apple
+ *  app's `SpeedCheck.headroom`). A number measured once, over Wi-Fi, on a link
+ *  other things may also be using, is optimistic almost by definition —
+ *  planning against all of it is exactly how a probe like this ends up causing
+ *  the stall it was meant to avoid. */
+export const HEADROOM = 0.7;
+
+/** The file behind an item, as the server describes it: its bitrate and its
+ *  streams, the picture's size among them. */
+function sourceOf(item: any): any {
+  return item?.MediaSources?.[0];
+}
 
 /**
- * Pick a starting rung from a fresh bandwidth measurement (under Auto,
- * `autoRung` then turns "Direct Play" into the top transcode): Direct Play when
- * the connection comfortably covers what the source is actually encoded at
- * (the one number Direct Play can't be capped by), else the best transcode
- * the measurement can plausibly hold. Undefined — Direct Play, unconditionally
- * — whenever there's nothing to go on: the probe failed, or the item carries
- * no bitrate of its own to compare against.
+ * The rung a fresh title opens at, from a bandwidth measurement taken now:
+ * under Auto the best transcode the line carries, at most the one at the
+ * file's own size (`autoFitting`); for a start that isn't Auto's (a chosen
+ * soundtrack with Quality held), Direct Play when the line comfortably covers
+ * the file, else the best rung it holds (`fittingBitrate`). Undefined
+ * whenever there's nothing to go on: the setting is off, the probe failed, or
+ * the server is on the home network, where the link is almost never the limit
+ * and the check is skipped (`api.serverIsHome`, as the Apple app does).
  *
  * This only ever sets the *opening* rung. Whatever it picks, playback is
  * still watched live from there by adaptive.ts, which reacts to how the
  * stream actually behaves rather than to one measurement taken before it
- * started.
+ * started — and an opening no check fitted is judged as it opens.
  */
-async function pickStartingBitrate(item: any): Promise<number | undefined> {
+async function pickStartingBitrate(item: any, auto: boolean): Promise<number | undefined> {
   if (!speedCheckEnabled()) return undefined;
+  if (await api.serverIsHome()) {
+    invoke("ui_log", { msg: "speed check: server is on the home network, skipped" }).catch(() => {});
+    return undefined;
+  }
   const measured = await api.probeBandwidth(BITRATE_PROBE_BYTES);
   if (!measured) return undefined;
   // Adaptive quality keeps it: a stall on this stream steps straight down to
   // what the line carries rather than one rung at a time.
   document.dispatchEvent(new CustomEvent("aquarium-link-measured", { detail: { bps: measured } }));
-  const budget = measured * BITRATE_PROBE_SAFETY;
-  const source = item?.MediaSources?.[0]?.Bitrate;
-  if (typeof source !== "number" || source <= 0 || source <= budget) return undefined;
-  // QUALITY_CHOICES runs best-first after Direct Play (index 0), so the first
-  // rung whose cap fits the budget is the best one that does.
-  const rung = QUALITY_CHOICES.slice(1).find((q) => (q.maxBitrate ?? 0) <= budget);
-  return (rung ?? QUALITY_CHOICES[QUALITY_CHOICES.length - 1]).maxBitrate;
+  noteLine(measured);
+  return auto ? autoFitting(measured, sourceOf(item)) : fittingBitrate(measured, sourceOf(item));
 }
 
 /** The sound and the container on top of the file's stated bitrate, so the
@@ -774,51 +802,181 @@ export const COPY_LIMIT = 120_000_000;
 const rungBitrates = (): number[] =>
   QUALITY_CHOICES.map((q) => q.maxBitrate).filter((b): b is number => typeof b === "number");
 
+/** The file's picture size, when the server knows it. */
+export function pictureSize(source: any): { width: number; height: number } | null {
+  const video = (source?.MediaStreams ?? []).find((st: any) => st?.Type === "Video");
+  const width = Number(video?.Width);
+  const height = Number(video?.Height);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
 /**
- * Where Auto's ladder starts for a file: the transcode that carries the file's
- * own rate, so its own picture size — the smallest rung at or above the file's
- * bitrate and room for the sound (Jellyfin sizes the picture from the cap, and
- * copies an H.264 picture under it untouched). The top rung when the file is
- * bigger than every cap or says nothing of its size. Auto never plays the
- * original itself: a climb from a transcode to the file swapped the whole
- * delivery under the picture, and was the most jarring move it made
+ * The rungs worth offering for a file (the Apple app's `Quality.choices(for:)`):
+ * Direct, and nothing bigger than the file is. A rung fits when the file fills
+ * it either way: a 1920×800 film is a 1080p film, though shorter than 1080.
+ * The smallest rung stays whatever the file. Every rung when the file's size
+ * isn't known.
+ */
+export function choicesFor(source: any): QualityChoice[] {
+  const size = pictureSize(source);
+  if (!size) return QUALITY_CHOICES;
+  const smallest = QUALITY_CHOICES[QUALITY_CHOICES.length - 1];
+  return QUALITY_CHOICES.filter(
+    (q) =>
+      q.maxBitrate === undefined ||
+      q === smallest ||
+      (q.maxWidth ?? Infinity) <= size.width ||
+      (q.maxHeight ?? Infinity) <= size.height
+  );
+}
+
+/**
+ * Where Auto's ladder starts for a file: the best transcode at the file's own
+ * picture size — the top rung `choicesFor` offers past Direct (the 4K rung
+ * when the size isn't known). The Apple app's `Quality.autoTop`. Auto never
+ * plays the original itself: a climb from a transcode to the file swapped the
+ * whole delivery under the picture, and was the most jarring move it made
  * (2026-12-15). Direct is still there to pick by hand.
  */
-export function autoTopBitrate(sourceBitrate?: number): number {
-  const rungs = rungBitrates();
-  if (!sourceBitrate || sourceBitrate <= 0) return rungs[0];
-  const fits = rungs.filter((b) => b >= sourceBitrate + COPY_MARGIN);
-  return fits.length ? Math.min(...fits) : rungs[0];
+export function autoTopBitrate(source?: any): number {
+  const sized = choicesFor(source).find((q) => q.maxBitrate !== undefined);
+  return sized?.maxBitrate ?? rungBitrates()[0];
 }
 
 /** What Auto's top asks the server for: its rung, or the file's own bitrate
- *  and room for the sound where that is more (a file heavier than every rung),
- *  so its picture is copied rather than re-encoded (2026-12-16). */
-export function autoTopCeiling(sourceBitrate?: number): number {
-  const top = autoTopBitrate(sourceBitrate);
-  if (!sourceBitrate || sourceBitrate <= 0) return top;
-  return Math.max(top, Math.min(sourceBitrate + COPY_MARGIN, COPY_LIMIT));
+ *  and room for the sound where that is more. Under it the server copies an
+ *  H.264 picture into the stream untouched, where a 40 Mbps file under a
+ *  16 Mbps rung was re-encoded. Held under `COPY_LIMIT`. */
+export function autoTopCeiling(source?: any): number {
+  const top = autoTopBitrate(source);
+  const bitrate = Number(source?.Bitrate);
+  if (!(bitrate > 0)) return top;
+  return Math.max(top, Math.min(bitrate + COPY_MARGIN, COPY_LIMIT));
 }
 
-/** A rung Auto would open at, as Auto may have it: the original (undefined)
- *  is the top transcode, nothing goes past the top, and a measured rung at the
- *  top of a file the top can't carry as it is (the probe said the line can't
- *  carry the file) is the rung below. */
-export function autoRung(maxBitrate: number | undefined, sourceBitrate?: number): number {
-  const top = autoTopBitrate(sourceBitrate);
-  if (maxBitrate === undefined) return top;
-  if (maxBitrate < top) return maxBitrate;
-  if (autoTopCeiling(sourceBitrate) <= top) return top;
+/** What Auto's top takes off the line where that is more than its rung — a
+ *  heavy file whose picture is copied — else null. */
+export function autoTopNeed(source?: any): number | null {
+  const ceiling = autoTopCeiling(source);
+  return ceiling > autoTopBitrate(source) ? ceiling : null;
+}
+
+/**
+ * The best stream a line of `bps` carries with room to spare (the Apple app's
+ * `Quality.fitting`): the original (undefined) when the file itself fits,
+ * else the highest rung that does, else the smallest there is. With nothing
+ * said of how big the file is, the original only where the line would carry
+ * the biggest stream anyway: a slow reading is fitted to all the same, where
+ * it used to be ignored and the title opened at the top.
+ */
+export function fittingBitrate(bps: number, source?: any): number | undefined {
+  const budget = bps * HEADROOM;
   const rungs = rungBitrates();
-  return rungs[Math.min(rungs.indexOf(top) + 1, rungs.length - 1)];
+  const bitrate = Number(source?.Bitrate);
+  if (bitrate > 0) {
+    if (bitrate <= budget) return undefined;
+  } else if (rungs[0] <= budget) {
+    return undefined;
+  }
+  return rungs.find((b) => b <= budget) ?? rungs[rungs.length - 1];
+}
+
+/** A rung Auto would open at or climb to, as Auto may have it: the original
+ *  (undefined) is the top transcode, and nothing goes past the top. */
+export function autoRung(maxBitrate: number | undefined, source?: any): number {
+  const top = autoTopBitrate(source);
+  if (maxBitrate === undefined || rungIndex(maxBitrate) <= rungIndex(top)) return top;
+  return maxBitrate;
+}
+
+/** The rung Auto opens at on a line of `bps`: what `fittingBitrate` says, as
+ *  Auto may have it, and the rung below the top where the top takes more than
+ *  the line carries. */
+export function autoFitting(bps: number, source?: any): number {
+  const rung = autoRung(fittingBitrate(bps, source), source);
+  const need = autoTopNeed(source);
+  if (rung !== autoTopBitrate(source) || need == null || bps * HEADROOM >= need) return rung;
+  return QUALITY_CHOICES[Math.min(rungIndex(rung) + 1, QUALITY_CHOICES.length - 1)].maxBitrate!;
+}
+
+/**
+ * The smallest rung that still leaves this file as it is (the Apple app's
+ * `Quality.untouchedRung`), as an index into the ladder: it and every rung
+ * above it allow the file's own bitrate and picture size, so the server sends
+ * the same picture whichever of them is asked for. Adaptive quality steps
+ * down from here rather than from Direct Play. 0 when the file says too little
+ * to tell.
+ */
+export function untouchedRung(source: any): number {
+  const bitrate = Number(source?.Bitrate);
+  const size = pictureSize(source);
+  if (!(bitrate > 0) || !size) return 0;
+  let last = 0;
+  for (let i = 1; i < QUALITY_CHOICES.length; i++) {
+    const q = QUALITY_CHOICES[i];
+    if (q.maxBitrate == null || bitrate > q.maxBitrate) break;
+    if (q.maxWidth == null || q.maxHeight == null || size.width > q.maxWidth || size.height > q.maxHeight) break;
+    last = i;
+  }
+  return last;
 }
 
 /** The ceiling a stream at `maxBitrate` is asked for with: Auto's top welcomes
  *  the file's own picture; anything else is a cap that means what it says. */
 function copiesUpTo(item: any, maxBitrate: number | undefined, live?: boolean): number | undefined {
   if (!isAdaptiveEnabled() || live || maxBitrate === undefined) return undefined;
-  const source = item?.MediaSources?.[0]?.Bitrate;
+  const source = sourceOf(item);
   return maxBitrate === autoTopBitrate(source) ? autoTopCeiling(source) : undefined;
+}
+
+/** How long a figure for the line is kept for the title after this one (the
+ *  Apple app's `SpeedCheck.memoryLifetime`). */
+export const LINE_MEMORY = 4 * 3600_000;
+/** What was last learnt of the line: the opening probe, a speed check
+ *  mid-stream, or the reading a climb was made on (adaptive.ts). */
+let knownLine: { bps: number; at: number } | null = null;
+
+/** Remember `bps` as what the line carries, or with null forget it: the
+ *  network changed. */
+export function noteLine(bps: number | null): void {
+  knownLine = typeof bps === "number" && bps > 0 ? { bps, at: Date.now() } : null;
+}
+
+/** What is remembered of the line, while that is still news. */
+function lineKnown(): number | null {
+  return knownLine && Date.now() - knownLine.at < LINE_MEMORY ? knownLine.bps : null;
+}
+
+/**
+ * The rung the next title opens at when it follows the one playing (the next
+ * episode, one picked from the episode list, the queue): the Apple app's
+ * `Quality.autoCarried`. After a downloaded file there is none to carry.
+ * Under Auto, below its own top, the line was what held the title there, so
+ * the rung is carried, and never past the new top. At its own top, a next
+ * title whose top is the same or smaller opens at its own. One whose top is
+ * bigger (a 4K film after a 1080p one) has never been tried on this line:
+ * with the line known (`noteLine`), it opens at the best rung that carries
+ * (`autoFitting`), no lower than the rung that was playing; with nothing
+ * known, at the rung that was playing, and the policy climbs from there to
+ * the new top (adaptive.ts `onStarted`). Opened at its top unasked, the 4K
+ * stream was one a 20 Mbps line could not carry. With Quality held on a rung,
+ * or a next title that comes without its file, the rung is carried as it is.
+ */
+export function carriedBitrate(np: NonNullable<typeof nowPlaying>, next: any): number | undefined {
+  if (np.isLocal) return undefined;
+  const rung = np.opts.maxBitrate;
+  const source = sourceOf(next);
+  if (!isAdaptiveEnabled() || rung === undefined || np.opts.live || !source) return rung;
+  const top = autoTopBitrate(source);
+  // Held under its top by the line: carried, and never past the new top.
+  if (rungIndex(rung) > rungIndex(autoTopBitrate(sourceOf(np.item)))) {
+    return rungIndex(rung) < rungIndex(top) ? top : rung;
+  }
+  if (rungIndex(top) >= rungIndex(rung)) return top;
+  const line = lineKnown();
+  if (line == null) return rung;
+  const fit = autoFitting(line, source);
+  return rungIndex(fit) > rungIndex(rung) ? rung : fit;
 }
 
 export async function playItem(
@@ -829,6 +987,11 @@ export async function playItem(
   if (isBrowseWindow()) return callMain("playItem", item, opts, meta);
   const s = api.getSession();
   if (!s) throw new Error("Not logged in");
+  // The stream a hand-over readied for this very start (`loadReadied`).
+  const ready = takeReadied(item.Id, opts.maxBitrate);
+  // Anything else started while a quality move is being readied takes its
+  // place.
+  overtakeReadying();
   // Shuffle only ever covers downloaded files; streaming anything ends it.
   shuffleState = null;
   const startTicks =
@@ -857,6 +1020,9 @@ export async function playItem(
     nowPlaying?.queue && nowPlaying.serverItem?.SeriesId === item.SeriesId
       ? nowPlaying.queue
       : null;
+  // Whether this start is another title carried on from the one playing, for
+  // adaptive quality: its ceiling is then this title's top, not the last one's.
+  const newTitle = !!meta.inherited && !!nowPlaying && (nowPlaying.serverItem?.Id ?? nowPlaying.item?.Id) !== item.Id;
   nowPlaying = { item, opts, isLocal: false, queue: keepQueue, serverItem: item, download };
   // Captured before the probe below, which is the only await between here and
   // using it: a later call — a fast double-press of Play, a quality switch —
@@ -880,16 +1046,15 @@ export async function playItem(
   // every stream opens (Settings → Video → Streaming quality, or the last one
   // picked in the player's Quality card), and nothing is measured.
   const fresh = opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live;
+  const ownOpening = fresh && isAdaptiveEnabled();
   const picked = !fresh
     ? opts.maxBitrate
     : isAdaptiveEnabled() || opts.audio
-      ? await pickStartingBitrate(item)
+      ? await pickStartingBitrate(item, ownOpening)
       : defaultBitrate();
   // Auto opens on a transcode, never the file: at best the one at the file's
   // own size (`autoTopBitrate`).
-  const maxBitrate = fresh && isAdaptiveEnabled()
-    ? autoRung(picked, item?.MediaSources?.[0]?.Bitrate)
-    : picked;
+  const maxBitrate = ownOpening ? autoRung(picked, sourceOf(item)) : picked;
   // Set on the same object, not a copy: the identity checks below (recording
   // the source, the "This didn't play" card) compare against startedPlaying.
   // A transcode holds one soundtrack, so it is asked for the one the player
@@ -899,11 +1064,13 @@ export async function playItem(
   if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate, ...(audio ? { audio } : {}) };
   try {
     const src =
+      ready ||
       (!opts.live && !opts.audio && takePrefetched(item.Id, maxBitrate, startTicks)) ||
       (await api.resolvePlayback(item.Id, {
         maxBitrate,
         forceTranscode: maxBitrate !== undefined,
         copiesUpTo: copiesUpTo(item, maxBitrate, opts.live),
+        sizeCap: sizeCapFor(copiesUpTo(item, maxBitrate, opts.live) ?? maxBitrate),
         live: opts.live,
         startTicks,
         audio,
@@ -917,6 +1084,10 @@ export async function playItem(
         title: itemTitle(item),
         start_seconds: startTicks > 0 ? startTicks / 10_000_000 : null,
         volume,
+        // The server files an encode by the User-Agent that asked for it:
+        // mpv asks with the one the priming used, or it is given an encode
+        // of its own beside the one made ready (handover.ts).
+        ...(ready ? { user_agent: PRIMER_USER_AGENT } : {}),
         ctx: {
           item_id: item.Id,
           media_source_id: src.mediaSourceId,
@@ -930,9 +1101,16 @@ export async function playItem(
         },
       },
     });
+    // `auto` marks a rung Auto opened at on its own, which is no ceiling for
+    // its climb; `newTitle` a title that follows another (adaptive.ts).
     document.dispatchEvent(
       new CustomEvent("aquarium-player-started", {
-        detail: { inherited: !!meta.inherited, continuation: !!meta.continuation },
+        detail: {
+          inherited: !!meta.inherited,
+          continuation: !!meta.continuation,
+          ...(ownOpening ? { auto: true } : {}),
+          ...(newTitle ? { newTitle: true } : {}),
+        },
       })
     );
   } catch (e: any) {
@@ -960,6 +1138,7 @@ export function syncCode(fps: number, delaySeconds: number): string {
  */
 export async function playSyncTest(fps: number): Promise<void> {
   if (isBrowseWindow()) return callMain("playSyncTest", fps);
+  overtakeReadying();
   shuffleState = null;
   const path = await invoke<string>("sync_test_clip", { fps });
   const item = { Id: `aquarium-sync-test-${fps}`, Name: `Audio sync test · ${fps} fps`, Type: "Video", __syncTest: fps };
@@ -988,6 +1167,7 @@ export async function playChannelUrl(
   opts: { quiet?: boolean; continuation?: boolean } = {}
 ): Promise<void> {
   if (isBrowseWindow()) return callMain("playChannelUrl", ch, opts);
+  overtakeReadying();
   shuffleState = null;
   nowPlaying = { item: ch, opts: { live: true }, isLocal: false, queue: null, serverItem: null, download: null };
   const started = nowPlaying;
@@ -1041,6 +1221,40 @@ export async function playChannelUrl(
   }
 }
 
+/** Where the downloaded file playing was started from, in seconds. */
+let localStart = 0;
+
+/**
+ * A downloaded file that wouldn't open (damaged, or gone from the disk) is
+ * played from the server instead, from the same place. True when that is under
+ * way; if it fails too, the card says what was wrong with the file.
+ */
+function streamInstead(np: NowPlaying, position: number, message: string): boolean {
+  const id = np.isLocal ? np.download?.item_id : null;
+  if (!id || autoplayPending || !api.getSession() || api.isOffline()) return false;
+  unopenable.add(id);
+  // Holds the player up, as between two episodes.
+  autoplayPending = true;
+  void (async () => {
+    let started = false;
+    try {
+      const item = np.serverItem ?? (await api.getItem(id));
+      // Something else was started meanwhile: that is what plays.
+      if (nowPlaying === np) {
+        toast(`The download of “${item.Name}” wouldn't open. Playing it from the server`);
+        await playItem(item, { startSeconds: position }, { stream: true, continuation: true });
+      }
+      started = true;
+    } catch (e: any) {
+      invoke("ui_log", { msg: `download ${id} not streamed instead: ${e?.message ?? e}` }).catch(() => {});
+      if (nowPlaying === np) showPlaybackError(message, np, position);
+    }
+    autoplayPending = false;
+    if (!started) document.dispatchEvent(new CustomEvent("aquarium-autoplay-none"));
+  })();
+  return true;
+}
+
 export async function playLocal(
   dl: any,
   opts: {
@@ -1055,6 +1269,7 @@ export async function playLocal(
   } = {}
 ): Promise<void> {
   if (isBrowseWindow()) return callMain("playLocal", dl, opts);
+  overtakeReadying();
   // Deliberately playing one item ends an in-progress shuffle; only the
   // shuffle's own draws (and its first episode) keep it alive.
   if (!opts.keepShuffle) shuffleState = null;
@@ -1072,6 +1287,7 @@ export async function playLocal(
     download: dl,
   };
   const started = nowPlaying;
+  localStart = resumeTicks / 10_000_000;
   autoplayCancelled = false;
   nextPeek = null;
   tracksApplied = false;
@@ -1107,7 +1323,10 @@ export async function playLocal(
     );
   } catch (e: any) {
     // The same card as a stream: Try Again reopens the file where it was.
-    if (nowPlaying === started) showPlaybackError(e?.message ?? String(e), started, resumeTicks / 10_000_000);
+    if (nowPlaying === started) {
+      const message = e?.message ?? String(e);
+      if (!streamInstead(started, localStart, message)) showPlaybackError(message, started, localStart);
+    }
     else toast(`Playback failed: ${e.message ?? e}`, "error");
   }
 }
@@ -1243,7 +1462,7 @@ async function autoplayNext(np: NonNullable<typeof nowPlaying>): Promise<boolean
     toast(`Up next: ${itemTitle(next)}`);
     await playItem(
       next,
-      { resume: true, maxBitrate: np.isLocal ? undefined : np.opts.maxBitrate },
+      { resume: true, maxBitrate: carriedBitrate(np, next) },
       { inherited: !np.isLocal, continuation: true, quiet: true }
     );
     return true;
@@ -1267,7 +1486,7 @@ async function autoplayNext(np: NonNullable<typeof nowPlaying>): Promise<boolean
   // episode that has to stream gets the usual bandwidth probe.
   await playItem(
     next,
-    { resume: true, maxBitrate: np.isLocal ? undefined : np.opts.maxBitrate },
+    { resume: true, maxBitrate: carriedBitrate(np, next) },
     { inherited: !np.isLocal, continuation: true, quiet: true }
   );
   return true;
@@ -1411,13 +1630,13 @@ async function resolveSpace(
 export async function startDownload(item: any, q: api.DownloadQuality): Promise<void> {
   if (isBrowseWindow()) return callMain("startDownload", item, q);
   ensureQueueBridge();
-  if (dlActive.has(item.Id) || dlQueue.some((e) => entryId(e) === item.Id)) {
+  if (isDownloadArriving(item.Id)) {
     toast(`“${item.Name}” is already in the download queue`);
     return;
   }
   const chosen = await resolveSpace([item], q, itemTitle(item));
   if (!chosen) return;
-  dlQueue.push({ item, q: chosen, spaceChecked: true });
+  addToQueue(item, chosen);
   notifyQueueChanged();
   await pumpQueue();
   if (dlQueue.some((e) => entryId(e) === item.Id)) {
@@ -1426,14 +1645,15 @@ export async function startDownload(item: any, q: api.DownloadQuality): Promise<
   }
 }
 
-/** Start one transfer now. Only the queue calls this. */
+/** Start one transfer now. Only the queue calls this. False when the
+ *  disk-space question was turned down: nothing was started. */
 async function beginDownload(
   item: any,
   q: api.DownloadQuality,
   spaceChecked = false
-): Promise<void> {
+): Promise<boolean> {
   const chosen = spaceChecked ? q : await resolveSpace([item], q, itemTitle(item));
-  if (!chosen) return;
+  if (!chosen) return false;
   // Last stop before the request is built, so every path in — a single item, a
   // season, the queue restored from a previous run — gets the original file
   // whenever transcoding would only make it bigger.
@@ -1469,6 +1689,9 @@ async function beginDownload(
         image_tag: item.ImageTags?.Primary ?? null,
         series_image_tag: item.SeriesPrimaryImageTag ?? null,
         quality: q.label,
+        // Whose it is, should it have to wait for them (`isHeldFor`).
+        owner: api.getSession()?.userId ?? null,
+        owner_name: api.getSession()?.userName ?? null,
         // Seed watch state from the server so an already-watched episode
         // shows its ✓ / resume point immediately; kept fresh afterwards by
         // the Downloads view's online refresh.
@@ -1486,6 +1709,7 @@ async function beginDownload(
       : `Download started: ${item.Name} (${q.label})`,
     "ok"
   );
+  return true;
 }
 
 /** Outcome of a batch queue. `cancelled` is the disk-space dialog being turned
@@ -1511,7 +1735,7 @@ export interface BatchResult {
  * share the queue so a bulk retry obeys the same concurrency limit — firing
  * twelve stalled downloads at once is what got them stalled.
  */
-type RetryEntry = {
+type RetryEntry = Owned & {
   kind: "retry";
   id: string;
   title: string;
@@ -1528,7 +1752,7 @@ type RetryEntry = {
 };
 
 type QueueEntry =
-  | { kind?: "new"; item: any; q: api.DownloadQuality; spaceChecked?: boolean }
+  | (Owned & { kind?: "new"; item: any; q: api.DownloadQuality; spaceChecked?: boolean })
   | RetryEntry;
 
 /** Queue entries predating the retry kind have no discriminant; they're all
@@ -1564,15 +1788,22 @@ const activeSeries = new Map<string, string>();
 /** The running downloads that are server transcodes, for "one transcode at a
  *  time". */
 const dlActiveTranscodes = new Set<string>();
+/** Who asked for each running transfer. */
+const activeOwners = new Map<string, Owned>();
 let dlBridgeReady = false;
+/** Settled once the backend's word on a transfer can be heard. */
+let dlListening: Promise<unknown> = Promise.resolve();
+/** Checks under way of whether the server, or the sign-in, is still there after
+ *  a failure (`waitOutOutage`, `recheckSignIn`). Nothing starts meanwhile: it
+ *  would only fail the same way. */
+let failureChecks = 0;
 /** The connection is metered (GNetworkMonitor, via the backend). */
 let dlMetered = false;
 /** Wakes the pump when the soonest scheduled retry falls due. */
 let retryWake = 0;
 
 /** Paused from the Downloads page. Kept in config.json, so a pause holds
- *  across a restart; the backend reads it too, and doesn't resume interrupted
- *  transfers while it's set. */
+ *  across a restart. */
 export function isDownloadsPaused(): boolean {
   return api.getConfig()?.downloads_paused === true;
 }
@@ -1587,6 +1818,44 @@ function transcodeSerial(): boolean {
 
 const PAUSED_REASON = "Paused";
 const METERED_REASON = "Waiting for an unmetered connection";
+const SERVER_REASON = "Waiting for the server";
+
+/** The account a download asked for now is asked for by. */
+function askedBy(): Owned {
+  const s = api.getSession();
+  return s ? { owner: s.userId, ownerName: s.userName } : {};
+}
+
+/** The same, off a download's record. */
+function recordOwner(dl: any): Owned {
+  return dl?.owner ? { owner: dl.owner, ownerName: dl.owner_name ?? undefined } : {};
+}
+
+function isHeld(e: QueueEntry): boolean {
+  return isHeldFor(e, api.getSession()?.userId);
+}
+
+/** A transfer is no longer running: its slot, and what was noted of it. */
+function freeSlot(id: string): boolean {
+  dlActiveTranscodes.delete(id);
+  activeTitles.delete(id);
+  activeSeries.delete(id);
+  activeOwners.delete(id);
+  return dlActive.delete(id);
+}
+
+/** Entries that waited for `reason` wait for nothing but their turn now. */
+function clearReason(reason: string): boolean {
+  let changed = false;
+  for (const e of dlQueue) {
+    if (isRetry(e) && e.reason === reason) {
+      e.reason = undefined;
+      e.retryAt = undefined;
+      changed = true;
+    }
+  }
+  return changed;
+}
 
 /** Why nothing new starts, or null when the queue is free to run. */
 export function downloadHoldReason(): string | null {
@@ -1598,9 +1867,10 @@ export function downloadHoldReason(): string | null {
 /**
  * Take the running transfers down without losing them: each stops keeping its
  * .part file and goes back to the front of the queue to carry on from it.
- * Used by Pause and by the connection turning metered.
+ * Used by Pause, by the connection turning metered, and when the account they
+ * run under goes.
  */
-function setAsideRunning(reason: string): void {
+function setAsideRunning(reason?: string): void {
   const running = [...dlActive];
   if (!running.length) return;
   const back: RetryEntry[] = [];
@@ -1613,6 +1883,7 @@ function setAsideRunning(reason: string): void {
       title: activeTitles.get(id) ?? id,
       reason,
       transcode: dlActiveTranscodes.has(id),
+      ...activeOwners.get(id),
     });
   }
   dlQueue.unshift(...back);
@@ -1621,6 +1892,43 @@ function setAsideRunning(reason: string): void {
 
 /** Titles of what is running, so an entry set aside can still be named. */
 const activeTitles = new Map<string, string>();
+
+/**
+ * The account in use has gone: signed out, expired, or switched away from.
+ * What was running is set aside for the one that asked, and `isHeld` keeps it
+ * and everything waiting there until that account is back. Finished files are
+ * the computer's and stay.
+ */
+export function holdDownloadsForAccount(): void {
+  setAsideRunning();
+}
+
+/**
+ * Start a download another account asked for, as the account signed in now.
+ * Asked of the server afresh: this account may not be allowed it, and its
+ * place in it is its own.
+ */
+export async function startHeldDownload(id: string): Promise<void> {
+  const held = (e: QueueEntry): boolean => entryId(e) === id && isHeld(e);
+  const entry = dlQueue.find(held);
+  if (!entry || !api.getSession()) return;
+  try {
+    const item = await api.getItem(id);
+    let q = isRetry(entry) ? null : entry.q;
+    if (!q) {
+      const records = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
+      const label = records.find((d: any) => d.item_id === id && d.status !== "complete")?.quality;
+      q = api.DOWNLOAD_QUALITIES.find((x) => x.label === label) ?? api.DOWNLOAD_QUALITIES[0]!;
+    }
+    const at = dlQueue.findIndex(held);
+    if (at < 0) return;
+    dlQueue.splice(at, 1, { item, q, ...askedBy() });
+    notifyQueueChanged();
+    void pumpQueue();
+  } catch (e: any) {
+    toast(`Couldn't start that download: ${e?.message ?? e}`, "error");
+  }
+}
 
 /** Pause or resume every download. */
 export async function setDownloadsPaused(paused: boolean): Promise<void> {
@@ -1631,12 +1939,7 @@ export async function setDownloadsPaused(paused: boolean): Promise<void> {
   if (paused) {
     setAsideRunning(PAUSED_REASON);
   } else {
-    for (const e of dlQueue) {
-      if (isRetry(e) && e.reason === PAUSED_REASON) {
-        e.reason = undefined;
-        e.retryAt = undefined;
-      }
-    }
+    clearReason(PAUSED_REASON);
     notifyQueueChanged();
     void pumpQueue();
   }
@@ -1667,21 +1970,13 @@ function applyMeteredHold(): void {
     setAsideRunning(METERED_REASON);
     return;
   }
-  let changed = false;
-  for (const e of dlQueue) {
-    if (isRetry(e) && e.reason === METERED_REASON) {
-      e.reason = undefined;
-      e.retryAt = undefined;
-      changed = true;
-    }
-  }
-  if (changed) notifyQueueChanged();
+  if (clearReason(METERED_REASON)) notifyQueueChanged();
   void pumpQueue();
 }
 
 // The queue is persisted so closing the app mid-season doesn't silently drop
-// the episodes that hadn't started yet (the backend only resumes the one
-// download that was actually mid-transfer).
+// the episodes that hadn't started yet (the backend's records only cover what
+// was actually mid-transfer).
 const DL_QUEUE_KEY = "aquarium-dl-queue";
 const DL_CONCURRENCY_KEY = "aquarium-dl-concurrency";
 
@@ -1709,11 +2004,17 @@ export function setDownloadConcurrency(n: number): void {
   void pumpQueue();
 }
 
+let queueUnsaved = false;
+
 function saveQueue(): void {
   try {
-    localStorage.setItem(DL_QUEUE_KEY, JSON.stringify(dlQueue));
+    const kept = dlQueue.map((e) => (isRetry(e) ? e : { ...e, item: itemForQueue(e.item) }));
+    localStorage.setItem(DL_QUEUE_KEY, JSON.stringify(kept));
+    queueUnsaved = false;
   } catch {
-    // Quota exceeded — the queue just won't survive a restart.
+    // Quota exceeded. Said once, not on every change to the queue.
+    if (!queueUnsaved) toast("The download queue couldn't be saved, so it won't be here after a restart", "error");
+    queueUnsaved = true;
   }
 }
 
@@ -1734,6 +2035,8 @@ export interface PendingDownload {
   retryAt?: number;
   /** Will make the server transcode. */
   transcode: boolean;
+  /** Another account asked for it, and it waits for them. */
+  held?: boolean;
 }
 
 /**
@@ -1743,8 +2046,9 @@ export interface PendingDownload {
  * `aquarium-download-queue` to refresh when it changes.
  */
 export function getQueuedDownloads(): PendingDownload[] {
-  return dlQueue.map((e) =>
-    isRetry(e)
+  return dlQueue.map((e): PendingDownload => {
+    const hold = isHeld(e) ? { held: true, reason: heldReason(e), retryAt: undefined } : {};
+    return isRetry(e)
       ? {
           id: e.id,
           title: e.title,
@@ -1756,6 +2060,7 @@ export function getQueuedDownloads(): PendingDownload[] {
           reason: e.reason,
           retryAt: e.retryAt,
           transcode: !!e.transcode,
+          ...hold,
         }
       : {
           id: e.item.Id,
@@ -1765,20 +2070,35 @@ export function getQueuedDownloads(): PendingDownload[] {
           episode: e.item.IndexNumber ?? null,
           quality: e.q.label,
           transcode: isTranscodeEntry(e),
-        }
-  );
+          ...hold,
+        };
+  });
 }
 
 /** Whether an item is downloading or waiting to: what the Download menus
- *  ask before offering Stop Downloading and starting over. */
+ *  ask before offering Stop Downloading and starting over. One held for
+ *  another account isn't: this one can ask for it itself. */
 export function isDownloadArriving(id: string): boolean {
+  return dlActive.has(id) || dlQueue.some((e) => entryId(e) === id && !isHeld(e));
+}
+
+/** Whether an item is running or anywhere in the queue, held or not. */
+function isInHand(id: string): boolean {
   return dlActive.has(id) || dlQueue.some((e) => entryId(e) === id);
+}
+
+/** Add a download to the end of the queue, its disk space already looked at.
+ *  Asked for here, it no longer waits for whoever asked before. */
+function addToQueue(item: any, q: api.DownloadQuality): void {
+  const held = dlQueue.findIndex((e) => entryId(e) === item.Id);
+  if (held >= 0) dlQueue.splice(held, 1);
+  dlQueue.push({ item, q, spaceChecked: true, ...askedBy() });
 }
 
 /** The episodes of a series downloading or waiting to. */
 export function arrivingInSeries(seriesId: string): string[] {
   const ids = new Set<string>();
-  for (const e of dlQueue) if (!isRetry(e) && e.item?.SeriesId === seriesId) ids.add(e.item.Id);
+  for (const e of dlQueue) if (!isRetry(e) && e.item?.SeriesId === seriesId && !isHeld(e)) ids.add(e.item.Id);
   for (const [id, series] of activeSeries) if (series === seriesId && dlActive.has(id)) ids.add(id);
   return [...ids];
 }
@@ -1804,10 +2124,16 @@ export async function stopDownloads(ids: string[]): Promise<number> {
     notifyQueueChanged();
   }
   for (const e of waiting) {
-    if (isRetry(e)) await invoke("download_delete", { itemId: e.id }).catch(() => {});
+    if (isRetry(e)) await discardUnfinished(e.id);
   }
   await Promise.all(running.map((id) => cancelAndWait(id)));
   return new Set([...waiting.map(entryId), ...running]).size;
+}
+
+/** Throw away what an unfinished download has fetched. A finished copy it was
+ *  to replace stays (`DlManager::discard`). */
+export async function discardUnfinished(itemId: string): Promise<void> {
+  await invoke("download_discard", { itemId }).catch(() => {});
 }
 
 function cancelAndWait(id: string, timeoutMs = 15000): Promise<void> {
@@ -1849,10 +2175,10 @@ export async function redownload(
   // skip an item asked for again.
   const leftOver = new Set(existing.filter((d: any) => d.status !== "complete").map((d: any) => d.item_id));
   for (const i of wanted) {
-    if (leftOver.has(i.Id)) await invoke("download_delete", { itemId: i.Id }).catch(() => {});
+    if (leftOver.has(i.Id)) await discardUnfinished(i.Id);
   }
   for (const i of wanted) {
-    if (!isDownloadArriving(i.Id)) dlQueue.push({ item: i, q: chosen, spaceChecked: true });
+    if (!isDownloadArriving(i.Id)) addToQueue(i, chosen);
   }
   notifyQueueChanged();
   void pumpQueue();
@@ -1870,11 +2196,15 @@ export function redownloadWarning(episodes?: number): string {
 
 /** Remove a not-yet-started item from the batch queue. */
 export function cancelQueuedDownload(id: string): void {
+  dropEntry(id);
+}
+
+function dropEntry(id: string): QueueEntry | null {
   const i = dlQueue.findIndex((e) => entryId(e) === id);
-  if (i >= 0) {
-    dlQueue.splice(i, 1);
-    notifyQueueChanged();
-  }
+  if (i < 0) return null;
+  const [gone] = dlQueue.splice(i, 1);
+  notifyQueueChanged();
+  return gone ?? null;
 }
 
 /**
@@ -1905,6 +2235,7 @@ function queueRetriesFirst(
       title: d.title ?? d.item_id,
       manual: true,
       transcode: d.transcode,
+      ...askedBy(),
     });
     queued.push(d.item_id);
   }
@@ -1963,8 +2294,7 @@ export function retryFailedDownloads(
 export function clearDownloadQueue(): number {
   const n = dlQueue.length;
   dlQueue.length = 0;
-  dlActive.clear();
-  dlActiveTranscodes.clear();
+  for (const id of [...dlActive]) freeSlot(id);
   notifyQueueChanged();
   return n;
 }
@@ -1977,28 +2307,43 @@ function notifyQueueChanged(): void {
 function ensureQueueBridge(): void {
   if (dlBridgeReady) return;
   dlBridgeReady = true;
-  listen("download-progress", (ev) => {
+  dlListening = listen("download-progress", (ev) => {
     const p = ev.payload as any;
     const terminal = ["complete", "error", "canceled", "paused"].includes(p.state);
     if (!terminal) return;
-    const wasOurs = dlActive.delete(p.item_id);
-    activeSeries.delete(p.item_id);
+    const failed: Failed = {
+      id: p.item_id,
+      title: activeTitles.get(p.item_id) ?? p.item_id,
+      message: p.message,
+      retryIn: typeof p.retry_in === "number" ? p.retry_in : null,
+      transcode: dlActiveTranscodes.has(p.item_id),
+      owner: activeOwners.get(p.item_id) ?? {},
+    };
+    const wasOurs = freeSlot(p.item_id);
     endWaiters.get(p.item_id)?.();
-    const transcode = dlActiveTranscodes.delete(p.item_id);
-    const title = activeTitles.get(p.item_id);
-    activeTitles.delete(p.item_id);
+    // Set aside in the same moment as its last byte arrived: it is here, and
+    // carrying on would only fetch it again.
+    if (p.state === "complete") {
+      dropEntry(p.item_id);
+      unopenable.delete(p.item_id);
+    }
     // The backend's word on a failure includes whether to go again, and
     // when: a dropped link or a stall waits a few seconds and is put back,
     // climbing to five minutes, five times; a short copy is fetched again at
     // once. Anything it gives up on stays in Failed with a Retry button.
-    if (p.state === "error" && typeof p.retry_in === "number") {
-      scheduleAutomaticRetry(p.item_id, title ?? p.item_id, p.message, p.retry_in, transcode);
+    if (p.state === "error") {
+      if (failed.retryIn != null) scheduleAutomaticRetry(failed, failed.retryIn);
+      if (mayBeOutage(failed.message)) void waitOutOutage(failed);
+      else if (isSignInRefused(failed.message)) void recheckSignIn(failed);
     }
     if (wasOurs || p.state === "error") void pumpQueue();
-  });
-  // A queue restored while offline waits here until the server is back.
+  }).catch(() => {});
+  // What an outage left waiting carries on when the server is back.
   document.addEventListener("aquarium-connectivity", (ev) => {
-    if (!(ev as CustomEvent).detail?.offline) void pumpQueue();
+    if ((ev as CustomEvent).detail?.offline) return;
+    if (clearReason(SERVER_REASON)) notifyQueueChanged();
+    void pumpQueue();
+    void catchUpExtras();
   });
   void invoke<boolean>("network_metered")
     .then((m) => {
@@ -2012,26 +2357,99 @@ function ensureQueueBridge(): void {
   });
 }
 
-/** Put a failed download back at the front of the queue after a wait — the
- *  app's own retry, as against the one behind the Retry button. */
-function scheduleAutomaticRetry(
-  id: string,
-  title: string,
-  reason: string,
-  delaySeconds: number,
-  transcode: boolean
-): void {
-  if (dlActive.has(id) || dlQueue.some((e) => entryId(e) === id)) return;
-  dlQueue.unshift({
-    kind: "retry",
-    id,
-    title,
-    reason,
-    retryAt: Date.now() + delaySeconds * 1000,
-    transcode,
-  });
-  invoke("ui_log", { msg: `download ${id}: retry in ${delaySeconds}s (${reason})` }).catch(() => {});
+/** A transfer that ended in an error, as it was while it ran. */
+interface Failed {
+  id: string;
+  title: string;
+  message: string;
+  /** Seconds until the backend would have it tried again; null for never. */
+  retryIn: number | null;
+  transcode: boolean;
+  owner: Owned;
+}
+
+/** Put a failed download back at the front of the queue, unless it is there
+ *  or running already. */
+function putBack(f: Failed, how: { reason?: string; retryAt?: number; manual?: boolean }): boolean {
+  if (isInHand(f.id)) return false;
+  dlQueue.unshift({ kind: "retry", id: f.id, title: f.title, transcode: f.transcode, ...f.owner, ...how });
   notifyQueueChanged();
+  return true;
+}
+
+/** Put a failed download back after a wait — the app's own retry, as against
+ *  the one behind the Retry button. */
+function scheduleAutomaticRetry(f: Failed, delaySeconds: number): void {
+  if (isInHand(f.id)) return;
+  invoke("ui_log", { msg: `download ${f.id}: retry in ${delaySeconds}s (${f.message})` }).catch(() => {});
+  putBack(f, { reason: f.message, retryAt: Date.now() + delaySeconds * 1000 });
+}
+
+/**
+ * A failure the server being away would explain. Asked whether it is: if so
+ * the download waits for it like the rest of the queue, however long that
+ * takes, with its attempts counted from the start again. They run out in eight
+ * minutes, and a longer outage put every download in Failed one by one.
+ */
+async function waitOutOutage(f: Failed): Promise<void> {
+  failureChecks++;
+  const there = !!api.getSession() && (await api.checkOnline());
+  failureChecks--;
+  if (there) {
+    void pumpQueue();
+    return;
+  }
+  const e = dlQueue.find((x) => entryId(x) === f.id);
+  if (!e) {
+    // Scheduled above and gone since: someone took it out.
+    if (f.retryIn == null) putBack(f, { reason: SERVER_REASON, manual: true });
+    return;
+  }
+  if (!isRetry(e) || e.reason === PAUSED_REASON || e.reason === METERED_REASON) return;
+  e.reason = SERVER_REASON;
+  e.retryAt = undefined;
+  e.manual = true;
+  notifyQueueChanged();
+}
+
+/**
+ * The server refused the sign-in a transfer went out with. Either the whole
+ * session is over, which any request finds out (api.ts then signs out, and the
+ * queue is held for this account), or only this download was refused, which is
+ * a failure like any other.
+ */
+async function recheckSignIn(f: Failed): Promise<void> {
+  // Already set aside, or asked for again: that entry is not this one's to take out.
+  if (!putBack(f, { retryAt: Date.now() + 60_000 })) return;
+  failureChecks++;
+  const stands = await api.getUserDataByIds([f.id]).then(() => true, () => false);
+  failureChecks--;
+  if (stands) dropEntry(f.id);
+  void pumpQueue();
+}
+
+let catchingUp = false;
+
+/**
+ * Fetch the subtitles and lyrics that finished downloads are without. They
+ * come after the file, so quitting as one finished, or losing the server
+ * then, left it with none. One at a time: this is housekeeping.
+ */
+async function catchUpExtras(): Promise<void> {
+  const server = api.getSession()?.server;
+  if (catchingUp || !server || api.isOffline()) return;
+  catchingUp = true;
+  try {
+    for (const d of await invoke<any[]>("downloads_list").catch(() => [] as any[])) {
+      if (d.status !== "complete" || d.subtitles_settled !== false) continue;
+      // Another server's download: this one knows nothing of it.
+      if (!String(d.request?.url ?? "").startsWith(`${server}/`)) continue;
+      if (api.isOffline() || api.getSession()?.server !== server) break;
+      await invoke("download_fetch_subtitles", { itemId: d.item_id }).catch(() => {});
+    }
+  } finally {
+    catchingUp = false;
+  }
 }
 
 /** Sleep until the soonest scheduled retry falls due, then pump. */
@@ -2060,7 +2478,7 @@ function nextStartable(): number {
     ? dlActive.size - dlActiveTranscodes.size < dlConcurrency
     : dlActive.size < dlConcurrency;
   return dlQueue.findIndex((e) => {
-    if (dlActive.has(entryId(e))) return false;
+    if (dlActive.has(entryId(e)) || isHeld(e)) return false;
     if (isRetry(e) && e.retryAt && e.retryAt > now) return false;
     return isTranscodeEntry(e) ? transcodeRoom : originalRoom;
   });
@@ -2076,7 +2494,7 @@ async function pumpQueue(): Promise<void> {
   // error out one after another and drain the queue. The connectivity listener
   // in ensureQueueBridge re-pumps when the server comes back.
   armRetryWake();
-  if (api.isOffline() || downloadHoldReason()) return;
+  if (!api.getSession() || api.isOffline() || failureChecks || downloadHoldReason()) return;
   for (;;) {
     const at = nextStartable();
     if (at < 0) return;
@@ -2086,20 +2504,20 @@ async function pumpQueue(): Promise<void> {
     activeTitles.set(id, isRetry(next) ? next.title : itemTitle(next.item));
     if (!isRetry(next) && next.item?.SeriesId) activeSeries.set(id, next.item.SeriesId);
     if (isTranscodeEntry(next)) dlActiveTranscodes.add(id);
+    activeOwners.set(id, next.owner ? { owner: next.owner, ownerName: next.ownerName } : askedBy());
     try {
       if (isRetry(next)) {
         // The backend rebuilds the request from meta.json and resumes from the
         // .part file a stalled or paused run left behind.
         await invoke("download_retry", { itemId: next.id, manual: !!next.manual });
       } else {
-        await beginDownload(next.item, next.q, next.spaceChecked);
+        // Turned down for want of disk space: nothing runs in this slot.
+        if (!(await beginDownload(next.item, next.q, next.spaceChecked))) freeSlot(id);
       }
     } catch (e) {
       // Couldn't start (e.g. already in progress) — skip and continue, but say
       // so: silently dropping an episode looks exactly like a stalled queue.
-      dlActive.delete(id);
-      dlActiveTranscodes.delete(id);
-      activeTitles.delete(id);
+      freeSlot(id);
       toast(`Couldn't start ${isRetry(next) ? next.title : itemTitle(next.item)}: ${e}`, "error");
     }
     // Notify only once the backend has written meta.json. Any earlier and the
@@ -2114,7 +2532,8 @@ async function pumpQueue(): Promise<void> {
 
 /**
  * Queue a batch of items (a season's episodes) to download one at a time.
- * Skips anything already downloaded or already queued. Returns how many were
+ * Skips anything already downloaded or already queued; one that failed or was
+ * left unfinished is asked for again. Returns how many were
  * newly queued vs. skipped so the caller can report it.
  */
 export async function downloadSeason(
@@ -2124,14 +2543,13 @@ export async function downloadSeason(
   if (isBrowseWindow()) return callMain("downloadSeason", episodes, q);
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => []);
-  const existingIds = new Set(existing.map((d: any) => d.item_id));
+  const existingIds = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
   const fresh: any[] = [];
   let skipped = 0;
   for (const ep of episodes) {
     const dup =
       existingIds.has(ep.Id) ||
-      dlActive.has(ep.Id) ||
-      dlQueue.some((e) => entryId(e) === ep.Id);
+      isDownloadArriving(ep.Id);
     if (dup) skipped++;
     else fresh.push(ep);
   }
@@ -2148,7 +2566,7 @@ export async function downloadSeason(
     q = chosen;
   }
 
-  for (const ep of fresh) dlQueue.push({ item: ep, q });
+  for (const ep of fresh) addToQueue(ep, q);
   const queued = fresh.length;
   if (queued) notifyQueueChanged();
   void pumpQueue();
@@ -2177,10 +2595,11 @@ export async function downloadSeries(
 }
 
 /**
- * Bring back the batch queue saved by a previous run. Called once at boot
- * (after the session is loaded): items that finished in the meantime are
- * dropped, and if the backend is already resuming an interrupted download we
- * wait for it instead of starting a second concurrent transfer.
+ * Bring back the batch queue saved by a previous run, with what was running
+ * when that one ended in front of it. Called once at boot (after the session
+ * is loaded) and again whenever an account signs in, which lets go of what was
+ * held for it. Items that finished in the meantime are dropped, and a transfer
+ * still running (the page was reloaded under it) is waited for.
  */
 export async function restoreDownloadQueue(): Promise<void> {
   if (!api.getSession()) return;
@@ -2191,27 +2610,44 @@ export async function restoreDownloadQueue(): Promise<void> {
     // Corrupted entry — drop it.
   }
   // Carried on with even when nothing was saved: the bridge is what puts a
-  // failed transfer back in line, and what the backend resumed at launch has
-  // to be adopted for that.
+  // failed transfer back in line.
   if (!Array.isArray(saved)) saved = [];
   ensureQueueBridge();
+  // Before anything can start: one that failed unheard was never tried again.
+  await dlListening;
 
   const existing = await invoke<any[]>("downloads_list").catch(() => []);
+  // A finished copy with its replacement still to come isn't done with.
+  const replacing = new Set(existing.filter((d: any) => d.replacing).map((d: any) => d.item_id));
   const done = new Set(
-    existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id)
+    existing.filter((d: any) => d.status === "complete" && !replacing.has(d.item_id)).map((d: any) => d.item_id)
   );
   for (const e of saved) {
     const id = e && entryId(e);
-    if (id && !done.has(id) && !dlQueue.some((x) => entryId(x) === id)) {
-      dlQueue.push(e);
+    if (id && !done.has(id) && !isInHand(id)) {
+      // From before the queue knew whose an entry was: this account's.
+      dlQueue.push(e.owner ? e : { ...e, ...askedBy() });
     }
   }
+  // Mid-transfer when the app last closed. First in line, and through it like
+  // anything else, so the holds and the parallel limit apply.
+  const interrupted = existing.filter(
+    (d: any) => d.status === "error" && d.error === "interrupted" && d.request?.url && !isInHand(d.item_id)
+  );
+  dlQueue.unshift(
+    ...interrupted.map((d: any): RetryEntry => ({
+      kind: "retry",
+      id: d.item_id,
+      title: d.title ?? d.name ?? d.item_id,
+      transcode: isTranscodeDownload(d),
+      ...(d.owner ? recordOwner(d) : askedBy()),
+    }))
+  );
+  if (!api.isOffline()) clearReason(SERVER_REASON);
   notifyQueueChanged();
+  void catchUpExtras();
 
-  // resume_interrupted (backend) restarts whatever was mid-transfer at the
-  // last exit. Adopt those as our active downloads so the bridge advances the
-  // queue when they finish; only pump directly when nothing is running.
-  const active = existing.filter((d: any) => d.status === "downloading");
+  const active = existing.filter((d: any) => d.status === "downloading" && !dlActive.has(d.item_id));
   if (!active.length) {
     void pumpQueue();
     return;
@@ -2219,10 +2655,9 @@ export async function restoreDownloadQueue(): Promise<void> {
   for (const d of active) {
     dlActive.add(d.item_id);
     activeTitles.set(d.item_id, d.title ?? d.name ?? d.item_id);
+    activeOwners.set(d.item_id, d.owner ? recordOwner(d) : askedBy());
     if (isTranscodeDownload(d)) dlActiveTranscodes.add(d.item_id);
   }
-  // The backend resumed these before the holds were known here (a metered
-  // connection is only checked from this side).
   const held = downloadHoldReason();
   if (held) setAsideRunning(held === METERED_REASON ? METERED_REASON : PAUSED_REASON);
   // A terminal event could slip past before our listener was registered,
@@ -2234,7 +2669,7 @@ export async function restoreDownloadQueue(): Promise<void> {
     for (const d of active) {
       if (!dlActive.has(d.item_id)) continue;
       if (!now.some((x: any) => x.item_id === d.item_id && x.status === "downloading")) {
-        dlActive.delete(d.item_id);
+        freeSlot(d.item_id);
         freed = true;
       }
     }
@@ -2247,34 +2682,79 @@ export async function restoreDownloadQueue(): Promise<void> {
 export interface QualityChoice {
   label: string;
   maxBitrate?: number;
-  /** The word the bar's signal meter shows ("1080p", "Original"). */
+  /** The word the bar's signal meter shows ("1080p·16", "Original"). */
   short: string;
+  /** The picture size that goes with the rung; none for Direct Play. */
+  maxWidth?: number;
+  maxHeight?: number;
 }
 
 /**
- * The transcode ladder, best-first.
+ * The transcode ladder, best-first: the Apple app's `Quality.choices`, rung
+ * for rung (tests/unit/auto-shared-numbers.test.ts holds the two together).
  *
  * Every rung is a *total* stream cap — Jellyfin fits video, audio and container
- * inside it — sized for the h264 the transcoding profile asks for at the point
- * where a careful viewer stops being able to fault it: roughly 2 Mbps of video
- * at 480p rising to 32 at 4K, plus audio. Going higher on h264 buys nothing
- * visible, which is why the old 20 Mbps 1080p rung is gone; the headroom now
- * pays for the 4K and 1440p rungs that weren't there at all.
+ * inside it; the video target underneath each one is the cap less about
+ * 0.8 Mbps for surround. They are set for a medium-high H.264 encode of
+ * 24–30 fps live action on server hardware, which needs roughly a quarter more
+ * bits than x264 would for the same picture. 50/60 fps wants about 1.4×, which
+ * is what the second 1080p rung is there for.
  *
- * Jellyfin picks the resolution itself from the cap, so the resolution in each
- * label is a description of what comes back rather than something we ask for.
- * Rungs are spaced about 2x apart because the adaptive policy steps one at a
- * time — closer together and a struggling connection takes all evening to
- * reach a bitrate it can actually hold.
+ * Each rung carries the picture size that goes with it, and the size is asked
+ * for (`sizeCapFor`, api.ts `deviceProfile`): a server given nothing but a
+ * small ceiling may encode the file at its own size and spend the bits badly.
+ * The size is also what says where Auto's ladder starts for a file
+ * (`autoTopBitrate`).
  */
 export const QUALITY_CHOICES: QualityChoice[] = [
   { label: "Direct Play (original)", short: "Original" },
-  { label: "35 Mbps · 4K", maxBitrate: 35_000_000, short: "4K" },
-  { label: "18 Mbps · 1440p", maxBitrate: 18_000_000, short: "1440p" },
-  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000, short: "1080p" },
-  { label: "5 Mbps · 720p", maxBitrate: 5_000_000, short: "720p" },
-  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000, short: "480p" },
+  { label: "36 Mbps · 4K", maxBitrate: 36_000_000, short: "4K", maxWidth: 3840, maxHeight: 2160 },
+  { label: "20 Mbps · 1440p", maxBitrate: 20_000_000, short: "1440p", maxWidth: 2560, maxHeight: 1440 },
+  { label: "16 Mbps · 1080p", maxBitrate: 16_000_000, short: "1080p·16", maxWidth: 1920, maxHeight: 1080 },
+  { label: "10 Mbps · 1080p", maxBitrate: 10_000_000, short: "1080p·10", maxWidth: 1920, maxHeight: 1080 },
+  { label: "5 Mbps · 720p", maxBitrate: 5_000_000, short: "720p", maxWidth: 1280, maxHeight: 720 },
+  { label: "2.5 Mbps · 480p", maxBitrate: 2_500_000, short: "480p", maxWidth: 854, maxHeight: 480 },
 ];
+
+/**
+ * A stored bitrate moved onto the current ladder (the Apple app's
+ * `Quality.snapped`). The rungs are not the ones earlier builds wrote: a
+ * default of 35 or 18 Mbps saved under the old ladder matches nothing here,
+ * and read as no rung at all it meant Direct Play. Snapping up to the smallest
+ * rung that contains it keeps the picture size the person chose (35 Mbps was
+ * 4K and becomes the 36 Mbps 4K rung, 18 Mbps the 20 Mbps 1440p one); anything
+ * over the top rung is the top rung. Direct Play stays Direct Play.
+ */
+export function snappedBitrate(bitrate: number | undefined | null): number | undefined {
+  if (typeof bitrate !== "number" || !Number.isFinite(bitrate) || bitrate <= 0) return undefined;
+  const rungs = rungBitrates();
+  if (rungs.includes(bitrate)) return bitrate;
+  const above = rungs.filter((b) => b >= bitrate);
+  return above.length ? Math.min(...above) : Math.max(...rungs);
+}
+
+/** Where a bitrate sits on the ladder: 0 is Direct Play, and a higher index is
+ *  a smaller stream. One that isn't a rung is read as the rung `snappedBitrate`
+ *  makes of it. */
+export function rungIndex(bitrate: number | undefined | null): number {
+  const rung = snappedBitrate(bitrate);
+  const i = QUALITY_CHOICES.findIndex((q) => q.maxBitrate === rung);
+  return i >= 0 ? i : 0;
+}
+
+/** The size cap that belongs with a bitrate ceiling (the Apple app's
+ *  `Quality.cap`). One that isn't a rung — Auto's top raised to carry a heavy
+ *  file's own picture — gets the cap of the largest rung that fits inside it,
+ *  rather than no cap at all. Null for Direct Play. */
+export function sizeCapFor(bitrate: number | undefined | null): { width: number; height: number } | null {
+  if (typeof bitrate !== "number" || !(bitrate > 0)) return null;
+  const sized = QUALITY_CHOICES.filter((q) => q.maxWidth != null && q.maxHeight != null);
+  const match =
+    sized.find((q) => q.maxBitrate === bitrate) ??
+    sized.find((q) => (q.maxBitrate ?? Infinity) <= bitrate) ??
+    sized[sized.length - 1];
+  return match ? { width: match.maxWidth!, height: match.maxHeight! } : null;
+}
 
 /** Quality of the current stream, for menus. Null when nothing is playing. */
 export function getQualityState(): {
@@ -2286,6 +2766,9 @@ export function getQualityState(): {
    *  uses it so a step down from Direct Play never lands on a transcode rung
    *  whose cap is no lighter than the original already was. */
   sourceBitrate?: number;
+  /** The file behind the stream as the server describes it (its bitrate and
+   *  streams), for where Auto's ladder starts and what leaves it untouched. */
+  source?: any;
   /** The quality the item was downloaded at ("720p · 4.5 Mbps"), when there
    *  is a finished download of it — playing now or not. */
   download?: string;
@@ -2298,6 +2781,7 @@ export function getQualityState(): {
     isLocal: nowPlaying.isLocal,
     live: !!nowPlaying.opts.live,
     sourceBitrate: typeof bitrate === "number" && bitrate > 0 ? bitrate : undefined,
+    source: nowPlaying.serverItem?.MediaSources?.[0],
     download: dl ? String(dl.quality ?? "Original quality") : undefined,
   };
 }
@@ -2308,11 +2792,18 @@ export function downloadedLabel(quality: string): string {
 }
 
 /**
- * Restart what's playing as a stream at a new bitrate, keeping the position.
- * From a downloaded file this is how streaming starts: the file's server item
- * is fetched if playback didn't begin from one.
+ * Restart what's playing as a stream at a new bitrate, keeping the position:
+ * a cut. From a downloaded file this is how streaming starts: the file's
+ * server item is fetched if playback didn't begin from one.
+ *
+ * A rung picked by hand (the Quality card, mpv's own menu) comes through
+ * here and is cut over: the person asked, and a spinner at once says so,
+ * where a hand-over would look like nothing happening for ten seconds. Auto's
+ * own moves go through `moveQuality`, which hands over when it can.
  */
 export async function switchQuality(maxBitrate?: number, meta: StartMeta = {}): Promise<void> {
+  // A move asked for while another is being readied takes its place.
+  overtakeReadying();
   const np = nowPlaying;
   const pos = lastPosition;
   invoke("ui_log", { msg: `quality-switch maxBitrate=${maxBitrate} np=${!!np} local=${np?.isLocal} lastPosition=${pos}` }).catch(() => {});
@@ -2362,6 +2853,7 @@ function playingAudio(np: NonNullable<typeof nowPlaying>): StreamOptions["audio"
  * since the stream started).
  */
 export async function switchToDownload(meta: StartMeta = {}): Promise<boolean> {
+  overtakeReadying();
   const np = nowPlaying;
   const pos = lastPosition;
   if (!np || np.isLocal || np.opts.live || !np.download) return false;
@@ -2379,6 +2871,290 @@ export async function switchToDownload(meta: StartMeta = {}): Promise<boolean> {
     startSeconds: pos,
   });
   return true;
+}
+
+// ---------- Handing a quality move over ----------
+// Auto's own moves. The rules and the reasons are in handover.ts; this is the
+// part that holds the state: one readying at a time, and every other way a
+// stream can start (`playItem`, `playLocal`, `playChannelUrl`,
+// `playSyncTest`, `switchQuality`, `switchToDownload`, Auto turned off) takes
+// its place with `overtakeReadying`, so a stream made ready for a move nobody
+// wants any more is never loaded and its encode is stopped.
+
+/**
+ * Whether Auto's moves are handed over. On unless `"auto_hand_over": false`
+ * is written into config.json (no control in Settings): the switch back to
+ * cutting over on every move, for a machine or a server the hand-over
+ * misbehaves on.
+ */
+export function handOverEnabled(): boolean {
+  return api.getConfig()?.auto_hand_over !== false;
+}
+
+/** A stream being made ready for a move, while the old one plays on. */
+interface Readying {
+  /** What was playing when the move was asked for, and still must be. */
+  np: NowPlaying;
+  maxBitrate: number;
+  climb: boolean;
+  meta: StartMeta;
+  audio: StreamOptions["audio"];
+  began: number;
+  /** The new stream, once the server has been asked for it. */
+  src: api.PlaybackSource | null;
+  /** Its segments are there (`primeEncode`), from `from` on. */
+  ready: boolean;
+  from: number | null;
+  /** The last look at the picture, for telling a jump from playing on. */
+  lastPosition: number;
+  lastAt: number;
+  /** Decided, one way or another: nothing more is done about it. */
+  over: boolean;
+  /** Decided by loading its stream: the encode is the one playing. */
+  loaded: boolean;
+  settle: (outcome: MoveOutcome) => void;
+  fail: (e: unknown) => void;
+}
+
+let readying: Readying | null = null;
+/** The stream a hand-over made ready, for the `playItem` that loads it. */
+let readied: { itemId: string; maxBitrate: number; src: api.PlaybackSource } | null = null;
+/** How long the last readying took, in seconds, for `handOverLead`. */
+let lastLineUp: number | null = null;
+/** The picture at the last status tick; null with nothing playing. */
+let picture: Picture | null = null;
+/** Whether the stream playing has shown a moving picture since it opened:
+ *  `pictureFrom` is where it stood at its first tick. */
+let pictureOf: NowPlaying | null = null;
+let pictureFrom = 0;
+let pictureMoving = false;
+
+function handOverLog(msg: string): void {
+  invoke("ui_log", { msg: `hand-over: ${msg}` }).catch(() => {});
+}
+
+/** Stop the encode of a stream that was readied and will not be played. */
+function releaseStream(src: api.PlaybackSource | null): void {
+  if (src?.playMethod === "Transcode") void api.stopEncode(src.playSessionId);
+}
+
+/** End a readying without loading its stream. */
+function endReadying(r: Readying, outcome: MoveOutcome): void {
+  if (r.over) return;
+  r.over = true;
+  if (readying === r) readying = null;
+  releaseStream(r.src);
+  handOverLog(`${outcome} after ${Math.round((Date.now() - r.began) / 100) / 10} s; the stream playing stays`);
+  r.settle(outcome);
+}
+
+/** Something else is being started: a readying gives way to it. */
+function overtakeReadying(): void {
+  if (readying) endReadying(readying, "overtaken");
+}
+
+/** The viewer paused or jumped: the move being readied is dropped. */
+function dropReadying(): void {
+  if (readying) endReadying(readying, "dropped");
+}
+
+/** The stream made ready for this start, if it is for this start. */
+function takeReadied(itemId: string, maxBitrate: number | undefined): api.PlaybackSource | null {
+  const r = readied;
+  readied = null;
+  // It is handed over in the same breath as the start it is for
+  // (`loadReadied`), so anything else found here is not for this start.
+  if (r && (r.itemId !== itemId || r.maxBitrate !== maxBitrate)) releaseStream(r.src);
+  return r && r.itemId === itemId && r.maxBitrate === maxBitrate ? r.src : null;
+}
+
+/** Load a readying's stream where the picture is now, and stop the old one
+ *  (`player_play` does both). `outcome` is what the move is then called. */
+async function loadReadied(r: Readying, outcome: "made" | "cut"): Promise<void> {
+  if (r.over || !r.src) return;
+  r.over = true;
+  r.loaded = true;
+  if (readying === r) readying = null;
+  handOverLog(
+    `${outcome === "made" ? "loading the readied stream" : "cutting over to it"} at ${Math.round(lastPosition)} s, ${Math.round((Date.now() - r.began) / 100) / 10} s after it was asked for`
+  );
+  // `playItem` takes it as its first act, before anything else can start.
+  readied = { itemId: r.np.item.Id, maxBitrate: r.maxBitrate, src: r.src };
+  try {
+    await playItem(
+      r.np.item,
+      { ...r.np.opts, maxBitrate: r.maxBitrate, startSeconds: lastPosition, audio: r.audio },
+      { ...r.meta, stream: true, continuation: true }
+    );
+    r.settle(outcome);
+  } catch (e) {
+    r.fail(e);
+  }
+}
+
+/** A step down that can't wait for a server that hasn't answered yet: the
+ *  plain cut, with a request of its own. */
+function cutInstead(r: Readying): void {
+  r.over = true;
+  if (readying === r) readying = null;
+  handOverLog("out of read-ahead before the server answered; cutting over");
+  switchQuality(r.maxBitrate, r.meta).then(() => r.settle("cut"), r.fail);
+}
+
+/** Decide about a readying with the picture as it is now. */
+function lookAtReadying(r: Readying, st: Picture): void {
+  if (r.over) return;
+  const t = Date.now();
+  const verdict = readyingVerdict(
+    { climb: r.climb, ready: r.ready, from: r.from, forMs: t - r.began, lastPosition: r.lastPosition, sinceLastMs: t - r.lastAt },
+    st
+  );
+  r.lastPosition = st.position;
+  r.lastAt = t;
+  if (verdict === "load") void loadReadied(r, "made");
+  else if (verdict === "cut") {
+    if (r.src) void loadReadied(r, "cut");
+    else cutInstead(r);
+  } else if (verdict === "giveUp") endReadying(r, "givenUp");
+  else if (verdict === "drop") endReadying(r, "dropped");
+}
+
+/** Ask the server for a readying's stream at `place` and start its encode. */
+async function makeReady(r: Readying, place: number): Promise<void> {
+  const item = r.np.item;
+  let src: api.PlaybackSource;
+  try {
+    const ceiling = copiesUpTo(item, r.maxBitrate);
+    src = await api.resolvePlayback(item.Id, {
+      maxBitrate: r.maxBitrate,
+      forceTranscode: true,
+      copiesUpTo: ceiling,
+      sizeCap: sizeCapFor(ceiling ?? r.maxBitrate),
+      startTicks: Math.floor(place * 10_000_000),
+      audio: r.audio,
+    });
+  } catch (e: any) {
+    // A move of Auto's own the server couldn't be asked for: nobody is
+    // waiting on it, and the stream playing plays on.
+    if (!r.over) handOverLog(`the server didn't answer: ${e?.message ?? e}`);
+    endReadying(r, "notMade");
+    return;
+  }
+  if (r.over) return releaseStream(src);
+  r.src = src;
+  // The file itself: there is no encode to make ready.
+  if (src.playMethod !== "Transcode") return void loadReadied(r, "cut");
+  const primed = await primeEncode(src.url, place, () => !r.over);
+  if (r.over) {
+    // Given up with a request still out, which may have started the encode
+    // after it was stopped: stopped again.
+    if (!r.loaded) releaseStream(src);
+    return;
+  }
+  if ("failed" in primed) {
+    handOverLog(`the new stream couldn't be readied (${primed.failed})`);
+    // A segment unanswered is the line or the server struggling: a climb is
+    // not made into that. Anything else is cut over, as moves used to be.
+    if (r.climb && primed.failed === "segment") endReadying(r, "givenUp");
+    else void loadReadied(r, "cut");
+    return;
+  }
+  r.ready = true;
+  r.from = primed.from;
+  lastLineUp = (Date.now() - r.began) / 1000;
+  handOverLog(`ready in ${Math.round(lastLineUp * 10) / 10} s, from ${Math.round(primed.from)} s`);
+  if (picture) lookAtReadying(r, picture);
+}
+
+/**
+ * A quality move of Auto's own (adaptive.ts): handed over when the picture
+ * is playing with read-ahead in hand (`canHandOver`), cut over as
+ * `switchQuality` does otherwise, or with the hand-over switched off.
+ *
+ * Handed over, the stream playing plays on while the new one is asked for a
+ * little ahead of the picture and its encode started; the promise is settled
+ * only when the move has come to something, which can be most of a minute
+ * later. `made` and `cut` mean the new stream has started (and announced
+ * itself with `aquarium-player-started`); every other outcome means it has
+ * not, and the caller is told why. Rejects, as `switchQuality` does, when a
+ * stream that was loaded didn't play.
+ */
+export async function moveQuality(
+  maxBitrate: number | undefined,
+  meta: StartMeta,
+  move: { climb: boolean }
+): Promise<MoveOutcome> {
+  const np = nowPlaying;
+  const st = picture;
+  if (
+    !handOverEnabled() ||
+    !np ||
+    np.isLocal ||
+    np.opts.live ||
+    maxBitrate === undefined ||
+    !st ||
+    !canHandOver(st, pictureMoving && pictureOf === np)
+  ) {
+    await switchQuality(maxBitrate, meta);
+    return "cut";
+  }
+  // A second move takes the first one's place.
+  overtakeReadying();
+  const lead = handOverLead(st.runway, lastLineUp);
+  const place = st.position + lead;
+  handOverLog(
+    `${move.climb ? "climb" : "step down"} to ${maxBitrate}: asking at ${Math.round(place)} s, ${Math.round(lead * 10) / 10} s ahead with ${Math.round(st.runway)} s read ahead`
+  );
+  return new Promise<MoveOutcome>((settle, fail) => {
+    const r: Readying = {
+      np,
+      maxBitrate,
+      climb: move.climb,
+      meta,
+      audio: playingAudio(np),
+      began: Date.now(),
+      src: null,
+      ready: false,
+      from: null,
+      lastPosition: st.position,
+      lastAt: Date.now(),
+      over: false,
+      loaded: false,
+      settle,
+      fail,
+    };
+    readying = r;
+    void makeReady(r, place);
+  });
+}
+
+/** A status tick: the picture is noted for the next move, and a readying is
+ *  decided about. */
+function notePicture(st: any): void {
+  if (!st.active) {
+    picture = null;
+    pictureOf = null;
+    pictureMoving = false;
+  } else {
+    const position = typeof st.position === "number" ? st.position : 0;
+    picture = {
+      active: true,
+      paused: !!st.paused,
+      buffering: !!st.buffering,
+      position,
+      runway: Math.max((st.buffered ?? 0) - position, 0),
+      duration: typeof st.duration === "number" ? st.duration : 0,
+    };
+    if (pictureOf !== nowPlaying) {
+      pictureOf = nowPlaying;
+      pictureFrom = position;
+      pictureMoving = false;
+    } else if (!pictureMoving && !st.buffering && position > pictureFrom + 0.5) {
+      pictureMoving = true;
+    }
+  }
+  const r = readying;
+  if (r) lookAtReadying(r, picture ?? { active: false, paused: false, buffering: false, position: 0, runway: 0, duration: 0 });
 }
 
 // ---------- Adaptive quality (preference) ----------
@@ -2412,6 +3188,8 @@ export function setAdaptiveEnabled(on: boolean): void {
   } catch {
     // Quota exceeded — the setting just won't survive a restart.
   }
+  // A move Auto was readying is not wanted with Auto off.
+  if (!on) overtakeReadying();
   document.dispatchEvent(new CustomEvent("aquarium-adaptive-changed"));
 }
 
@@ -2420,8 +3198,9 @@ export function setAdaptiveEnabled(on: boolean): void {
  * Direct, the original file. The Apple app's `defaultBitrate`.
  */
 export function defaultBitrate(): number | undefined {
-  const v = Number(api.getConfig()?.default_bitrate);
-  return QUALITY_CHOICES.some((q) => q.maxBitrate === v) ? v : undefined;
+  // Snapped: a rung saved under an older ladder (35 or 18 Mbps) is the rung
+  // of the same picture size on this one, where it used to read as Direct.
+  return snappedBitrate(Number(api.getConfig()?.default_bitrate));
 }
 
 /**
@@ -2506,7 +3285,7 @@ export async function playQueuedEpisode(id: string): Promise<boolean> {
   if (!np || !ep) return false;
   await playItem(
     ep,
-    { resume: true, maxBitrate: np.isLocal ? undefined : np.opts.maxBitrate },
+    { resume: true, maxBitrate: carriedBitrate(np, ep) },
     { inherited: !np.isLocal, continuation: true }
   );
   return true;
@@ -2545,8 +3324,14 @@ async function handlePlayerMessage(args: any[]): Promise<void> {
         if (nowPlaying?.isLocal) break;
         if (!(await switchToDownload())) toast("The download isn't there anymore", "error");
       } else {
-        const rung = arg === "direct" ? undefined : parseInt(arg, 10);
+        const rung = arg === "direct" ? undefined : snappedBitrate(parseInt(arg, 10));
         // With Auto off the rung picked is the one kept for the next title.
+        // With Auto on it is for this stream only, and Auto stays on with the
+        // pick as the line it climbs back to: this menu, unlike the Quality
+        // card (which turns Auto off, as the Apple app does), has its own
+        // "Adapt to the connection" switch above the rungs, and that switch
+        // is what turns Auto off here. Kept that way on purpose (decided with
+        // the menu, 2026-12-06; looked at again in the 2026-12-23 audit).
         if (!isAdaptiveEnabled()) holdQuality(rung);
         await switchQuality(rung);
       }
@@ -2660,10 +3445,17 @@ function notePause(st: any): void {
 /** Wire up player events; called once at boot. */
 export async function registerPlayerBridge(): Promise<void> {
   setInterval(heartbeat, HEARTBEAT);
+  // A stream has started: whether its picture is moving is watched afresh
+  // (the ticks while it was being opened were the stream before's).
+  document.addEventListener("aquarium-player-started", () => {
+    pictureOf = null;
+    pictureMoving = false;
+  });
   await listen("player-status", (ev) => {
     const st = ev.payload as any;
     playerRunning = !!st.active;
     if (st.active && typeof st.position === "number") lastPosition = st.position;
+    notePicture(st);
     notePause(st);
     if (st.active) void maybePrefetch(st);
     if (st.active && nowPlaying) {
@@ -2683,9 +3475,12 @@ export async function registerPlayerBridge(): Promise<void> {
         const np = nowPlaying;
         const nearEnd = st.duration > 0 && st.position / st.duration >= 0.98;
         if (!nearEnd) {
-          showPlaybackError(st.error ?? "The stream couldn't be opened.", np, lastPosition);
+          const message = st.error ?? "The stream couldn't be opened.";
+          const position = np?.isLocal ? lastPosition || localStart : lastPosition;
           lastPosition = 0;
           lastTracks = [];
+          if (np && streamInstead(np, position, message)) return;
+          showPlaybackError(message, np, position);
           // A failure is not an ending: nothing next starts on its own.
           document.dispatchEvent(new CustomEvent("aquarium-autoplay-none"));
           return;
@@ -2725,7 +3520,13 @@ export const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 export const SUB_DELAY_STEP = 0.1;
 
 export const playerCtl = {
-  pauseToggle: () => invoke("player_pause_toggle"),
+  // Pause and a jump drop a move being readied at once, not at the next
+  // status tick: loaded in between, the readied stream would start playing
+  // over the pause, or where the picture was before the jump.
+  pauseToggle: () => {
+    dropReadying();
+    return invoke("player_pause_toggle");
+  },
   /**
    * Set an mpv property on the running player. Used by the settings that have
    * a visible effect you'd want to judge against the picture in front of you —
@@ -2735,7 +3536,10 @@ export const playerCtl = {
    */
   setProp: (name: string, value: unknown) => mpvCommand(["set_property", name, value]),
   stop: () => invoke("player_stop"),
-  seek: (seconds: number, absolute: boolean) => invoke("player_seek", { seconds, absolute }),
+  seek: (seconds: number, absolute: boolean) => {
+    dropReadying();
+    return invoke("player_seek", { seconds, absolute });
+  },
   setTrack: (kind: "audio" | "sub", track: number | string) =>
     invoke("player_set_track", { kind, track }),
   /** Set the audio level (0–130). Remembered for the next session. */

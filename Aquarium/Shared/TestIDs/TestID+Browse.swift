@@ -357,6 +357,10 @@ extension TestID {
         // Waiting in the queue.
         static func queued(_ itemId: String) -> String { "downloads.queued.\(itemId)" }
         static func queuedRemove(_ itemId: String) -> String { "downloads.queued.remove.\(itemId)" }
+        /// On an entry another account asked for: why it is waiting, and the
+        /// button that starts it as the account signed in now.
+        static func queuedHeldNote(_ itemId: String) -> String { "downloads.queued.held.\(itemId)" }
+        static func queuedStart(_ itemId: String) -> String { "downloads.queued.start.\(itemId)" }
         /// "and 40 more waiting".
         static let queueMore = "downloads.queue.more"
         static let queueClear = "downloads.queue.clear"

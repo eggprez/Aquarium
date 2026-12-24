@@ -10,6 +10,8 @@ import {
   clearDownloadQueue,
   retryDownload,
   retryFailedDownloads,
+  startHeldDownload,
+  discardUnfinished,
   getDownloadConcurrency,
   setDownloadConcurrency,
   MAX_DOWNLOAD_CONCURRENCY,
@@ -188,12 +190,13 @@ function libCard(opts: {
 }
 
 /** Remove a download with no question asked. For what never finished — a
- *  failed or paused transfer has nothing on disk worth a dialog. */
-async function deleteDownload(itemId: string, root: HTMLElement): Promise<void> {
+ *  failed or paused transfer has nothing on disk worth a dialog. A finished
+ *  copy it was to replace stays, and so do its markers. */
+async function deleteDownload(dl: any, root: HTMLElement): Promise<void> {
   // A retry still waiting in the queue would otherwise bring it back.
-  cancelQueuedDownload(itemId);
-  await invoke("download_delete", { itemId });
-  api.forgetMediaSegments(itemId);
+  cancelQueuedDownload(dl.item_id);
+  await discardUnfinished(dl.item_id);
+  if (!dl.replacing) api.forgetMediaSegments(dl.item_id);
   toast("Download deleted");
   renderDownloads(root, { keepTab: true });
 }
@@ -345,12 +348,13 @@ async function deleteEverything(root: HTMLElement): Promise<void> {
   for (const d of items.filter((d) => d.status === "downloading")) {
     await invoke("download_cancel", { itemId: d.item_id }).catch(() => {});
   }
-  for (const d of items) {
-    await invoke("download_delete", { itemId: d.item_id }).catch(() => {});
-    api.forgetMediaSegments(d.item_id);
+  const ids = new Set<string>(items.map((d) => d.item_id));
+  for (const id of ids) {
+    await invoke("download_delete", { itemId: id }).catch(() => {});
+    api.forgetMediaSegments(id);
   }
   toast(
-    `Deleted ${plural(items.length, "download")}` + (dropped ? ` · ${dropped} queued dropped` : ""),
+    `Deleted ${plural(ids.size, "download")}` + (dropped ? ` · ${dropped} queued dropped` : ""),
     "ok"
   );
   renderDownloads(root, { keepTab: true });
@@ -1006,6 +1010,10 @@ function renderQueueTab(
       if (dl.quality) sub.push(dl.quality);
       if (dl.estimated_bytes) sub.push(`of ~${api.bytesToText(dl.estimated_bytes)}`);
       const bar = el("div", { class: "dl-bar", "data-item": dl.item_id }, [el("div", { style: "width:0%" })]);
+      const subLine = el("div", { class: "dl-sub", "data-sub": dl.item_id }, [sub.join(" · ")]);
+      // Where it had got to, rather than 0% until its next report.
+      const last = lastProgress.get(dl.item_id);
+      if (last) paintProgress(last, bar.firstElementChild as HTMLElement, subLine);
       const actions = el("div", { class: "dl-actions" }, [
         el("button", {
           class: "btn small danger",
@@ -1015,7 +1023,7 @@ function renderQueueTab(
       const row = dlRow(
         dl.poster_path,
         dl.title ?? dl.name ?? dl.item_id,
-        [el("div", { class: "dl-sub", "data-sub": dl.item_id }, [sub.join(" · ")]), bar],
+        [subLine, bar],
         actions
       );
       attachContextMenu(row, dl.title ?? dl.name ?? null, () => [
@@ -1047,10 +1055,18 @@ function renderQueueTab(
       }
       const actions = el("div", { class: "dl-actions" }, [
         el("span", { class: "queue-pos" }, [`#${i + 1}`]),
+        p.held
+          ? el("button", {
+              class: "btn small",
+              title: "Download it as the account signed in now",
+              onClick: () => void startHeldDownload(p.id),
+            }, ["Start"])
+          : null,
         el("button", { class: "btn small danger", onClick: () => cancelQueuedDownload(p.id) }, ["Remove"]),
       ]);
       const row = dlRow(undefined, p.title, [el("div", { class: "dl-sub" }, [parts.join(" · ")])], actions);
       attachContextMenu(row, p.title, () => [
+        ...(p.held ? [{ label: "Start", run: () => void startHeldDownload(p.id) }] : []),
         { label: "Remove from queue", danger: true, run: () => cancelQueuedDownload(p.id) },
       ]);
       pane.append(row);
@@ -1064,7 +1080,8 @@ function renderQueueTab(
     // One click to restart everything a network drop knocked out, instead of
     // one click per episode. Queued rather than fired at once, so the parallel
     // limit still applies.
-    if (errored.length > 1) {
+    const retryable = errored.filter((d) => !d.unreadable);
+    if (retryable.length > 1) {
       head.append(
         el(
           "button",
@@ -1072,7 +1089,7 @@ function renderQueueTab(
             class: "btn small",
             onClick: async () => {
               const n = retryFailedDownloads(
-                errored.map((d) => ({
+                retryable.map((d) => ({
                   item_id: d.item_id,
                   title: d.title ?? d.name,
                   transcode: isTranscodeDownload(d),
@@ -1085,7 +1102,7 @@ function renderQueueTab(
               renderDownloads(root, { keepTab: true });
             },
           },
-          [`Retry all ${errored.length}`]
+          [`Retry all ${retryable.length}`]
         )
       );
     }
@@ -1102,9 +1119,14 @@ function renderQueueTab(
         );
         renderDownloads(root, { keepTab: true });
       };
+      // With no record there is nothing to retry it from, and the file may be
+      // whole: it can only be deleted, and that is asked about.
+      const remove = (): void => (dl.unreadable ? confirmDelete([dl], root) : void deleteDownload(dl, root));
       const actions = el("div", { class: "dl-actions" }, [
-        el("button", { class: "btn small", onClick: retry }, [dl.status === "paused" ? "Resume" : "Retry"]),
-        el("button", { class: "btn small danger", onClick: () => deleteDownload(dl.item_id, root) }, ["Delete"]),
+        dl.unreadable
+          ? null
+          : el("button", { class: "btn small", onClick: retry }, [dl.status === "paused" ? "Resume" : "Retry"]),
+        el("button", { class: "btn small danger", onClick: remove }, ["Delete"]),
       ]);
       const row = dlRow(
         dl.poster_path,
@@ -1115,8 +1137,8 @@ function renderQueueTab(
         actions
       );
       attachContextMenu(row, dl.title ?? dl.name ?? null, () => [
-        { label: dl.status === "paused" ? "Resume download" : "Retry download", run: retry },
-        { label: "Delete", danger: true, run: () => deleteDownload(dl.item_id, root) },
+        ...(dl.unreadable ? [] : [{ label: dl.status === "paused" ? "Resume download" : "Retry download", run: retry }]),
+        { label: "Delete", danger: true, run: remove },
       ]);
       pane.append(row);
     }
@@ -1406,7 +1428,7 @@ export async function renderDownloads(
             renderDownloads(root, { keepTab: true });
           },
         }, ["Sync now"]),
-        manageButton(items, waiting.length, errored, root),
+        manageButton(items, waiting.length, errored.filter((d) => !d.unreadable), root),
       ]),
     ])
   );
@@ -1550,20 +1572,27 @@ export async function renderDownloads(
 
 function etaText(seconds: number): string {
   if (!isFinite(seconds) || seconds <= 0) return "";
-  if (seconds < 60) return `${Math.round(seconds)}s left`;
-  const m = Math.floor(seconds / 60);
-  if (m < 60) return `${m}m ${Math.round(seconds % 60)}s left`;
+  // Rounded first: 119.7 s is "2m 0s", not "1m 60s".
+  const s = Math.round(seconds);
+  if (s < 60) return `${s}s left`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s left`;
   return `${Math.floor(m / 60)}h ${m % 60}m left`;
 }
 
+/** The last report of each running transfer, for a row drawn between two. */
+const lastProgress = new Map<string, any>();
+
 /** Called from main.ts on download-progress events to update visible bars. */
 export function updateDownloadProgress(payload: any, root: HTMLElement): void {
-  if (payload.state === "complete" || payload.state === "error" || payload.state === "canceled") {
+  if (["complete", "error", "canceled", "paused"].includes(payload.state)) {
+    lastProgress.delete(payload.item_id);
     // A download finished: re-render so it moves into the right tab and the
     // next queued item appears. Only if the Downloads view is mounted.
     if (root.querySelector(".dl-page")) renderDownloads(root, { keepTab: true });
     return;
   }
+  lastProgress.set(payload.item_id, payload);
   const bar = root.querySelector<HTMLElement>(`.dl-bar[data-item="${payload.item_id}"] > div`);
   const sub = root.querySelector<HTMLElement>(`[data-sub="${payload.item_id}"]`);
 
@@ -1580,12 +1609,20 @@ export function updateDownloadProgress(payload: any, root: HTMLElement): void {
     });
     return;
   }
+  paintProgress(payload, bar, sub);
+}
+
+function paintProgress(payload: any, bar: HTMLElement | null, sub: HTMLElement | null): void {
   const approx = payload.estimated ? "~" : "";
   const speed = payload.speed_bps ? `${api.bytesToText(payload.speed_bps)}/s` : "";
 
   if (payload.total) {
     const pct = Math.min(100, (payload.received / payload.total) * 100);
-    if (bar) bar.style.width = `${pct}%`;
+    if (bar) {
+      bar.style.width = `${pct}%`;
+      // Dimmed while the size wasn't known.
+      bar.style.opacity = "";
+    }
     if (sub) {
       const remaining =
         payload.speed_bps > 0 ? (payload.total - payload.received) / payload.speed_bps : NaN;

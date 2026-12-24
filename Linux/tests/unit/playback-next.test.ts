@@ -103,7 +103,7 @@ describe("the user's Up Next queue", () => {
     expect(played()).toEqual(["now", "b"]);
     expect(pb.getUserQueue().map((q) => q.Id)).toEqual(["c"]);
     expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(5_000_000);
-    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true });
+    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true, newTitle: true });
     await pb.playQueued("zzz");
     expect(played()).toHaveLength(2);
   });
@@ -116,7 +116,7 @@ describe("the user's Up Next queue", () => {
     await pb.queueLater([movie("a")]);
     const seen = recordEvents("aquarium-player-started");
     await pb.playQueued("a");
-    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true });
+    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true, auto: true });
   });
 
   it("is what the Up Next card names, ahead of the series", async () => {
@@ -295,9 +295,143 @@ describe("autoplay at the end of a file", () => {
     expect(played()).toEqual(["e1", "e2"]);
     expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(5_000_000);
     expect(seen.map((e) => [e.type, e.detail])).toEqual([
-      ["aquarium-player-started", { inherited: true, continuation: true }],
+      ["aquarium-player-started", { inherited: true, continuation: true, newTitle: true }],
     ]);
     expect(pb.isAutoplayPending()).toBe(false);
+  });
+
+  // Under Auto the rung used to come along whatever the next title was: a 4K
+  // episode after a 1080p one opened at the 1080p rung and could not leave
+  // it (2026-12-23). A file's top is the rung of its picture size: the 8 Mbps
+  // files here are 1080p and top out at the 16 Mbps rung, the 30 and 40 Mbps
+  // ones are 4K and top out at 36, and the 40 Mbps one takes more than its
+  // rung when its picture is copied.
+  const sized = (id: string, n: number, bitrate: number) =>
+    episode(id, n, {
+      MediaSources: [
+        {
+          Bitrate: bitrate,
+          MediaStreams: [bitrate >= 30_000_000 ? { Type: "Video", Width: 3840, Height: 2160 } : { Type: "Video", Width: 1920, Height: 1080 }],
+        },
+      ],
+    });
+  /** `line` is what the first episode learnt of the connection (a speed
+   *  check, a climb), in bits per second; none when it learnt nothing. */
+  async function watchingSized(first: number, next: number, maxBitrate: number, line?: number) {
+    const b = await boot();
+    mockServer({ shows: { show: { s1: [sized("e1", 1, first), sized("e2", 2, next)] } } });
+    await b.pb.playItem(sized("e1", 1, first), { maxBitrate }, { stream: true });
+    b.pb.noteLine(line ?? null);
+    return b;
+  }
+
+  // Opened at its own top whatever the line (the first fix, 2026-12-23), the
+  // 4K stream was one a 20 Mbps line could not carry.
+  it("under Auto, a bigger next episode after one at its own top opens at its own top on a line known to carry it", async () => {
+    await watchingSized(8_000_000, 30_000_000, 16_000_000, 60_000_000);
+    const seen = recordEvents("aquarium-player-started");
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(played()).toEqual(["e1", "e2"]);
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(36_000_000);
+    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true, newTitle: true });
+  });
+
+  it("with nothing known of the line it opens at the rung that was playing, as a new title for the policy to climb", async () => {
+    await watchingSized(8_000_000, 30_000_000, 16_000_000);
+    const seen = recordEvents("aquarium-player-started");
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(16_000_000);
+    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true, newTitle: true });
+  });
+
+  it("on a line known to carry something in between, the best rung that fits and never less than was playing", async () => {
+    // 30 Mbps carries 21: the 20 Mbps rung.
+    await watchingSized(8_000_000, 30_000_000, 16_000_000, 30_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(20_000_000);
+
+    // 5 Mbps carries less than the rung that was playing.
+    await watchingSized(8_000_000, 30_000_000, 16_000_000, 5_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(16_000_000);
+
+    // A file heavier than its rung: its top takes the file's own rate
+    // (41.5 Mbps), which 55 Mbps does not carry and 70 does.
+    await watchingSized(8_000_000, 40_000_000, 16_000_000, 55_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(20_000_000);
+  });
+
+  it("a change of network forgets the line", async () => {
+    const { pb } = await watchingSized(8_000_000, 30_000_000, 16_000_000, 60_000_000);
+    pb.noteLine(null);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(16_000_000);
+  });
+
+  it("and a smaller one at its own, with the ceiling that lets a heavy file's picture be copied", async () => {
+    const { pb } = await watchingSized(30_000_000, 8_000_000, 36_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(16_000_000);
+    expect(pb.getQualityState()!.current).toBe(16_000_000);
+
+    const b = await watchingSized(8_000_000, 40_000_000, 16_000_000, 70_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    // Its top is the 36 Mbps rung, asked for with room for the file itself.
+    expect(b.pb.getQualityState()!.current).toBe(36_000_000);
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(41_500_000);
+  });
+
+  it("a rung the line held the last episode to is carried, and never past the next one's top", async () => {
+    await watchingSized(30_000_000, 30_000_000, 5_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(5_000_000);
+
+    // Stepped down to 20 Mbps on a 30 Mbps 4K file; the next one tops out at 16.
+    await watchingSized(30_000_000, 8_000_000, 20_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(16_000_000);
+  });
+
+  it("with Quality held on a rung, or a next episode that doesn't say its size, the rung is carried as it is", async () => {
+    localStorage.setItem("aquarium.adaptive", "off");
+    await watchingSized(8_000_000, 30_000_000, 10_000_000);
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(10_000_000);
+    localStorage.removeItem("aquarium.adaptive");
+
+    const { pb } = await boot();
+    mockServer({ shows: SHOW });
+    await pb.playItem(sized("e1", 1, 8_000_000), { maxBitrate: 10_000_000 }, { stream: true });
+    end({ item_id: "e1", position: 950 });
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(10_000_000);
+  });
+
+  it("the stream fetched ahead of the end is asked for at the rung the next episode then opens at", async () => {
+    await watchingSized(8_000_000, 30_000_000, 16_000_000, 60_000_000);
+    status({ position: 950, duration: 1000 });
+    await settle();
+    expect(playbackInfos().map((p) => [p.itemId, p.body.MaxStreamingBitrate])).toEqual([
+      ["e1", 16_000_000],
+      ["e2", 36_000_000],
+    ]);
+    end({ item_id: "e1", position: 1000 });
+    await settle();
+    expect(played()).toEqual(["e1", "e2"]);
+    // Not asked for a second time: what was fetched ahead is what plays.
+    expect(playbackInfos()).toHaveLength(2);
   });
 
   it("resumes the next episode from its saved position", async () => {
@@ -385,7 +519,7 @@ describe("autoplay at the end of a file", () => {
   });
 
   it("after a downloaded episode from a server page, the next one streams with a fresh bandwidth probe", async () => {
-    const { pb, state } = await boot({ probe: 1_000_000_000 });
+    const { pb, state } = await boot({ probe: 30_000_000 });
     mockServer({ shows: SHOW });
     state.downloads = [download("e1", { type: "Episode" })];
     await pb.playItem(episode("e1", 1, { MediaSources: [{ Bitrate: 5_000_000 }] }));
@@ -395,7 +529,7 @@ describe("autoplay at the end of a file", () => {
     await settle();
     expect(played()).toEqual(["e1", "e2"]);
     expect(invokeCalls("jf_bitrate_test").length).toBe(probes + 1);
-    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true });
+    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true, auto: true });
   });
 
   it("a next episode that is downloaded plays from disk", async () => {
@@ -618,6 +752,20 @@ describe("the in-player episode list", () => {
     expect(await pb.playQueuedEpisode("nope")).toBe(false);
   });
 
+  it("an episode picked from the list under Auto opens at its own top when the one playing was at its, on a line known to carry it", async () => {
+    const big = episode("e2", 2, { MediaSources: [{ Bitrate: 30_000_000, MediaStreams: [{ Type: "Video", Width: 3840, Height: 2160 }] }] });
+    const small = episode("e1", 1, { MediaSources: [{ Bitrate: 8_000_000, MediaStreams: [{ Type: "Video", Width: 1920, Height: 1080 }] }] });
+    const { pb } = await boot();
+    mockServer({ shows: { show: { s1: [small, big] } } });
+    await pb.playItem(small, { maxBitrate: 16_000_000 }, { stream: true });
+    pb.noteLine(60_000_000);
+    await pb.getEpisodeQueue();
+    const seen = recordEvents("aquarium-player-started");
+    await pb.playQueuedEpisode("e2");
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(36_000_000);
+    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true, newTitle: true });
+  });
+
   it("playQueuedEpisode from a downloaded file passes no bitrate", async () => {
     const { pb, state } = await boot();
     mockServer({ shows: SHOW });
@@ -626,7 +774,7 @@ describe("the in-player episode list", () => {
     await pb.getEpisodeQueue();
     const seen = recordEvents("aquarium-player-started");
     await pb.playQueuedEpisode("e2");
-    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true });
+    expect(seen[0]!.detail).toEqual({ inherited: false, continuation: true, auto: true });
   });
 
   it("showEpisodeMenu lists the season in the player's own menu", async () => {
@@ -700,8 +848,9 @@ describe("the in-player quality menu", () => {
     });
     expect(items.slice(2).map((i: any) => [i.value, i.active])).toEqual([
       ["script-message aquarium-quality direct", false],
-      ["script-message aquarium-quality 35000000", false],
-      ["script-message aquarium-quality 18000000", false],
+      ["script-message aquarium-quality 36000000", false],
+      ["script-message aquarium-quality 20000000", false],
+      ["script-message aquarium-quality 16000000", false],
       ["script-message aquarium-quality 10000000", true],
       ["script-message aquarium-quality 5000000", false],
       ["script-message aquarium-quality 2500000", false],
@@ -748,6 +897,10 @@ describe("messages from the player (uosc bridge)", () => {
     // this stream only and Auto stays as it was.
     expect(pb.isAdaptiveEnabled()).toBe(true);
     expect(invokeCalls("config_save")).toHaveLength(0);
+    // A rung an older menu still names is the rung it snaps to.
+    message("aquarium-quality", "18000000");
+    await settle();
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(20_000_000);
     message("aquarium-quality", "download");
     await settle();
     expect(lastPlay().ctx.is_local).toBe(true);

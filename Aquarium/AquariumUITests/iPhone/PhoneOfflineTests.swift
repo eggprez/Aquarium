@@ -171,6 +171,60 @@ final class PhoneOfflineTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    /// Sync and Pause up together in the summary card: each keeps its label
+    /// on one line ("Pause" once broke into "Paus" and "e") and both stay
+    /// inside the card's width, beside the menu or under the text.
+    func testSyncAndPauseTogetherKeepTheirLabelsOnOneLine() throws {
+        let api = try self.api
+        let film = try Fixtures.require().item("film.rated_r")   // unwatched at the baseline
+        let show = try Fixtures.require().item("show.long")
+        let season = try XCTUnwrap(PhoneFixtures.season("show.long", 1))
+        addTeardownBlock { [weak self] in
+            self?.app?.terminate()
+            try? api.markUnplayed(film.id)
+        }
+        launchThroughProxy()
+        try queueFilm("film.rated_r")
+        openDownloads()
+        let card = any(TestID.Downloads.filmCard(film.id))
+        card.waitToExist(120)
+        tab("Home")
+
+        // Something waiting, and held there.
+        PhoneProxy.slow(3_000_000, matching: "/Download")
+        queueSeasons(of: show, seasonIds: [season])
+        openDownloads()
+        let pause = any(TestID.Downloads.pause)
+        revealAndTap(pause)
+        XCTAssertTrue(wait(for: pause, "label == 'Resume'"), "Pause did not become Resume")
+        let alone = pause.frame.height
+
+        // Watched with no server: Sync joins it.
+        tab("Home")
+        goOffline()
+        app.element(TestID.Downloads.root).waitToExist(20)
+        // Below the fold on a short screen, and not made until it is near.
+        for _ in 0..<4 where !card.exists { app.swipeUp() }
+        heldMenu(on: card, item: TestID.Downloads.filmCardToggleWatched(film.id)).tapNow(5)
+        let sync = any(TestID.Downloads.sync)
+        sync.waitToExist(10)
+        pause.waitToExist(5)
+        // Back to the top, clear of the title bar, so the card is in sight.
+        let count = any(TestID.Downloads.itemCount)
+        let top = app.windows.firstMatch.frame.height * 0.16
+        for _ in 0..<4 where count.frame.minY < top { app.swipeDown() }
+        XCTAssertGreaterThan(sync.frame.minY, 60, "the summary card is still scrolled away")
+        attachScreenshot("Sync and Resume together")
+        XCTAssertLessThan(alone, 44, "Resume alone is on two lines")
+        XCTAssertEqual(pause.frame.height, alone, accuracy: 1, "Resume broke its label over two lines")
+        XCTAssertEqual(sync.frame.height, alone, accuracy: 1, "Sync broke its label over two lines")
+        XCTAssertFalse(sync.frame.intersects(pause.frame), "Sync and Resume overlap")
+        let menu = any(TestID.Downloads.manageMenu).frame
+        XCTAssertFalse(menu.intersects(pause.frame) || menu.intersects(sync.frame), "a button is under the menu")
+        assertOnScreen(sync, "Sync")
+        assertOnScreen(pause, "Resume")
+    }
+
     /// The app opened with no server: it starts in the same smaller shell,
     /// on Downloads, with the strip; Settings still opens; and when the
     /// server returns the full app does, by itself.

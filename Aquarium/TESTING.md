@@ -148,6 +148,8 @@ side is `Aquarium/Core/TestMode.swift` and `Watch/WatchTestMode.swift`.
 | `-AquariumTestEngine automatic\|apple\|mpv` | the player engine preference (the policy still pins iPad) |
 | `-AquariumTestAnimations NO` | `UIView.setAnimationsEnabled(false)` (iOS, tvOS) |
 | `-AquariumTestNoTranscoding YES` | the server is read as one that won't transcode video for the account (`TranscodeTestHook`, Core/TranscodeRights.swift); no QA account is changed |
+| `-AquariumTestNoDownloads YES` | the server is read as one that won't let the account download (`TranscodeTestHook`, Core/TranscodeRights.swift): every Download choice says "Download Not Available"; no QA account is changed |
+| `-AquariumTestWatchPaired YES` | the phone behaves as one with an Apple Watch that has the app (`WatchLink.isAvailable`), so Download to Apple Watch can be seen in a menu on a simulator with no watch; nothing is sent, there is still no watch |
 | `-AquariumTestTranscodeWatch <seconds>` | how often an open screen asks the server what it will transcode (a minute otherwise) |
 | Darwin notes `…uitest.transcoding.off` / `.on` (`TestLaunch.transcodingOffNote`, `transcodingOnNote`) | what that "server" answers from now on; the app finds out when it next asks. `TranscodeSwitch` in the UI tests posts them |
 
@@ -477,13 +479,19 @@ neither.
 - **Throttle proxy.** Port 8098 can hang below ~2.6 Mbps and look like "Server
   offline"; tests use 8196 unless a test sets `AQUARIUM_QA_SERVER`.
 - **Switch proxy.** The iPhone download-queue, on-device music and offline
-  tests (`PhoneProxyTestCase`) sign the app in through
+  tests (`PhoneProxyTestCase`), the iPad's `PadDownloadLineTests` and the
+  Mac's `MacDownloadLineUITests` sign the app in through
   `Tools/qa-switch-proxy.py` (8177, switched by GETs on 8178: cut, slow,
-  refuse), which `run-tests.sh iphone` starts and stops; run by hand without
-  it they skip. The QA server and its 8098 proxy are never touched.
+  refuse; `SwitchProxy` in `AquariumUITests/Shared`), which `run-tests.sh`
+  starts and stops for `iphone`, `ipad` and `mac`; run by hand without it
+  they skip. There is one proxy for the whole Mac, so don't run two of those
+  suites at once. The QA server and its 8098 proxy are never touched.
 - **Anchors.** `.testAnchor` elements only exist in test mode, and a view inside
   an element with `.accessibilityElement(children: .ignore)` or `.combine`
   hides its anchors; tag the outer element.
 - **Duo.** The Duo simulator needs the iOS 27.1 (Duo) runtime; if it is missing
   the script reports the Duo as skipped. Hinge poses are driven by Device Hub,
   not by XCUITest.
+- **A real phone.** The suites above are for simulators. `Tools/PhoneHelper`
+  drives the build already installed on a phone, with its real account; see its
+  README.

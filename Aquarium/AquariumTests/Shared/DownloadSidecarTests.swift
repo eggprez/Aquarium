@@ -492,7 +492,7 @@ final class DownloadSidecarTests: DownloadTestCase {
         }
         seed(film, .complete) { $0.fileName = "Film.mp4" }
         DownloadRepair.sweep()
-        DownloadRepair.sweep()   // does nothing while one is running
+        DownloadRepair.sweep()   // waits for the one that is running
         await waitUntil("both streams have been looked over") {
             [first, second].allSatisfy { DownloadRepair.note(in: DownloadManager.folderPath(for: $0)) != nil }
         }
@@ -974,7 +974,10 @@ final class DownloadRepairServerTests: DownloadTestCase {
         let (id, package) = try await beingMadeAgain()
         manager.cancel(id)
         assertIsBack(id, package)
-        XCTAssertEqual(manager.record(for: id)?.fetchedAgain, true, "had its go")
+        XCTAssertNil(manager.record(for: id)?.fetchedAgain, "no second copy came")
+        XCTAssertEqual(manager.record(for: id)?.keptAsIs, true, "stopped by hand: kept as it is")
+        XCTAssertNil(manager.record(for: id)?.fault)
+        XCTAssertFalse(manager.downloadAgain(id), "and not begun again behind their back")
         let (other, second) = try await beingMadeAgain()
         manager.cancelQueued(other)
         assertIsBack(other, second)
@@ -986,13 +989,17 @@ final class DownloadRepairServerTests: DownloadTestCase {
             $0.keptPath = $0.hlsPath
             $0.hlsPath = nil
             $0.fetchedAgain = true
+            $0.remadeFor = "About 12 seconds missing at 0:09"
             $0.status = .error
             $0.errorMessage = "This device is out of space"
         }
         await waitUntil("the old copy is back") { self.manager.record(for: id)?.status == .complete }
         assertIsBack(id, package)
         XCTAssertNil(manager.record(for: id)?.errorMessage)
-        XCTAssertEqual(manager.record(for: id)?.fetchedAgain, true)
+        // Not "fetched again": none was. Its fault stays, to be begun again
+        // (DownloadRepairResilienceTests).
+        XCTAssertNil(manager.record(for: id)?.fetchedAgain)
+        XCTAssertEqual(manager.record(for: id)?.fault, "About 12 seconds missing at 0:09")
     }
 
     /// The server gone part-way through: the old copy is there to watch
@@ -1056,9 +1063,9 @@ final class DownloadRepairServerTests: DownloadTestCase {
         XCTAssertEqual(manager.record(for: id)?.sourceURL, session, "the same encode's, to go on from")
     }
 
-    /// Put off again and again with nothing more fetched, it is given up:
-    /// the old copy for good, what the new one had thrown away, and nothing
-    /// left on the record to start it again.
+    /// Put off again and again with nothing more fetched, that go at it is
+    /// given up: the old copy back, what the new one had thrown away. The
+    /// fault stays for another go from the start, a few times at most.
     func testANewCopyThatGetsNoFurtherIsGivenUp() async throws {
         let (id, package) = try await beingMadeAgain()
         let partial = try begun(id, fraction: 0.4)
@@ -1071,8 +1078,10 @@ final class DownloadRepairServerTests: DownloadTestCase {
         manager.connectivityChanged(online: false)
         assertIsBack(id, package)
         let record = try XCTUnwrap(manager.record(for: id))
-        XCTAssertEqual(record.fetchedAgain, true, "had its goes")
-        XCTAssertNil(record.fault)
+        XCTAssertNil(record.fetchedAgain, "no second copy came of it")
+        XCTAssertNotNil(record.fault, "still wanting")
+        XCTAssertEqual(record.remakeRounds, 1)
+        XCTAssertNil(record.keptAsIs)
         XCTAssertNil(record.remadePath)
         XCTAssertNil(record.remakeTries)
         XCTAssertFalse(isOnDisk(partial))
@@ -1447,7 +1456,7 @@ final class DownloadRepairServerTests: DownloadTestCase {
 
     /// A new copy was started: still on its way, or put off since.
     private func isBegun(_ id: String) -> Bool {
-        manager.record(for: id).map { $0.keptPath != nil || $0.remakeTries != nil } ?? false
+        manager.record(for: id).map { $0.keptPath != nil || $0.remakeTries != nil || $0.remakeRounds != nil } ?? false
     }
 
     /// With no server in reach the damaged copy is the only one there is.

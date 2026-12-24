@@ -615,7 +615,9 @@ struct SeamSlip {
     /// like with no need of the file.
     static func summary(_ seams: [StreamSeam], most: Int = 40) -> String {
         guard !seams.isEmpty else { return "none" }
-        let shown = seams.prefix(most).map { "\(Int($0.time.rounded()))s \(Int(($0.overlap * 1000).rounded())) ms" }
+        // The times are the file's own: `Format.whole`, not `Int`, which
+        // stops the app on one too large to hold or not a number.
+        let shown = seams.prefix(most).map { "\(Format.whole($0.time.rounded()))s \(Format.whole(($0.overlap * 1000).rounded())) ms" }
         return shown.joined(separator: ", ") + (seams.count > most ? ", and \(seams.count - most) more" : "")
     }
 

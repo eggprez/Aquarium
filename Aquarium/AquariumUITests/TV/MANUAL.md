@@ -596,3 +596,40 @@ build from before the change:
       and Simulators, download the app's container: there is no
       `Library/Caches/<bundle id>/Cache.db`, and
       `Library/Caches/PictureCache/Cache.db` is there.
+
+## Auto quality audit fixes (2026-12-23)
+
+The fixes from `AUTO-QUALITY-AUDIT.md` (repo root) are unit-tested and were
+run in the simulator model only (`AutoQualityScenarioTests` on the mpv
+engine); none has been watched on a real Apple TV. Use the QA server through
+the 8098 throttle proxy, never under 2.6 Mbps.
+
+- [ ] Back at the top after a dip. Auto, a 1080p title at its top, throttle
+      to 4 Mbps for a minute so Auto steps down, then lift the throttle: the
+      top is back within about 5 minutes (before: 10 to 11), after two speed
+      checks that agree. One fast check alone does not climb.
+- [ ] A swinging line. With the proxy scripted between 5 and 40 Mbps every
+      minute or two, count climbs that are followed by a step down within
+      two minutes: the model says about a third of climbs, a little more
+      than before. More than half means the two-checks rule is too eager on
+      this box.
+- [ ] A first opening on a slow line (speed check is always on here, so use
+      a server address the app treats as home, where the check is skipped):
+      proxy at 3 Mbps, play a 1080p title. mpv gives no reading while it is
+      still opening the playlist, so expect either a reopen at 480p after
+      about 8 seconds or one rung down at 25 seconds; note which, and
+      whether mpv showed a frame early and then stalled (that case is not
+      covered).
+- [ ] A 4K film queued after a 1080p episode reaches 4K; a freeze just after
+      a step down is acted on within about 20 seconds.
+- [ ] An early frame, then a stall. The slow first opening above, when mpv
+      does show a frame early: about 4 seconds into the freeze the log says
+      "picture stopped … just after an opening Auto chose" and the stream
+      reopens at a rung the line carries (480p at 3 Mbps); if mpv gives no
+      reading, one rung down 8 seconds into the freeze. Before, it waited
+      out the 15 second grace and two stalls. A seek in those seconds, a
+      hand pick and an opening the speed check fitted keep their grace.
+- [ ] The swinging line again after the crest rule (two agreeing checks are
+      not believed when the checks before them swing): climbs that are
+      taken back within two minutes should be about a quarter of all
+      climbs, and the dip above is still back at the top within 5 minutes.

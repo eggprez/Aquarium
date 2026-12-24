@@ -42,6 +42,20 @@ struct TranscodeUnavailableCaption: View {
     }
 }
 
+/// Under Download quality in Settings, for an account the server won't let
+/// download: the words, and whose switch it is.
+struct DownloadUnavailableCaption: View {
+    var id: String = TestID.Transcode.settingsDownloadRefused
+
+    var body: some View {
+        Text("\(TranscodeRights.downloadUnavailable). \(TranscodeRights.downloadRefusedNote)")
+            .font(.footnote)
+            .foregroundStyle(Theme.textDim)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(id)
+    }
+}
+
 /// A button's own words with "Transcode Not Available" under them, for a
 /// single action that is the server converting.
 struct TranscodeUnavailableLabel: View {
@@ -61,9 +75,26 @@ struct TranscodeUnavailableLabel: View {
     }
 }
 
+/// "Download Not Available", on a line of its own inside a menu, for an
+/// account the server won't let download: the same greyed-out row the
+/// transcode words get, with words of its own, since converting is not
+/// what is refused.
+struct DownloadUnavailableMenuLine: View {
+    var id: String = TestID.Transcode.downloadMenuLine
+
+    var body: some View {
+        Button(TranscodeRights.downloadUnavailable) {}
+            .disabled(true)
+            .accessibilityIdentifier(id)
+    }
+}
+
 /// A run of choices, some of which are the server converting. With the
 /// rights, every one as given. Without, the ones that need none first, then
 /// the words, then the rest greyed out.
+///
+/// `downloads`: the choices are downloads, which an account may be refused
+/// altogether. Then every one is greyed out, under "Download Not Available".
 ///
 /// For a `Menu`'s buttons. A `Picker`'s options take `transcodeGated`
 /// instead, since a picker draws only what carries a tag.
@@ -72,10 +103,16 @@ struct TranscodeGatedChoices<Choice: Identifiable, Row: View>: View {
     /// Whether a choice is the server converting video.
     let converts: (Choice) -> Bool
     var lineId: String = TestID.Transcode.menuLine
+    var downloads = false
+    var downloadLineId: String = TestID.Transcode.downloadMenuLine
     @ViewBuilder let row: (Choice) -> Row
 
     var body: some View {
-        if TranscodeAccess.shared.rights.video {
+        let rights = TranscodeAccess.shared.rights
+        if downloads, !rights.downloads {
+            DownloadUnavailableMenuLine(id: downloadLineId)
+            ForEach(choices) { row($0).disabled(true) }
+        } else if rights.video {
             ForEach(choices) { row($0) }
         } else {
             ForEach(choices.filter { !converts($0) }) { row($0) }

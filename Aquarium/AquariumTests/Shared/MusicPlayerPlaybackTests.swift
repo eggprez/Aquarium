@@ -61,6 +61,22 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertEqual(MusicServer.calls(to: "/Sessions/Playing").first?.body?["ItemId"] as? String, "here")
     }
 
+    #if !os(tvOS)
+    /// What mends and replaces downloads asks this before it touches one:
+    /// the copy playing, and the one made ready to follow it.
+    func testTheDownloadedCopyLoadedIsSaidToBeOpenUntilItIsLetGo() async {
+        player.play([local("here"), local("after"), local("later")])
+        await open()
+        XCTAssertTrue(player.hasOpen(downloaded: "here"))
+        await eventually("the next is made ready") { self.player.hasOpen(downloaded: "after") }
+        XCTAssertFalse(player.hasOpen(downloaded: "later"), "only in the queue: nothing has its file")
+        XCTAssertFalse(player.hasOpen(downloaded: "elsewhere"))
+        _ = player.stop()
+        XCTAssertFalse(player.hasOpen(downloaded: "here"))
+        XCTAssertFalse(player.hasOpen(downloaded: "after"))
+    }
+    #endif
+
     func testASongTheServerCannotOpenIsSkippedForTheNextOne() async {
         // "gone" is not on the device and the server answers 404 for it.
         player.play([MusicFixture.song("gone"), local("here")])
@@ -236,6 +252,20 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(record.resumeSeconds, 1.4)
         XCTAssertFalse(record.progressSynced, "and is owed to the server")
         XCTAssertEqual(player.resumePoint(for: book, explicit: nil), record.resumeSeconds)
+    }
+
+    /// Stopped because another account has already taken this one's place:
+    /// where the book was left is not written on the record, which is the
+    /// next account's to write on by then.
+    func testABookStoppedForAnAccountThatHasGoneIsNotNotedAsTheNextOnes() async throws {
+        let book = MusicFixture.book("left-book", seconds: 3600, chapters: [0, 900, 1800])
+        MusicOnDevice.add(book, fileSeconds: 3)
+        player.play([book], at: 1.5)
+        await eventually("the book opened part-way") { player.isPlaying && player.position >= 1.4 }
+        player.stop(tellServer: false, accountGone: true)
+        let record = try XCTUnwrap(DownloadManager.shared.record(for: "left-book"))
+        XCTAssertEqual(record.resumeSeconds, 0)
+        XCTAssertTrue(record.progressSynced, "nothing is owed under the next account's name")
     }
 
     // MARK: Stations listen back

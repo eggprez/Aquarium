@@ -17,3 +17,4 @@ coverage-*/
 src-tauri/portable-tests*/target/
 tests/e2e/latest-report.md
 tests/e2e/latest-server-report.md
+tests/e2e/latest-downloads-report.md

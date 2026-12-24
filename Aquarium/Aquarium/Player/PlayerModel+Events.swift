@@ -40,7 +40,7 @@ extension PlayerModel {
             // and a read-ahead running down on purpose is not a line
             // falling behind.
             throughput: throughput.estimate, needed: handingOverFrom == nil ? neededBitrate : nil,
-            throughputIsFresh: throughput.isFresh(within: 45)
+            throughputIsFresh: throughput.isFresh(within: AdaptiveQuality.vetoReadingFresh)
         )
         maybeAdapt()
         maybeCheckSpeed()
@@ -90,15 +90,28 @@ extension PlayerModel {
         guard waiting else { endStall(); return }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
-        guard !stallCounted, !isOpening, !isPaused, adaptsQuality, isActive, !isLocal, !isExternal else { return }
+        guard !stallCounted, !isOpening, !isPaused, adaptsQuality, isActive, !isLocal, !isExternal else {
+            if let why = stallNotCountedReason { Self.log.notice("stall not counted: \(why, privacy: .public)") }
+            return
+        }
         stallCounted = true
-        Self.log.info("stall at \(Quality.label(for: self.currentBitrate), privacy: .public)")
+        // Before the policy hears of it: what it says here is why this
+        // stall, by itself, moves nothing.
+        let grace = adaptive.graceInForce()
+        Self.log.notice("stall at \(Quality.label(for: self.currentBitrate), privacy: .public)\(grace.map { "; not counted towards a step down: \($0)" } ?? "", privacy: .public)")
         adaptive.noteStall()
         maybeAdapt()
+        // A stall in the first seconds of picture of an opening Auto judged
+        // is not waited out (`AdaptiveQuality.noteEarlyStallReading`): what
+        // is arriving is looked at every two seconds, as it was before the
+        // picture. The first look only marks where the count of bytes stands.
+        let early = adaptive.judgesEarlyStall
+        if early { _ = engine?.takeOpeningReading() }
         let mine = generation
         stallWatch?.cancel()
         stallWatch = Task { [weak self] in
             var stalledFor: TimeInterval = 0
+            var gaveUpHandOver = false
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self, self.isActive, self.stallCounted,
@@ -109,16 +122,34 @@ extension PlayerModel {
                 // asks the engine what the line carries has too.
                 self.collectLinkReading()
                 stalledFor += 1
+                // The picture held for a stream being lined up, and still
+                // held: `heldHandOverPatience`.
+                // Once a stall: a stream that lines up after that is taken
+                // (`play` clears this when it does).
+                if !gaveUpHandOver, stalledFor >= Self.heldHandOverPatience, self.handingOverFrom != nil {
+                    gaveUpHandOver = true
+                    self.handOverGivenUp = true
+                }
+                if early, Int(stalledFor) % 2 == 0,
+                   self.judgeEarlyStall(after: stalledFor, arriving: self.engine?.takeOpeningReading()) {
+                    return
+                }
                 if self.adaptive.noteStillStalled(for: stalledFor) {
                     self.maybeAdapt()
                     return
+                }
+                // Said once, when a stall first runs long with a grace
+                // holding it off, and what the grace is.
+                if Int(stalledFor) == Int(self.adaptive.longStallSeconds),
+                   let why = self.adaptive.graceInForce(forLongStall: true) {
+                    Self.log.notice("stalled \(Int(stalledFor)) s at \(Quality.label(for: self.currentBitrate), privacy: .public); no step down yet: \(why, privacy: .public)")
                 }
             }
         }
     }
 
-    /// Two things the engine never reports, watched for on a clock of this
-    /// model's own while Auto is choosing the quality.
+    /// Three things the engine never reports, watched for on a clock of
+    /// this model's own while Auto is choosing the quality.
     ///
     /// A picture that has stopped with the engine still saying "playing":
     /// AVPlayer does this on a stream far bigger than the line — no stall
@@ -126,17 +157,26 @@ extension PlayerModel {
     /// hears of it, and it sat frozen for a minute and a half. Counted here
     /// as the long stall it is.
     ///
-    /// And a stream Auto stepped down to that won't open: see
+    /// A stream Auto stepped down to that won't open: see
     /// `AdaptiveQuality.noteSlowOpening`.
-    func watchProgress() {
+    ///
+    /// And an opening of Auto's own choosing the line can't carry
+    /// (`AdaptiveQuality.judgesOpening`): what is arriving is looked at
+    /// every two seconds until the first picture, and the same limit on a
+    /// slow opening holds for it. `openingSince` is when the engine was
+    /// given the stream, where that was before now.
+    func watchProgress(openingSince: Date? = nil) {
         progressWatch?.cancel()
         progressWatch = nil
         let afterAutoDrop = openingAfterAutoDrop
         openingAfterAutoDrop = false
+        if isActive { Self.log.notice("\(self.autoStateForLog, privacy: .public)") }
         guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive else { return }
         let mine = generation
+        let began = openingSince ?? Date()
+        // The first look only marks where the count of bytes stands.
+        if adaptive.judgesOpening, isOpening { _ = engine?.takeOpeningReading() }
         progressWatch = Task { [weak self] in
-            var openingFor: TimeInterval = 0
             var frozenFor: TimeInterval = 0
             var last: Double = -1
             while !Task.isCancelled {
@@ -146,10 +186,17 @@ extension PlayerModel {
                 guard self.adaptsQuality else { continue }
                 if self.isOpening {
                     frozenFor = 0
-                    guard afterAutoDrop else { continue }
-                    openingFor += 2
+                    let judged = self.adaptive.judgesOpening
+                    guard afterAutoDrop || judged else { continue }
+                    let openingFor = Date().timeIntervalSince(began)
+                    // Opened paused (watching together, the group says
+                    // when): nobody is waiting on this picture yet.
+                    if judged, !self.isPaused,
+                       self.judgeOpening(after: openingFor, arriving: self.engine?.takeOpeningReading()) {
+                        return
+                    }
                     if self.adaptive.noteSlowOpening(for: openingFor) {
-                        Self.log.notice("no picture \(Int(openingFor)) s after stepping down; stepping down again")
+                        Self.log.notice("no picture \(Int(openingFor)) s \(afterAutoDrop ? "after stepping down" : "into the opening", privacy: .public); stepping down")
                         self.maybeAdapt()
                         return
                     }
@@ -166,6 +213,33 @@ extension PlayerModel {
                 }
             }
         }
+    }
+
+    /// One look at an opening Auto is judging, `seconds` in with no picture
+    /// yet: `arriving` is what the engine saw come in since the last look
+    /// (`PlaybackEngine.takeOpeningReading`). True when the policy has seen
+    /// enough: the stream is being reopened at the rung that rate fits, and
+    /// the rate remembered (`maybeAdapt`) for the title after this one. The
+    /// line's estimate is not told of these looks: the first of a run can
+    /// have caught only the start of what was arriving.
+    @discardableResult
+    func judgeOpening(after seconds: TimeInterval, arriving: Double?) -> Bool {
+        guard adaptive.noteOpeningReading(arriving, for: seconds, needed: openingNeed) else { return false }
+        Self.log.notice("no picture \(Int(seconds)) s into the opening with \(Int((arriving ?? 0) / 1000)) kbps arriving; reopening at what that carries")
+        maybeAdapt()
+        return true
+    }
+
+    /// The same look, at an opening Auto judged that showed its first
+    /// picture and stalled within seconds of it, `seconds` into the stall.
+    /// True when the policy has seen enough and the stream is being
+    /// reopened at the rung that rate fits.
+    @discardableResult
+    func judgeEarlyStall(after seconds: TimeInterval, arriving: Double?) -> Bool {
+        guard adaptive.noteEarlyStallReading(arriving, for: seconds, needed: openingNeed) else { return false }
+        Self.log.notice("picture stopped \(Int(seconds)) s, just after an opening Auto chose, with \(Int((arriving ?? 0) / 1000)) kbps arriving; reopening at what that carries")
+        maybeAdapt()
+        return true
     }
 
     /// A stream the connection can't carry: one wait of eight seconds, or
@@ -211,8 +285,52 @@ extension PlayerModel {
             && currentBitrate != Quality.choices.last?.maxBitrate
     }
 
+    /// Why a wait the engine reported is not a stall Auto counts, for the
+    /// log: nil for the waits nobody would count (a stream opening, a
+    /// download, a stream that isn't the server's, a player closed).
+    var stallNotCountedReason: String? {
+        guard isActive, !isOpening, !isLocal, !isExternal else { return nil }
+        if stallCounted { return "one is already being timed" }
+        if isPaused { return "paused" }
+        if !prefs.adaptiveQuality { return "Auto is off" }
+        if !autoQualityOn { return "Auto is on but the server won't convert video for this account" }
+        if qualityPinned { return "the quality is held at \(Quality.label(for: currentBitrate)), picked by hand" }
+        return nil
+    }
+
+    /// What Auto is doing with the stream that just began, for the log: a
+    /// title that never stepped down is then known to have had Auto on, or
+    /// not, without asking the viewer.
+    var autoStateForLog: String {
+        let rung = Quality.label(for: currentBitrate)
+        if isLocal { return "auto: not in use, a downloaded copy is playing" }
+        if isExternal || isLive { return "auto: not in use on this kind of stream" }
+        if !prefs.adaptiveQuality { return "auto: off in Settings; held at \(rung)" }
+        if !autoQualityOn { return "auto: on in Settings, but the server won't convert video for this account; at \(rung)" }
+        if qualityPinned { return "auto: on in Settings, but this title is held at \(rung), picked by hand" }
+        return "auto: on, at \(rung), speed check \(checksSpeed ? "on" : "off")"
+    }
+
+    /// The stream a stall was counted on has been replaced. The engine says
+    /// a wait is over only on the stream it began on: with the stream
+    /// swapped under a stall (a hand-over that held the picture, a reopen
+    /// for a step down), nothing ever said so, the stall stayed counted,
+    /// and the next wait on the new stream was taken for the same one:
+    /// not counted, not timed, and not seen by the frozen-picture watch
+    /// either, however long it lasted. A step down made for a stall was
+    /// therefore followed by a stall Auto could not see, which is the one
+    /// that says the step was too small. In every build up to 2026-12-23.
+    func stallLeftBehind() {
+        guard stallCounted || stallWatch != nil else { return }
+        Self.log.notice("stall over: its stream was replaced")
+        adaptive.noteStallEnded()
+        stallCounted = false
+        stallWatch?.cancel()
+        stallWatch = nil
+    }
+
     func endStall() {
-        if stallCounted { Self.log.info("stall over") }
+        if stallCounted { Self.log.notice("stall over") }
         adaptive.noteStallEnded()
         stallCounted = false
         stallWatch?.cancel()

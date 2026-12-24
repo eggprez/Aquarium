@@ -72,6 +72,12 @@ struct ItemDetailView: View {
     /// bar earns a background and a title.
     @State private var scrolledPastHero = false
     #if !os(tvOS)
+    /// Bumped each time the page loads its seasons anew, so the Download
+    /// menu's count of what a series is made of is taken again with it.
+    @State private var membersLoaded = 0
+    /// The seasons a Whole Series could not list, to go with whatever is
+    /// said about the ones it could. See `say`.
+    @State private var batchNote: String?
     @State private var spacePrompt: SpacePrompt?
     /// The row Next Up sent this page to, while it is still being pointed at.
     /// Separate from `app.pendingEpisodeHighlight`, which is a request and is
@@ -1892,7 +1898,7 @@ struct ItemDetailView: View {
         // hero, cast and episode list, to relabel one button. The status and
         // not the record, since this menu is open while downloads run: see
         // `DownloadManager.statuses`.
-        WithDownloadStatus(itemId: item.Id) { status in
+        WithDownloadStatus(item: item) { status in
             downloadMenu(item, status: status)
         }
     }
@@ -1940,10 +1946,17 @@ struct ItemDetailView: View {
                     id: { TestID.Detail.downloadQuality($0.label) },
                     stopId: TestID.Detail.downloadStop
                 ) { quality, replacing in
+                    // The server's list as it is now, where it answers: the
+                    // page's may be the device's copy, hours old.
+                    var list = episodes
+                    if let seriesId = item.SeriesId ?? item.ParentId,
+                       let fresh = await DownloadBatch.episodes(seriesId: seriesId, seasonId: item.Id), !fresh.isEmpty {
+                        list = fresh
+                    }
                     if replacing {
-                        await requestRedownload(episodes, quality: quality)
+                        await requestRedownload(list, quality: quality)
                     } else {
-                        await requestDownload(episodes, quality: quality)
+                        await requestDownload(list, quality: quality)
                     }
                 }
             } else {
@@ -1951,7 +1964,8 @@ struct ItemDetailView: View {
                     #if os(macOS)
                     Button {
                         // Read as it is chosen, not while the menu is open.
-                        if let record = DownloadManager.shared.record(for: item.Id),
+                        if let id = DownloadManager.shared.downloadedId(matching: item),
+                           let record = DownloadManager.shared.record(for: id),
                            let url = DownloadManager.shared.mediaURL(for: record) {
                             NSWorkspace.shared.activateFileViewerSelecting([url])
                         }
@@ -1962,7 +1976,9 @@ struct ItemDetailView: View {
                     #endif
                     Button("Delete Download", role: .destructive) {
                         MenuChoice.act {
-                            DownloadManager.shared.delete(item.Id)
+                            // Under the id it was downloaded with, which
+                            // the server may since have changed.
+                            DownloadManager.shared.delete(DownloadManager.shared.downloadedId(matching: item) ?? item.Id)
                             app.toast("Download deleted", tone: .ok)
                         }
                     }
@@ -2034,11 +2050,23 @@ struct ItemDetailView: View {
         // A whole series, or one of its seasons, is a size worth knowing
         // before choosing it: each season's episodes, from the library copy
         // where there is one, else the server, with their files.
-        .task(id: item.isSeries ? seasons.map(\.Id) : []) {
+        // Again each time the page loads its seasons (opened, come back to
+        // after playing, changed from a menu), and from the server: kept from
+        // the first look, or read from the device's copy, the menu went on
+        // saying "All 8 episodes are downloaded" after a ninth had arrived.
+        .task(id: item.isSeries ? seasons.map(\.Id) + ["\(membersLoaded)"] : []) {
             guard item.isSeries, !client.showsOffline else { return }
+            // A whole season the device's copy has not heard of yet: the
+            // page takes the server's list, and this starts over with it.
+            if let fresh = try? await client.seasons(seriesId: item.Id, fromServer: true),
+               !fresh.isEmpty, fresh.map(\.Id) != seasons.map(\.Id) {
+                guard !Task.isCancelled else { return }
+                seasons = fresh
+                return
+            }
             for season in seasons {
-                await DownloadSizes.shared.warm(season.Id) {
-                    (try? await client.episodes(seriesId: item.Id, seasonId: season.Id)) ?? []
+                await DownloadSizes.shared.warm(season.Id, again: true) {
+                    await DownloadBatch.episodes(seriesId: item.Id, seasonId: season.Id) ?? []
                 }
             }
         }
@@ -2050,7 +2078,8 @@ struct ItemDetailView: View {
         _ choices: [DownloadQuality], @ViewBuilder row: @escaping (DownloadQuality) -> Row
     ) -> some View {
         TranscodeGatedChoices(choices: choices, converts: { !$0.original },
-                              lineId: TestID.Transcode.detailDownload, row: row)
+                              lineId: TestID.Transcode.detailDownload,
+                              downloads: true, downloadLineId: TestID.Transcode.detailDownloadRefused, row: row)
     }
 
     /// What a download menu says under a choice: about what it adds.
@@ -2153,7 +2182,7 @@ struct ItemDetailView: View {
             let manager = DownloadManager.shared
             total = episodes.count
             for episode in episodes {
-                if manager.status(of: episode.Id) == .complete {
+                if manager.status(matching: episode) == .complete {
                     downloaded += 1
                 } else if manager.transferState(of: episode.Id) != nil {
                     arriving += 1
@@ -2547,6 +2576,9 @@ struct ItemDetailView: View {
                 guard !Task.isCancelled else { return }
                 seasons = foundSeasons ?? []
                 nextUp = foundNext ?? nil
+                #if !os(tvOS)
+                membersLoaded += 1
+                #endif
                 #if os(iOS)
                 // An iPad's show page lists one season's episodes under the
                 // switch — see `padEpisodeSection`.
@@ -2662,7 +2694,7 @@ struct ItemDetailView: View {
                 && !DownloadManager.shared.isQueuedOrRunning($0.Id)
         }
         guard !fresh.isEmpty else {
-            app.toast("Already downloaded", tone: .ok)
+            say("Already downloaded")
             return
         }
         if let verdict = DownloadManager.checkSpace(for: fresh, quality: quality), !verdict.fits {
@@ -2679,7 +2711,7 @@ struct ItemDetailView: View {
     private func requestRedownload(_ items: [BaseItem], quality: DownloadQuality) async {
         let wanted = items.filter { DownloadManager.shared.record(for: $0.Id)?.status != .complete }
         guard !wanted.isEmpty else {
-            app.toast("Already downloaded", tone: .ok)
+            say("Already downloaded")
             return
         }
         if let verdict = DownloadManager.checkSpace(for: wanted, quality: quality), !verdict.fits {
@@ -2697,19 +2729,18 @@ struct ItemDetailView: View {
                 return
             }
             let queued = JellyfinClient.effectiveQuality(item: item, quality: quality)
-            app.toast("Downloading again · \(queued.label)" + DownloadManager.shared.pausedNote, tone: .ok)
+            say("Downloading again · \(queued.label)" + DownloadManager.shared.pausedNote)
             return
         }
         let result = DownloadManager.shared.restart(items: items, quality: quality)
         let total = result.restarted + result.queued
         guard total > 0 else {
-            app.toast("Everything is already downloaded", tone: .ok)
+            say("Everything is already downloaded")
             return
         }
-        app.toast(
+        say(
             "Downloading \(total) episode\(total == 1 ? "" : "s") again · \(quality.label)"
-                + DownloadManager.shared.pausedNote,
-            tone: .ok
+                + DownloadManager.shared.pausedNote
         )
     }
 
@@ -2724,7 +2755,12 @@ struct ItemDetailView: View {
     /// episodes are already on screen.
     private func requestSeasonDownload(series: BaseItem, season: BaseItem, quality: DownloadQuality,
                                        replacing: Bool = false) async {
-        let list = (try? await client.episodes(seriesId: series.Id, seasonId: season.Id)) ?? []
+        // Not found is not the same as not answered: the second used to be
+        // said as the first.
+        guard let list = await DownloadBatch.episodes(seriesId: series.Id, seasonId: season.Id) else {
+            app.toast("\(season.title) couldn't be loaded, so nothing was added. Try again in a moment.", tone: .error)
+            return
+        }
         guard !list.isEmpty else {
             app.toast("No episodes found for \(season.title)", tone: .error)
             return
@@ -2732,17 +2768,41 @@ struct ItemDetailView: View {
         if replacing { await requestRedownload(list, quality: quality) } else { await requestDownload(list, quality: quality) }
     }
 
+    /// Whole Series: every season's episodes as the server lists them now.
+    /// A season it would not list is named in what is said afterwards, with
+    /// the rest queued; it used to be left out without a word.
     private func requestSeriesDownload(_ series: BaseItem, quality: DownloadQuality, replacing: Bool = false) async {
-        var all: [BaseItem] = []
-        let allSeasons = seasons.isEmpty ? ((try? await client.seasons(seriesId: series.Id)) ?? []) : seasons
-        for season in allSeasons {
-            all += (try? await client.episodes(seriesId: series.Id, seasonId: season.Id)) ?? []
-        }
-        guard !all.isEmpty else {
-            app.toast("No episodes found for this series", tone: .error)
+        guard let allSeasons = await DownloadBatch.seasons(seriesId: series.Id, known: seasons) else {
+            app.toast("This series' seasons couldn't be loaded, so nothing was added. Try again in a moment.", tone: .error)
             return
         }
-        if replacing { await requestRedownload(all, quality: quality) } else { await requestDownload(all, quality: quality) }
+        let gathered = await DownloadBatch.series(seriesId: series.Id, seasons: allSeasons)
+        guard !gathered.episodes.isEmpty else {
+            app.toast(gathered.missedNote.map { "Nothing was added. \($0)" } ?? "No episodes found for this series",
+                      tone: .error)
+            return
+        }
+        batchNote = gathered.missedNote
+        if replacing {
+            await requestRedownload(gathered.episodes, quality: quality)
+        } else {
+            await requestDownload(gathered.episodes, quality: quality)
+        }
+        // Not said by any of the above (the not-enough-space prompt came up
+        // instead): said now, on its own.
+        if let left = batchNote {
+            batchNote = nil
+            app.toast(left, tone: .error)
+        }
+    }
+
+    /// What a download says it did, with what it could not do after it:
+    /// the seasons a Whole Series had to leave out (`batchNote`). Those turn
+    /// a tick into a warning.
+    private func say(_ text: String) {
+        guard let note = batchNote else { return app.toast(text, tone: .ok) }
+        batchNote = nil
+        app.toast("\(text). \(note)", tone: .error)
     }
 
     /// A rung chosen from the not-enough-space prompt.
@@ -2757,14 +2817,17 @@ struct ItemDetailView: View {
     private func queue(_ items: [BaseItem], quality: DownloadQuality) {
         let result = DownloadManager.shared.enqueue(items: items, quality: quality)
         if result.queued > 0 {
-            app.toast(
+            say(
                 "Queued \(result.queued) item\(result.queued == 1 ? "" : "s") · \(quality.label)"
                     + (result.skipped > 0 ? " (\(result.skipped) already there)" : "")
-                    + DownloadManager.shared.pausedNote,
-                tone: .ok
+                    + DownloadManager.shared.pausedNote
             )
         } else if result.skipped > 0 {
-            app.toast("Everything is already downloaded or queued", tone: .ok)
+            say("Everything is already downloaded or queued")
+        } else if !DownloadManager.shared.mayDownload {
+            // Asked for all the same (the menu greys it out): said, not dropped.
+            batchNote = nil
+            app.toast(DownloadManager.refusedNote, tone: .error)
         }
     }
     #endif
@@ -2985,11 +3048,13 @@ struct SpacePromptView: View {
 /// Hands its content how one item's download stands, reading it in a body
 /// of its own so that only this redraws when that changes.
 private struct WithDownloadStatus<Content: View>: View {
-    let itemId: String
+    let item: BaseItem
     @ViewBuilder let content: (DownloadRecord.Status?) -> Content
 
     var body: some View {
-        content(DownloadManager.shared.status(of: itemId))
+        // By what it is, not by id alone: one the server has given a new id
+        // is still on the device under its old one.
+        content(DownloadManager.shared.status(matching: item))
     }
 }
 

@@ -233,10 +233,12 @@ do_iphone() {
 
 do_ipad() {
   reset_account ipad
+  start_switch_proxy
   local udid
   udid=$(sim "Aquarium Test iPad Air 11" iPad-Air-11-inch-M4 $IOS_RT) && boot "$udid"
   run Aquarium iPad iPadAir11 "id=$udid" "${SIM_SIGN[@]}"
   xcrun simctl terminate "$udid" scottai.FellyJin 2>/dev/null
+  stop_switch_proxy
 }
 
 do_mac() {
@@ -246,7 +248,9 @@ do_mac() {
     return
   fi
   reset_account mac
+  start_switch_proxy
   run Aquarium Mac Mac "platform=macOS" "${MAC_SIGN[@]}"
+  stop_switch_proxy
 }
 
 do_tv() {

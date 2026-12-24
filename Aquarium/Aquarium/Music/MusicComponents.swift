@@ -1041,6 +1041,16 @@ struct MusicItemMenu: View {
         return Int64(Double(ticks) / 10_000_000 * 128_000 / 8 * 1.03)
     }
 
+    /// Download, for an account the server won't let download: where it
+    /// would be, greyed out, saying so. See `TranscodeRights.downloads`.
+    private var downloadRefused: some View {
+        Button {} label: {
+            DownloadChoiceLabel("Download", size: TranscodeRights.downloadUnavailable, systemImage: "arrow.down.circle")
+        }
+        .disabled(true)
+        .accessibilityIdentifier(TestID.Transcode.musicMenuDownloadRefused)
+    }
+
     @ViewBuilder
     private var downloadActions: some View {
         if client.showsOffline, DownloadManager.shared.status(of: item.Id) != .complete {
@@ -1073,12 +1083,16 @@ struct MusicItemMenu: View {
                 }
                 .tint(.red)
                 .accessibilityIdentifier(TestID.Music.menuStopDownload)
+            } else if !TranscodeAccess.shared.rights.downloads {
+                downloadRefused
             } else {
                 Button { MenuChoice.act { await MusicDownloads.download([item]) } } label: {
                     DownloadChoiceLabel("Download", size: sizeText([item]), systemImage: "arrow.down.circle")
                 }
                 .accessibilityIdentifier(TestID.Music.menuDownload)
             }
+        } else if (item.isAlbum || item.isPlaylist), !TranscodeAccess.shared.rights.downloads {
+            downloadRefused
         } else if item.isAlbum || item.isPlaylist {
             Button {
                 MenuChoice.act {
@@ -1117,7 +1131,16 @@ struct MusicItemMenu: View {
         #if os(iOS)
         // The watch fetches it from the server itself, so this needs the
         // server too.
-        if WatchLink.shared.isAvailable, !client.showsOffline, !item.isMusicGenre {
+        if WatchLink.shared.isAvailable, !client.showsOffline, !item.isMusicGenre, !TranscodeAccess.shared.rights.downloads {
+            // The server won't let this account download: the watch's copy
+            // is a download like any other, so it is where it would be,
+            // greyed out, saying so.
+            Button {} label: {
+                DownloadChoiceLabel("Download to Apple Watch", size: TranscodeRights.downloadUnavailable, systemImage: "applewatch")
+            }
+            .disabled(true)
+            .accessibilityIdentifier(TestID.Transcode.musicMenuWatchRefused)
+        } else if WatchLink.shared.isAvailable, !client.showsOffline, !item.isMusicGenre {
             Button {
                 WatchLink.shared.download(item)
                 app.toast("Sending \(item.title) to the watch", tone: .ok)
@@ -1207,6 +1230,10 @@ enum MusicDownloads {
     @discardableResult
     static func download(_ songs: [BaseItem]) async -> Bool {
         guard !songs.isEmpty else { return false }
+        guard DownloadManager.shared.mayDownload else {
+            AppModel.shared.toast(DownloadManager.refusedNote, tone: .error)
+            return false
+        }
         // The files a page already fetched for its download menu's figure.
         let (full, missing) = await MusicFiles.withSources(songs.map { DownloadSizes.shared.best($0) })
         let unqueued = missing == 0 ? "" : " · \(missing) couldn't be queued"

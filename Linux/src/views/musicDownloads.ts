@@ -16,7 +16,7 @@ import { listen } from "@tauri-apps/api/event";
 import * as api from "../api";
 import * as m from "../musicApi";
 import * as audio from "../audio";
-import { downloadSeason, getQueuedDownloads, stopDownloads } from "../playback";
+import { cancelQueuedDownload, downloadSeason, getQueuedDownloads, stopDownloads } from "../playback";
 import { el, clear, toast, emptyState, openActionMenu, type MenuAction } from "../ui";
 import { savedPlaylists } from "../musicOffline";
 import { songList, grid, musicCard, shelf, pageHeader, link, markPlaying, iconButton, mi } from "./musicCommon";
@@ -201,6 +201,8 @@ export async function downloadMusic(item: any): Promise<void> {
 export async function removeDownloads(ids: string[]): Promise<void> {
   let n = 0;
   for (const id of ids) {
+    // One still waiting in the queue would bring it back.
+    cancelQueuedDownload(id);
     await invoke("download_delete", { itemId: id }).then(() => n++).catch(() => {});
   }
   const meta = readMeta();

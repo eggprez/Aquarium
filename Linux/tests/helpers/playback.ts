@@ -82,6 +82,9 @@ export async function boot(opts: BootOptions = {}): Promise<Booted> {
     network_metered: false,
     disk_free: null,
     jf_ping: true,
+    // The test server is a name with nothing to look up: not on the home
+    // network, so the opening speed check runs.
+    jf_server_addresses: () => [],
     jf_bitrate_test: () => {
       if (state.probe == null) throw "server|no bitrate test";
       return state.probe;

@@ -65,6 +65,62 @@ final class AutoTranscodeOnlyTests: XCTestCase {
         XCTAssertEqual(Quality.autoRung(16_000_000, source: film), 16_000_000)
     }
 
+    // MARK: Quality.autoCarried — the next title (2026-12-23)
+
+    func testAfterATitleAtItsTopASameSizedOrSmallerOneOpensAtItsOwn() {
+        let hd = source(bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = source(bitrate: 60_000_000, width: 3840, height: 2160)
+        XCTAssertEqual(Quality.autoCarried(36_000_000, from: uhd, to: hd), 16_000_000, "1080p after 4K")
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: hd), 16_000_000)
+        // Whatever the line: its top is no more than was already playing.
+        XCTAssertEqual(Quality.autoCarried(36_000_000, from: uhd, to: hd, line: 3_000_000), 16_000_000)
+    }
+
+    /// A 4K film after a 1080p one at its top: the 4K stream has never been
+    /// tried on this line.
+    func testABiggerTitleWithNoLineKnownOpensAtTheRungThatWasPlaying() {
+        let hd = source(bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = source(bitrate: 60_000_000, width: 3840, height: 2160)
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd), 16_000_000)
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd, line: 0), 16_000_000)
+    }
+
+    func testABiggerTitleOpensAtTheBestRungTheKnownLineCarries() {
+        let hd = source(bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = source(bitrate: 60_000_000, width: 3840, height: 2160)
+        // 40 Mbps carries 28: the 1440p rung, between the two.
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd, line: 40_000_000), 20_000_000)
+        // 5 Mbps carries less than was playing: never lower than that.
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd, line: 5_000_000), 16_000_000)
+        // 60 Mbps carries the 4K rung, but not this file's own picture
+        // copied under it (61.5 Mbps): the rung below the top.
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd, line: 60_000_000), 20_000_000)
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: uhd, line: 100_000_000), 36_000_000)
+        // A lighter 4K file's top is carried by less.
+        let light = source(bitrate: 20_000_000, width: 3840, height: 2160)
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: light, line: 60_000_000), 36_000_000)
+    }
+
+    func testARungTheLineHeldTheLastTitleToIsCarried() {
+        let hd = source(bitrate: 6_000_000, width: 1920, height: 1080)
+        let uhd = source(bitrate: 60_000_000, width: 3840, height: 2160)
+        XCTAssertEqual(Quality.autoCarried(5_000_000, from: hd, to: uhd), 5_000_000)
+        XCTAssertEqual(Quality.autoCarried(5_000_000, from: uhd, to: hd), 5_000_000)
+    }
+
+    func testACarriedRungIsNeverPastTheNextTitlesTop() {
+        let uhd = source(bitrate: 60_000_000, width: 3840, height: 2160)
+        let sd = source(bitrate: 3_000_000, width: 1280, height: 720)
+        // Stepped down to 1440p on the 4K film: the 720p one tops out at 720p.
+        XCTAssertEqual(Quality.autoCarried(20_000_000, from: uhd, to: sd), 5_000_000)
+    }
+
+    func testANextTitleThatSaysNothingOfItselfKeepsTheRung() {
+        let hd = source(bitrate: 6_000_000, width: 1920, height: 1080)
+        XCTAssertEqual(Quality.autoCarried(16_000_000, from: hd, to: nil), 16_000_000)
+        XCTAssertNil(Quality.autoCarried(nil, from: hd, to: hd), "the original stays the original")
+    }
+
     // MARK: The policy
 
     private func runningPolicy(top: Int, untouched: Int = 0, ceiling: Int? = nil, checks: Bool = true)

@@ -11,6 +11,9 @@
 
 import AppIntents
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 
 // MARK: - Shared lookups
 
@@ -434,11 +437,24 @@ struct DownloadIntent: AppIntent {
             return .result(value: [], dialog: "The server can't be reached.")
         }
         let manager = DownloadManager.shared
+        // What the account may do, asked now: a shortcut can run long after
+        // the app last looked. An account the server won't let download is
+        // told so, and nothing is asked for on its behalf.
+        await TranscodeAccess.shared.refresh()
+        guard manager.mayDownload else {
+            return .result(value: [], dialog: IntentDialog(stringLiteral: DownloadManager.refusedNote))
+        }
         // Asked for whole: a download needs the media sources, which the
         // lists leave out — see `ItemContextMenu.queueDownload`.
         var wanted: [BaseItem] = []
         if item.kind == "Series" {
-            let episodes = (try? await client.episodes(seriesId: item.id, seasonId: nil)) ?? []
+            // The server's list as it is now, not the device's copy, which
+            // may be hours behind: "the next three" are the next three the
+            // server has. The copy only when the server won't say.
+            let listed = try? await client.episodes(seriesId: item.id, seasonId: nil, fromServer: true)
+            guard let episodes = listed ?? LibraryIndex.shared.episodes(seriesId: item.id, seasonId: nil) else {
+                return .result(value: [], dialog: "The episodes of \(item.title) couldn't be loaded, so nothing was queued.")
+            }
             // The next episodes are the story's: season by season, episode by
             // episode. The server lists specials (season 0) first, and "the
             // next three" should never be three specials — they only count
@@ -467,9 +483,7 @@ struct DownloadIntent: AppIntent {
         }
         guard !wanted.isEmpty else { return .result(value: [], dialog: "There's nothing left to download for \(item.title).") }
         // A converted quality the server won't make for this account comes
-        // down as the original, and the answer says so: asked again here,
-        // since a shortcut can run long after the app last looked.
-        await TranscodeAccess.shared.refresh()
+        // down as the original, and the answer says so.
         let asked = quality.quality
         let rung = TranscodeAccess.shared.downloadQuality(asked)
         if let verdict = DownloadManager.checkSpace(for: wanted, quality: rung), !verdict.fits {
@@ -478,15 +492,64 @@ struct DownloadIntent: AppIntent {
         let outcome = manager.enqueue(items: wanted, quality: rung)
         let what = wanted.count == 1 ? wanted[0].title : "\(outcome.queued) episodes of \(item.title)"
         guard outcome.queued > 0 else { return .result(value: [], dialog: "\(item.title) is already downloaded.") }
+        // A shortcut runs with the app behind, and this returns the moment
+        // it has an answer: the app may be put to sleep before the queue has
+        // so much as asked the server for an address. So it waits here, a
+        // few seconds at most, for the first transfer to be in the system's
+        // hands, and then says how things really stand.
+        let inFront = Self.appIsInFront
+        let handedOver = inFront ? true : await manager.waitUntilHandedOver(wanted.map(\.Id))
+        let standing = Self.standing(handedOver: handedOver, paused: manager.isPaused,
+                                     waitingForWiFi: manager.heldForWiFi, inFront: inFront)
         return .result(value: wanted.map(MediaItemEntity.init),
-                       dialog: IntentDialog(stringLiteral: Self.queuedDialog(what, asked: asked, used: rung)))
+                       dialog: IntentDialog(stringLiteral: Self.queuedDialog(what, asked: asked, used: rung, standing: standing)))
     }
 
-    /// What is said once a download is queued: that it is, and, when a
-    /// converted quality was asked for and the original is what's coming, why.
-    static func queuedDialog(_ what: String, asked: DownloadQuality, used: DownloadQuality) -> String {
-        guard asked != used else { return "Queued \(what)." }
-        return "Queued \(what) at original quality. \(asked.menuLabel): \(TranscodeRights.unavailable) for your account on this server."
+    /// How a download just queued by a shortcut stands.
+    enum Standing: Equatable {
+        /// The app is in front (or this is a Mac): it runs as any download does.
+        case running
+        case paused
+        case waitingForWiFi
+        /// Handed to iOS with the app behind. iOS may still hold a transfer
+        /// begun there until the app is next opened (seen on an iPhone,
+        /// 2026-10-23: see `DownloadManager.restartDemotedTransfers`).
+        case startedBehind
+        /// The app was behind and nothing could be handed over in time.
+        case waitsForTheApp
+    }
+
+    static func standing(handedOver: Bool, paused: Bool, waitingForWiFi: Bool, inFront: Bool) -> Standing {
+        if paused { return .paused }
+        if waitingForWiFi { return .waitingForWiFi }
+        if inFront { return .running }
+        return handedOver ? .startedBehind : .waitsForTheApp
+    }
+
+    @MainActor
+    static var appIsInFront: Bool {
+        #if os(iOS)
+        UIApplication.shared.applicationState == .active
+        #else
+        true
+        #endif
+    }
+
+    /// What is said once a download is queued: that it is; when a converted
+    /// quality was asked for and the original is what's coming, why; and
+    /// when it will not simply get on with it, what will happen instead.
+    static func queuedDialog(_ what: String, asked: DownloadQuality, used: DownloadQuality,
+                             standing: Standing = .running) -> String {
+        var said = asked == used ? "Queued \(what)."
+            : "Queued \(what) at original quality. \(asked.menuLabel): \(TranscodeRights.unavailable) for your account on this server."
+        switch standing {
+        case .running: break
+        case .paused: said += " Downloads are paused, so it starts when they are resumed in Aquarium."
+        case .waitingForWiFi: said += " It starts when this device is on Wi-Fi."
+        case .startedBehind: said += " It has started, but iOS may hold it until Aquarium is next opened."
+        case .waitsForTheApp: said += " It starts when Aquarium is next opened."
+        }
+        return said
     }
 
     /// On the device or on its way there. A record alone isn't that: a

@@ -24,6 +24,7 @@ import {
   registerPlayerBridge,
   restoreDownloadQueue,
   getQueuedDownloads,
+  holdDownloadsForAccount,
   resumeAutoplay,
   setLiveSetting,
   getEpisodeQueue,
@@ -982,6 +983,8 @@ async function showShell(): Promise<void> {
 }
 
 function showLogin(): void {
+  // What was downloading or waiting to is the account's that just went.
+  holdDownloadsForAccount();
   // A new session — a different account, or the same one signing back in —
   // must never paint a previous session's cached screens before its own
   // requests have landed.
@@ -1023,6 +1026,7 @@ function showAddAccount(): void {
  * back from disk.
  */
 async function enterAccount(): Promise<void> {
+  holdDownloadsForAccount();
   if (playerActive) await playerCtl.stop().catch(() => {});
   clearCache();
   seerr.forgetStatus();

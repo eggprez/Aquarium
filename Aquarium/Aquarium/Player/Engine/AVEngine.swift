@@ -194,11 +194,13 @@ final class AVEngine: PlaybackEngine {
     /// AVFoundation's own choice.
     private var readAhead: Double = 0
 
-    /// The access log's running totals at the last link reading — see
-    /// `takeLinkReading`.
-    private var lastTransfer: (bytes: Int64, seconds: Double)?
+    /// The access log's running totals as `takeLinkReading` last saw them,
+    /// and what it makes of them.
+    private var transfers = TransferMeter()
     /// When the access log last showed bytes moving, and its byte total then.
     private var lastTransferMovedAt = Date.distantPast
+    /// The log's byte count when `takeOpeningReading` last looked, and when.
+    private var lastArrival: (bytes: Int64, at: Date)?
     private var lastSeenBytes: Int64 = -1
 
     func load(_ request: EngineLoadRequest) {
@@ -349,8 +351,9 @@ final class AVEngine: PlaybackEngine {
         lastReportedPaused = nil
         reportedBuffering = false
         droppedFramesSampledAt = .distantPast
-        lastTransfer = nil
+        transfers.reset()
         lastTransferMovedAt = .distantPast
+        lastArrival = nil
         lastSeenBytes = -1
 
         // A seek on the player can't be made yet. An HLS asset has no seekable
@@ -1653,32 +1656,132 @@ final class AVEngine: PlaybackEngine {
     /// with the buffer full and segments fetched in bursts — unlike the
     /// log's `observedBitrate`, an average over the whole item that is slow
     /// to notice anything. Small deltas are left to add up: a few hundred
-    /// kilobytes is mostly the connection getting going.
+    /// kilobytes is mostly the connection getting going. A stream's first
+    /// transfer is read another way: see `TransferMeter`.
     func takeLinkReading() -> Double? {
         guard let event = playerItem?.accessLog()?.events.last,
               event.numberOfBytesTransferred >= 0, event.transferDuration >= 0 else {
-            lastTransfer = nil
+            transfers.reset()
             return nil
         }
-        let now = (bytes: event.numberOfBytesTransferred, seconds: event.transferDuration)
-        if now.bytes != lastSeenBytes {
-            lastSeenBytes = now.bytes
+        if event.numberOfBytesTransferred != lastSeenBytes {
+            lastSeenBytes = event.numberOfBytesTransferred
             lastTransferMovedAt = Date()
         }
-        guard let last = lastTransfer, now.bytes >= last.bytes, now.seconds >= last.seconds else {
-            // The first reading, or a new log event whose totals started over.
-            lastTransfer = now
-            return nil
+        return transfers.reading(bytes: event.numberOfBytesTransferred, transferSeconds: event.transferDuration,
+                                 at: Date())
+    }
+
+    var linkReadingSpan: TimeInterval? { transfers.span }
+
+    /// The access log's running totals, look by look, turned into readings
+    /// of the line: bytes over `transferDuration`, each since the last
+    /// reading.
+    ///
+    /// But for a stream's first transfer. The log counts a transfer's time
+    /// from when it was asked for, and adds it only once the transfer is
+    /// whole: the first segment's includes however long the server took to
+    /// start its encoder. On a line shaped to 50 Mbps, with the server ten
+    /// seconds starting, the log showed nothing arriving for ten seconds,
+    /// 15 MB in the next four, and then a `transferDuration` of 13.1 s: a
+    /// reading of 9 Mbps, low enough to undersize a step, stop a climb or
+    /// fail an opening the line carries (measured 2026-12-23). The byte
+    /// count does move while a transfer is coming in, so until the log has
+    /// counted a first transfer this meter times the arrival itself, as
+    /// `takeOpeningReading` does: the bytes since the last look that found
+    /// nothing new, over the clock since that look. The server's wait is
+    /// then not in it, and the reading is 30 Mbps. It has to have seen the
+    /// count rise at two looks or more: one that found a whole segment
+    /// arrived since the last cannot say how long it took, and gives no
+    /// reading where it used to give a low one.
+    struct TransferMeter {
+        /// The totals at the last reading, or at the first look.
+        private var last: (bytes: Int64, seconds: Double)?
+        /// The byte count at the last look.
+        private var seen: Int64 = 0
+        /// Before the first transfer is counted: the count and the time at
+        /// the last look that found nothing new arriving, and how many
+        /// looks in a row since have found some.
+        private var quiet: (bytes: Int64, at: Date)?
+        private var arrivals = 0
+        /// The seconds of transfer the last reading given was taken over,
+        /// by the log's count; nil when the last look gave none, and for a
+        /// first transfer timed by the clock.
+        private(set) var span: Double?
+
+        mutating func reset() {
+            self = TransferMeter()
         }
-        let bytes = now.bytes - last.bytes
-        let seconds = now.seconds - last.seconds
-        guard bytes >= 256 * 1024, seconds >= 0.2 else { return nil }
-        lastTransfer = now
-        return Double(bytes) * 8 / seconds
+
+        /// One look at the log's totals. Bits per second, or nil when there
+        /// is too little since the last reading to make one of.
+        mutating func reading(bytes: Int64, transferSeconds: Double, at now: Date) -> Double? {
+            defer { seen = bytes }
+            span = nil
+            guard let last, bytes >= last.bytes, transferSeconds >= last.seconds else {
+                // The first look, or a new log event whose totals started over.
+                self.last = (bytes, transferSeconds)
+                quiet = (bytes, now)
+                arrivals = 0
+                return nil
+            }
+            // No transfer counted yet when the totals were last kept: what
+            // has come in since is the stream's first, with the server's
+            // wait in its `transferDuration`.
+            if last.seconds == 0 {
+                if bytes > seen { arrivals += 1 } else {
+                    quiet = (bytes, now)
+                    arrivals = 0
+                }
+                guard transferSeconds > 0 else { return nil }
+                // Counted: from here on the log's own time is the measure.
+                self.last = (bytes, transferSeconds)
+                guard arrivals >= 2, let quiet, bytes - quiet.bytes >= Self.leastBytes else { return nil }
+                return AVEngine.arrivalRate(bytes: bytes - quiet.bytes, over: now.timeIntervalSince(quiet.at))
+            }
+            let moved = bytes - last.bytes
+            let seconds = transferSeconds - last.seconds
+            guard moved >= Self.leastBytes, seconds >= 0.2 else { return nil }
+            self.last = (bytes, transferSeconds)
+            span = seconds
+            return Double(moved) * 8 / seconds
+        }
+
+        private static let leastBytes: Int64 = 256 * 1024
     }
 
     var isFetching: Bool {
         Date().timeIntervalSince(lastTransferMovedAt) < 2
+    }
+
+    /// Before the first frame `takeLinkReading` has nothing to say: the
+    /// log's `transferDuration` stays at zero until a whole segment is in,
+    /// and then counts the wait for the server to make the segment as time
+    /// spent transferring; `observedBitrate` averages over that wait too.
+    /// What the log does keep up to date while a segment is still coming
+    /// in is its byte count, so the reading here is that count's rise over
+    /// the clock since the last call (measured 2026-12-23: a 12 MB first
+    /// segment on a 3 Mbps line showed bytes climbing every second for 38
+    /// seconds with `transferDuration` at zero throughout; one held back
+    /// ten seconds by the server on a 50 Mbps line showed none until it
+    /// came, then all of it in two). Nothing arriving is no reading.
+    func takeOpeningReading() -> Double? {
+        guard let event = playerItem?.accessLog()?.events.last, event.numberOfBytesTransferred >= 0 else {
+            lastArrival = nil
+            return nil
+        }
+        let now = (bytes: event.numberOfBytesTransferred, at: Date())
+        defer { lastArrival = now }
+        guard let last = lastArrival, now.bytes >= last.bytes else { return nil }
+        return Self.arrivalRate(bytes: now.bytes - last.bytes, over: now.at.timeIntervalSince(last.at))
+    }
+
+    /// Bits per second for `bytes` arriving over `seconds` of the clock, or
+    /// nil for too short a look or too little to call arriving: a playlist
+    /// or a header is not the stream coming in.
+    nonisolated static func arrivalRate(bytes: Int64, over seconds: TimeInterval) -> Double? {
+        guard seconds >= 1, bytes >= 16 * 1024 else { return nil }
+        return Double(bytes) * 8 / seconds
     }
 
     // MARK: - Observers

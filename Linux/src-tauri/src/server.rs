@@ -400,6 +400,26 @@ pub async fn image(path: &str) -> Result<String, String> {
     Ok(format!("data:{};base64,{}", mime, base64(&bytes)))
 }
 
+/// The addresses the signed-in server's name stands for right now, as text,
+/// for the page to tell a server on the home network from one reached over
+/// the internet (api.ts `serverIsHome`: the opening speed check is skipped at
+/// home). Only looks the name up; what counts as home is decided, and
+/// tested, on the page. An address written out comes back as itself.
+pub async fn server_addresses() -> Result<Vec<String>, String> {
+    let server = configured_server()?;
+    let (_, host, port) = origin(&server).ok_or_else(|| err("config", "Not connected to a server"))?;
+    // An IPv6 address is in brackets in a URL, and is looked up without them.
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_string();
+    let found = tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((host, port)))
+        .await
+        .map_err(|_| err("offline", "Server name lookup timed out"))?
+        .map_err(|e| err("offline", format!("Server name lookup failed: {e}")))?;
+    let mut addresses: Vec<String> = found.map(|a| a.ip().to_string()).collect();
+    addresses.sort();
+    addresses.dedup();
+    Ok(addresses)
+}
+
 /// How long the probe request is allowed to take to answer at all.
 const BITRATE_TEST_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -595,6 +615,61 @@ pub async fn warm(url: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The most of a playlist `stream_get` hands to the page. A film's variant
+/// playlist runs to a megabyte or so; this is a stop, not a limit to meet.
+const STREAM_TEXT_LIMIT: usize = 8 << 20;
+
+/// One GET of a stream on the signed-in server, for making a stream ready
+/// before mpv is given it (`primeEncode` in src/handover.ts, which decides
+/// what is asked for and in what order; the reasons are there).
+///
+/// It is made here because the page has no token to send and cannot choose
+/// its User-Agent, and Jellyfin files an encode by the User-Agent that asked
+/// for it: `user_agent` is the one mpv will then be given, in place of this
+/// client's own. `range` is sent as written (one byte of a segment).
+///
+/// Answers the status, and for a playlist (told as `warm` tells one) the
+/// address that answered and the text, with the token taken out as `request`
+/// takes it out. Anything else is not read past its headers: answered is
+/// enough, and a segment is megabytes. Only addresses on the signed-in
+/// server get the token.
+pub async fn stream_get(url: &str, range: Option<String>, user_agent: Option<String>) -> Result<Value, String> {
+    let server = configured_server()?;
+    if !url.starts_with(&format!("{}/", server)) {
+        return Err(err("config", "Not a stream on this server"));
+    }
+    ensure_verified(&server).await?;
+    let token = secret::token().ok_or_else(|| err("auth", "Not signed in"))?;
+    let mut req = jellyfin::http()
+        .get(url.to_string())
+        .header("Authorization", jellyfin::auth_header(&token, &config::device_id()))
+        .timeout(Duration::from_secs(30));
+    if let Some(ua) = user_agent.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.header(reqwest::header::USER_AGENT, ua);
+    }
+    if let Some(range) = range.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        req = req.header(reqwest::header::RANGE, range);
+    }
+    let resp = req.send().await.map_err(|e| offline_err(&e))?;
+    let status = resp.status().as_u16();
+    let final_url = resp.url().clone();
+    let playlist = final_url.path().ends_with(".m3u8")
+        || resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().contains("mpegurl"));
+    if !playlist || !resp.status().is_success() {
+        // Dropped unread, which closes the connection.
+        return Ok(json!({ "status": status, "url": Value::Null, "text": Value::Null }));
+    }
+    let text = resp.text().await.map_err(|e| offline_err(&e))?;
+    if text.len() > STREAM_TEXT_LIMIT {
+        return Err(err("server", "Playlist too large"));
+    }
+    Ok(json!({ "status": status, "url": final_url.to_string(), "text": without_token(&text, &token) }))
 }
 
 /// Is the saved server reachable — and still the right one? Used for the
@@ -1552,6 +1627,26 @@ mod tests {
         assert!((r - 2_000_000.0).abs() < 1.0, "{r}");
     }
 
+    /// The Apple app's `SpeedCheck` figures (shortRead, longRead, slowLine,
+    /// warmUp, slice): pinned here because the page's shared-numbers test
+    /// (tests/unit/auto-shared-numbers.test.ts) can't see this side.
+    #[test]
+    fn the_probe_reads_for_as_long_as_the_apple_app_does() {
+        assert_eq!((SHORT_READ, LONG_READ, SLOW_LINE, WARM_UP, SLICE), (1.5, 3.0, 5_000_000.0, 0.3, 0.25));
+    }
+
+    // ---------- server_addresses ----------
+
+    #[tokio::test]
+    async fn server_addresses_gives_a_written_out_address_back_and_fails_with_no_server() {
+        let _s = sandbox();
+        assert_eq!(kind_of(&server_addresses().await.unwrap_err()), "config");
+        sign_in("http://127.0.0.1:8096");
+        assert_eq!(server_addresses().await.unwrap(), vec!["127.0.0.1".to_string()]);
+        sign_in("http://[::1]:8096/jellyfin");
+        assert_eq!(server_addresses().await.unwrap(), vec!["::1".to_string()]);
+    }
+
     // ---------- warm ----------
 
     #[tokio::test]
@@ -1619,6 +1714,80 @@ mod tests {
         sign_in(&server.url);
         warm(&format!("{}/Videos/1/master.m3u8", server.url)).await.unwrap();
         assert_eq!(other.requests().len(), 0);
+    }
+
+    // ---------- stream_get ----------
+
+    #[tokio::test]
+    async fn stream_get_only_touches_streams_on_the_signed_in_server() {
+        let _s = sandbox();
+        let ours = FakeServer::bare();
+        let other = FakeServer::bare();
+        sign_in(&ours.url);
+        let e = stream_get(&format!("{}/Videos/1/main.m3u8", other.url), None, None).await.unwrap_err();
+        assert_eq!(e, "config|Not a stream on this server");
+        let e = stream_get(&format!("{}0/Videos/1/main.m3u8", ours.url), None, None).await.unwrap_err();
+        assert_eq!(kind_of(&e), "config");
+        assert_eq!(other.requests().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn stream_get_hands_back_a_playlist_and_asks_as_it_was_told_to() {
+        let _s = sandbox();
+        let server = FakeServer::jellyfin(|req| match req.path() {
+            "/Videos/1/main.m3u8" => Resp::bytes(
+                200,
+                "application/vnd.apple.mpegurl",
+                b"#EXTM3U\n#EXTINF:6.0,\nhls1/main/0.mp4?PlaySessionId=p\n".to_vec(),
+            ),
+            _ => Resp::bytes(206, "video/mp4", vec![1u8]),
+        });
+        sign_in(&server.url);
+
+        let list = stream_get(&format!("{}/Videos/1/main.m3u8?x=1", server.url), None, Some("libmpv".into()))
+            .await
+            .unwrap();
+        assert_eq!(list["status"], 200);
+        assert!(list["text"].as_str().unwrap().contains("hls1/main/0.mp4?PlaySessionId=p"));
+        assert_eq!(list["url"].as_str().unwrap(), format!("{}/Videos/1/main.m3u8?x=1", server.url));
+        let asked = server.requests_to("/Videos/1/main.m3u8");
+        assert_eq!(asked.len(), 1);
+        // The player's User-Agent in place of this client's own, and no Range
+        // unless one was given.
+        assert_eq!(asked[0].header("user-agent"), Some("libmpv"));
+        assert_eq!(asked[0].header("range"), None);
+        assert_eq!(token_in(&asked[0]).as_deref(), Some(TEST_TOKEN));
+
+        // A segment: its status and nothing of its body.
+        let seg = stream_get(
+            &format!("{}/Videos/1/hls1/main/0.mp4?PlaySessionId=p", server.url),
+            Some("bytes=0-0".into()),
+            Some("libmpv".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(seg["status"], 206);
+        assert!(seg["text"].is_null());
+        let asked = server.requests_to("/Videos/1/hls1/main/0.mp4");
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].header("range"), Some("bytes=0-0"));
+        assert_eq!(asked[0].header("user-agent"), Some("libmpv"));
+        assert_eq!(token_in(&asked[0]).as_deref(), Some(TEST_TOKEN));
+    }
+
+    #[tokio::test]
+    async fn stream_get_keeps_this_clients_user_agent_when_none_is_given_and_reports_a_refusal() {
+        let _s = sandbox();
+        let server = FakeServer::jellyfin(|_| Resp::bytes(404, "application/vnd.apple.mpegurl", b"gone".to_vec()));
+        sign_in(&server.url);
+        let got = stream_get(&format!("{}/Videos/1/main.m3u8", server.url), None, None).await.unwrap();
+        assert_eq!(got["status"], 404);
+        assert!(got["text"].is_null());
+        let asked = server.requests_to("/Videos/1/main.m3u8");
+        assert_eq!(
+            asked[0].header("user-agent"),
+            Some(format!("{}/{}", jellyfin::CLIENT_NAME, jellyfin::CLIENT_VERSION).as_str())
+        );
     }
 
     // ---------- ping ----------
