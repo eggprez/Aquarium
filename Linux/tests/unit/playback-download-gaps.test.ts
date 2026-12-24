@@ -9,6 +9,7 @@ import {
   boot,
   clickDialog,
   dialog,
+  dialogButtons,
   download,
   errorToasts,
   lastPlay,
@@ -369,5 +370,134 @@ describe("a downloaded file that won't open", () => {
     await pb.playLocal(download("d1"));
     status({ active: false, ended: true, error: "read error", position: 5, duration: 1000 });
     expect(dialog()).not.toBeNull();
+  });
+});
+
+describe("a title with several versions", () => {
+  const HOUR = 36_000_000_000;
+  const two = (id: string, extra: Record<string, any> = {}): any =>
+    film(id, {
+      RunTimeTicks: HOUR,
+      MediaSources: [
+        { Id: id, Name: "4K", Size: 20e9, Container: "mkv", RunTimeTicks: HOUR },
+        { Id: `${id}-hd`, Name: "1080p", Size: 9e9, Container: "mp4", RunTimeTicks: HOUR - 1 },
+      ],
+      ...extra,
+    });
+  const reqs = (): any[] => invokeCalls("download_start").map((c) => c.args.req);
+  const QUESTION = "Which version do you want to download?";
+  const original = (api: any) => api.DOWNLOAD_QUALITIES[0];
+
+  it("is asked about, and everything about the download is the chosen version's", async () => {
+    const { pb, api } = await booted();
+    const done = pb.startDownload(two("a"), original(api));
+    await settle();
+    expect(dialog()!.textContent).toContain(QUESTION);
+    expect(dialogButtons()).toEqual(["4K", "1080p", "Cancel"]);
+    expect(starts()).toEqual([]);
+    clickDialog("1080p");
+    await done;
+    await settle();
+    expect(reqs()[0]).toMatchObject({ item_id: "a", url: `${SERVER}/Items/a-hd/Download`, estimated_bytes: 9e9 });
+    expect(reqs()[0].meta).toMatchObject({ media_source_id: "a-hd", version: "1080p", run_time_ticks: HOUR - 1 });
+  });
+
+  it("is asked about every time, and Cancel downloads nothing", async () => {
+    const { pb, api } = await booted();
+    for (let i = 0; i < 2; i++) {
+      const done = pb.startDownload(two("a"), original(api));
+      await settle();
+      expect(dialog()!.textContent).toContain(QUESTION);
+      clickDialog("Cancel");
+      await done;
+    }
+    expect(starts()).toEqual([]);
+    expect(pb.getQueuedDownloads()).toEqual([]);
+  });
+
+  it("is not asked about when a menu settled it, and one version is never asked about", async () => {
+    const { pb, api } = await booted();
+    await pb.startDownload({ ...two("a"), DownloadVersion: "4K" }, original(api));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(reqs()[0].meta.version).toBe("4K");
+    progress("a", "complete");
+    await settle();
+    await pb.startDownload(film("b"), original(api));
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(starts()).toEqual(["a", "b"]);
+    expect(reqs()[1].meta).not.toHaveProperty("version");
+    expect(reqs()[1].meta).not.toHaveProperty("media_source_id");
+  });
+
+  it("a batch asks once, and an episode without that version takes its first", async () => {
+    const { pb, api } = await booted();
+    const done = pb.downloadSeason([two("a"), film("b"), two("c")], original(api));
+    await settle();
+    expect(dialogButtons()).toEqual(["4K", "1080p", "Cancel"]);
+    clickDialog("1080p");
+    expect(await done).toEqual({ queued: 3, skipped: 0 });
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(reqs()[0].meta.version).toBe("1080p");
+    expect(pb.getQueuedDownloads().map((p) => p.quality)).toEqual([
+      original(api).label,
+      `1080p · ${original(api).label}`,
+    ]);
+  });
+
+  it("a batch turned down queues nothing", async () => {
+    const { pb, api } = await booted();
+    const done = pb.downloadSeason([two("a"), two("b")], original(api));
+    await settle();
+    clickDialog("Cancel");
+    expect(await done).toMatchObject({ queued: 0, cancelled: true });
+    expect(starts()).toEqual([]);
+  });
+
+  it("starting one over asks too, before anything is stopped", async () => {
+    const { pb, api, Q } = await booted();
+    await pb.startDownload({ ...two("a"), DownloadVersion: "4K" }, original(api));
+    await settle();
+    const done = pb.redownload([two("a")], Q["720p"]);
+    await settle();
+    expect(dialog()!.textContent).toContain(QUESTION);
+    clickDialog("Cancel");
+    expect(await done).toMatchObject({ cancelled: true });
+    expect(invokeCalls("download_cancel")).toEqual([]);
+  });
+
+  it("keeps its version across a relaunch", async () => {
+    const { pb, api } = await booted();
+    save([{ item: { ...film("a"), DownloadVersion: "1080p", MediaSources: [{ Id: "a-hd", Size: 9e9, Container: "mp4" }] }, q: original(api), owner: "user-1" }]);
+    await pb.restoreDownloadQueue();
+    await settle();
+    expect(reqs()[0].url).toBe(`${SERVER}/Items/a-hd/Download`);
+    expect(reqs()[0].meta).toMatchObject({ media_source_id: "a-hd", version: "1080p" });
+  });
+
+  it("keeps its version when another account's is started here", async () => {
+    const { pb } = await booted({
+      downloads: [download("r", { status: "paused", quality: "Original quality", media_source_id: "r-hd", version: "1080p" })],
+    });
+    mockServer({ items: { r: two("r") } });
+    save([{ kind: "retry", id: "r", title: "R", ...anns }]);
+    await pb.restoreDownloadQueue();
+    await pb.startHeldDownload("r");
+    await settle();
+    expect(dialog()).toBeNull();
+    expect(reqs()[0].url).toBe(`${SERVER}/Items/r-hd/Download`);
+    expect(reqs()[0].meta.version).toBe("1080p");
+  });
+
+  it("says so when the version it was to be has gone, and takes no other", async () => {
+    const { pb, api } = await booted();
+    mockServer({ items: { a: film("a", { MediaSources: [{ Id: "a", Name: "4K", Container: "mkv" }] }) } });
+    save([{ item: { ...film("a"), DownloadVersion: "1080p", MediaSources: [{ Id: "a-hd" }] }, q: original(api), ...anns }]);
+    await pb.restoreDownloadQueue();
+    await pb.startHeldDownload("a");
+    expect(errorToasts()[0]).toContain("the 1080p version is no longer on the server");
+    expect(starts()).toEqual([]);
   });
 });

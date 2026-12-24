@@ -435,6 +435,44 @@ describe("film page: download", () => {
     expect($(".menu")).toBeNull();
   });
 
+  it("offers the versions first, then the qualities and sizes of the one picked", async () => {
+    const m = movie({
+      MediaSources: [
+        { Id: "m1", Name: "4K HDR", Size: 40e9, Container: "mkv" },
+        { Id: "m1-hd", Name: "1080p", Size: 8e9, Container: "mp4" },
+      ],
+    });
+    const { view, root, playback, api, ui } = await mount({ item: m });
+    await view.renderItem(root, "m1");
+    button("Download", $(".detail-actions", root)!).click();
+    expect(menuLabels()).toEqual(["4K HDR", "1080p"]);
+    button("4K HDR", menu()).click();
+    button("Back", menu()).click();
+    expect(menuLabels()).toEqual(["4K HDR", "1080p"]);
+    button("1080p", menu()).click();
+    const chosen = { ...m, MediaSources: [m.MediaSources[1], m.MediaSources[0]] };
+    expect(menuLabels()).toEqual(["Back", ...api.DOWNLOAD_QUALITIES.map((q) => ui.downloadLabel(chosen, q))]);
+    button("Original quality", menu()).click();
+    await flush();
+    const [item, q] = (playback.startDownload as Mock).mock.calls[0]!;
+    expect(item).toMatchObject({ Id: "m1", DownloadVersion: "1080p" });
+    expect(item.MediaSources[0].Id).toBe("m1-hd");
+    expect(q).toBe(api.DOWNLOAD_QUALITIES[0]);
+  });
+
+  it("offers the versions under the warning when it is already on its way", async () => {
+    const m = movie({ MediaSources: [{ Id: "m1", Name: "4K" }, { Id: "m1-hd", Name: "1080p" }] });
+    const { view, root, playback } = await mount({ item: m });
+    (playback.isDownloadArriving as Mock).mockReturnValue(true);
+    await view.renderItem(root, "m1");
+    button("Download", $(".detail-actions", root)!).click();
+    expect(menuLabels()).toEqual(["Stop Downloading", "4K", "1080p"]);
+    button("1080p", menu()).click();
+    button("480p", menu()).click();
+    await flush();
+    expect((playback.redownload as Mock).mock.calls[0]![0][0].DownloadVersion).toBe("1080p");
+  });
+
   it("says so when the download fails to start", async () => {
     const { view, root, playback } = await mount({ item: movie() });
     (playback.startDownload as Mock).mockRejectedValueOnce(new Error("disk full"));

@@ -2,6 +2,8 @@
 // apart from the running of it: what a failure means, whose an entry is, and
 // how an entry is written down.
 
+import { versionLabel, versionsOf } from "./downloadVersions";
+
 /** Whose download it is: the account that asked for it. */
 export interface Owned {
   /** User id. Absent on entries from before it was kept, which are anyone's. */
@@ -51,6 +53,10 @@ const ITEM_FIELDS = [
 export function itemForQueue(item: any): any {
   const out: any = {};
   for (const k of ITEM_FIELDS) if (item?.[k] != null) out[k] = item[k];
+  // The version chosen, which the one source kept below is. A title with
+  // several that got here unasked is having its first.
+  const version = item?.DownloadVersion ?? (versionsOf(item).length ? versionLabel(item.MediaSources[0]) : null);
+  if (version) out.DownloadVersion = version;
   const ud = item?.UserData;
   if (ud) out.UserData = { PlaybackPositionTicks: ud.PlaybackPositionTicks, Played: ud.Played };
   const ms = item?.MediaSources?.[0];

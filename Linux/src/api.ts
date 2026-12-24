@@ -8,6 +8,7 @@
 // holds no HTTP permission and the CSP forbids it.
 import { invoke } from "@tauri-apps/api/core";
 import * as libraryCopy from "./libraryCopy";
+import { versionsOf } from "./downloadVersions";
 
 export interface Session {
   server: string;
@@ -1101,17 +1102,18 @@ export interface TrickplayInfo {
  * `Trickplay` is only populated when it's asked for by name, so this is its own
  * request rather than a field on the item every list already fetches.
  */
-export async function getTrickplay(itemId: string): Promise<TrickplayInfo | null> {
+export async function getTrickplay(itemId: string, versionId?: string): Promise<TrickplayInfo | null> {
   const s = session;
   if (!s) return null;
   // `Trickplay` is keyed by media source, and an item with several versions
   // has tiles for each. MediaSources has to be asked for as well, or there is
   // no way to tell which entry is the version being played — playback takes
-  // the first source the server offers, so that is the one to match.
+  // the first source the server offers, so that is the one to match, unless a
+  // download of another version (`versionId`) is what plays.
   const item = await api(`/Items/${itemId}?userId=${s.userId}&Fields=Trickplay,MediaSources`).catch(() => null);
-  const playedSource: string | undefined = item?.MediaSources?.[0]?.Id;
+  const playedSource: string | undefined = versionId ?? item?.MediaSources?.[0]?.Id;
   const sources: [string, any][] = Object.entries(item?.Trickplay ?? {});
-  const entry = sources.find(([id]) => id === playedSource) ?? sources[0];
+  const entry = sources.find(([id]) => id === playedSource) ?? (versionId ? undefined : sources[0]);
   const sourceId: string | undefined = entry?.[0];
   const byWidth: any = entry?.[1];
   if (!byWidth || typeof byWidth !== "object") return null;
@@ -1163,8 +1165,8 @@ export interface MediaSegment {
  * everything else answers 404 or an empty list, and the skip button never
  * appears.
  */
-export async function getMediaSegments(itemId: string): Promise<MediaSegment[]> {
-  const fetched = await fetchMediaSegments(itemId);
+export async function getMediaSegments(itemId: string, versionId?: string): Promise<MediaSegment[]> {
+  const fetched = await fetchMediaSegments(versionId ?? itemId);
   if (fetched.length) {
     // A download's kept copy follows the server: a plugin may have analysed
     // the episode since the file was saved.
@@ -1228,10 +1230,10 @@ function writeStoredSegments(itemId: string, list: MediaSegment[]): void {
 /**
  * Ask the server for a download's markers and keep what it says. A failure
  * reads as an empty list, so an empty answer never replaces markers already
- * kept.
+ * kept. A version of a title with several (`versionId`) has its own.
  */
-export async function keepMediaSegments(itemId: string): Promise<void> {
-  const fetched = await fetchMediaSegments(itemId).catch(() => [] as MediaSegment[]);
+export async function keepMediaSegments(itemId: string, versionId?: string): Promise<void> {
+  const fetched = await fetchMediaSegments(versionId ?? itemId).catch(() => [] as MediaSegment[]);
   if (fetched.length) writeStoredSegments(itemId, fetched);
 }
 
@@ -2072,6 +2074,9 @@ export function effectiveDownloadQuality(item: any, q: DownloadQuality): Downloa
 export function buildDownload(item: any, q: DownloadQuality): { url: string; fileName: string } {
   const s = session!;
   const safe = (item.Name ?? item.Id).replace(/[^\w\s.\-()\[\]']/g, "_").slice(0, 120);
+  /** The version's id, where the title has several. */
+  const version: string | undefined =
+    item.DownloadVersion || versionsOf(item).length ? item.MediaSources?.[0]?.Id : undefined;
   if (q.original) {
     // Server text that becomes part of a file name. Jellyfin can report a list
     // ("mov,mp4,m4a"); the first entry is the extension.
@@ -2080,8 +2085,11 @@ export function buildDownload(item: any, q: DownloadQuality): { url: string; fil
       .trim()
       .toLowerCase();
     const container = /^[a-z0-9]{1,8}$/.test(reported) ? reported : "mkv";
+    // `Download` sends the file of the id in its path, which for the title's
+    // own id is always the first version. Each version is an item too, under
+    // its source's id.
     return {
-      url: `${s.server}/Items/${item.Id}/Download`,
+      url: `${s.server}/Items/${version ?? item.Id}/Download`,
       fileName: `${safe}.${container}`,
     };
   }
@@ -2097,6 +2105,7 @@ export function buildDownload(item: any, q: DownloadQuality): { url: string; fil
   });
   const audio = downloadAudioIndex(item);
   if (audio != null) p.set("AudioStreamIndex", String(audio));
+  if (version) p.set("mediaSourceId", version);
   return {
     url: `${s.server}/Videos/${item.Id}/stream.mkv?${p}`,
     fileName: `${safe} (${q.name ?? `${q.maxWidth}w`}).mkv`,

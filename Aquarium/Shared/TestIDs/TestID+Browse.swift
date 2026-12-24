@@ -85,6 +85,10 @@ extension TestID {
         /// A quality for this film, this episode or this season. Keyed by the
         /// quality's label, which is fixed text ("original-quality", "1080p-9-mbps-transcoded").
         static func downloadQuality(_ label: String) -> String { "detail.download.quality.\(TestID.key(label))" }
+        /// One version's submenu of the Download menu, on a title with
+        /// several, by its media source id; for a season or a series, by its
+        /// name. Its qualities keep their own ids.
+        static func downloadVersion(_ choice: String) -> String { "detail.download.version.\(TestID.key(choice))" }
         /// The "Whole Series" submenu and its qualities.
         static let downloadSeries = "detail.download.series"
         static func downloadSeriesQuality(_ label: String) -> String {

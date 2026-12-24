@@ -782,6 +782,14 @@ extension PlayerModel {
         return found
     }
 
+    /// The version a download is of, for the stream that takes over from it:
+    /// the tracks and the place in it are that file's. Nil where the title
+    /// had one version, or no longer has that one.
+    static func versionDownloaded(_ itemId: String, in item: BaseItem) -> String? {
+        guard let record = DownloadManager.shared.record(for: itemId), record.version != nil else { return nil }
+        return item.withVersion(id: record.mediaSourceId, name: record.version)?.MediaSources?.first?.Id
+    }
+
     func playLocal(_ record: DownloadRecord, keepShuffle: Bool = false, startAt: Double? = nil, paused: Bool = false) {
         guard let url = DownloadManager.shared.mediaURL(for: record) else {
             DownloadManager.shared.markMissing(record.itemId)
@@ -872,7 +880,7 @@ extension PlayerModel {
                 fullItem = described
             }
             Task {
-                let fetched = await DownloadSegments.fetch(itemId: record.itemId, into: folder)
+                let fetched = await DownloadSegments.fetch(itemId: record.markersId, into: folder)
                 guard generation == mine, localRecordId == record.itemId, fetched != segments else { return }
                 segments = fetched
                 refreshCues()
@@ -1179,6 +1187,7 @@ extension PlayerModel {
             opts.maxBitrate = bitrate
             opts.bitrateIsChosen = true
             opts.startSeconds = resume
+            opts.mediaSourceId = Self.versionDownloaded(id, in: streamed)
             await play(item: streamed, options: opts, meta: meta)
             #endif
             return

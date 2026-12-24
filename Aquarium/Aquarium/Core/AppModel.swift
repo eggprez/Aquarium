@@ -568,6 +568,12 @@ final class AppModel {
     /// which is gone by the time the question is asked.
     var addingToNextUp: BaseItem?
 
+    #if !os(tvOS)
+    /// "Which version?", for a download chosen where the menu could not ask
+    /// it: see `DownloadVersionQuestion`. Held here for the same reason.
+    var choosingDownloadVersion: DownloadVersionQuestion?
+    #endif
+
     /// The title "Delete from Server" was chosen for, with the ways it can
     /// go, while the app asks which — see `ServerDeleting`. Held here for the
     /// reason `addingToNextUp` is.

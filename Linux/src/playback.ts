@@ -12,6 +12,7 @@ import {
   type Picture,
 } from "./handover";
 import { heldReason, isHeldFor, isSignInRefused, itemForQueue, mayBeOutage, type Owned } from "./downloadQueue";
+import { inNotedVersion, inVersion, versionChoices, versionedQuality, versionUnasked } from "./downloadVersions";
 import { iptvUserAgent } from "./iptv";
 import { expectsPicture, noPictureDetail, NoPictureWatch } from "./noPicture";
 import { el, openDialog, toast } from "./ui";
@@ -1293,7 +1294,7 @@ export async function playLocal(
   tracksApplied = false;
   // Played with the server in reach: keep its intro and credits markers with
   // the download, for one saved before they were kept or analysed since.
-  if (dl.item_id && s && !api.isOffline()) void api.keepMediaSegments(dl.item_id);
+  if (dl.item_id && s && !api.isOffline()) void api.keepMediaSegments(dl.item_id, versionIdOf(dl));
   try {
     await invoke("player_play", {
       req: {
@@ -1622,18 +1623,56 @@ async function resolveSpace(
   });
 }
 
+/** The id a download's markers and previews are kept under on the server, when
+ *  the title has several versions. */
+function versionIdOf(dl: any): string | undefined {
+  return dl?.version && dl.media_source_id ? dl.media_source_id : undefined;
+}
+
+/** The same, for the download that is playing. */
+export function playingVersionId(): string | undefined {
+  return nowPlaying?.isLocal ? versionIdOf(nowPlaying.download) : undefined;
+}
+
+/**
+ * Which version, for a title or once for a whole batch: asked every time, and
+ * nothing to ask when nothing has several or a Download menu asked already.
+ * Resolves to the items in the version chosen, or null if they backed out.
+ */
+function askVersion(items: any[]): Promise<any[] | null> {
+  if (!versionUnasked(items)) return Promise.resolve(items);
+  const choices = versionChoices(items);
+  return new Promise((resolve) => {
+    openDialog({
+      title: "Which version do you want to download?",
+      actions: [
+        ...choices.map((c) => ({ label: c.label, run: () => resolve(items.map((i) => inVersion(i, c))) })),
+        { label: "Cancel", run: () => resolve(null) },
+      ],
+      onDismiss: () => resolve(null),
+    });
+  });
+}
+
 /**
  * Download one item. It goes through the same queue as a season, so a pause,
  * the unmetered-only setting, one-transcode-at-a-time and the parallel limit
  * all hold for it too; with nothing in the way it starts at once.
  */
 export async function startDownload(item: any, q: api.DownloadQuality): Promise<void> {
-  if (isBrowseWindow()) return callMain("startDownload", item, q);
+  if (isBrowseWindow()) {
+    // Asked in the window the download was asked for in.
+    const asked = await askVersion([item]);
+    return asked ? callMain("startDownload", asked[0], q) : undefined;
+  }
   ensureQueueBridge();
   if (isDownloadArriving(item.Id)) {
     toast(`“${item.Name}” is already in the download queue`);
     return;
   }
+  const asked = await askVersion([item]);
+  if (!asked) return;
+  item = asked[0];
   const chosen = await resolveSpace([item], q, itemTitle(item));
   if (!chosen) return;
   addToQueue(item, chosen);
@@ -1689,6 +1728,10 @@ async function beginDownload(
         image_tag: item.ImageTags?.Primary ?? null,
         series_image_tag: item.SeriesPrimaryImageTag ?? null,
         quality: q.label,
+        // Which of several versions this is; absent for a title with one.
+        ...(item.DownloadVersion
+          ? { media_source_id: item.MediaSources?.[0]?.Id ?? null, version: item.DownloadVersion }
+          : {}),
         // Whose it is, should it have to wait for them (`isHeldFor`).
         owner: api.getSession()?.userId ?? null,
         owner_name: api.getSession()?.userName ?? null,
@@ -1702,7 +1745,9 @@ async function beginDownload(
   });
   // Intro and credits markers go with the download, so Skip works offline.
   // The server's times fit a transcode as they are: both start at zero.
-  void api.keepMediaSegments(item.Id);
+  // Another version's are not this one's, and it may have none.
+  if (item.DownloadVersion) api.forgetMediaSegments(item.Id);
+  void api.keepMediaSegments(item.Id, item.DownloadVersion ? item.MediaSources?.[0]?.Id : undefined);
   toast(
     swapped
       ? `Download started: ${item.Name} (original file — smaller than a ${chosen.label} transcode)`
@@ -1913,13 +1958,19 @@ export async function startHeldDownload(id: string): Promise<void> {
   const entry = dlQueue.find(held);
   if (!entry || !api.getSession()) return;
   try {
-    const item = await api.getItem(id);
+    let item = await api.getItem(id);
     let q = isRetry(entry) ? null : entry.q;
+    let version = isRetry(entry)
+      ? null : { id: entry.item.MediaSources?.[0]?.Id, name: entry.item.DownloadVersion };
     if (!q) {
       const records = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
-      const label = records.find((d: any) => d.item_id === id && d.status !== "complete")?.quality;
+      const record = records.find((d: any) => d.item_id === id && d.status !== "complete");
+      const label = record?.quality;
+      version = { id: record?.media_source_id, name: record?.version };
       q = api.DOWNLOAD_QUALITIES.find((x) => x.label === label) ?? api.DOWNLOAD_QUALITIES[0]!;
     }
+    item = inNotedVersion(item, version?.id, version?.name);
+    if (!item) throw new Error(`the ${version?.name} version is no longer on the server`);
     const at = dlQueue.findIndex(held);
     if (at < 0) return;
     dlQueue.splice(at, 1, { item, q, ...askedBy() });
@@ -2068,7 +2119,7 @@ export function getQueuedDownloads(): PendingDownload[] {
           series: e.item.SeriesName ?? null,
           season: e.item.ParentIndexNumber ?? null,
           episode: e.item.IndexNumber ?? null,
-          quality: e.q.label,
+          quality: versionedQuality(e.item.DownloadVersion, e.q.label),
           transcode: isTranscodeEntry(e),
           ...hold,
         };
@@ -2159,13 +2210,20 @@ export async function redownload(
   items: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult & { restarted: number }> {
-  if (isBrowseWindow()) return callMain("redownload", items, q);
+  if (isBrowseWindow()) {
+    const asked = await askVersion(items);
+    if (!asked) return { queued: 0, skipped: 0, restarted: 0, cancelled: true };
+    return callMain("redownload", asked, q);
+  }
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => [] as any[]);
   const done = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
-  const wanted = items.filter((i) => !done.has(i.Id));
+  let wanted = items.filter((i) => !done.has(i.Id));
   const arriving = wanted.filter((i) => isDownloadArriving(i.Id));
   if (!wanted.length) return { queued: 0, skipped: items.length, restarted: 0 };
+  const asked = await askVersion(wanted);
+  if (!asked) return { queued: 0, skipped: 0, restarted: 0, cancelled: true };
+  wanted = asked;
   const label =
     wanted.length === 1 ? itemTitle(wanted[0]) : `${wanted.length} episode${wanted.length === 1 ? "" : "s"}`;
   const chosen = await resolveSpace(wanted, q, label);
@@ -2540,11 +2598,15 @@ export async function downloadSeason(
   episodes: any[],
   q: api.DownloadQuality
 ): Promise<BatchResult> {
-  if (isBrowseWindow()) return callMain("downloadSeason", episodes, q);
+  if (isBrowseWindow()) {
+    const asked = await askVersion(episodes);
+    if (!asked) return { queued: 0, skipped: 0, cancelled: true };
+    return callMain("downloadSeason", asked, q);
+  }
   ensureQueueBridge();
   const existing = await invoke<any[]>("downloads_list").catch(() => []);
   const existingIds = new Set(existing.filter((d: any) => d.status === "complete").map((d: any) => d.item_id));
-  const fresh: any[] = [];
+  let fresh: any[] = [];
   let skipped = 0;
   for (const ep of episodes) {
     const dup =
@@ -2557,6 +2619,9 @@ export async function downloadSeason(
   // Sized against what will actually be queued, not what was asked for — half
   // an already-downloaded season shouldn't count towards the total.
   if (fresh.length) {
+    const asked = await askVersion(fresh);
+    if (!asked) return { queued: 0, skipped, cancelled: true };
+    fresh = asked;
     const chosen = await resolveSpace(
       fresh,
       q,

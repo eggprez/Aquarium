@@ -1317,11 +1317,13 @@ describe("Queue tab", () => {
     list = [
       { item_id: "d1", status: "downloading", title: "Alpha S1E1", quality: "720p · 4.5 Mbps", estimated_bytes: GiB, poster_path: "/dl/d1.jpg" },
       { item_id: "d2", status: "downloading", name: "Unnamed" },
+      { item_id: "d3", status: "downloading", title: "Beta", quality: "Original quality", version: "1080p H264" },
     ];
     await boot();
     await open();
+    expect(row("Beta").querySelector(".dl-sub")?.textContent).toBe("1080p H264 · Original quality");
     expect(texts(root, "h3.season-group")).toEqual(["Downloading"]);
-    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("2 downloads in the queue · 2 running");
+    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("3 downloads in the queue · 3 running");
     const r = row("Alpha S1E1");
     expect(r.querySelector(".dl-sub")?.textContent).toBe("720p · 4.5 Mbps · of ~1.00 GiB");
     expect(r.querySelector<HTMLElement>('.dl-bar[data-item="d1"] > div')!.style.width).toBe("0%");

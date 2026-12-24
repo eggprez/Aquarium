@@ -303,7 +303,7 @@ struct MacDownloadsView: View {
     private func filmTile(_ film: DownloadRecord) -> some View {
         DownloadPosterCard(
             title: film.title,
-            subtitle: film.quality,
+            subtitle: film.qualityText,
             posterURL: film.artURL ?? film.seriesArtURL,
             width: nil,
             progress: film.watchedFraction,
@@ -448,7 +448,7 @@ struct MacDownloadsView: View {
             let film = films[0]
             pendingDeletion = DownloadDeletion(
                 title: "Delete “\(film.title)”?",
-                message: "\(film.quality) · \(Format.bytes(max(film.receivedBytes, film.totalBytes)))",
+                message: "\(film.qualityText) · \(Format.bytes(max(film.receivedBytes, film.totalBytes)))",
                 confirmLabel: "Delete",
                 ids: [film.itemId]
             )
@@ -711,7 +711,7 @@ struct MacTransferRow: View {
                 .controlSize(.small)
                 .accessibilityIdentifier(TestID.Downloads.transferProgress(record.itemId))
                 HStack {
-                    Text(record.quality)
+                    Text(record.qualityText)
                     Spacer()
                     Text(record.progressText)
                         .monospacedDigit()
@@ -772,7 +772,7 @@ struct MacQueueRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(entry.quality)
+                    Text(entry.qualityText)
                     // Why the app put it back here itself — a dropped
                     // connection, a stall — and how long it is waiting before
                     // asking again.
@@ -866,7 +866,7 @@ struct MacFinishingRow: View {
             Text(record.title).lineLimit(1)
             CandyCaneBar(label: status)
             HStack {
-                Text(record.quality)
+                Text(record.qualityText)
                 Spacer()
                 Text(status)
                     .foregroundStyle(phase == nil ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))

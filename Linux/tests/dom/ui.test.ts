@@ -935,6 +935,21 @@ describe("downloads", () => {
     expect(pb.downloadSeries).not.toHaveBeenCalled();
   });
 
+  it("offers a page of versions first where a film has several", async () => {
+    const movie = {
+      Id: "m1", Type: "Movie", Name: "Heat", RunTimeTicks: 36_000_000_000,
+      MediaSources: [{ Id: "m1", Name: "4K", Size: 9e9 }, { Id: "m2", Name: "1080p", Size: 4e9 }],
+    };
+    const versions = ui.downloadAction(movie).submenu!.items();
+    expect(versions.map((v) => v.label)).toEqual(["4K", "1080p"]);
+    const rungs = versions[1]!.submenu!.items();
+    expect(rungs[0]!.label).toContain(api.bytesToText(4e9));
+    await rungs[0]!.run!();
+    const item = (pb.startDownload as any).mock.calls.at(-1)[0];
+    expect(item.DownloadVersion).toBe("1080p");
+    expect(item.MediaSources[0].Id).toBe("m2");
+  });
+
   it("queues a series' episodes and reports how many", async () => {
     pb.downloadSeries.mockResolvedValueOnce({ queued: 5, skipped: 2, seasons: 2, cancelled: false } as any);
     const series = { Id: "s1", Type: "Series", Name: "Archer" };

@@ -306,6 +306,7 @@ struct RootView: View {
         #else
         .nextUpChoiceDialog(isMine: takesAlerts)
         .serverDeleteDialog(isMine: takesAlerts)
+        .downloadVersionDialog(isMine: takesAlerts)
         #endif
         // A title opens as its own screen on a television rather than as a page
         // pushed under the tab strip — see `AppModel.detailRoot`.

@@ -747,3 +747,24 @@ was open on the Mac; a run would have quit it).
       Download menu, the context menu's Download and Settings › Storage.
 - [ ] Delete the downloaded film that is playing (Downloads window beside
       the player): the player closes; the server has where it was left.
+
+## Which version to download (2026-12-24)
+
+FX Versions (three files) is a film and under a minute long; the QA server
+has no show whose episodes have several versions. These need a real library.
+
+- [ ] A film with a 4K HDR and a 1080p file: Download lists both by the names
+      Play Version uses, and each opens its own qualities with its own sizes.
+      Pick the second, original quality: what plays offline is that file (its
+      picture size in the player's details), with its own subtitles and
+      soundtracks, and Downloads says "1080p · Original quality".
+- [ ] The same version converted (720p): the picture and the sound are that
+      version's.
+- [ ] A show some of whose episodes have two versions: Whole Series and the
+      season's menu list the version names once. After choosing one, the
+      episodes that have it come down in it and the others in their first.
+- [ ] Remove the chosen version's file from the server while its download
+      waits, then let it start: "The … version is no longer on the server",
+      and no other version comes down.
+- [ ] Open the film in its own window and download from a card's menu there:
+      when the question comes, it comes in that window.

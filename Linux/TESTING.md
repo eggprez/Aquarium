@@ -512,6 +512,13 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
   9. **Marks.** Offline, mark a watched download unwatched and reconnect: it stays unwatched on the
      server. Offline, watch ten minutes; meanwhile watch further on another client; reconnect: the
      further place stands.
+- [ ] (2026-12-24) Which version to download. On a film with two files on the server (FX Versions
+  has three): Download on its page and in a card's menu lists the versions, and each opens its own
+  qualities and sizes. Take the second at original quality: the file in the downloads folder has
+  that version's exact size, its row on Downloads starts with the version's name, and
+  `subtitles.json` beside it names that version's id (`fetch_subtitles` in `download_extras.rs`
+  now reads it from `meta.json`: written with no Rust toolchain, never compiled). Download a whole
+  show with several versions: asked once. From a browse window the question is in that window.
 - [ ] (2026-12-10) Tiling. With the window floating, Super+Left and Super+Right: it fills exactly
   half the screen with no part of it over the other half or off the edge, and the sidebar is a
   rail of icons (hovering one names it). Drag the title bar to a screen edge and to a corner: the
@@ -2887,6 +2894,16 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | browse_route_ok, browse_window_title, is_browse_window | src-tauri/src/lib.rs | cargo test (tests::browse_windows_*) | Rust unit | tested |
 | open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
 | is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |
+
+### Which version to download (added 2026-12-24)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| versionChoices, inVersion, inNotedVersion, versionUnasked, versionedQuality | src/downloadVersions.ts | tests/unit/downloadVersions.test.ts | unit | tested |
+| askVersion through startDownload, downloadSeason, redownload; kept across a relaunch and startHeldDownload; a browse window asks itself | src/playback.ts | tests/unit/playback-download-gaps.test.ts, windows.test.ts | unit | tested |
+| itemForQueue keeps the version; buildDownload, getTrickplay, media segments under its id | src/downloadQueue.ts, src/api.ts | tests/unit/downloadQueue.test.ts, api-media.test.ts, api-browse.test.ts | unit | tested |
+| versionPages, downloadAction, the season's menu, the Downloads rows | src/ui.ts, src/views/item.ts, src/views/downloads.ts | tests/dom/ui.test.ts, views-item.test.ts, views-item-series.test.ts, views-downloads.test.ts | DOM | tested |
+| fetch_subtitles for the version downloaded | src-tauri/src/download_extras.rs | — | Rust | not compiled, manual |
 
 ### End-to-end against the QA server (added 2026-12-17)
 

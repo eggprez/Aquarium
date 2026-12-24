@@ -647,19 +647,21 @@ struct ItemMenu: View {
                         .accessibilityIdentifier(TestID.Item.menuStopDownload)
                     }
                     Section {
-                        TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
-                                              converts: { !$0.original },
-                                              lineId: TestID.Transcode.itemMenuDownload,
-                                              downloads: true,
-                                              downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
-                            Button { MenuChoice.act { redownload(quality) } } label: {
-                                #if os(macOS)
-                                DownloadChoiceLabel(quality.label, size: sizeText(quality, startingOver: true))
-                                #else
-                                DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality, startingOver: true))
-                                #endif
+                        downloadVersions { item, version in
+                            TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
+                                                  converts: { !$0.original },
+                                                  lineId: TestID.Transcode.itemMenuDownload,
+                                                  downloads: true,
+                                                  downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
+                                Button { MenuChoice.act { download(quality, version, replacing: true) } } label: {
+                                    #if os(macOS)
+                                    DownloadChoiceLabel(quality.label, size: sizeText(item, quality, startingOver: true))
+                                    #else
+                                    DownloadChoiceLabel(quality.menuLabel, size: sizeText(item, quality, startingOver: true))
+                                    #endif
+                                }
+                                .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
                             }
-                            .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
                         }
                     } header: {
                         Text(DownloadRedo.warning)
@@ -670,48 +672,50 @@ struct ItemMenu: View {
                 .accessibilityIdentifier(TestID.Item.menuDownload)
             } else {
                 Menu {
-                    #if os(macOS)
-                    // A Mac menu is as wide as its widest row, so the full
-                    // labels fit. A picker rather than buttons: the rungs are
-                    // one choice among alternatives, which is what a picker
-                    // says, and inline it draws as plain rows. Nothing is
-                    // ticked because nothing is chosen yet.
-                    Picker("Download", selection: Binding<DownloadQuality?>(
-                        get: { nil },
-                        set: { if let quality = $0 { download(quality) } }
-                    )) {
-                        ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
-                            DownloadChoiceLabel(quality.label, size: sizeText(quality))
-                                .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
-                                .tag(Optional(quality))
-                                // Everything but Original is the server
-                                // converting video.
-                                .transcodeGated(TranscodeAccess.shared.rights.downloadRefusal(original: quality.original) != nil)
+                    downloadVersions { item, version in
+                        #if os(macOS)
+                        // A Mac menu is as wide as its widest row, so the full
+                        // labels fit. A picker rather than buttons: the rungs are
+                        // one choice among alternatives, which is what a picker
+                        // says, and inline it draws as plain rows. Nothing is
+                        // ticked because nothing is chosen yet.
+                        Picker("Download", selection: Binding<DownloadQuality?>(
+                            get: { nil },
+                            set: { if let quality = $0 { download(quality, version) } }
+                        )) {
+                            ForEach(DownloadQualities.choices(for: item.MediaSources?.first)) { quality in
+                                DownloadChoiceLabel(quality.label, size: sizeText(item, quality))
+                                    .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
+                                    .tag(Optional(quality))
+                                    // Everything but Original is the server
+                                    // converting video.
+                                    .transcodeGated(TranscodeAccess.shared.rights.downloadRefusal(original: quality.original) != nil)
+                            }
                         }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                    if !TranscodeAccess.shared.rights.downloads {
-                        DownloadUnavailableMenuLine(id: TestID.Transcode.itemMenuDownloadRefused)
-                    } else if !TranscodeAccess.shared.rights.video {
-                        TranscodeUnavailableMenuLine(id: TestID.Transcode.itemMenuDownload)
-                    }
-                    #else
-                    // The short labels: a press-and-hold menu is a fixed,
-                    // narrow width, and "1080p · 9 Mbps (transcoded)" wrapped
-                    // every row onto two lines — six rows became twelve, taller
-                    // than a small phone has room for under the row being held.
-                    TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
-                                          converts: { !$0.original },
-                                          lineId: TestID.Transcode.itemMenuDownload,
-                                          downloads: true,
-                                          downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
-                        Button { MenuChoice.act { download(quality) } } label: {
-                            DownloadChoiceLabel(quality.menuLabel, size: sizeText(quality))
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                        if !TranscodeAccess.shared.rights.downloads {
+                            DownloadUnavailableMenuLine(id: TestID.Transcode.itemMenuDownloadRefused)
+                        } else if !TranscodeAccess.shared.rights.video {
+                            TranscodeUnavailableMenuLine(id: TestID.Transcode.itemMenuDownload)
                         }
-                        .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
+                        #else
+                        // The short labels: a press-and-hold menu is a fixed,
+                        // narrow width, and "1080p · 9 Mbps (transcoded)" wrapped
+                        // every row onto two lines — six rows became twelve, taller
+                        // than a small phone has room for under the row being held.
+                        TranscodeGatedChoices(choices: DownloadQualities.choices(for: item.MediaSources?.first),
+                                              converts: { !$0.original },
+                                              lineId: TestID.Transcode.itemMenuDownload,
+                                              downloads: true,
+                                              downloadLineId: TestID.Transcode.itemMenuDownloadRefused) { quality in
+                            Button { MenuChoice.act { download(quality, version) } } label: {
+                                DownloadChoiceLabel(quality.menuLabel, size: sizeText(item, quality))
+                            }
+                            .accessibilityIdentifier(TestID.Item.menuDownloadQuality(TestID.key(quality.label)))
+                        }
+                        #endif
                     }
-                    #endif
                 } label: {
                     Label("Download", systemImage: "arrow.down.circle")
                 }
@@ -720,10 +724,23 @@ struct ItemMenu: View {
         }
     }
 
+    /// The versions first, where the title is known to have several, each
+    /// with its own qualities. A grid's item has no files; the library copy
+    /// or a page that has shown the title may, and where nothing does the
+    /// question is put once a quality is chosen (`queueDownload`).
+    private func downloadVersions<Rows: View>(
+        @ViewBuilder rows: @escaping (BaseItem, DownloadVersionChoice?) -> Rows
+    ) -> some View {
+        DownloadVersionMenus(items: [DownloadSizes.shared.best(item)],
+                             id: { TestID.Item.menuDownloadVersion($0.id) }) { items, version in
+            rows(items.first ?? item, version)
+        }
+    }
+
     /// About what this would add at `quality`, from the item as the grid has
     /// it, the library copy, or a page that has shown it. A grid's item has
     /// no file, so without either of those an encode's size is all there is.
-    private func sizeText(_ quality: DownloadQuality, startingOver: Bool = false) -> String? {
+    private func sizeText(_ item: BaseItem, _ quality: DownloadQuality, startingOver: Bool = false) -> String? {
         DownloadSizes.text(DownloadSizes.shared.bytes([item], quality: quality, startingOver: startingOver))
     }
 
@@ -731,17 +748,15 @@ struct ItemMenu: View {
     /// asking: a context menu is dismissed by the press that chose the item, so
     /// there is nothing left on screen to put a dialog on top of. What it can
     /// do is refuse for a stated reason and name a rung that would fit.
-    private func download(_ quality: DownloadQuality) {
-        Task { await queueDownload(quality) }
+    ///
+    /// `replacing`: a rung chosen for an item already on its way, which is
+    /// stopped and started over after the same space check.
+    private func download(_ quality: DownloadQuality, _ version: DownloadVersionChoice?, replacing: Bool = false) {
+        Task { await queueDownload(quality, version, replacing: replacing) }
     }
 
-    /// A rung chosen for an item already on its way: stopped and started
-    /// over, after the same space check, reporting rather than asking.
-    private func redownload(_ quality: DownloadQuality) {
-        Task { await queueDownload(quality, replacing: true) }
-    }
-
-    private func queueDownload(_ quality: DownloadQuality, replacing: Bool = false) async {
+    private func queueDownload(_ quality: DownloadQuality, _ version: DownloadVersionChoice?,
+                               replacing: Bool = false) async {
         guard DownloadManager.shared.mayDownload else {
             return app.toast(DownloadManager.refusedNote, tone: .error)
         }
@@ -757,6 +772,16 @@ struct ItemMenu: View {
                 return
             }
             item = full
+        }
+        let versions = DownloadVersions.choices(for: [item])
+        if !versions.isEmpty {
+            guard let version, let chosen = version.find(in: item) else {
+                app.choosingDownloadVersion = DownloadVersionQuestion(
+                    title: "Which version do you want to download?", choices: versions
+                ) { download(quality, $0, replacing: replacing) }
+                return
+            }
+            item = chosen
         }
         if let verdict = DownloadManager.checkSpace(for: [item], quality: quality), !verdict.fits {
             // Not a rung the server won't make for this account.

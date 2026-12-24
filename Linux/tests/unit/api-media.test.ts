@@ -708,6 +708,23 @@ describe("buildDownload", () => {
     expect(d).toEqual({ url: `${SERVER}/Items/i1/Download`, fileName: "Film.mp4" });
   });
 
+  it("asks for a version of a title with several by the version's own id, original and converted", async () => {
+    const api = await signIn();
+    const versions = [{ Id: "v2", Name: "1080p", Container: "mp4", Size: 5 }, { Id: "i1", Name: "4K", Container: "mkv", Size: 9 }];
+    const item = { Id: "i1", Name: "Film", MediaSources: versions };
+    const q = api.DOWNLOAD_QUALITIES.find((x) => x.name === "720p")!;
+    expect(api.buildDownload(item, orig)).toEqual({ url: `${SERVER}/Items/v2/Download`, fileName: "Film.mp4" });
+    expect(api.estimateDownloadSize(item, orig)).toBe(5);
+    const url = new URL(api.buildDownload(item, q).url);
+    expect(url.pathname).toBe("/Videos/i1/stream.mkv");
+    expect(url.searchParams.get("mediaSourceId")).toBe("v2");
+    // Out of the saved queue, which keeps the chosen one alone.
+    const slim = { ...item, MediaSources: [versions[0]], DownloadVersion: "1080p" };
+    expect(api.buildDownload(slim, orig).url).toBe(`${SERVER}/Items/v2/Download`);
+    // One version: as ever.
+    expect(new URL(api.buildDownload({ ...item, MediaSources: [versions[0]] }, q).url).searchParams.has("mediaSourceId")).toBe(false);
+  });
+
   it("takes the first entry of a container list as the extension (regression: f1e01de server text in file names)", async () => {
     const api = await signIn();
     expect(api.buildDownload({ Id: "i", Name: "F", MediaSources: [{ Container: "mov,mp4,m4a" }] }, orig).fileName).toBe("F.mov");

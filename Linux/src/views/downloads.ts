@@ -26,6 +26,7 @@ import {
   itemTitle,
   type PendingDownload,
 } from "../playback";
+import { versionedQuality } from "../downloadVersions";
 import { Selection } from "../selection";
 import {
   el,
@@ -63,7 +64,8 @@ function isEpisode(dl: any): boolean {
 
 function completedSub(dl: any): string {
   const s: string[] = [];
-  if (dl.quality) s.push(dl.quality);
+  const quality = versionedQuality(dl.version, dl.quality);
+  if (quality) s.push(quality);
   if (dl.size_bytes) s.push(api.bytesToText(dl.size_bytes));
   if (dl.played) s.push("watched");
   else if (dl.position_ticks > 0 && dl.run_time_ticks) {
@@ -305,7 +307,7 @@ function confirmDelete(
   }
   if (n === 1) {
     const d = records[0];
-    const bits = [d.quality, d.size_bytes ? api.bytesToText(d.size_bytes) : null].filter(Boolean);
+    const bits = [versionedQuality(d.version, d.quality), d.size_bytes ? api.bytesToText(d.size_bytes) : null].filter(Boolean);
     confirmDeletion({
       title: `Delete “${d.name ?? d.title ?? "this download"}”?`,
       message: (bits.length ? `${bits.join(" · ")} · ` : "") + "The file is removed from this computer.",
@@ -1007,7 +1009,8 @@ function renderQueueTab(
     pane.append(el("h3", { class: "season-group" }, ["Downloading"]));
     for (const dl of active) {
       const sub: string[] = [];
-      if (dl.quality) sub.push(dl.quality);
+      const quality = versionedQuality(dl.version, dl.quality);
+      if (quality) sub.push(quality);
       if (dl.estimated_bytes) sub.push(`of ~${api.bytesToText(dl.estimated_bytes)}`);
       const bar = el("div", { class: "dl-bar", "data-item": dl.item_id }, [el("div", { style: "width:0%" })]);
       const subLine = el("div", { class: "dl-sub", "data-sub": dl.item_id }, [sub.join(" · ")]);
@@ -1223,7 +1226,8 @@ async function refreshDetails(completed: any[]): Promise<boolean> {
       season: it.ParentIndexNumber ?? d.season ?? null,
       episode: it.IndexNumber ?? d.episode ?? null,
       year: it.ProductionYear ?? d.year ?? null,
-      run_time_ticks: it.RunTimeTicks ?? d.run_time_ticks ?? null,
+      // One of several versions keeps its own length: the title's is the first's.
+      run_time_ticks: (d.version ? d.run_time_ticks : null) ?? it.RunTimeTicks ?? d.run_time_ticks ?? null,
       image_tag: it.ImageTags?.Primary ?? null,
       series_image_tag: it.SeriesPrimaryImageTag ?? null,
     };

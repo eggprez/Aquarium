@@ -400,6 +400,10 @@ More support in `AquariumTests/Shared` for code the path stub does not fit:
   the stub. Seams in `Downloads.swift` (DEBUG only): `seedForTests`,
   `setRouteForTests`, `sweepForTests`. No test starts a transfer on the real
   background sessions.
+  `DownloadVersionTests` makes its own titles with several versions; the UI
+  tests use the fixture `film.versions` (FX Versions, three files). The QA
+  server has no episodes with several, so the rule for a batch is unit tested
+  only.
 
 Music and download tests are wrapped in `#if !os(tvOS)`: the Apple TV has
 neither.

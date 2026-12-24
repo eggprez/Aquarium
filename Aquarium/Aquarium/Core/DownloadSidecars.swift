@@ -271,7 +271,7 @@ enum DownloadSidecars {
             // came back is not this account's to file.
             guard JellyfinClient.shared.session?.userId == session.userId,
                   let current = manager.record(for: itemId), current.status == .complete else { return .skipped }
-            if wants.info { DownloadItemInfo.save(item, into: folder) }
+            if wants.info { DownloadItemInfo.save(current.inItsVersion(item), into: folder) }
             // The version that was downloaded, which its address names; the
             // first of several versions has its own, differently numbered,
             // subtitle streams.
@@ -299,7 +299,7 @@ enum DownloadSidecars {
             // with no markers to give: older than 10.10, or none made.
             let itemIsThere = wants.item || isOwners
             let (_, answered) = await DownloadSegments.ask(
-                itemId: itemId, into: folder, countsForOffline: false, noteNone: itemIsThere)
+                itemId: manager.record(for: itemId)?.markersId ?? itemId, into: folder, countsForOffline: false, noteNone: itemIsThere)
             switch answered {
             case .list: break
             case .none:

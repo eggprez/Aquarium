@@ -116,6 +116,22 @@ describe("callMain and serveBrowseWindows", () => {
 });
 
 describe("the guards in playback.ts and audio.ts", () => {
+  it("a browse window asks which version itself, before the main window is asked for the download", async () => {
+    const { pb, api } = await boot();
+    mockServer();
+    const w = await windows();
+    const seen: any[] = [];
+    await w.serveBrowseWindows({ startDownload: async (...x: any[]) => void seen.push(x) });
+    asWindow("browse-1");
+    const film = { Id: "m1", Type: "Movie", Name: "F", MediaSources: [{ Id: "m1", Name: "4K" }, { Id: "hd", Name: "1080p" }] };
+    const done = pb.startDownload(film, api.DOWNLOAD_QUALITIES[0]!);
+    await vi.waitFor(() => expect(document.querySelector(".dialog")).not.toBeNull());
+    expect(seen).toEqual([]);
+    [...document.querySelectorAll<HTMLButtonElement>(".dialog button")].find((b) => b.textContent === "1080p")!.click();
+    await done;
+    expect(seen[0][0]).toMatchObject({ Id: "m1", DownloadVersion: "1080p" });
+  });
+
   it("a browse window's Play goes to the main window; nothing starts here", async () => {
     const { pb } = await boot();
     mockServer();

@@ -423,10 +423,16 @@ struct DownloadIntent: AppIntent {
     @Parameter(title: "Quality", default: .settings)
     var quality: DownloadQualityChoice
 
+    /// The version's name, for a title with several. Left empty it is asked
+    /// for, every time; a shortcut that runs with nobody there names it here.
+    @Parameter(title: "Version")
+    var version: String?
+
     static var parameterSummary: some ParameterSummary {
         Summary("Download \(\.$item)") {
             \.$count
             \.$quality
+            \.$version
         }
     }
 
@@ -482,6 +488,17 @@ struct DownloadIntent: AppIntent {
             wanted = [try await client.item(item.id)]
         }
         guard !wanted.isEmpty else { return .result(value: [], dialog: "There's nothing left to download for \(item.title).") }
+        let versions = DownloadVersions.choices(for: wanted)
+        if !versions.isEmpty {
+            var chosen = Self.version(named: version, in: versions)
+            if chosen == nil {
+                let name = try await $version.requestDisambiguation(
+                    among: versions.map(\.label), dialog: "Which version do you want to download?")
+                chosen = Self.version(named: name, in: versions)
+            }
+            guard let chosen else { return .result(value: [], dialog: "\(item.title) doesn't have that version.") }
+            wanted = wanted.map(chosen.apply)
+        }
         // A converted quality the server won't make for this account comes
         // down as the original, and the answer says so.
         let asked = quality.quality
@@ -503,6 +520,12 @@ struct DownloadIntent: AppIntent {
                                      waitingForWiFi: manager.heldForWiFi, inFront: inFront)
         return .result(value: wanted.map(MediaItemEntity.init),
                        dialog: IntentDialog(stringLiteral: Self.queuedDialog(what, asked: asked, used: rung, standing: standing)))
+    }
+
+    /// The version a shortcut named, however it is capitalised.
+    static func version(named name: String?, in choices: [DownloadVersionChoice]) -> DownloadVersionChoice? {
+        guard let name else { return nil }
+        return choices.first { $0.label.caseInsensitiveCompare(name) == .orderedSame }
     }
 
     /// How a download just queued by a shortcut stands.

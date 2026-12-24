@@ -586,6 +586,21 @@ describe("series page: Download season", () => {
     expect(menuLabels()).toEqual(api.DOWNLOAD_QUALITIES.map((q) => q.label));
   });
 
+  it("offers the versions once for the season, with that version's sizes, where an episode has several", async () => {
+    const two = (n: number): any =>
+      episode(1, n, { MediaSources: [{ Id: `a${n}`, Name: "4K", Size: 4e9 }, { Id: `b${n}`, Name: "1080p", Size: 1e9 }] });
+    const one = episode(1, 3, { MediaSources: [{ Id: "c3", Name: "Only", Size: 1e9 }] });
+    const { root, playback, api } = await openWithRows(show({ episodes: { se1: [two(1), two(2), one] } }));
+    bar(root).click();
+    expect(menuLabels()).toEqual(["4K", "1080p"]);
+    button("1080p", menu()).click();
+    expect(menuLabels()[1]).toBe(`Original quality · ${api.bytesToText(3e9)}`);
+    button("Original quality", menu()).click();
+    await flush(30);
+    const [eps] = (playback.downloadSeason as Mock).mock.calls[0]!;
+    expect(eps.map((e: any) => e.MediaSources[0].Id)).toEqual(["b1", "b2", "c3"]);
+  });
+
   const pick = async (root: HTMLElement, label = "Original quality"): Promise<void> => {
     bar(root).click();
     button(label, menu()).click();

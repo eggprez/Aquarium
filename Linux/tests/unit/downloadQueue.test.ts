@@ -65,6 +65,17 @@ describe("itemForQueue", () => {
     });
   });
 
+  it("keeps which of several versions was chosen, and nothing for a title with one", () => {
+    const two = [{ Id: "b", Name: "1080p" }, { Id: "a", Name: "4K" }];
+    const slim = itemForQueue({ Id: "x", DownloadVersion: "1080p", MediaSources: two });
+    expect(slim.DownloadVersion).toBe("1080p");
+    expect(slim.MediaSources.map((m: any) => m.Id)).toEqual(["b"]);
+    // Written down again, it says the same.
+    expect(itemForQueue(slim)).toEqual(slim);
+    expect(itemForQueue({ Id: "x", MediaSources: two }).DownloadVersion).toBe("1080p");
+    expect(itemForQueue({ Id: "x", MediaSources: [two[0]] }).DownloadVersion).toBeUndefined();
+  });
+
   it("copes with an item that has nothing", () => {
     expect(itemForQueue({ Id: "x" })).toEqual({ Id: "x" });
     expect(itemForQueue(null)).toEqual({});

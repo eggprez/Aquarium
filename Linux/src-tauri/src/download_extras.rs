@@ -78,7 +78,15 @@ pub async fn fetch_subtitles(item_id: &str, original: bool) {
         Ok(v) if v["status"] == 200 => v["body"].clone(),
         _ => return,
     };
-    let Some(source) = item["MediaSources"].get(0) else { return };
+    // The version this is a download of, where the title has several; none
+    // when that one is gone, since another's are timed to another picture.
+    let version = read_json(&dir.join("meta.json")).and_then(|m| m["media_source_id"].as_str().map(String::from));
+    let Some(source) = item["MediaSources"].as_array().and_then(|all| match &version {
+        Some(id) => all.iter().find(|s| s["Id"] == id.as_str()),
+        None => all.first(),
+    }) else {
+        return;
+    };
     let source_id = source["Id"].as_str().unwrap_or(item_id).to_string();
     let streams = source["MediaStreams"].as_array().cloned().unwrap_or_default();
 

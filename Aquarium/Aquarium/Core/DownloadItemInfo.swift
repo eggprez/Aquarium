@@ -23,10 +23,10 @@ enum DownloadItemInfo {
         // The server's own answer or none: the library's copy, which the
         // client falls back on when the server can't be reached, kept here
         // would stand as the description for good.
-        guard DownloadManager.shared.record(for: itemId)?.isAudio == false,
+        guard let record = DownloadManager.shared.record(for: itemId), !record.isAudio,
               !JellyfinClient.shared.isOffline,
               let item = try? await JellyfinClient.shared.itemFromServer(itemId) else { return nil }
-        return save(item, into: folder)
+        return save(record.inItsVersion(item), into: folder)
     }
 
     /// Keep the server's description of a download, less its bulk. Nothing

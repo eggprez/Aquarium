@@ -2742,7 +2742,11 @@ final class JellyfinClient {
         // come rewrapped as a stream instead.
         if quality.original, !asStream, DeviceProfile.canPlayAsFile(source) {
             let container = DeviceProfile.fileExtension(forContainer: source?.Container ?? item.Container, audio: false)
-            guard let url = URL(string: "\(s.server)/Items/\(Self.pathId(item.Id))/Download") else { return nil }
+            // `Download` sends the file of the id in its path and takes no
+            // MediaSourceId: under the title's id that is always its first
+            // version. Each version is an item too, under its source's id.
+            let fileId = item.downloadVersions.isEmpty ? item.Id : source?.Id ?? item.Id
+            guard let url = URL(string: "\(s.server)/Items/\(Self.pathId(fileId))/Download") else { return nil }
             return (url, "\(safe).\(container)", .file)
         }
 

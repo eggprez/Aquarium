@@ -107,6 +107,7 @@ extension PlayerModel {
         guard isLocal, localRecordId == id else { return true }
         var opts = StreamOptions()
         opts.startSeconds = resume
+        opts.mediaSourceId = Self.versionDownloaded(id, in: streamed)
         await play(item: streamed, options: opts, meta: StartMeta(leavingDownloadForTrack: true))
         return !isLocal
         #endif

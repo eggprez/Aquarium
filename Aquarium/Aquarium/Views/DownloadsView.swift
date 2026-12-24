@@ -150,7 +150,7 @@ struct DownloadsView: View {
                                     .foregroundStyle(Theme.textDim)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(entry.title).lineLimit(1).foregroundStyle(Theme.text)
-                                    Text(entry.quality).font(.caption).foregroundStyle(Theme.textDim)
+                                    Text(entry.qualityText).font(.caption).foregroundStyle(Theme.textDim)
                                     // Why the app put it back here itself — a
                                     // dropped connection, a stall — and how long
                                     // it is waiting before asking again.
@@ -391,7 +391,7 @@ struct DownloadsView: View {
     private func filmCard(_ film: DownloadRecord) -> some View {
         let card = DownloadPosterCard(
             title: film.title,
-            subtitle: film.quality,
+            subtitle: film.qualityText,
             posterURL: film.artURL ?? film.seriesArtURL,
             width: PosterGrid.cardWidth(wide: false, compact: isCompact),
             progress: film.watchedFraction,
@@ -1231,7 +1231,7 @@ struct FinishingRow: View {
             Text(record.title).lineLimit(1).foregroundStyle(Theme.text)
             CandyCaneBar(label: status)
             HStack {
-                Text(record.quality).font(.caption).foregroundStyle(Theme.textDim)
+                Text(record.qualityText).font(.caption).foregroundStyle(Theme.textDim)
                 Spacer()
                 Text(status)
                     .font(.caption)
@@ -1300,7 +1300,7 @@ struct TransferRow: View {
                     .accessibilityIdentifier(TestID.Downloads.transferProgress(record.itemId))
             }
             HStack {
-                Text(record.quality).font(.caption).foregroundStyle(Theme.textDim)
+                Text(record.qualityText).font(.caption).foregroundStyle(Theme.textDim)
                 Spacer()
                 Text(record.progressText)
                     .font(.caption.monospacedDigit())
@@ -1437,7 +1437,7 @@ struct DownloadedRow: View {
                 Text(displayTitle)
                     .lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(record.quality)
+                    Text(record.qualityText)
                     if record.played {
                         Label("Watched", systemImage: "checkmark.circle.fill")
                     } else if record.positionTicks > 0, record.runTimeTicks > 0 {
@@ -1501,7 +1501,7 @@ struct DownloadedRow: View {
                     styledTitle
                         .lineLimit(2)
                     HStack(spacing: 8) {
-                        Text(record.quality).font(.caption).foregroundStyle(Theme.textDim)
+                        Text(record.qualityText).font(.caption).foregroundStyle(Theme.textDim)
                         if record.played {
                             Label("Watched", systemImage: "checkmark.circle.fill")
                                 .font(.caption)

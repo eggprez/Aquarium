@@ -429,6 +429,7 @@ extension PlayerModel {
             guard let streamed else { return giveUp() }
             var opts = StreamOptions()
             opts.startSeconds = resume
+            opts.mediaSourceId = Self.versionDownloaded(id, in: streamed)
             await play(item: streamed, options: opts, meta: StartMeta(leavingDownloadForTrack: true))
             guard isActive, !isLocal, errorMessage == nil else { return }
             if wasPaused { pause() }

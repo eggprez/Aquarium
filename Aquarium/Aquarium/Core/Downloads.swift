@@ -128,6 +128,12 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// with mpv, which reads what AVFoundation won't. See `verifyAndComplete`
     /// and `PlayerModel.chooseEngine(forLocal:)`. Nil on older records.
     var needsMPV: Bool?
+    /// Which of the title's files this is: the server's id for the version,
+    /// and its name when there were several to choose from. Nil on records
+    /// from before this was kept, which are the first version. See
+    /// `DownloadVersions`.
+    var mediaSourceId: String?
+    var version: String?
     /// What is wrong with a finished stream that only downloading it again
     /// would cure, in words for the Downloads page. See `DownloadRepair`.
     var fault: String?
@@ -322,6 +328,8 @@ extension DownloadRecord {
         autoRetries = try c.decodeIfPresent(Int.self, forKey: .autoRetries) ?? 0
         askAfresh = try c.decodeIfPresent(Bool.self, forKey: .askAfresh)
         needsMPV = try c.decodeIfPresent(Bool.self, forKey: .needsMPV)
+        mediaSourceId = try c.decodeIfPresent(String.self, forKey: .mediaSourceId)
+        version = try c.decodeIfPresent(String.self, forKey: .version)
         fault = try c.decodeIfPresent(String.self, forKey: .fault)
         fetchedAgain = try c.decodeIfPresent(Bool.self, forKey: .fetchedAgain)
         keptAsIs = try c.decodeIfPresent(Bool.self, forKey: .keptAsIs)
@@ -472,6 +480,10 @@ struct QueuedDownload: Codable, Hashable, Sendable, Identifiable {
     /// another it waits (see `DownloadManager.isHeld`). Nil on entries queued
     /// before this was kept, which go by their record's owner.
     var ownerUserId: String?
+    /// The version asked for, as `DownloadRecord` keeps it. Nil on entries
+    /// queued before this was kept, which go by their record's.
+    var mediaSourceId: String?
+    var version: String?
     var id: String { itemId }
 
     /// Whether the pump may start this yet.
@@ -1264,7 +1276,8 @@ final class DownloadManager: NSObject {
             queue.insert(QueuedDownload(
                 itemId: rec.itemId, title: rec.title, series: rec.series,
                 season: rec.season, episode: rec.episode,
-                quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId
+                quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+                mediaSourceId: rec.mediaSourceId, version: rec.version
             ), at: requeueIndex(for: rec))
         }
         persistQueue()
@@ -1923,6 +1936,8 @@ final class DownloadManager: NSObject {
             shelvedProgress[newId] = states
         }
         rec.itemId = newId
+        // Its files have new ids too; the name still says which it was.
+        rec.mediaSourceId = nil
         rec.progressSynced = false
         rec.progressRevision += 1
         save(rec)
@@ -2046,6 +2061,7 @@ final class DownloadManager: NSObject {
         let quality = TranscodeAccess.shared.downloadQuality(quality)
         pendingItems[item.Id] = Self.trimmed(item)
         persistPendingItems()
+        let version = DownloadVersions.noted(item)
         queue.append(QueuedDownload(
             itemId: item.Id,
             title: Self.displayTitle(item),
@@ -2054,7 +2070,9 @@ final class DownloadManager: NSObject {
             episode: item.IndexNumber,
             quality: quality.label,
             type: item.type,
-            ownerUserId: JellyfinClient.shared.session?.userId
+            ownerUserId: JellyfinClient.shared.session?.userId,
+            mediaSourceId: version.id,
+            version: version.name
         ))
         persistQueue()
         pump()
@@ -2153,7 +2171,8 @@ final class DownloadManager: NSObject {
         queue.insert(QueuedDownload(
             itemId: itemId, title: rec.title, series: rec.series,
             season: rec.season, episode: rec.episode,
-            quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId
+            quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+            mediaSourceId: rec.mediaSourceId, version: rec.version
         ), at: 0)
         persistQueue()
         pump()
@@ -2609,7 +2628,11 @@ final class DownloadManager: NSObject {
             season: rec.season, episode: rec.episode,
             quality: rec.quality, isRetry: entry?.isRetry ?? true,
             retryAt: Date().addingTimeInterval(delay), reason: words, type: rec.type ?? entry?.type,
-            asStream: entry?.asStream, ownerUserId: rec.ownerUserId ?? entry?.ownerUserId
+            asStream: entry?.asStream, ownerUserId: rec.ownerUserId ?? entry?.ownerUserId,
+            // What was asked for last, which a record left by an earlier
+            // go may not be.
+            mediaSourceId: entry?.mediaSourceId ?? rec.mediaSourceId,
+            version: entry?.mediaSourceId == nil ? rec.version : entry?.version
         ), at: requeueIndex(for: rec))
         persistQueue()
         Self.log.notice("Requeued \(itemId, privacy: .public): \(words ?? reason, privacy: .public)")
@@ -3542,6 +3565,11 @@ final class DownloadManager: NSObject {
             // download would.
             record.describe(item)
             record.ownerUserId = JellyfinClient.shared.session?.userId
+            // The name it was chosen by, kept though the server may have
+            // only that one version left.
+            let version = DownloadVersions.noted(item)
+            record.mediaSourceId = version.id
+            record.version = version.name ?? entry.version
             // Built afresh while being made again — the stored request was
             // for another server's session — the copy it replaces is still
             // this record's: dropped here, it stayed on the device with
@@ -3950,6 +3978,14 @@ final class DownloadManager: NSObject {
             pump()
             return
         }
+        // The version it was asked for in, or that an earlier go was of. One
+        // the server no longer has is said, not swapped for another.
+        let noted = record(for: entry.itemId)
+        let wanted = entry.mediaSourceId == nil
+            ? (id: noted?.mediaSourceId, name: noted?.version) : (id: entry.mediaSourceId, name: entry.version)
+        let found = item
+        item = found?.withVersion(id: wanted.id, name: wanted.name)
+        let versionGone = found != nil && item == nil
         if let item {
             pendingItems[entry.itemId] = Self.trimmed(item)
             persistPendingItems()
@@ -3983,14 +4019,16 @@ final class DownloadManager: NSObject {
             season: entry.season,
             episode: entry.episode,
             quality: entry.quality,
-            ownerUserId: entry.ownerUserId
+            ownerUserId: entry.ownerUserId,
+            mediaSourceId: entry.mediaSourceId,
+            version: entry.version
         )
         // The server wasn't reached, or isn't well: not an answer about the
         // item. Asked again by itself, with the waits a transfer that lost
         // its connection gets, and after the server is next heard from.
         // Every such moment used to end here as a failure with a Retry on
         // it, one for each episode of a season being looked up at the time.
-        if let again = Self.lookupRetry(after: failure) {
+        if !versionGone, let again = Self.lookupRetry(after: failure) {
             if record(for: entry.itemId) == nil {
                 rec.status = .queued
                 save(rec)
@@ -4004,8 +4042,16 @@ final class DownloadManager: NSObject {
             )
             return
         }
+        // The copy it was to replace is still of that version, and stays.
+        if versionGone, putBackKept(entry.itemId, forGood: true) {
+            pump()
+            return
+        }
         rec.status = .error
-        rec.errorMessage = "Couldn't ask the server about this item"
+        rec.errorMessage = versionGone
+            ? DownloadVersions.gone(wanted.name ?? "chosen") : "Couldn't ask the server about this item"
+        rec.mediaSourceId = wanted.id
+        rec.version = wanted.name
         rec.askAfresh = true
         save(rec)
         pump()
@@ -4132,7 +4178,8 @@ final class DownloadManager: NSObject {
                 queue.insert(QueuedDownload(
                     itemId: itemId, title: rec.title, series: rec.series,
                     season: rec.season, episode: rec.episode,
-                    quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId
+                    quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+                    mediaSourceId: rec.mediaSourceId, version: rec.version
                 ), at: requeueIndex(for: rec))
                 persistQueue()
             }
@@ -4365,7 +4412,8 @@ final class DownloadManager: NSObject {
             queue.insert(QueuedDownload(
                 itemId: itemId, title: rec.title, series: rec.series,
                 season: rec.season, episode: rec.episode,
-                quality: rec.quality, type: rec.type, asStream: true, ownerUserId: rec.ownerUserId
+                quality: rec.quality, type: rec.type, asStream: true, ownerUserId: rec.ownerUserId,
+                mediaSourceId: rec.mediaSourceId, version: rec.version
             ), at: 0)
             persistQueue()
             pump()

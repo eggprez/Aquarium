@@ -192,10 +192,16 @@ enum DownloadSubtitles {
         return .pending
     }
 
-    /// The version of `item` that `record` is a download of, which its
-    /// address names; the first of several versions has its own, differently
-    /// numbered, subtitle streams.
+    /// The version of `item` that `record` is a download of: the one noted
+    /// on it, or for a record from before that was kept, the one its address
+    /// names. The first of several versions has its own, differently
+    /// numbered, subtitle streams, timed to its own picture: nil when the
+    /// version noted is not on the server any more.
     static func downloadedSource(of item: BaseItem, record: DownloadRecord?) -> MediaSource? {
+        if let record, let id = record.mediaSourceId, let kept = item.MediaSources?.first(where: { $0.Id == id }) {
+            return kept
+        }
+        if let name = record?.version { return item.withVersion(id: nil, name: name)?.MediaSources?.first }
         let downloaded = record
             .flatMap { URLComponents(string: $0.sourceURL)?.queryItems }?
             .first { $0.name.caseInsensitiveCompare("MediaSourceId") == .orderedSame }?.value
@@ -222,6 +228,7 @@ enum DownloadSubtitles {
         // when the server can't, does not know every stream.
         guard let item = try? await JellyfinClient.shared.itemFromServer(itemId) else { return }
         let source = downloadedSource(of: item, record: record)
+        if source == nil, record?.version != nil { return }
         if !haveAudioList, let record, let source, source.MediaStreams != nil {
             DownloadAudioList.save(
                 source: source, sourceURL: record.sourceURL, isStream: record.hlsPath != nil, into: folder)
