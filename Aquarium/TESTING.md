@@ -483,7 +483,8 @@ neither.
 - **Throttle proxy.** Port 8098 can hang below ~2.6 Mbps and look like "Server
   offline"; tests use 8196 unless a test sets `AQUARIUM_QA_SERVER`.
 - **Switch proxy.** The iPhone download-queue, on-device music and offline
-  tests (`PhoneProxyTestCase`), the iPad's `PadDownloadLineTests` and the
+  tests (`PhoneProxyTestCase`), the loading-width tests
+  (`PhoneLoadingWidthTests`, `PadLoadingWidthTests`), the iPad's `PadDownloadLineTests` and the
   Mac's `MacDownloadLineUITests` sign the app in through
   `Tools/qa-switch-proxy.py` (8177, switched by GETs on 8178: cut, slow,
   refuse; `SwitchProxy` in `AquariumUITests/Shared`), which `run-tests.sh`

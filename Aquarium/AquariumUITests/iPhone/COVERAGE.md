@@ -404,6 +404,7 @@ the other four on the standard phone).
 
 | Function | Test | Kind | Status |
 |---|---|---|---|
+| Music and Audiobooks are no wider than the screen while they load (the blank covers widened the page and its search field, which then snapped back); every blank shelf, list, grid, hero and album header fits pages from 320 points | PhoneLoadingWidthTests (all phones, answers held by the switch proxy); SkeletonWidthTests (shared) | UI, unit | new 2026-12-24 |
 | Audiobooks' search is Music's field: in view, a search from the tap, Cancel leaves it (was the system drawer) | PhoneAudiobookTests.testSearchFieldIsInViewAndActsLikeMusic | UI | new 2026-12-13 |
 | Pull to refresh on Audiobooks keeps the shelves, no error (stopped load is not a failure) | PhoneAudiobookTests.testPullToRefreshKeepsTheShelvesAndShowsNoError, PhoneFormattingTests.testAStoppedBooksLoadIsNotAnError | UI, unit | new 2026-12-16 |
 | Discover shelves, stations shelf, search field visible | testDiscoverShowsTheShelves | UI, layout | pass (17, SE, Pro Max, Duo) (R-b4d8347) |

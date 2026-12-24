@@ -245,6 +245,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Artists, Genres | PadMusicPagesTests.testArtistsAndGenresDoors | UI | pass |
 | Music search field | PadMusicPagesTests.testMusicSearchFieldFindsAnAlbum | UI | pass |
 | Discover: Shuffle all, stations | PadMusicPagesTests.testDiscoverHasStationsAndShuffle | UI | pass |
+| Music and Audiobooks keep inside the window while they load; blank shelves fit narrow windows | PadLoadingWidthTests (switch proxy); SkeletonWidthTests (shared) | UI, unit | new 2026-12-24 |
 | Audiobooks: Continue Listening | PadBooksTests.testAudiobooksSectionShowsContinueListening | UI | pass |
 | Book page, chapters, play a chapter → sidebar card names it | PadBooksTests.testBookPageListsChaptersAndPlaysFromOne | UI | pass |
 | Albums sort by Artist / Title; Recently Added has no sort | PadMusicMoreTests.testAlbumsSortByArtistMovesTheCompilationBehindFXBand, testRecentlyAddedHasNoSortMenu | UI | pass 2026-11-26 |

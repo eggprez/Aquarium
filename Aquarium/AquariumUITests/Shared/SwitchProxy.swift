@@ -46,6 +46,17 @@ enum SwitchProxy {
     static func slow(_ bitsPerSecond: Int, matching: String) {
         control("/set?rate=\(bitsPerSecond)&throttle=\(matching)")
     }
+    /// Every answer kept waiting, so a page stays in its loading state long
+    /// enough to look at. The proxy lets the first answer through and makes
+    /// the rest queue behind it, so the first is one asked for here. Look
+    /// within a few seconds: the app gives up on a server in the end.
+    static func holdAnswers() {
+        slow(400, matching: "")
+        guard let url = URL(string: "\(server)/System/Info/Public") else { return }
+        let done = DispatchSemaphore(value: 0)
+        URLSession(configuration: .ephemeral).dataTask(with: url) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 5)
+    }
     static func unslow() { control("/set?rate=0&throttle=") }
     /// Requests whose first line contains `matching` are answered `status`.
     /// 410 is one the app does not ask again for: the download fails at once.
