@@ -1209,8 +1209,7 @@ private struct QualityTab: View {
                 TranscodeUnavailableNote(id: TestID.Transcode.playerQuality)
             }
             PanelRows(fills: true) {
-                PanelRow(title: "Auto", isSelected: auto, disabledReason: disabledReason ?? (converts ? player.autoHeldReason : nil),
-                         unavailable: !converts, height: 96) {
+                PanelRow(title: "Auto", isSelected: auto, disabledReason: disabledReason, unavailable: !converts, height: 96) {
                     guard !auto else { return }
                     Task { await player.chooseQuality(.auto) }
                 }

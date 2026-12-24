@@ -88,7 +88,6 @@ extension PlayerModel {
     func noteBuffering(_ waiting: Bool) {
         noteStarvation(waiting)
         guard waiting else { endStall(); return }
-        if qualityIsHeld, handingOverFrom != nil { giveUpHeldHandOverInTime() }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
         guard !stallCounted, !isOpening, !isPaused, adaptsQuality, isActive, !isLocal, !isExternal else {
@@ -151,20 +150,6 @@ extension PlayerModel {
                     Self.log.notice("stalled \(Int(stalledFor)) s at \(Quality.label(for: self.currentBitrate), privacy: .public); no step down yet: \(why, privacy: .public)")
                 }
             }
-        }
-    }
-
-    /// The picture stopped with the one change made for sharing being lined
-    /// up. With Auto held no stall is timed, so what `noteBuffering` does
-    /// for a hand-over that holds the picture (`heldHandOverPatience`) is
-    /// done here.
-    private func giveUpHeldHandOverInTime() {
-        let mine = generation
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.heldHandOverPatience))
-            guard let self, self.generation == mine, self.isBuffering, !self.isPaused,
-                  self.handingOverFrom != nil else { return }
-            self.handOverGivenUp = true
         }
     }
 
@@ -350,7 +335,6 @@ extension PlayerModel {
         if !prefs.adaptiveQuality { return "Auto is off" }
         if !autoQualityOn { return "Auto is on but the server won't convert video for this account" }
         if qualityPinned { return "the quality is held at \(Quality.label(for: currentBitrate)), picked by hand" }
-        if let held = autoHeldReason { return "Auto is held: \(held)" }
         return nil
     }
 
@@ -364,7 +348,6 @@ extension PlayerModel {
         if !prefs.adaptiveQuality { return "auto: off in Settings; held at \(rung)" }
         if !autoQualityOn { return "auto: on in Settings, but the server won't convert video for this account; at \(rung)" }
         if qualityPinned { return "auto: on in Settings, but this title is held at \(rung), picked by hand" }
-        if let held = autoHeldReason { return "auto: on in Settings, held at \(rung): \(held)" }
         return "auto: on, at \(rung), speed check \(checksSpeed ? "on" : "off")"
     }
 

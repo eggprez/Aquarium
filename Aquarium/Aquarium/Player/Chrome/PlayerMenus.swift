@@ -345,9 +345,7 @@ private struct QualityMenu: View {
         }
         // Auto first, then the rows in the order Auto tries them: the
         // download, Direct, and the transcodes from the largest down.
-        // Or greyed out with why, while the quality is held for sharing.
-        PanelRow(title: "Auto", isSelected: auto, disabledReason: converts ? player.autoHeldReason : nil,
-                 unavailable: !converts) {
+        PanelRow(title: "Auto", isSelected: auto, unavailable: !converts) {
             pick(.auto)
         }
         .accessibilityIdentifier(TestID.Player.qualityAuto)

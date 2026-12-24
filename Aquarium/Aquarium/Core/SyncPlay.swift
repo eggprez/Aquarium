@@ -37,14 +37,7 @@ final class SyncPlayCoordinator: GroupTransport {
     nonisolated static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Aquarium", category: "syncplay")
 
     /// The group this device is in, while it is.
-    private(set) var group: SyncPlayGroup? {
-        didSet {
-            // The quality is held for as long as there is one. The people
-            // and the state in it change all the time, and say nothing here.
-            guard (oldValue == nil) != (group == nil) else { return }
-            player.sharingChanged()
-        }
-    }
+    private(set) var group: SyncPlayGroup?
     /// "Which group?", while it is asked: the server's groups, which may be none.
     var picker: [SyncPlayGroup]?
     /// A request is on its way: the rows say so rather than take a second tap.
@@ -366,20 +359,32 @@ final class SyncPlayCoordinator: GroupTransport {
         owesReady = true
         readyTask?.cancel()
         readyTask = Task { [weak self] in
-            // Fifteen seconds for a jump to land. A stream still being
-            // opened gets longer: the speed check that chooses its quality
-            // and a slow line can take more than that between them, and
-            // "ready" said before its first frame starts everyone without
-            // this device.
-            var waited = 0
-            for _ in 0..<600 where waited < 150 {
-                try? await Task.sleep(for: .milliseconds(100))
-                guard let self, !Task.isCancelled, self.owesReady else { return }
-                if self.isSettled { break }
-                if !self.player.isGettingAStream { waited += 1 }
+            await Self.waitToBeReady { [weak self] in
+                guard let self, !Task.isCancelled, self.owesReady else { return .over }
+                if self.isSettled { return .over }
+                return self.player.isGettingAStream ? .opening : .waiting
             }
             guard let self, !Task.isCancelled, self.owesReady else { return }
             self.sayReady()
+        }
+    }
+
+    /// What a look at the player finds while "ready" is owed.
+    enum ReadyLook { case over, opening, waiting }
+
+    /// Fifteen seconds for a jump to land. A stream still being opened gets
+    /// longer, a minute in all: the speed check that chooses its quality and
+    /// a slow line can take more than fifteen between them, and "ready" said
+    /// before its first frame starts everyone without this device.
+    static func waitToBeReady(tick: Duration = .milliseconds(100), _ look: @MainActor () -> ReadyLook) async {
+        var waited = 0
+        for _ in 0..<600 where waited < 150 {
+            try? await Task.sleep(for: tick)
+            switch look() {
+            case .over: return
+            case .opening: break
+            case .waiting: waited += 1
+            }
         }
     }
 

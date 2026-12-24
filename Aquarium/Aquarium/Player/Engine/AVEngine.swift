@@ -56,8 +56,6 @@ final class AVEngine: PlaybackEngine {
     var isPlayingExternally: Bool { player.isExternalPlaybackActive }
     /// The playing player is another one from now.
     var onPlayerChanged: (@MainActor () -> Void)?
-    /// `isPlayingExternally`, whenever it may have changed.
-    var onExternalPlayback: (@MainActor (Bool) -> Void)?
     /// Whether something is tied to the playing player that a change of
     /// player would cut loose — Picture in Picture, a SharePlay session. A
     /// hand-over then stays inside the one player, at the cost of a pause
@@ -176,17 +174,6 @@ final class AVEngine: PlaybackEngine {
                               rate > 0, abs(rate - self.wantedRate) > 0.001 else { return }
                         self.wantedRate = rate
                         self.deliver(.rate(rate))
-                    }
-                }
-                .store(in: &speedObserver)
-            // The picture going to a television and coming back.
-            player.publisher(for: \.isExternalPlaybackActive)
-                .removeDuplicates()
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        guard let self else { return }
-                        self.onExternalPlayback?(self.isPlayingExternally)
                     }
                 }
                 .store(in: &speedObserver)
@@ -1187,7 +1174,6 @@ final class AVEngine: PlaybackEngine {
             outgoing.replaceCurrentItem(with: nil)
         }
         onPlayerChanged?()
-        onExternalPlayback?(isPlayingExternally)
         deliver(.audioDelayApplied(0, refused: false))
     }
 
@@ -1274,9 +1260,7 @@ final class AVEngine: PlaybackEngine {
         }
 
         preroll.replaceCurrentItem(with: nil)
-        // Asked once more: with the picture at the place already, the wait
-        // above never asks.
-        guard ok, loadGeneration == mine, request.isAbandoned?() != true else { return false }
+        guard ok, loadGeneration == mine else { return false }
 
         // 4. The swap. Landing where the picture actually is rather than where
         //    it was expected to be: if step three ran out of time, the playhead

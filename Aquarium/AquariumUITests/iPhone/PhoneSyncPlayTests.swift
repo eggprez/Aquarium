@@ -31,9 +31,15 @@ final class PhoneSyncPlayTests: PhonePlayerTestCase {
     /// player; leaving leaves.
     func testSyncPlayStartsAGroupAndFollowsIt() throws {
         try standardOnly()
+        // From the start, wherever an earlier run left it.
+        let e3 = try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: 3))
+        try self.api.resetItem(e3)
         let (api, id) = try playEpisode("show.long", season: 1, number: 3, name: "Long Episode 1.3")
         let bot = SyncPlayBot(api)
-        defer { bot.leave() }
+        defer {
+            bot.leave()
+            try? api.resetItem(id)
+        }
         waitUntilPlaying()
         openPlayerMore()
         app.button(TestID.Player.syncPlayStart).tapNow(10)
@@ -65,13 +71,14 @@ final class PhoneSyncPlayTests: PhonePlayerTestCase {
         try bot.join(group.id)
         try bot.seek(to: 400)
         // Still paused: the server hears where it landed.
-        let landed = waitForServerPosition(api, itemId: id, atLeast: 399, timeout: 60)
+        let landed = waitForServerPosition(api, itemId: id, in: 397...403, timeout: 60)
         XCTAssertEqual(landed ?? -1, 400, accuracy: 3, "didn't follow the jump")
 
         // And when they press play, it plays, from there.
         try bot.unpause()
         waitUntilPlaying(timeout: 60)
-        XCTAssertGreaterThanOrEqual(waitForServerPosition(api, itemId: id, atLeast: 402, timeout: 60) ?? -1, 402, "not playing on from the jump")
+        let playing = waitForServerPosition(api, itemId: id, in: 402...480, timeout: 60) ?? -1
+        XCTAssertTrue((402...480).contains(playing), "not playing on from the jump: at \(playing)")
 
         // The card says where this device is, and lets it leave.
         openPlayerMore()
@@ -107,7 +114,8 @@ final class PhoneSyncPlayTests: PhonePlayerTestCase {
         join.tap()
         app.element(TestID.Player.root).waitToExist(60)
         XCTAssertNotNil(try api.waitForPlayback(of: id, timeout: 60), "the group's title never opened here")
-        XCTAssertGreaterThanOrEqual(waitForServerPosition(api, itemId: id, atLeast: 119, timeout: 60) ?? -1, 119, "not opened at the group's 2:00")
+        let opened = waitForServerPosition(api, itemId: id, in: 119...200, timeout: 60) ?? -1
+        XCTAssertTrue((119...200).contains(opened), "not opened at the group's 2:00: at \(opened)")
     }
 }
 #endif

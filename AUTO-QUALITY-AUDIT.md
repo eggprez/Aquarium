@@ -601,26 +601,3 @@ rule as it was, and the rule's own test rewritten.
 
 Not tried: AirPlay, two apps side by side (the simulator itself crashes), a
 real iPad.
-
-## Auto held while sharing (2026-12-24)
-
-Asked for: SharePlay, SyncPlay and AirPlay pick one resolution, "no auto".
-Where the player is held by SharePlay or AirPlay, a hand-over is a reopen in
-place (`AVEngine.keepsPlayer`), so every move Auto made was a stop; none of
-the rules above can mend that. `PlayerModel.adaptsQuality` is now split:
-`autoChoosesOpening` (the opening, the carry to the next title, the copied
-picture at the top) and `adaptsQuality` (everything after it), which is false
-while sharing. See `PlayerModel+Sharing.swift` and `SharingQualityTests`.
-
-Run for real with SyncPlay on an iPad simulator, a scripted second person and
-the switch proxy: with the line cut to 0.7 Mbps and a jump to a part not yet
-read, the stream ran dry, the group waited, and in two minutes the quality
-did not move ("stall not counted: Auto is held"); about two minutes after
-leaving, on the same line, Auto stepped down from 720p to 480p. With the hold
-taken out, the same run stepped down inside the group about 40 s after the
-jump (720p to 480p, a reopen) and the test failed.
-Joined at 12 Mbps from a 4K stream: one change to 720p, lined up behind the
-picture in 11 s, the group playing throughout. Joined at 4 Mbps with the
-stream already dry, the first version never made its change, and held 36 Mbps
-on that line; it now measures what is arriving and reopens at once (480p, a
-picture 7 s later). SharePlay and AirPlay have not been tried for real.

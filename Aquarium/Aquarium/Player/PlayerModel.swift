@@ -82,10 +82,6 @@ struct StartMeta: Sendable {
     /// reads as a choice that didn't take. Auto's own moves, which nobody
     /// is waiting on, are still handed over without a break in the picture.
     var atOnce: Bool = false
-    /// The one change of quality made as sharing begins, which
-    /// the hold that stops every other move lets through. See
-    /// `PlayerModel.pickForSharing`.
-    var forSharing: Bool = false
     /// Adaptive quality's announcement of the move this stream is. The start
     /// clears whatever notice was up, so it is shown from there: put up
     /// before the reopen, it was cleared again before it was ever drawn.
@@ -249,27 +245,8 @@ final class PlayerModel {
     /// Quality — held for this sitting: the player shows that rung rather
     /// than Auto, and Auto doesn't climb away from it. The saved preference
     /// is left as it was, so the next title opens the way it always would.
-    /// See `qualitySelection` and `autoChoosesOpening`.
+    /// See `qualitySelection` and `adaptsQuality`.
     var qualityPinned = false
-    /// SharePlay or AirPlay, while either is on and for a moment after: Auto
-    /// then holds the rung it opened at. See `PlayerModel+Sharing`.
-    var sharedAs: Sharing?
-    /// The picture is on an AirPlay television, as AVPlayer says it: not the
-    /// sound's route, which `pictureIsOnAirPlay` goes by.
-    var pictureIsExternal = false
-    /// The rung playing was picked by hand while sharing, over Auto: it is
-    /// the cap it says it is, until the sharing ends.
-    @ObservationIgnored var rungPickedWhileShared = false
-    /// Sharing began over this title and its rung is yet to be settled.
-    @ObservationIgnored var sharingPickDue = false
-    /// The last pick made ahead of sharing, on the reopen that led to it.
-    @ObservationIgnored var sharingPickMade: (itemId: String, at: Date)?
-    /// How long the stream has been out of data while that pick waits.
-    @ObservationIgnored var sharingDryFor: TimeInterval = 0
-    /// And the most that was seen arriving meanwhile, in bits per second.
-    @ObservationIgnored var sharingDryRate: Double?
-    /// Sharing has stopped, and is waited out before Auto goes on.
-    @ObservationIgnored var sharingEnd: Task<Void, Never>?
     /// The title whose stream failed near its end and was reopened reading
     /// only a little way ahead. See `recoverFromMissingTail`.
     var tailRetryItemId: String?
@@ -730,11 +707,6 @@ final class PlayerModel {
         // Mac's AirPlay picker has to be shown the player that is playing.
         appleEngine.keepsPlayer = { SharePlayCoordinator.shared.isActive }
         appleEngine.onPlayerChanged = { [weak self] in self?.applePlayerChanges += 1 }
-        appleEngine.onExternalPlayback = { [weak self] external in
-            guard let self, self.pictureIsExternal != external else { return }
-            self.pictureIsExternal = external
-            self.sharingChanged()
-        }
         observeForeground()
         observePower()
         observeNetwork()

@@ -160,19 +160,12 @@ final class SharePlayCoordinator: NSObject {
     nonisolated static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Aquarium", category: "shareplay")
 
     /// The session this device is part of, while it is.
-    private(set) var session: GroupSession<WatchTogetherActivity>? {
-        didSet {
-            // The quality is held for as long as there is one.
-            if (oldValue == nil) != (session == nil) { PlayerModel.shared.sharingChanged() }
-        }
-    }
+    private(set) var session: GroupSession<WatchTogetherActivity>?
     /// Whether the person is on a FaceTime call this could join. Read from
     /// the activity's `prepareForActivation` rather than guessed.
     private(set) var isEligible = false
 
     var isActive: Bool { session != nil }
-    /// What the session is watching.
-    var watchingItemId: String? { session?.activity.itemId }
 
     @ObservationIgnored private var sessionsTask: Task<Void, Never>?
     @ObservationIgnored private var sessionTasks: [Task<Void, Never>] = []

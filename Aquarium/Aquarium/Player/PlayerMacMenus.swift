@@ -216,7 +216,7 @@ struct PlayerMenuItems: View {
                     if streams {
                         Text("Auto").tag(PlayerModel.QualitySelection.auto)
                             .accessibilityIdentifier(TestID.Player.menuQualityOption(TestID.Player.qualityAutoKey))
-                            .transcodeGated(!converts || player.autoHeldReason != nil)
+                            .transcodeGated(!converts)
                     }
                     // What Auto is playing says so; the tick is Auto's.
                     let auto = player.qualitySelection == .auto
@@ -238,11 +238,6 @@ struct PlayerMenuItems: View {
                 .pickerStyle(.inline)
                 if !player.canConvertVideo {
                     TranscodeUnavailableMenuLine(id: TestID.Transcode.playerMenuQuality)
-                } else if let held = player.autoHeldReason {
-                    // Why Auto is greyed out.
-                    Button("Auto: \(held)") {}
-                        .disabled(true)
-                        .accessibilityIdentifier(TestID.Player.menuQualityAutoHeld)
                 }
             }
             .disabled(!player.isActive)

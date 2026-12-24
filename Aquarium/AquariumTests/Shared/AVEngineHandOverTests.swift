@@ -253,21 +253,6 @@ final class AVEngineHandOverTests: XCTestCase {
         XCTAssertEqual(film(in: engine.player), Self.films[1])
     }
 
-    /// SharePlay begins as a move of Auto's is ready to go in: it is given
-    /// up, though the picture is at the place already (2026-12-24).
-    func testAChangeGivenUpInAPlayerThatStaysIsNotMadeThoughItsPlaceHasCome() async throws {
-        let engine = try await playing()
-        defer { engine.shutdown() }
-        engine.keepsPlayer = { true }
-        let made = Made()
-        made.abandoned = true
-        begin(engine, at: 1, into: made)
-        try await wait(for: "the answer") { made.result != nil }
-        XCTAssertEqual(made.result, .failed)
-        XCTAssertEqual(film(in: engine.player), Self.films[0])
-        XCTAssertEqual(engine.transport, .playing)
-    }
-
     func testAStreamThatWillNotOpenLeavesEverythingAsItWas() async throws {
         let engine = try await playing()
         defer { engine.shutdown() }

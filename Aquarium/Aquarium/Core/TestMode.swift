@@ -35,7 +35,6 @@ enum TestMode {
         }
 
         Task { @MainActor in TranscodeTestHook.install() }
-        Task { @MainActor in SharingTestHook.install() }
 
         #if os(iOS) || os(tvOS)
         if TestLaunch.bool(TestLaunch.animations) == false {
