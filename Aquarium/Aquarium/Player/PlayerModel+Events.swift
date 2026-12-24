@@ -88,6 +88,7 @@ extension PlayerModel {
     func noteBuffering(_ waiting: Bool) {
         noteStarvation(waiting)
         guard waiting else { endStall(); return }
+        if qualityIsHeld, handingOverFrom != nil { giveUpHeldHandOverInTime() }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
         guard !stallCounted, !isOpening, !isPaused, adaptsQuality, isActive, !isLocal, !isExternal else {
@@ -104,9 +105,11 @@ extension PlayerModel {
         // A stall in the first seconds of picture of an opening Auto judged
         // is not waited out (`AdaptiveQuality.noteEarlyStallReading`): what
         // is arriving is looked at every two seconds, as it was before the
-        // picture. The first look only marks where the count of bytes stands.
+        // picture. Any other stall is looked at the same way, to size the
+        // step it may ask for (`AdaptiveQuality.noteWaitReading`). The first
+        // look only marks where the count of bytes stands.
         let early = adaptive.judgesEarlyStall
-        if early { _ = engine?.takeOpeningReading() }
+        markWait()
         let mine = generation
         stallWatch?.cancel()
         stallWatch = Task { [weak self] in
@@ -117,7 +120,10 @@ extension PlayerModel {
                 guard !Task.isCancelled, let self, self.isActive, self.stallCounted,
                       self.generation == mine else { return }
                 // Paused by the viewer, the wait isn't the network's.
-                if self.isPaused || self.isOpening { continue }
+                if self.isPaused || self.isOpening {
+                    self.lastWaitLookAt = nil
+                    continue
+                }
                 // The clock has stopped, so the position tick that usually
                 // asks the engine what the line carries has too.
                 self.collectLinkReading()
@@ -130,9 +136,9 @@ extension PlayerModel {
                     gaveUpHandOver = true
                     self.handOverGivenUp = true
                 }
-                if early, Int(stalledFor) % 2 == 0,
-                   self.judgeEarlyStall(after: stalledFor, arriving: self.engine?.takeOpeningReading()) {
-                    return
+                if Int(stalledFor) % 2 == 0 {
+                    let arriving = self.lookAtWait(needed: self.neededBitrate)
+                    if early, self.judgeEarlyStall(after: stalledFor, arriving: arriving) { return }
                 }
                 if self.adaptive.noteStillStalled(for: stalledFor) {
                     self.maybeAdapt()
@@ -145,6 +151,20 @@ extension PlayerModel {
                     Self.log.notice("stalled \(Int(stalledFor)) s at \(Quality.label(for: self.currentBitrate), privacy: .public); no step down yet: \(why, privacy: .public)")
                 }
             }
+        }
+    }
+
+    /// The picture stopped with the one change made for sharing being lined
+    /// up. With Auto held no stall is timed, so what `noteBuffering` does
+    /// for a hand-over that holds the picture (`heldHandOverPatience`) is
+    /// done here.
+    private func giveUpHeldHandOverInTime() {
+        let mine = generation
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.heldHandOverPatience))
+            guard let self, self.generation == mine, self.isBuffering, !self.isPaused,
+                  self.handingOverFrom != nil else { return }
+            self.handOverGivenUp = true
         }
     }
 
@@ -175,7 +195,7 @@ extension PlayerModel {
         let mine = generation
         let began = openingSince ?? Date()
         // The first look only marks where the count of bytes stands.
-        if adaptive.judgesOpening, isOpening { _ = engine?.takeOpeningReading() }
+        if isOpening { markWait() }
         progressWatch = Task { [weak self] in
             var frozenFor: TimeInterval = 0
             var last: Double = -1
@@ -191,9 +211,11 @@ extension PlayerModel {
                     let openingFor = Date().timeIntervalSince(began)
                     // Opened paused (watching together, the group says
                     // when): nobody is waiting on this picture yet.
-                    if judged, !self.isPaused,
-                       self.judgeOpening(after: openingFor, arriving: self.engine?.takeOpeningReading()) {
-                        return
+                    if self.isPaused {
+                        self.lastWaitLookAt = nil
+                    } else {
+                        let arriving = self.lookAtWait(needed: self.openingNeed)
+                        if judged, self.judgeOpening(after: openingFor, arriving: arriving) { return }
                     }
                     if self.adaptive.noteSlowOpening(for: openingFor) {
                         Self.log.notice("no picture \(Int(openingFor)) s \(afterAutoDrop ? "after stepping down" : "into the opening", privacy: .public); stepping down")
@@ -206,6 +228,8 @@ extension PlayerModel {
                     && self.duration > 0 && self.duration - self.position > 2
                 if shouldBeMoving, abs(self.position - last) < 0.05 { frozenFor += 2 } else { frozenFor = 0 }
                 last = self.position
+                // Looked at like a stall the engine did report.
+                if frozenFor == 2 { self.markWait() } else if frozenFor > 2 { self.lookAtWait(needed: self.neededBitrate) }
                 if frozenFor >= 8, self.adaptive.noteStillStalled(for: frozenFor) {
                     Self.log.notice("picture stopped for \(Int(frozenFor)) s with nothing reported; counted as a stall")
                     self.maybeAdapt()
@@ -214,6 +238,37 @@ extension PlayerModel {
             }
         }
     }
+
+    /// A wait begins: the next `lookAtWait` counts from here.
+    func markWait() {
+        lastWaitLookAt = Date()
+        adaptive.noteWaitReading(nil, needed: nil)
+        _ = engine?.takeOpeningReading()
+    }
+
+    /// What has arrived since the last look, of a stream the picture is
+    /// waiting on, told to the policy for sizing a step down. Nil when
+    /// nothing has, and when this look is not one: the first after a pause,
+    /// or after a gap (the app suspended, the Mac asleep), whose bytes over
+    /// that whole time would read as a slow line.
+    ///
+    /// The policy is not told of an engine whose own reading keeps up, nor
+    /// while another stream is being lined up: the two share the line, and
+    /// each shows only its part.
+    @discardableResult
+    func lookAtWait(needed: Double?) -> Double? {
+        let now = Date()
+        let since = lastWaitLookAt.map { now.timeIntervalSince($0) }
+        lastWaitLookAt = now
+        let seen = engine?.takeOpeningReading()
+        let arriving = since.map { $0 < Self.longestWaitLook } == true ? seen : nil
+        let tells = engine?.linkReadingLags == true && handingOverFrom == nil
+        adaptive.noteWaitReading(tells ? arriving : nil, needed: needed)
+        return arriving
+    }
+
+    /// Looks are two seconds apart, give or take a busy machine.
+    static let longestWaitLook: TimeInterval = 5
 
     /// One look at an opening Auto is judging, `seconds` in with no picture
     /// yet: `arriving` is what the engine saw come in since the last look
@@ -295,6 +350,7 @@ extension PlayerModel {
         if !prefs.adaptiveQuality { return "Auto is off" }
         if !autoQualityOn { return "Auto is on but the server won't convert video for this account" }
         if qualityPinned { return "the quality is held at \(Quality.label(for: currentBitrate)), picked by hand" }
+        if let held = autoHeldReason { return "Auto is held: \(held)" }
         return nil
     }
 
@@ -308,6 +364,7 @@ extension PlayerModel {
         if !prefs.adaptiveQuality { return "auto: off in Settings; held at \(rung)" }
         if !autoQualityOn { return "auto: on in Settings, but the server won't convert video for this account; at \(rung)" }
         if qualityPinned { return "auto: on in Settings, but this title is held at \(rung), picked by hand" }
+        if let held = autoHeldReason { return "auto: on in Settings, held at \(rung): \(held)" }
         return "auto: on, at \(rung), speed check \(checksSpeed ? "on" : "off")"
     }
 

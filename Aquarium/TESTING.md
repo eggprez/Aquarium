@@ -152,6 +152,8 @@ side is `Aquarium/Core/TestMode.swift` and `Watch/WatchTestMode.swift`.
 | `-AquariumTestWatchPaired YES` | the phone behaves as one with an Apple Watch that has the app (`WatchLink.isAvailable`), so Download to Apple Watch can be seen in a menu on a simulator with no watch; nothing is sent, there is still no watch |
 | `-AquariumTestTranscodeWatch <seconds>` | how often an open screen asks the server what it will transcode (a minute otherwise) |
 | Darwin notes `…uitest.transcoding.off` / `.on` (`TestLaunch.transcodingOffNote`, `transcodingOnNote`) | what that "server" answers from now on; the app finds out when it next asks. `TranscodeSwitch` in the UI tests posts them |
+| `-AquariumTestSharing shareplay\|syncplay\|airplay` | the player holds its quality as it does while sharing (`SharingTestHook`, Player/PlayerModel+Sharing.swift): Auto greyed out, the rung kept; nothing is joined or sent |
+| Darwin notes `…uitest.sharing.shareplay` / `.syncplay` / `.airplay` / `.off` (`TestLaunch.sharingNote`) | the same, begun or ended while the app runs. `SharingSwitch` in the UI tests posts them |
 
 What test mode keeps apart, so a run never reads or wipes real data (this
 matters on the Mac, where the debug build shares `~/Library/Containers/scottai.FellyJin`

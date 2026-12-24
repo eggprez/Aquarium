@@ -210,7 +210,9 @@ extension PlayerModel {
     /// to `kind` for this title. The reopen is the model's own `play` path —
     /// the stream is asked for again with the other engine's profile, so a
     /// Matroska that was being remuxed for AVPlayer reaches mpv as the file.
-    func switchEngine(to kind: PlaybackEngineKind, reason: String) async {
+    /// `rung`: a quality to reopen at in place of the one playing, for a
+    /// stream about to be shared (`pickOnReopenToShare`).
+    func switchEngine(to kind: PlaybackEngineKind, reason: String, rung: Int? = nil) async {
         guard isActive, engine?.kind != kind else { return }
         if let why = engineSwitchUnavailableReason(to: kind) {
             Self.log.notice("engine switch to \(kind.title, privacy: .public) for \(reason, privacy: .public) refused: \(why, privacy: .public)")
@@ -238,6 +240,10 @@ extension PlayerModel {
         guard let item else { return }
         var opts = options
         opts.startSeconds = isLive ? nil : resume
+        if let rung, rung != opts.maxBitrate {
+            opts.maxBitrate = rung
+            opts.bitrateIsChosen = true
+        }
         let mine = generation &+ 1
         await play(item: item, options: opts, meta: StartMeta(inherited: true, quiet: true))
         // A paused title stays paused on the other engine.
@@ -337,7 +343,7 @@ extension PlayerModel {
         #if !os(tvOS)
         guard engine?.kind == .mpv else { return }
         engineOverride = .apple
-        await switchEngine(to: .apple, reason: "Watch Together")
+        await switchEngine(to: .apple, reason: "Watch Together", rung: pickOnReopenToShare())
         #endif
     }
 

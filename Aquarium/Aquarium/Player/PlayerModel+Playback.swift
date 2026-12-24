@@ -165,7 +165,11 @@ extension PlayerModel {
         // track, a recovery) and the next episode keep what there was.
         if !meta.inherited, self.item?.Id != item.Id || !isActive {
             qualityPinned = options.bitrateIsChosen
+            rungPickedWhileShared = false
         }
+        // Another title picks its own rung as it opens, and so does the
+        // server's stream of a download that is left.
+        if self.item?.Id != item.Id || !isActive || isLocal { sharingPickDue = false }
 
         // Under Auto, a title that came without its media sources (a card in
         // a grid, a search result, the queue) learns them before anything is
@@ -198,7 +202,7 @@ extension PlayerModel {
         } else if opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, let opening = prefs.openingBitrate,
            !meta.inherited {
             opts.maxBitrate = opening
-        } else if adaptsQuality, opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, !meta.inherited {
+        } else if autoChoosesOpening, opts.maxBitrate == nil, !opts.bitrateIsChosen, !opts.live, !meta.inherited {
             // Auto opens on a transcode, never the file: the top one, at the
             // file's own size, until the speed check says otherwise.
             opts.maxBitrate = Quality.autoTop(for: Self.version(of: item, opts.mediaSourceId))
@@ -209,10 +213,13 @@ extension PlayerModel {
         }
         // Whether this is the next title under Auto, for the policy: its
         // ceiling is this title's top, not the last one's.
-        let followsAnother = meta.inherited && adaptsQuality && !opts.live && !isLocal && isActive
+        let followsAnother = meta.inherited && autoChoosesOpening && !opts.live && !isLocal && isActive
             && self.item != nil && self.item?.Id != item.Id
         let requestedBitrate = opts.maxBitrate
-        if !opts.live, let cap = powerCapBitrate, Quality.rungIndex(opts.maxBitrate) < Quality.rungIndex(cap) {
+        // Held for sharing, a title reopened keeps the rung it has: neither
+        // a device that has warmed up nor another speed check moves it.
+        let keepsRung = qualityIsHeld && isActive && self.item?.Id == item.Id
+        if !opts.live, !keepsRung, let cap = powerCapBitrate, Quality.rungIndex(opts.maxBitrate) < Quality.rungIndex(cap) {
             opts.maxBitrate = cap
         }
 
@@ -280,6 +287,10 @@ extension PlayerModel {
         let canHandOver = streamIsPlaying && !meta.forTracks && !meta.atOnce
             && startSeconds > 1 && duration > 0
             && startSeconds + Self.handoverLead < duration - 30
+        // The change made as a group is joined is behind the picture or not
+        // at all, unless the picture has stopped already: opened over one
+        // that plays, the stream would drop out of the group.
+        if meta.forSharing, group != nil, !canHandOver, !meta.atOnce { return }
         // Handed over, the notice waits until the swap is three seconds off.
         if let notice {
             announceMove(notice, handOverAt: canHandOver ? startSeconds + handoverLead : nil)
@@ -368,7 +379,7 @@ extension PlayerModel {
         // The speed check, with the player up and its quality pill turning.
         // Not the ceiling: Auto may still climb past what it picked.
         let checkAsked = Date()
-        let fit = await speedCheckedOpening(for: item, options: opts, meta: meta)
+        let fit = keepsRung ? nil : await speedCheckedOpening(for: item, options: opts, meta: meta)
         // An opening of Auto's own choosing that no check has just fitted to
         // the line is judged while it opens (`AdaptiveQuality.judgesOpening`):
         // its top for a title started afresh, or the rung carried to the next
@@ -398,6 +409,25 @@ extension PlayerModel {
                 self.options = opts
                 self.currentBitrate = opts.maxBitrate
             }
+        }
+
+        func stoppedBySharing() -> Bool {
+            meta.inherited && meta.notice != nil && !meta.forSharing && qualityIsHeld
+        }
+        /// The change made as a group is joined couldn't be lined up, and
+        /// the picture still plays.
+        func groupKeepsRung() -> Bool {
+            meta.forSharing && group != nil && !isBuffering && !handOverGivenUp
+        }
+        func stayPut(_ unwanted: PlaybackSource) async {
+            self.options = climbingFrom.options
+            self.currentBitrate = climbingFrom.bitrate
+            self.tracksApplied = climbingFrom.tracksApplied
+            clearBitrateNotice()
+            adaptive.noteMoveNotMade(wasDown: meta.notice?.isUp != true)
+            openingAfterAutoDrop = false
+            Self.log.notice("auto move to \(Quality.label(for: requestedBitrate), privacy: .public) not made while sharing; staying at \(Quality.label(for: climbingFrom.bitrate), privacy: .public)")
+            await release(unwanted)
         }
 
         let handoverTarget = startSeconds + handoverLead
@@ -444,6 +474,12 @@ extension PlayerModel {
                 return
             }
             resolvingGeneration = nil
+            // Sharing began while this move of Auto's was on its way: it is
+            // not made, and what is playing plays on.
+            if canHandOver, stoppedBySharing() {
+                await stayPut(src)
+                return
+            }
             let previous = self.source
             let hints = streamHints(for: src.mediaSource)
 
@@ -474,7 +510,7 @@ extension PlayerModel {
                 let isAutoMove = meta.inherited && meta.notice != nil
                 request.isAbandoned = { [weak self] in
                     guard let self else { return true }
-                    return self.handOverShouldYield
+                    return self.handOverShouldYield || stoppedBySharing()
                         || (isAutoMove && (self.autoMoveShouldYield || self.handOverGivenUp))
                 }
                 handOverGivenUp = false
@@ -519,6 +555,10 @@ extension PlayerModel {
                     guard generation == mine else { return }
                     await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
                     watchProgress()
+                    return
+                }
+                if generation == mine, stoppedBySharing() || groupKeepsRung() {
+                    await stayPut(src)
                     return
                 }
                 // An Auto climb the line couldn't line up in time: the stream
@@ -699,7 +739,7 @@ extension PlayerModel {
     /// playing: reopened for a quality or a recovery, it is not kept
     /// waiting on a question that went unanswered when it opened.
     func needsSources(_ item: BaseItem, options: StreamOptions) -> Bool {
-        adaptsQuality && canConvertVideo && !options.live && !client.isOffline
+        autoChoosesOpening && canConvertVideo && !options.live && !client.isOffline
             && item.MediaSources?.isEmpty != false
             && !(isActive && self.item?.Id == item.Id)
     }
@@ -1174,6 +1214,10 @@ extension PlayerModel {
     /// where the download had got to. With no `meta` it is a choice made by
     /// hand, which cuts over at once; Auto passes its own and is handed over.
     func switchQuality(to bitrate: Int?, meta: StartMeta = StartMeta(atOnce: true)) async {
+        // Picked by somebody over a held Auto: for the sharing, and in place
+        // of whatever sharing would have picked.
+        let pickedWhileShared = sharingHoldsQuality && meta.notice == nil && !meta.inherited
+        if pickedWhileShared { sharingPickDue = false }
         if isLocal {
             #if !os(tvOS)
             guard let id = localRecordId else { return }
@@ -1189,10 +1233,22 @@ extension PlayerModel {
             opts.startSeconds = resume
             opts.mediaSourceId = Self.versionDownloaded(id, in: streamed)
             await play(item: streamed, options: opts, meta: meta)
+            if pickedWhileShared, isActive, !isLocal, item?.Id == streamed.Id {
+                qualityPinned = false
+                rungPickedWhileShared = true
+            }
             #endif
             return
         }
         guard let item else { return }
+        if pickedWhileShared { rungPickedWhileShared = true }
+        // Asked for before sharing began, and its turn has come since.
+        if let move = meta.notice, !meta.forSharing, qualityIsHeld {
+            Self.log.notice("auto move to \(Quality.label(for: bitrate), privacy: .public) dropped: \(self.autoHeldReason ?? "", privacy: .public)")
+            adaptive.noteMoveNotMade(wasDown: !move.isUp)
+            openingAfterAutoDrop = false
+            return
+        }
         // Auto's moves wait their turn, and the one before may have ended
         // somewhere else than it set out for: a climb that couldn't be lined
         // up stays put. A move to the rung already playing is no move, and
@@ -1282,7 +1338,7 @@ extension PlayerModel {
     /// `Quality.autoTopCeiling`. Nil anywhere else — a rung picked, or any
     /// rung under the top, is a cap that means what it says.
     func autoTopCeiling(for item: BaseItem, options opts: StreamOptions) -> Int? {
-        guard adaptsQuality, !opts.live, !opts.forceFullEncode, let bitrate = opts.maxBitrate else { return nil }
+        guard autoChoosesOpening, !rungPickedWhileShared, !opts.live, !opts.forceFullEncode, let bitrate = opts.maxBitrate else { return nil }
         let source = Self.version(of: item, opts.mediaSourceId) ?? item.MediaSources?.first
         return bitrate == Quality.autoTop(for: source) ? Quality.autoTopCeiling(for: source) : nil
     }
@@ -1296,7 +1352,7 @@ extension PlayerModel {
     /// `prefetchNext` both ask here, so the stream fetched ahead is the one
     /// then asked for.
     func carriedBitrate(to next: BaseItem, options opts: StreamOptions) -> Int? {
-        guard adaptsQuality, !opts.live, !isLocal, isActive, let current = item, current.Id != next.Id else {
+        guard autoChoosesOpening, !rungPickedWhileShared, !opts.live, !isLocal, isActive, let current = item, current.Id != next.Id else {
             return opts.maxBitrate
         }
         let previous = source?.mediaSource ?? Self.version(of: current, options.mediaSourceId)
@@ -1336,6 +1392,8 @@ extension PlayerModel {
     }
 
     var qualitySelection: QualitySelection {
+        // Held for sharing it is one rung, and that is what is ticked.
+        if qualityIsHeld { return .stream(playingBitrate) }
         if autoQualityOn, !qualityPinned { return .auto }
         return isLocal ? .downloaded : .stream(currentBitrate)
     }
@@ -1393,6 +1451,20 @@ extension PlayerModel {
                 }
             default:
                 return
+            }
+        }
+        // Auto held for sharing: a rung picked is for as long as that lasts,
+        // with the setting left on Auto; and Auto itself can't be picked.
+        if sharingHoldsQuality {
+            switch selection {
+            case .auto:
+                return
+            case .stream(let bitrate) where !isLocal:
+                sharingPickDue = false
+                if currentBitrate != bitrate { await switchQuality(to: bitrate) }
+                return
+            case .stream, .downloaded:
+                break
             }
         }
         qualityPinned = false
@@ -1497,12 +1569,20 @@ extension PlayerModel {
             notice = BitrateNotice(isUp: false, headline: Quality.shortLabel(for: lower), detail: "Connection slowed")
         }
         let mine = generation
+        let held = options
         Task {
             // A line that just dropped usually needs a moment back; asked
             // at once, the second try failed the same way and spent the
             // budget. Closed or replaced meanwhile: nothing to recover.
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             guard isActive, generation == mine else { return }
+            // Sharing began during the wait: asked for at the rung it had.
+            if notice != nil, qualityIsHeld {
+                opts.maxBitrate = held.maxBitrate
+                opts.bitrateIsChosen = held.bitrateIsChosen
+                notice = nil
+                openingAfterAutoDrop = false
+            }
             await play(item: item, options: opts,
                        meta: StartMeta(inherited: true, quiet: true, recovering: true, notice: notice))
         }

@@ -320,6 +320,8 @@ extension TestID {
         static let menuQuality = menu("quality")
         /// By `qualityKey`, or the auto and downloaded keys.
         static func menuQualityOption(_ key: String) -> String { "player.menu.quality.\(key)" }
+        /// Why Auto can't be picked, while the quality is held for sharing.
+        static let menuQualityAutoHeld = "player.menu.quality.auto.held"
         static let menuAudio = menu("audio")
         static func menuAudioOption(_ key: String) -> String { "player.menu.audio.\(key)" }
         static let menuSubtitles = menu("subtitles")

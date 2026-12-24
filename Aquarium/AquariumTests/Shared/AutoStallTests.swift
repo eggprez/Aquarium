@@ -145,6 +145,64 @@ final class AutoStallTests: XCTestCase {
         XCTAssertNil(player.stallNotCountedReason, "an opening is nobody's stall and is not logged as one")
     }
 
+    // MARK: What is arriving while the picture stands (2026-12-24)
+
+    /// The whole way through the player: the line read at 40 Mbps, then a
+    /// stall with 4 Mbps arriving and no segment whole yet. The step it
+    /// makes is asked of the server, and it is 480p and not 1080p·10.
+    func testAStallAsksTheServerForWhatIsArrivingAndNotTheLineBefore() async throws {
+        try XCTSkipIf(player.powerCapBitrate != nil, "this machine is holding streams down")
+        StubURLProtocol.stub("/Items/stall-film/PlaybackInfo", .init(error: .notConnectedToInternet))
+        let before = player.engine
+        player.engine = WaitingEngine(arriving: 4_000_000)
+        defer { player.engine = before }
+        playing()
+        player.throughput.reset()
+        for _ in 0..<5 { player.throughput.add(40_000_000) }
+        player.adaptive.begin(inherited: false, ceiling: 16_000_000, powerCap: nil, top: 16_000_000, chosen: false)
+        player.adaptive.clock = { Date().addingTimeInterval(60) }
+        defer { player.adaptive.clock = { Date() }; player.throughput.reset() }
+        player.noteBuffering(true)
+        await waitForAsks(1, for: "stall-film")
+        XCTAssertEqual(ceilingsAsked(for: "stall-film").first, 2_500_000)
+        XCTAssertEqual(player.speedMemory?.bitsPerSecond, 4_000_000)
+    }
+
+    /// The looks, one at a time: three 4 Mbps ones, then a long stall.
+    private func rungAfterLooks(_ engine: WaitingEngine, _ between: (Int) -> Void = { _ in }) -> Int? {
+        let before = player.engine
+        player.engine = engine
+        defer { player.engine = before; player.adaptive.clock = { Date() }; player.lastWaitLookAt = nil }
+        playing()
+        player.adaptive.begin(inherited: false, ceiling: 16_000_000, powerCap: nil, top: 16_000_000, chosen: false)
+        player.adaptive.clock = { Date().addingTimeInterval(60) }
+        player.adaptive.noteStall()
+        player.markWait()
+        for look in 0..<3 {
+            between(look)
+            player.lookAtWait(needed: 16_000_000)
+        }
+        XCTAssertTrue(player.adaptive.noteStillStalled(for: 8))
+        return player.adaptive.decide(currentBitrate: 16_000_000, measured: 40_000_000)?.bitrate
+    }
+
+    func testLooksThatAreNotOfTheLineAreLeftOut() {
+        XCTAssertEqual(rungAfterLooks(WaitingEngine(arriving: 4_000_000)), 2_500_000)
+        // Paused, or the app suspended, before the last look: its bytes are
+        // spread over all that time.
+        XCTAssertEqual(rungAfterLooks(WaitingEngine(arriving: 4_000_000)) { if $0 == 2 { self.player.lastWaitLookAt = nil } },
+                       10_000_000)
+        XCTAssertEqual(rungAfterLooks(WaitingEngine(arriving: 4_000_000)) {
+            if $0 == 2 { self.player.lastWaitLookAt = Date().addingTimeInterval(-60) }
+        }, 10_000_000)
+        // Another stream being lined up has the rest of the line.
+        player.handingOverFrom = PlayerModel.HandingOver(bitrate: 16_000_000)
+        XCTAssertEqual(rungAfterLooks(WaitingEngine(arriving: 4_000_000)), 10_000_000)
+        player.handingOverFrom = nil
+        // An engine whose own reading keeps up has said it already.
+        XCTAssertEqual(rungAfterLooks(WaitingEngine(arriving: 4_000_000, lags: false)), 10_000_000)
+    }
+
     // MARK: A picture held for a hand-over
 
     /// The stream being left ran dry before the one stepped down to was
@@ -273,4 +331,52 @@ final class AutoStallTests: XCTestCase {
         await waitForAsks(3, for: "held-film")
         XCTAssertEqual(ceilingsAsked(for: "held-film"), [10_000_000, 10_000_000, 10_000_000])
     }
+}
+
+/// An engine whose picture has stopped with `arriving` bits a second coming
+/// in and no segment whole: nothing else about it matters here.
+@MainActor
+private final class WaitingEngine: PlaybackEngine {
+    let arriving: Double?
+    let linkReadingLags: Bool
+    init(arriving: Double?, lags: Bool = true) {
+        self.arriving = arriving
+        linkReadingLags = lags
+    }
+    func takeLinkReading() -> Double? { nil }
+    func takeOpeningReading() -> Double? { arriving }
+    var isFetching: Bool { true }
+
+    let kind: PlaybackEngineKind = .apple
+    let capabilities: EngineCapabilities = []
+    let directContainers: Set<String> = []
+    let events = AsyncStream<EngineEvent> { $0.finish() }
+    func load(_ request: EngineLoadRequest) {}
+    func stop() {}
+    func quiesce() {}
+    func handOver(to request: EngineLoadRequest, at target: Double) async -> EngineHandOver { .failed }
+    func prepare(url: URL, headers: [String: String]) -> (any PreparedStream)? { nil }
+    func play() {}
+    func pause() {}
+    func seek(to seconds: Double) -> Bool { false }
+    func seek(by seconds: Double) -> Bool { false }
+    var rate = 1.0
+    var volume = 1.0
+    var isMuted = false
+    let transport: EngineTransport = .waiting
+    let clock: Double? = nil
+    func jumpToLiveEdge(margin: Double) -> Bool { false }
+    func rebuildAudio() async {}
+    let tracks: [EngineTrack] = []
+    func selectAudio(trackID: Int?) {}
+    func selectSubtitle(trackID: Int?) {}
+    func addExternalSubtitle(url: URL, language: String?, title: String?) {}
+    var audioDelay = 0.0
+    var subtitleStyle = SubtitleStyle()
+    var framing = Framing.fit
+    var powerProfile = PowerProfile.quality
+    var pictureDecode = true
+    func setDisplayRefreshRate(_ hertz: Double?) {}
+    let streamFacts = EngineStreamFacts()
+    func shutdown() {}
 }

@@ -762,7 +762,8 @@ extension PlayerModel {
         case .quality(let bitrate):
             // A quality somebody picked is kept, as it is on a stream; left
             // on Auto, the stream would be traded straight back.
-            if canConvertVideo {
+            // Not over Auto while sharing: the pick is for the sharing.
+            if canConvertVideo, !sharingHoldsQuality {
                 prefs.adaptiveQuality = false
                 prefs.defaultBitrate = bitrate
             }

@@ -1295,6 +1295,104 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertFalse(policy.judgesOpening)
     }
 
+    // MARK: What is arriving sizes a step made for a wait (2026-12-24)
+
+    /// A 16 Mbps stream that has played for a minute and stalled for eight
+    /// seconds, with a look at what arrived every two; the line was read at
+    /// 40 Mbps before.
+    private func stepAfterAStall(_ looks: [Double?], needed: Double? = 16_000_000,
+                                 during: (AdaptiveQuality, Int) -> Void = { _, _ in }) -> AdaptiveQuality.Decision? {
+        let policy = AdaptiveQuality()
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        policy.clock = { now }
+        policy.begin(inherited: false, ceiling: 16_000_000, powerCap: nil, top: 16_000_000, chosen: false)
+        now += 60
+        policy.noteStall()
+        for (index, look) in looks.enumerated() {
+            now += 2
+            during(policy, index)
+            policy.noteWaitReading(look, needed: needed)
+        }
+        _ = policy.noteStillStalled(for: Double(looks.count * 2))
+        return policy.decide(currentBitrate: 16_000_000, measured: 40_000_000)
+    }
+
+    func testAStallIsSizedByWhatIsArrivingAndNotByTheLineBefore() {
+        let decision = stepAfterAStall([4_400_000, 3_900_000, 4_000_000, 4_200_000])
+        XCTAssertEqual(decision?.bitrate, 2_500_000)
+        XCTAssertEqual(decision?.throughput, 4_200_000, "and that is what is remembered of the line")
+    }
+
+    /// The first look can still hold some of the line as it was.
+    func testAFastFirstLookIsForgotten() {
+        XCTAssertEqual(stepAfterAStall([38_000_000, 4_000_000, 4_000_000, 4_000_000])?.bitrate, 2_500_000)
+    }
+
+    /// Looks that are not of the line leave the step as it always was: one
+    /// rung, the 40 Mbps read before saying no more than that.
+    func testALowLookThatIsNotTheLinesDoesNotSizeAStep() {
+        // A server slow with its encoder: nothing, then the start of a burst.
+        XCTAssertEqual(stepAfterAStall([nil, nil, nil, 2_000_000])?.bitrate, 10_000_000)
+        XCTAssertEqual(stepAfterAStall([2_000_000, nil, 1_000_000, 1_500_000])?.bitrate, 10_000_000)
+        // A segment caught at both ends, on a line that carries the stream.
+        XCTAssertEqual(stepAfterAStall([nil, 3_000_000, 40_000_000, 2_000_000])?.bitrate, 10_000_000)
+        // The same on a line a little short of the stream: sized by the look
+        // that saw all of it.
+        XCTAssertEqual(stepAfterAStall([nil, 5_000_000, 20_000_000, 3_000_000])?.throughput, 20_000_000)
+        // A plain file, of which the engine reports nothing.
+        XCTAssertEqual(stepAfterAStall([nil, nil, nil, nil])?.bitrate, 10_000_000)
+        // Nothing known of what the stream takes.
+        XCTAssertEqual(stepAfterAStall([4_000_000, 4_000_000, 4_000_000, 4_000_000], needed: nil)?.bitrate, 10_000_000)
+    }
+
+    /// A skip mid-stall asks for another part of the stream: what came in
+    /// before it is forgotten. Long enough here to be past the seek's own
+    /// allowance.
+    func testASkipStartsTheLooksOver() {
+        let looks: [Double?] = Array(repeating: 4_000_000, count: 15) + [nil, 4_000_000, 4_000_000]
+        XCTAssertEqual(stepAfterAStall(looks)?.bitrate, 10_000_000)
+        let skipped = stepAfterAStall(Array(repeating: 4_000_000, count: 18)) { policy, index in
+            if index == 16 { policy.noteSeek() }
+        }
+        XCTAssertNil(skipped, "a seek two looks ago: its own refill")
+    }
+
+    /// The next stall starts with none of the last one's looks.
+    func testLooksEndWithTheirStall() {
+        let policy = AdaptiveQuality()
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        policy.clock = { now }
+        policy.begin(inherited: false, ceiling: 16_000_000, powerCap: nil, top: 16_000_000, chosen: false)
+        now += 60
+        policy.noteStall()
+        for _ in 0..<3 { policy.noteWaitReading(3_000_000, needed: 16_000_000) }
+        now += 6
+        policy.noteStallEnded()
+        now += 10
+        policy.noteStall()
+        XCTAssertEqual(policy.decide(currentBitrate: 16_000_000, measured: 40_000_000)?.bitrate, 10_000_000)
+    }
+
+    /// A stream stepped down to that shows no picture is judged the same
+    /// way: 40 Mbps was still the figure 26 s after the first step.
+    func testAStepDownThatWillNotOpenIsSizedByWhatIsArriving() {
+        func next(_ look: Double?) -> Int? {
+            let policy = AdaptiveQuality()
+            var now = Date(timeIntervalSinceReferenceDate: 0)
+            policy.clock = { now }
+            policy.begin(inherited: true, ceiling: 16_000_000, powerCap: nil, top: 16_000_000)
+            for _ in 0..<13 {
+                now += 2
+                policy.noteWaitReading(look, needed: 10_000_000)
+            }
+            XCTAssertTrue(policy.noteSlowOpening(for: 26))
+            return policy.decide(currentBitrate: 10_000_000, measured: 40_000_000)?.bitrate
+        }
+        XCTAssertEqual(next(4_000_000), 2_500_000)
+        XCTAssertEqual(next(nil), 5_000_000, "a server that sends nothing says nothing of the line")
+        XCTAssertEqual(next(30_000_000), 5_000_000, "nor does a line that carries it")
+    }
+
     // MARK: A judged opening's first seconds of picture (2026-12-23)
 
     /// An opening whose first picture showed five seconds in, with a clock

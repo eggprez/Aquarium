@@ -361,10 +361,18 @@ extension PlayerModel {
         }
     }
 
-    /// Whether Auto steers this player's quality: the device's own setting
-    /// (never synced — a phone's Auto once stepped down an Apple TV's
-    /// streams), unless a rung was pinned for this sitting.
+    /// Whether Auto may move the quality of what is playing: it is Auto's to
+    /// choose, and nothing is holding it (SharePlay, AirPlay: see
+    /// `PlayerModel+Sharing`). Every move made mid-stream asks this.
     var adaptsQuality: Bool {
+        autoChoosesOpening && !sharingHoldsQuality
+    }
+
+    /// Whether Auto chooses what a title opens at: the device's own setting
+    /// (never synced — a phone's Auto once stepped down an Apple TV's
+    /// streams), unless a rung was pinned for this sitting. Sharing leaves
+    /// this as it is.
+    var autoChoosesOpening: Bool {
         autoQualityOn && !qualityPinned
     }
 
@@ -399,7 +407,7 @@ extension PlayerModel {
     /// that memory; a server on the home network is opened as it always was.
     /// Everything else is timed, with the quality pill turning meanwhile.
     func speedCheckedOpening(for item: BaseItem, options opts: StreamOptions, meta: StartMeta) async -> Int?? {
-        guard adaptsQuality, checksSpeed, !opts.live else { return nil }
+        guard autoChoosesOpening, checksSpeed, !opts.live else { return nil }
         let interface = client.lastInterface
         if meta.inherited {
             if let memory = speedMemory, memory.itemId != item.Id, memory.isFollowed(by: item, interface: interface) {
@@ -555,7 +563,7 @@ extension PlayerModel {
             guard let self else { return }
             let measured = await self.client.measureThroughput()
             self.speedCheckRunning = false
-            guard self.generation == mine, self.isActive, self.adaptsQuality else { return }
+            guard self.generation == mine, self.isActive, self.autoChoosesOpening else { return }
             guard let measured else {
                 Self.log.info("speed check mid-stream: no answer")
                 if !afterNetworkChange { self.adaptive.noteCheckUnavailable() }
@@ -565,6 +573,8 @@ extension PlayerModel {
             if let item = self.item {
                 self.speedMemory = SpeedMemory(item: item, bitsPerSecond: measured, interface: self.client.lastInterface)
             }
+            // Sharing began while it ran: worth knowing, and nothing moves.
+            guard self.adaptsQuality else { return }
             // A climb goes by what the line can be counted on for; a step
             // down after a network change by what it carries now.
             let figure = afterNetworkChange
@@ -602,7 +612,7 @@ extension PlayerModel {
 
     /// The rung a stream may open at right now, given the device's state.
     var powerCapBitrate: Int? {
-        guard adaptsQuality, prefs.powerAwareQuality else { return nil }
+        guard autoChoosesOpening, prefs.powerAwareQuality else { return nil }
         let power = devicePower
         return AdaptiveQuality.powerRung(thermal: power.thermal, lowPower: power.lowPower)
     }

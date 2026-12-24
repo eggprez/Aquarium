@@ -851,9 +851,23 @@ long 1080p title:
       inside about fifteen seconds, at a quality the line carries.
 - [ ] The same fall with the player in Split View, in Slide Over, in a
       Stage Manager window being resized, and on an external display.
+      (Simulator, 2026-12-24, 40 to 4 Mbps: half-screen, Slide Over and a
+      resized window all step down to 480p, but the picture stopped for
+      about 11 s in more than half the runs, full screen included. Mended
+      the same day: then no stop in fourteen runs, full screen, half
+      screen, Slide Over and a small window. Two
+      apps tiled side by side crash the simulator's own `backboardd`, and
+      its second screen stayed black, so those two still need an iPad.)
 - [ ] The same fall with the picture in Picture in Picture, and over
       AirPlay: the step down is made (in place there, so with a short
       pause), and the pill reads the new quality on return.
+      (Simulator, 2026-12-24: the picture stood still for 95 s in Picture
+      in Picture, twice out of twice. Mended the same day: 17 and 16 s, see
+      "Tried on the iPad simulator" in AUTO-QUALITY-AUDIT.md. A later run
+      took 33 s on a busy Mac; after a mend, 16 s four times and 29 s
+      once; mended again, then 16 to 17 s in all twelve. Look for a picture that
+      starts and then stands again, and try it a few times; the log says
+      "sought under the hold" and why if it happens. AirPlay not tried.)
 - [ ] Wi-Fi turned off for 20 seconds and on again, twice in two minutes:
       the title comes back each time, the second time a quality lower.
 - [ ] After any of these that went wrong: Settings › About › Save Full
@@ -879,3 +893,38 @@ has no show whose episodes have several versions. These need a real library.
 - [ ] Remove the chosen version's file from the server while its download
       waits, then let it start: "The … version is no longer on the server",
       and no other version comes down.
+
+## One resolution while sharing (2026-12-24)
+
+While a SharePlay session or a SyncPlay group is on, or the picture is on an AirPlay television, Auto picks one
+resolution and holds it. The rules are unit-tested (`SharingQualityTests`)
+and a real SyncPlay group has been run in a simulator; SharePlay and AirPlay were only
+staged there, and never really on. The `player` log says `auto: held at …`,
+`sharing: …` and `sharing over; auto carries on from …`.
+
+- [ ] SharePlay on a FaceTime call, quality on Auto: the Quality card says
+      "Not during SharePlay" under a greyed-out Auto, and a rung is ticked, and the pill reads it ("1080p·16").
+      Slow this device's line to about 3 Mbps for some minutes: the picture
+      may wait, but the quality doesn't change. Leave: within a few seconds
+      Auto is ticked again with no break in the picture, and on the slow
+      line it then steps down.
+- [ ] SharePlay started in the middle of a title on a line slower than what
+      is playing: at most one change of quality, a few seconds in ("Kept for
+      SharePlay"), and none after it. The other device stays in step.
+- [ ] Pick another quality by hand during SharePlay: it is taken, once, and
+      kept for the next episode too. End SharePlay: Auto is back, and
+      Settings still says Auto.
+- [ ] AirPlay a film to a television, quality on Auto: once the picture is
+      on the television, Auto is greyed out with "Not during AirPlay" and
+      the resolution stays put for the whole film, on a slow line too. Back
+      on this device, Auto carries on.
+- [ ] The same film with only its sound on a HomePod: Auto is not held.
+- [ ] A downloaded film over AirPlay plays on from the download.
+- [ ] SyncPlay with two devices, one of them on a slow line: when it runs dry
+      the other waits, as before, and neither changes quality by itself.
+      Then the slow one leaves: Auto steps it down.
+- [ ] Join a SyncPlay group from Settings with nothing playing and Speed
+      check on: the title opens at what the check chose, and the others
+      start only when its first picture is up here.
+- [ ] In a SyncPlay group, start SharePlay for the same title: Auto stays
+      greyed out throughout (the reason changes) and the quality doesn't move.

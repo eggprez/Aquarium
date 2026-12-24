@@ -61,6 +61,15 @@ enum TestLaunch {
     /// The engine policy still has the last word where it pins one (iPad).
     static let engine = "AquariumTestEngine"
 
+    /// `-AquariumTestSharing shareplay|syncplay|airplay`: the player holds its
+    /// quality as it does on a SharePlay session, in a SyncPlay group, or with the picture on an AirPlay
+    /// television. Debug builds only. See
+    /// `SharingTestHook`.
+    static let sharing = "AquariumTestSharing"
+    /// Darwin notifications that begin and end the same while the app runs:
+    /// `shareplay`, `syncplay`, `airplay` or `off`.
+    static func sharingNote(_ what: String) -> String { "scottai.FellyJin.uitest.sharing.\(what)" }
+
     /// `-AquariumSyncMeasureScript single|nocode`: Measure Apple TV sync
     /// on the phone plays back made-up timings instead of opening the camera
     /// (a simulator has none), so its pages can be driven. Debug builds only.

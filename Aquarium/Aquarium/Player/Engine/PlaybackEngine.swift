@@ -407,12 +407,18 @@ protocol PlaybackEngine: AnyObject {
     /// the one before.
     var linkReadingSpan: TimeInterval? { get }
     /// The rate the stream's own bytes came in at since the last call, in
-    /// bits per second, for a stream that has shown no picture yet; nil
-    /// when none arrived, and on the first call. Stateful — only the
-    /// player's watch over an opening calls it (`PlayerModel.watchProgress`).
+    /// bits per second, for a stream that has shown no picture yet or whose
+    /// picture has stopped; nil when none arrived, and on the first call.
+    /// Stateful — only the player's watches over an opening and a stall call
+    /// it (`PlayerModel.lookAtWait`).
     /// An engine whose `takeLinkReading` already answers before the first
     /// frame need not write its own.
     func takeOpeningReading() -> Double?
+    /// Whether `takeLinkReading` answers only once a whole segment is in.
+    /// While the picture waits for one, that reading is from before the wait
+    /// and `takeOpeningReading` is the one to go by
+    /// (`AdaptiveQuality.noteWaitReading`).
+    var linkReadingLags: Bool { get }
     /// Whether the engine is fetching the stream right now. A speed check
     /// waits for this to be false, so it has the line to itself.
     var isFetching: Bool { get }
@@ -424,6 +430,7 @@ protocol PlaybackEngine: AnyObject {
 extension PlaybackEngine {
     func takeOpeningReading() -> Double? { takeLinkReading() }
     var linkReadingSpan: TimeInterval? { nil }
+    var linkReadingLags: Bool { false }
 
     /// Select the audio track the file numbers `streamIndex`, as Jellyfin
     /// does. False when the engine has no such track.

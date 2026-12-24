@@ -402,10 +402,225 @@ The same iPad simulator on the final player code, against build 1.7:
 | Opened at 3.5 Mbps, Speed check off | no picture in 160 s, no step down | picture at 480p in 15 s |
 | Opened at 3.5 Mbps, Speed check on | opens at 480p, picture in 6 s | the same (run two builds earlier) |
 
-These are single runs. Which of the two faults the real iPad met is not known.
+These are single runs. Which of the two faults the real iPad met is not known. The
+2.5 s did not hold up: see the next section.
 
 Tests on the final code, the fourteen Auto classes: iPhone simulator 299 (1
 skipped), iPad simulator 299, Apple TV simulator 324, 0 failed. Linux 2961
 passed, 4 skipped in the last clean run; no Linux code changed after it. Not
 run: the Mac's unit tests (Aquarium was open), UI suites for this change, any
 real device, and Linux's Rust, which has still never been compiled.
+
+### Tried on the iPad simulator, 2026-12-24
+
+The same episode at 16 Mbps, the line dropped from 40 to 4 Mbps a minute in,
+one run at a time on a quiet Mac. Every run ended at 480p.
+
+| Where the player was | Runs | Picture stopped |
+|---|---|---|
+| Full screen | 1 | 11 s |
+| Half the screen | 4 | 11 s, all four (one partly behind Safari) |
+| Slide Over | 2 | 11 s once, not at all once |
+| A window being resized | 1 | not at all |
+| A second screen attached (nothing was drawn on it) | 1 | not at all |
+| Stage Manager switched on (not seen to be in force) | 1 | not at all |
+| Picture in Picture | 2 | 95 s, both |
+
+Three faults, all fixed the same day. The table is from before the fixes;
+the runs after them are at the end of this section.
+
+- **A missed change is aimed past the end of the old stream.** When the new
+  stream is ready after the picture has passed the place they were to change
+  at, `AVEngine.retryPlace` picks the next. It is told what the old stream
+  has left (`left`) only for a plain file, so for a converted stream it went
+  15 s on with only a few seconds in hand. The picture was held for 4 s and the smaller
+  stream reopened. This is the whole of the 11 s.
+
+  **Fixed 2026-12-24.** Whether it happened was luck: the new stream had
+  come up to the picture and was arriving about as fast as it played, so a
+  look at the wrong moment found it half a second short, and moving it 15 s
+  on threw away what it had. A step down from a converted stream now goes
+  that far on only if the old stream will still be playing there; otherwise
+  the new one is left to go on filling where it is
+  (`AVEngine.afterMiss`, `willReach`). Two seconds in hand will do once the
+  picture is at the place, one with the old stream nearly out, and a held
+  picture is changed where it stands as soon as there is a second there.
+  Climbs, plain files, pauses and the change made in one player choose as
+  they did (the two seconds are 1.25 since the later runs, see below).
+  What is left: with the segments falling badly the picture still
+  waits for one to arrive, up to about 3.4 s by the arithmetic, and AVPlayer
+  may add a couple of seconds of its own before it starts. The wait is close
+  to the 4 s after which the hand-over is given up for a reopen
+  (`heldHandOverPatience`), so a line slower still can meet the old stop.
+- **A stall soon after a fall is sized by the old line.** AVPlayer's reading
+  comes when a segment is whole. In Picture in Picture it kept 14 s ahead
+  (50 s otherwise), ran out before the first segment at 4 Mbps was in, and
+  Auto sized the step by 23 and 40 Mbps: 10 Mbps, then 5, then 2.5, each
+  waited for in turn. Anything else that leaves little in hand, such as a
+  fall just after opening or a skip, should meet the same; not tried.
+
+  **Fixed 2026-12-24**, and seen live since: one step to 480p in every run.
+  What was measured first: with 14 s read ahead and
+  16 Mbps in 6 s segments, on a line cut from 40 to 4 Mbps, the access log's
+  `transferDuration` stood still for 23 s, but its byte count rose by half a
+  megabyte every second, a segment whole or not, through the stall (AVPlayer
+  on the Mac and in an iPhone simulator, the same in both). So the line can
+  be read while the picture waits. The player now looks at that count every
+  two seconds of any stall, and of the opening of a stream stepped down to
+  (`PlayerModel.lookAtWait`), and a step made for the wait is sized by the
+  best of the last three looks where that is less than the older reading
+  (`AdaptiveQuality.noteWaitReading`, `waitShowed`): 40 to 4 Mbps goes to
+  480p in one step. The looks only size a step, they never ask for one, and
+  they are left out where a low figure is not the line's: nothing arriving
+  in one of the three (a server slow with its encoder, a hole in the line, a
+  plain file), a best look that carries the stream, the first look after a
+  pause or a gap of 5 s, a skip, and a hand-over, where two streams share
+  the line. The 8 s a stall must last before it counts are as they were, as
+  is the start-up grace. mpv (Apple TV, plain files) and Linux do not have
+  the fault, by reading: mpv's `cache-speed` is read every second while its
+  cache fills, a stall included, so the estimate has come down by the time
+  the step is sized. No number shared with Linux changed. Tests:
+  `AutoStallTests`, `AdaptiveQualityTests`, `AutoQualityScenarioTests`
+  (whose simulation can now fetch a whole segment at a time).
+  Thirteen Auto classes on an iPhone simulator: 310 run, 0 failed; with the
+  new sizing taken out, seven of them fail. Not run for it: iPad, Apple TV
+  and Mac.
+- **In Picture in Picture the smaller stream stood another 14 s after its
+  first frame.** AVPlayer's doing, set off by how we open a stream. We hold
+  it at rate 0 until it is at its place. In Picture in Picture, with the
+  place in the last half second of a segment and the next not in yet, being
+  told to play then made it seek to where it already was, drop all it had
+  and fetch from four or five segments back. A picture that ran dry always
+  stops at the end of a segment, so a reopen met it every time. The same in
+  a bare player outside Aquarium: 8 to 10 s more in Picture in Picture for
+  starts from 0.33 s before the end of a segment to just past it, half a
+  second for starts elsewhere, and half a second full screen.
+
+  **Fixed 2026-12-24**: in Picture in Picture the stream is told to play
+  from the first and does its own waiting (`AVEngine.playsUnderHold`); the
+  bare player then started in half a second from the same places. Full
+  screen is as it was.
+
+The same run again with all three fixed, twice each, the Mac busier than
+before (another session was testing):
+
+| Where the player was | Picture stopped |
+|---|---|
+| Full screen | 3.5 s; not at all |
+| Picture in Picture | 17 s; 16 s (8 s before Auto acts on a stall, the rest the reopen) |
+
+Two leftovers showed when the runs were repeated the same night, both
+mended since. The final figures, on a quiet Mac but for the first Picture in
+Picture run (load 31 as it began):
+
+| Where the player was | Runs | Picture stopped |
+|---|---|---|
+| Full screen | 3 | not at all |
+| Half the screen | 3 | not at all |
+| Slide Over | 3 | not at all |
+| A small window | 5 | not at all |
+| Picture in Picture | 12 | 16 to 17 s, all twelve |
+
+Every run ended at 480p. The Picture in Picture runs are all on the last
+build; of the others one full screen and one half screen are, the rest on
+the build before it, whose change between two players is the same. About 8 s
+of the 16 is Auto waiting for a stall to last before it acts; the rest is
+the smaller stream being fetched. None of the ordinary runs came close
+enough to need the 1.25 s below, so that mend rests on its tests.
+
+- **One Picture in Picture run stopped for 33 s, against 16 s for the
+  other.** Told to play from the first, AVPlayer says a stream is ready only
+  as it starts to play. The player then still made the seek that ends the
+  hold, to the place the stream already stood at. It came 5 ms after the
+  stream had started: AVPlayer stopped it, threw away the 6 s it had and
+  fetched again from five segments back. In the other run the same seek came
+  a few milliseconds earlier and cost nothing, so it was down to how busy
+  the device was. **Fixed**: a stream told to play under the hold that has
+  opened where it was aimed is not sought there again; the hold ends as it
+  says it is playing. A place moved meanwhile, a pause, and a stream that
+  opened somewhere else are still sought, as is every stream outside Picture
+  in Picture.
+
+  **One run of the five after that still made the seek** (29 s). The rule
+  also asked for something loaded at the place, and what AVPlayer says of
+  that can't be relied on: with the place just after the start of a segment,
+  in real Picture in Picture, it says the stream begins a third of a second
+  further on while playing it (72.406 for a stream playing at 72.077). Of 44
+  openings on a 4 Mbps line the seek was made in 8, every one of those just
+  after a segment's start and no other, and 2 of the 8 lost what they had
+  (16 s against 4). With Picture in Picture only pretended it never happened.
+  The live run's place was 0.09 s before a segment's end, where these 44 did
+  not show it, and it kept no figures, so that this was its cause too is
+  likely and not shown. **Fixed**: what is loaded is no longer asked. A
+  stream playing with its clock at the place is open; one that hasn't started
+  is waited for; a clock that says somewhere else is read three times, a
+  tenth of a second apart, before it is believed (`AVEngine.HeldOpening`).
+  The same 44 openings then made no seek, with the same odd figures in 8.
+  The log now says which it was: "opened at its place, no seek", or "sought
+  under the hold" with the reason, and the figures in both. In the twelve
+  live runs above no seek was made and nothing was fetched twice. In eleven
+  the loaded part was said to begin 0.07 to 0.09 s past the place (78.079
+  for 77.990), which the rule before would have taken for not there; the
+  29 s run's place was 77.992, so that is very likely what it met.
+- **One Slide Over run stopped for 2.9 s, the other seven ordinary runs not
+  at all.** AVPlayer goes on to the old stream's next 12 MB segment in spite
+  of being told to read one second ahead (with a master playlist, that is;
+  given the media playlist alone it does stop). The new stream has half the
+  line until the change, and at 4 Mbps falls a little further behind the
+  picture with each segment. It was a tenth of a second short of what was
+  asked for, then 0.9 s, then 1.7 s, until the old one ran out. Waiting for more got less.
+  **Fixed**: 1.25 s in hand is enough for a step down from one of the
+  server's streams (`handoverStreamLateFilled`); 2 s still for a plain file,
+  4 s for a climb. By a model of the hand-over, at 4 Mbps that halves the
+  time stopped, and at 3 to 8 Mbps, steady, no start does worse. With gaps of
+  3 s in the line and a slow server, one of 300 was 0.2 s worse. A bare
+  AVPlayer started on the clock with 0.7 s in hand, and the next segment due
+  just in time, played on without a stop. The simulation of whole titles
+  says nothing here: it has no segments of the two streams side by side.
+
+  Not done: keeping the old stream from starting that segment. An end set on
+  it (`forwardPlaybackEndTime`) does stop the fetch, but set where its
+  segments end it made the clock slip by 0.18 s, a hitch in every step down.
+  Set short of there it threw away picture. In both the title "ends" there,
+  which is what starts the next episode.
+
+mpv (Apple TV, plain files) and Linux have neither fault, by reading: mpv's
+standby is only ever moved inside what it has read and is changed where the
+picture stands once the old stream is out; Linux has one player and cuts
+over when the old stream runs dry. Tests: five on the choice and one on
+Picture in Picture in `AVEngineHandOverTests`; three of the six fail with
+the fixes taken out. Sixteen classes on an iPhone simulator: 378 run, 1
+skipped, 0 failed.
+
+For the two leftovers as first mended: four new tests there and one changed; with the
+mends taken out, three of the five fail. On a throttled stream in a simulator
+the mended opening made no seek and gave its first frame once, after there
+was a picture; the lost buffer itself only shows in real Picture in Picture.
+For the seek that was still made: two new tests, one of which fails with the
+rule as it was, and the rule's own test rewritten.
+
+Not tried: AirPlay, two apps side by side (the simulator itself crashes), a
+real iPad.
+
+## Auto held while sharing (2026-12-24)
+
+Asked for: SharePlay, SyncPlay and AirPlay pick one resolution, "no auto".
+Where the player is held by SharePlay or AirPlay, a hand-over is a reopen in
+place (`AVEngine.keepsPlayer`), so every move Auto made was a stop; none of
+the rules above can mend that. `PlayerModel.adaptsQuality` is now split:
+`autoChoosesOpening` (the opening, the carry to the next title, the copied
+picture at the top) and `adaptsQuality` (everything after it), which is false
+while sharing. See `PlayerModel+Sharing.swift` and `SharingQualityTests`.
+
+Run for real with SyncPlay on an iPad simulator, a scripted second person and
+the switch proxy: with the line cut to 0.7 Mbps and a jump to a part not yet
+read, the stream ran dry, the group waited, and in two minutes the quality
+did not move ("stall not counted: Auto is held"); about two minutes after
+leaving, on the same line, Auto stepped down from 720p to 480p. With the hold
+taken out, the same run stepped down inside the group about 40 s after the
+jump (720p to 480p, a reopen) and the test failed.
+Joined at 12 Mbps from a 4K stream: one change to 720p, lined up behind the
+picture in 11 s, the group playing throughout. Joined at 4 Mbps with the
+stream already dry, the first version never made its change, and held 36 Mbps
+on that line; it now measures what is arriving and reopens at once (480p, a
+picture 7 s later). SharePlay and AirPlay have not been tried for real.

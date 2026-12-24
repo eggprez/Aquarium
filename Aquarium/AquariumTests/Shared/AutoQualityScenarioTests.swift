@@ -327,6 +327,56 @@ final class AutoQualityScenarioTests: XCTestCase {
         }
     }
 
+    // MARK: A stall before the line has been read (2026-12-24)
+
+    /// 16 Mbps in Picture in Picture: 14 s read ahead, a whole segment at a
+    /// time, and a line that falls from 40 to `line` Mbps a minute in.
+    private func fallsInPictureInPicture(to line: Double, looks: Bool = true) -> AutoQualitySimulation.Report {
+        let sim = AutoQualitySimulation(engine: .av, checks: false, seed: 99) { t in (t < 60 ? 40 : line) * self.mbps }
+        sim.readahead = 14
+        sim.wholeSegments = true
+        sim.looksAtWaits = looks
+        let report = sim.run("PiP, 40 to \(Int(line)) Mbps, looks \(looks)", seconds: 300, start: .some(16_000_000))
+        print(report)
+        report.log.forEach { print("    " + $0) }
+        return report
+    }
+
+    /// The read-ahead is gone before the first segment at 4 Mbps is in, so
+    /// the only reading of the line is from before the fall: the step was
+    /// to 1080p·10, and the next to 720p, with the picture still for 95 s
+    /// on an iPad simulator. What is arriving says 480p at once.
+    func testAStallBeforeASlowSegmentIsInGoesStraightToWhatTheLineCarries() {
+        for line in [3.0, 4.0] {
+            let report = fallsInPictureInPicture(to: line)
+            XCTAssertEqual(report.downs, 1, report.description)
+            XCTAssertEqual(report.stalls, 1, report.description)
+            XCTAssertEqual(report.shown.map(\.bitrate), [16_000_000, 2_500_000], report.description)
+            XCTAssertLessThanOrEqual(report.darkSeconds.filter { $0 >= 60 }.count, 20, report.description)
+        }
+    }
+
+    /// The same run without the looks, so that the one above is known to be
+    /// about them.
+    func testWithoutTheLooksTheSameStallIsSizedByTheOldLine() {
+        let report = fallsInPictureInPicture(to: 4, looks: false)
+        XCTAssertEqual(report.shown.dropFirst().first?.bitrate == 2_500_000, false, report.description)
+        XCTAssertGreaterThan(report.darkSeconds.filter { $0 >= 60 }.count, 30, report.description)
+    }
+
+    /// A good line that drops out for longer than the read-ahead lasts: the
+    /// stall is real and long, but nothing arriving is no figure to go by.
+    func testAHoleInAGoodLineIsNotReadAsASlowOne() {
+        let sim = AutoQualitySimulation(engine: .av, checks: false, seed: 99) { t in
+            (60..<90).contains(t) ? 0 : 40 * self.mbps
+        }
+        sim.readahead = 14
+        sim.wholeSegments = true
+        let report = sim.run("a hole in 40 Mbps", seconds: 200, start: .some(16_000_000))
+        XCTAssertGreaterThan(report.stalls, 0, report.description)
+        XCTAssertFalse(report.shown.contains { $0.bitrate == 2_500_000 }, report.description)
+    }
+
     // MARK: Climbs that don't hold
 
     /// Half an hour each on forty lines that come and go, as an aeroplane's

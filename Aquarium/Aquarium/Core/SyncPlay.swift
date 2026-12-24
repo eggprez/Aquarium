@@ -37,7 +37,14 @@ final class SyncPlayCoordinator: GroupTransport {
     nonisolated static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Aquarium", category: "syncplay")
 
     /// The group this device is in, while it is.
-    private(set) var group: SyncPlayGroup?
+    private(set) var group: SyncPlayGroup? {
+        didSet {
+            // The quality is held for as long as there is one. The people
+            // and the state in it change all the time, and say nothing here.
+            guard (oldValue == nil) != (group == nil) else { return }
+            player.sharingChanged()
+        }
+    }
     /// "Which group?", while it is asked: the server's groups, which may be none.
     var picker: [SyncPlayGroup]?
     /// A request is on its way: the rows say so rather than take a second tap.
@@ -359,10 +366,17 @@ final class SyncPlayCoordinator: GroupTransport {
         owesReady = true
         readyTask?.cancel()
         readyTask = Task { [weak self] in
-            for _ in 0..<150 {
+            // Fifteen seconds for a jump to land. A stream still being
+            // opened gets longer: the speed check that chooses its quality
+            // and a slow line can take more than that between them, and
+            // "ready" said before its first frame starts everyone without
+            // this device.
+            var waited = 0
+            for _ in 0..<600 where waited < 150 {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self, !Task.isCancelled, self.owesReady else { return }
                 if self.isSettled { break }
+                if !self.player.isGettingAStream { waited += 1 }
             }
             guard let self, !Task.isCancelled, self.owesReady else { return }
             self.sayReady()

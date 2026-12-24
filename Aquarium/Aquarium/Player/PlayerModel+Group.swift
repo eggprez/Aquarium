@@ -91,6 +91,12 @@ extension PlayerModel {
         isActive && !isOpening && !awaitingLoad && !groupOrderAwaitsFrame && !groupSeekLanding
     }
 
+    /// A stream is being chosen, asked for or opened, and has no frame yet.
+    var isGettingAStream: Bool {
+        isActive && errorMessage == nil
+            && (isCheckingSpeed || resolvingGeneration != nil || awaitingLoad || isOpening)
+    }
+
     /// Watching together is done on the server's stream. A download that is
     /// playing is left for it, at the same moment; false when the server
     /// can't be reached, which is said.

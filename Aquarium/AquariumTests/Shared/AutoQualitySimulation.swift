@@ -34,6 +34,11 @@
 //    carry the stream. The player's stall watch looks every two seconds at
 //    what arrived, as the opening's watch does
 //    (`AdaptiveQuality.noteEarlyStallReading`).
+//  - AVPlayer a segment at a time (`wholeSegments`): the read-ahead grows
+//    and the line is read only as each 6 s segment comes whole, and the
+//    next is asked for once there is room for it. In between only the byte
+//    count moves, which the player looks at every two seconds of a stall
+//    and of an opening after a step down (`AdaptiveQuality.noteWaitReading`).
 //  - A speed check: two seconds, the line's mean over them ±10%.
 
 import Foundation
@@ -99,7 +104,10 @@ final class AutoQualitySimulation {
     var transcodeFill = 0.8
     // The engines.
     let engine: Engine
-    var readahead: Double { engine == .av ? 40 : 20 }
+    lazy var readahead: Double = engine == .av ? 40 : 20
+    /// See the top of the file.
+    var wholeSegments = false
+    private var inFlight: (bits: Double, seconds: Double)?
     let resumeAt = 3.0
     let serverStart = 3.0
     let segment = 6.0
@@ -110,6 +118,9 @@ final class AutoQualitySimulation {
     /// yet. Off, it is an mpv still opening its playlist: nothing to read,
     /// and only the limit on a slow opening to go by.
     var readsWhileOpening = true
+    /// Whether a stall, and an opening after a step down, are looked at.
+    /// Off, it is the player as it was up to 2026-12-24.
+    var looksAtWaits = true
     /// How long a climb's stream is waited for (`AVEngine.handoverLimit`).
     let climbLimit = 30.0
 
@@ -207,6 +218,7 @@ final class AutoQualitySimulation {
     private func open(_ rung: Int?, handOver: Bool, at t: Int) {
         opening = (rung, Double(t) + serverStart, 0, handOver, t == 0)
         openingFor = 0
+        inFlight = nil
         arrivedSinceLook = 0
         if !handOver {
             buffer = 0
@@ -270,6 +282,10 @@ final class AutoQualitySimulation {
                 // not opening, it is playing the old one.
                 if !next.handOver, Int(openingFor) % 2 == 0, openingAfterDrop || policy.judgesOpening {
                     var asked = false
+                    if !policy.judgesOpening {
+                        lookAtWait(needed(next.rung))
+                        arrivedSinceLook = 0
+                    }
                     if policy.judgesOpening {
                         // The look before this one marked where the count stood.
                         let arriving = readsWhileOpening && openingFor >= 4 && arrivedSinceLook > 0
@@ -279,14 +295,17 @@ final class AutoQualitySimulation {
                     }
                     if asked || policy.noteSlowOpening(for: openingFor) { adapt(t, reopening: true) }
                 }
-                if engine == .av, fetched { estimator.add(rate * noise(0.2)) }
+                if engine == .av, fetched, !wholeSegments { estimator.add(rate * noise(0.2)) }
                 return
             }
+            if wholeSegments { estimator.add(rate * noise(0.2), over: firstFrameAfter * consumption(bitrate) / rate) }
         }
 
         // Fill the read-ahead.
         let want = readahead - buffer
-        if want > 0 {
+        if wholeSegments {
+            fetchSegment(rate: budget)
+        } else if want > 0 {
             let seconds = min(want, budget / consumption(bitrate))
             buffer += seconds
             arrivedSinceLook += seconds * consumption(bitrate)
@@ -310,6 +329,10 @@ final class AutoQualitySimulation {
                 // The stall watch's look at a judged opening that stalled
                 // just after its first frame, every two seconds.
                 var asked = false
+                if !policy.judgesEarlyStall, engine == .av, Int(stalledFor) % 2 == 0 {
+                    lookAtWait(needed(bitrate))
+                    arrivedSinceLook = 0
+                }
                 if policy.judgesEarlyStall, Int(stalledFor) % 2 == 0 {
                     let arriving = readsWhileOpening && arrivedSinceLook > 0 ? arrivedSinceLook / 2 * noise(0.2) : nil
                     arrivedSinceLook = 0
@@ -330,6 +353,30 @@ final class AutoQualitySimulation {
         adapt(t)
         maybeCheck(t, fetching: buffer < readahead - 0.5)
         finishCheck(t)
+    }
+
+    /// The player's look at a wait (`PlayerModel.lookAtWait`).
+    private func lookAtWait(_ needed: Double) {
+        guard engine == .av, looksAtWaits else { return }
+        // Under 16 KB is nothing arriving, as `AVEngine.arrivalRate` has it.
+        let some = arrivedSinceLook >= 16 * 1024 * 8
+        policy.noteWaitReading(some ? arrivedSinceLook / 2 * noise(0.1) : nil, needed: needed)
+    }
+
+    /// A second of the segment on its way, where the read-ahead grows by
+    /// whole ones, and the line's reading once it is in.
+    private func fetchSegment(rate: Double) {
+        if inFlight == nil, buffer <= readahead { inFlight = (0, 0) }
+        guard var part = inFlight else { return }
+        let size = segment * consumption(bitrate)
+        let take = min(rate, size - part.bits)
+        part.bits += take
+        part.seconds += take / rate
+        arrivedSinceLook += take
+        guard part.bits >= size else { inFlight = part; return }
+        inFlight = nil
+        buffer += segment
+        estimator.add(size / part.seconds * noise(0.1), over: part.seconds)
     }
 
     private func play(_ t: Int) {

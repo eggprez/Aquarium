@@ -633,3 +633,32 @@ the 8098 throttle proxy, never under 2.6 Mbps.
       not believed when the checks before them swing): climbs that are
       taken back within two minutes should be about a quarter of all
       climbs, and the dip above is still back at the top within 5 minutes.
+
+## One resolution while sharing (2026-12-24)
+
+While a SharePlay session or a SyncPlay group is on, Auto picks one
+resolution and holds it. The rules are unit-tested (`SharingQualityTests`)
+and a real SyncPlay group has been run in a simulator; SharePlay was only
+staged there, and never really on. The `player` log says `auto: held at …`,
+`sharing: …` and `sharing over; auto carries on from …`.
+
+- [ ] SharePlay on a FaceTime call, quality on Auto: the Quality tab says
+      "Not during SharePlay" under a greyed-out Auto, and a rung is ticked.
+      Slow this device's line to about 3 Mbps for some minutes: the picture
+      may wait, but the quality doesn't change. Leave: within a few seconds
+      Auto is ticked again with no break in the picture, and on the slow
+      line it then steps down.
+- [ ] SharePlay started in the middle of a title on a line slower than what
+      is playing: at most one change of quality, a few seconds in ("Kept for
+      SharePlay"), and none after it. The other device stays in step.
+- [ ] Pick another quality by hand during SharePlay: it is taken, once, and
+      kept for the next episode too. End SharePlay: Auto is back, and
+      Settings still says Auto.
+- [ ] SyncPlay with two devices, one of them on a slow line: when it runs dry
+      the other waits, as before, and neither changes quality by itself.
+      Then the slow one leaves: Auto steps it down.
+- [ ] Join a SyncPlay group from Settings with nothing playing and Speed
+      check on: the title opens at what the check chose, and the others
+      start only when its first picture is up here.
+- [ ] In a SyncPlay group, start SharePlay for the same title: Auto stays
+      greyed out throughout (the reason changes) and the quality doesn't move.

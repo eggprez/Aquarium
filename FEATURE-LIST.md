@@ -795,6 +795,35 @@ for joining with nothing playing. One of SharePlay and SyncPlay at a time.
   pressed pause (the server doesn't say), a SyncPlay item in the Mac's
   Playback menu (it is in the "…" card), Linux.
 
+### One resolution while sharing (asked 2026-12-24)
+
+**Wanted:** SharePlay, SyncPlay and AirPlay pick a resolution and keep it. No
+Auto while they are on.
+
+**Built 2026-12-24**, iPhone, iPad, Mac and Apple TV
+(`Player/PlayerModel+Sharing.swift`). SharePlay and AirPlay hold the player
+itself, so each move of Auto's was a visible stop, in SharePlay for
+everybody; in a SyncPlay group everyone waits for a device that reopens. Now
+a title opened while sharing opens at Auto's choice and stays there, the next
+episode too. Sharing begun in the middle of a title makes at most one change,
+from what is known of the line, then holds. The Quality card, menu and tab
+tick the resolution, the pill reads it, and Auto is greyed out with "Not
+during SharePlay", "Not during SyncPlay" or "Not during AirPlay". Another
+resolution can be picked by hand; it lasts until the sharing ends and leaves
+the Auto setting alone. Afterwards Auto carries on from what is playing.
+Sound alone on a HomePod is not sharing. Nothing changes for a quality set by
+hand, a download, Live TV, or an account the server won't convert for.
+
+**To do:**
+
+- Real SharePlay and real AirPlay (each platform's MANUAL.md, "One resolution
+  while sharing"): only staged so far. A real SyncPlay group was run in a
+  simulator, against a scripted second person.
+- On a line that falls far below the resolution held, the picture stops and
+  waits, and in SyncPlay so does the group: picking a lower one by hand is
+  the way out. That is what "no Auto" means; say so if it should not.
+- Linux: SyncPlay is not built there, nor SharePlay or AirPlay.
+
 ## Brand
 
 ### One-word wordmark ("aquarium" with a bubble for the i's dot)

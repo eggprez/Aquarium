@@ -309,6 +309,33 @@ final class AdaptiveQuality {
     private var openingReadings: [Double] = []
     /// What the opening showed the line carrying, for sizing the reopen.
     private var openingShowed: Double?
+    // What is arriving while the picture waits. AVPlayer's reading of the
+    // line comes when a segment is whole, so a line that falls with little
+    // read ahead has stopped the picture before there is one: with 14 s in
+    // hand (Picture in Picture) and a 16 Mbps stream's 12 MB segments, a fall
+    // from 40 to 4 Mbps stopped it in 14 s with the first slow segment 24 s
+    // away, and the step was sized by 40 Mbps. 1080p, then 720p, then 480p,
+    // each waited for in turn: 95 s of still picture (measured 2026-12-24).
+    // The byte count under that reading moves every second, a segment whole
+    // or not, so the player looks at it while the picture stands and while a
+    // stream stepped down to is opening, and a step made for the wait is
+    // sized by it where it says less than the reading does.
+    //
+    // It only sizes a step the other rules have asked for, and only where
+    // the last `waitReadingsNeeded` looks in a row each found bytes. The
+    // first and last of a burst catch part of it and read low; one between
+    // them does not. A server slow with its encoder, or a good line with a
+    // hole in it, sends nothing and then a burst: no run, or a fast one.
+    private let waitReadingsNeeded = 3
+    private var waitReadings: [(bitsPerSecond: Double, needed: Double)] = []
+    /// What the wait shows the line carrying: the best of the last looks,
+    /// or nil where they are too few or that carries the stream with the
+    /// usual headroom, and the line is not what the picture waits for.
+    private var waitShowed: Double? {
+        guard waitReadings.count >= waitReadingsNeeded, let needed = waitReadings.last?.needed else { return nil }
+        guard let best = waitReadings.map(\.bitsPerSecond).max(), best * SpeedCheck.headroom < needed else { return nil }
+        return best
+    }
     private var urgentDown = false
     /// Said "this is as low as it goes" once for this stream.
     private var floorNoted = false
@@ -572,6 +599,7 @@ final class AdaptiveQuality {
         judgesOpening = false
         openingReadings = []
         openingShowed = nil
+        waitReadings = []
         stallTimes = []
         stallSince = nil
         dropSample = nil
@@ -596,6 +624,7 @@ final class AdaptiveQuality {
         openedJudged = false
         openingReadings = []
         openingShowed = nil
+        waitReadings = []
         urgentDown = false
         wantDownForLongStall = false
         pendingDecision = nil
@@ -678,6 +707,7 @@ final class AdaptiveQuality {
     func noteStall() {
         let now = clock()
         stallStartedAt = now
+        waitReadings = []
         if !isSeekRefill(startedAt: now) { troubledAt = now }
         // A stall to be judged by what arrives is judged on its own looks.
         if isEarlyStall(startedAt: now) { openingReadings = [] }
@@ -697,6 +727,22 @@ final class AdaptiveQuality {
     func noteSeek() {
         lastSeekAt = clock()
         openedJudged = false
+        waitReadings = []
+    }
+
+    /// One look at what is arriving while the picture waits, in a stall or
+    /// in the opening of a stream stepped down to: the rate the stream's
+    /// bytes came in at since the last look, or nil when none did or the
+    /// look says nothing of the line, which starts the run over. `needed` is
+    /// what that stream takes. Asks for nothing by itself: see
+    /// `waitReadings`.
+    func noteWaitReading(_ arriving: Double?, needed: Double?) {
+        guard let arriving, arriving > 0, arriving.isFinite, let needed, needed > 0 else {
+            waitReadings = []
+            return
+        }
+        waitReadings.append((arriving, needed))
+        if waitReadings.count > waitReadingsNeeded { waitReadings.removeFirst() }
     }
 
     /// Whether a stall that began at `start` is one in the first seconds of
@@ -729,6 +775,7 @@ final class AdaptiveQuality {
     func noteStallEnded() {
         if let start = stallStartedAt, isSeekRefill(startedAt: start) { lastSeekAt = clock() }
         stallStartedAt = nil
+        waitReadings = []
     }
 
     /// A stall counted by `noteStall` is still going, `seconds` into it. Called
@@ -1279,13 +1326,15 @@ final class AdaptiveQuality {
                 if fit > next { next = fit }
                 sizedBy = showed
             } else if !lastReasonWasDrop,
-                      let speed = [measured(), lastReason == .drain ? drainShowed : nil, recentFall].compactMap({ $0 }).min() {
+                      let speed = [measured(), lastReason == .drain ? drainShowed : nil,
+                                   lastReason == .stall ? waitShowed : nil, recentFall].compactMap({ $0 }).min() {
                 let fit = rungIndex(Quality.fitting(speed, source: nil))
                 if fit > next { next = fit }
                 sizedBy = speed
             }
             drainShowed = nil
             openingShowed = nil
+            waitReadings = []
             next = min(next, lowest)
             // A stall straight after climbing means that rung is beyond this
             // connection. Hold the climb here, longer each time, so the
