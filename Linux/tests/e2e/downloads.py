@@ -279,8 +279,10 @@ def main() -> int:
         (home / sub).mkdir(parents=True)
     cfg = tmp / "mpv-config"
     shutil.copytree(LINUX / "src-tauri" / "mpv-config", cfg)
-    with open(cfg / "mpv.conf", "a") as f:
-        f.write("\nmute=yes\n")
+    # First, not last: the file ends inside a [profile] section, where the line
+    # would do nothing.
+    conf = cfg / "mpv.conf"
+    conf.write_text("mute=yes\n" + conf.read_text())
     env = {k: v for k, v in os.environ.items() if not k.startswith(("AQUARIUM_", "DBUS_SESSION"))}
     env.update({
         "HOME": str(home),

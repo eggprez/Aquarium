@@ -3783,7 +3783,10 @@ async function boot(): Promise<void> {
   // the user asks for, per session, with the button or the key.
   document.addEventListener("aquarium-player-started", (ev) => {
     if (!videoFullscreen) return;
-    const continuation = !!(ev as CustomEvent).detail?.continuation;
+    const detail = (ev as CustomEvent).detail;
+    // Swapped to behind the picture: the window's viewport was never reset.
+    if (detail?.handedOver) return;
+    const continuation = !!detail?.continuation;
     setVideoFullscreen(continuation);
   });
 

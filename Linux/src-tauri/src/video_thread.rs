@@ -4,8 +4,8 @@
 //! WAYLAND-SUBSURFACE-PLAN.md §3.
 //!
 //! Two inputs: commands from the GTK thread ([`Cmd`]), and mpv's update
-//! callback, which is coalesced into one `dirty` flag so a burst of callbacks
-//! costs one `update()`. Everything that touches EGL, GL or the render
+//! callback, which is coalesced into one `dirty` flag per render context so a
+//! burst of callbacks costs one `update()`. Everything that touches EGL, GL or the render
 //! context happens here; the GTK thread only ever sends.
 //!
 //! # State machine, briefly
@@ -26,9 +26,26 @@
 //! - `Detach` frees the render context with the context current, which is
 //!   the teardown order mpv requires and the one that used to trip a
 //!   libepoxy assertion on quit when it ran on the GTK thread.
+//!
+//! # Two cores (AUTO-HANDOVER-PLAN.md §4)
+//!
+//! Auto quality changes stream by swapping one mpv core for another. Each
+//! core's render context sits in a [`Slot`]: the *playing* one is drawn, the
+//! *standby* belongs to the core being readied behind the picture, and the
+//! *retiring* one to the core just swapped out. All share this thread's one
+//! EGL context, so `Promote` is only "draw the other one from now on", and
+//! none of them notices the EGL window being rebuilt: a resize, a card hole
+//! or a picture-in-picture move needs nothing extra while a standby waits.
+//!
+//! The old context is not freed at the swap: freeing it while its core still
+//! plays blocks this thread for about 240 ms. It is kept, and its update
+//! callbacks answered, until the caller has stopped that core and sends
+//! `Retire`.
 use crate::egl::{EglContext, EglDisplay, EglWindowSurface};
 use crate::hole::Hole;
 use crate::render::{NativeDisplay, RenderCtx};
+use crate::slots::{free_slot, hand_over_log, readying_line, Gaps, Role, Slot, Slots, WARM_WAIT};
+use crate::surface::Offscreen;
 use crate::wl;
 use libmpv2::Mpv;
 use std::ffi::c_void;
@@ -61,9 +78,27 @@ pub enum Cmd {
         mpv: Arc<Mpv>,
         reply: AttachReply,
     },
-    /// Free the render context. The surface keeps its last frame until
-    /// `Hide`.
+    /// Free the render context, and any standby or retiring one. The surface
+    /// keeps its last frame until `Hide`.
     Detach,
+    /// Build a second render context, for the core that is to take over, on
+    /// the same EGL context. It is drawn nowhere until `Promote`, and the
+    /// playing one is not touched. An error if nothing is playing or a
+    /// standby is already there.
+    Standby {
+        mpv: Arc<Mpv>,
+        reply: AttachReply,
+    },
+    /// Draw the standby from now on, starting with this very frame; the old
+    /// context becomes the retiring one. `false` if there is no standby.
+    Promote {
+        reply: mpsc::Sender<bool>,
+    },
+    /// Free the retiring context. For when its core has stopped its video:
+    /// sooner, and this blocks the thread for a quarter of a second.
+    Retire,
+    /// Free the standby: the move was given up.
+    DropStandby,
     /// New geometry, measured against the toplevel whose `wl_surface` is
     /// `parent` (as a pointer). Only applies to a subsurface hanging off that
     /// toplevel; for any other it is held until such a subsurface arrives.
@@ -92,14 +127,14 @@ pub enum Cmd {
 
 enum Msg {
     Cmd(Cmd),
-    Update,
+    /// mpv's update callback, from the render context with this id.
+    Update(u64),
 }
 
 /// The GTK thread's end. Cloneable; the thread lives for the process.
 #[derive(Clone)]
 pub struct Handle {
     tx: mpsc::Sender<Msg>,
-    dirty: Arc<AtomicBool>,
     frames: Arc<AtomicU64>,
 }
 
@@ -112,7 +147,6 @@ impl Handle {
         let (ready_tx, ready_rx) = mpsc::channel();
         let handle = Handle {
             tx,
-            dirty: Arc::new(AtomicBool::new(false)),
             frames: Arc::new(AtomicU64::new(0)),
         };
         let h = handle.clone();
@@ -142,6 +176,16 @@ const RESIZE_DEBOUNCE: Duration = Duration::from_millis(20);
 
 type AttachReply = mpsc::Sender<Result<(), String>>;
 
+/// The standby's first frame is waiting to be drawn off screen.
+#[derive(Clone, Copy)]
+struct Warm {
+    /// `Handle::frames` when it arrived: once that has moved on, the playing
+    /// picture has just been swapped.
+    frames: u64,
+    /// Draw it by then anyway (paused, or out of sight).
+    by: Instant,
+}
+
 struct State {
     globals: Arc<wl::Globals>,
     egl: EglContext,
@@ -149,7 +193,9 @@ struct State {
     tx: mpsc::Sender<Msg>,
     sub: Option<Arc<wl::Subsurface>>,
     win: Option<EglWindowSurface>,
-    ctx: Option<RenderCtx>,
+    slots: Slots<RenderCtx>,
+    warm: Option<Warm>,
+    gaps: Gaps,
     /// Geometry for `sub`, i.e. measured in the toplevel `sub` hangs off.
     /// `None` means nothing may be drawn: a frame at a stale size, or at a
     /// position meant for another toplevel, is worse than no frame.
@@ -306,17 +352,8 @@ impl State {
             return;
         }
         let (mpv, reply) = self.pending_attach.take().unwrap();
-        let native = NativeDisplay::Wayland(self.globals.display as *mut c_void);
-        match RenderCtx::new(mpv, native, true) {
-            Ok(mut ctx) => {
-                let tx = self.tx.clone();
-                let dirty = self.handle.dirty.clone();
-                ctx.set_update_callback(move || {
-                    // mpv's thread. One message per burst of callbacks.
-                    if !dirty.swap(true, Ordering::AcqRel) {
-                        let _ = tx.send(Msg::Update);
-                    }
-                });
+        match self.new_slot(mpv) {
+            Ok(slot) => {
                 if self.debug() {
                     if let Some(g) = crate::gl::api() {
                         let name = |e: u32| unsafe {
@@ -334,7 +371,7 @@ impl State {
                         );
                     }
                 }
-                self.ctx = Some(ctx);
+                self.slots.playing = Some(slot);
                 let _ = reply.send(Ok(()));
             }
             Err(e) => {
@@ -343,14 +380,182 @@ impl State {
         }
     }
 
-    fn detach(&mut self) {
-        if let Some(ctx) = self.ctx.take() {
-            if let Some(win) = &self.win {
-                self.egl.make_current(win);
+    /// A render context for this core, with its updates signed. The EGL
+    /// context must be current.
+    fn new_slot(&mut self, mpv: Arc<Mpv>) -> Result<Slot<RenderCtx>, String> {
+        let native = NativeDisplay::Wayland(self.globals.display as *mut c_void);
+        let mut ctx = RenderCtx::new(mpv, native, true)?;
+        let id = self.slots.new_id();
+        let dirty = Arc::new(AtomicBool::new(false));
+        let (tx, flag) = (self.tx.clone(), dirty.clone());
+        ctx.set_update_callback(move || {
+            // mpv's thread. One message per burst of callbacks.
+            if !flag.swap(true, Ordering::AcqRel) {
+                let _ = tx.send(Msg::Update(id));
             }
-            drop(ctx);
+        });
+        Ok(Slot { id, ctx, dirty, warmed: false })
+    }
+
+    fn make_current(&self) {
+        if let Some(win) = &self.win {
+            self.egl.make_current(win);
         }
+    }
+
+    fn detach(&mut self) {
+        if !self.slots.is_empty() {
+            self.make_current();
+            self.slots.clear();
+        }
+        self.standby_gone();
         self.pending_attach = None;
+    }
+
+    /// See [`Cmd::Standby`].
+    fn standby(&mut self, mpv: Arc<Mpv>) -> Result<(), String> {
+        if self.win.is_none() {
+            return Err("no video surface".into());
+        }
+        self.slots.standby_allowed()?;
+        self.make_current();
+        let started = Instant::now();
+        if self.debug() {
+            self.gaps.readying = Some(Duration::ZERO);
+        }
+        match self.new_slot(mpv) {
+            Ok(slot) => {
+                hand_over_log(&format!(
+                    "standby render context {} up in {} ms",
+                    slot.id,
+                    started.elapsed().as_millis()
+                ));
+                self.slots.standby = Some(slot);
+                Ok(())
+            }
+            Err(e) => {
+                self.standby_gone();
+                Err(e)
+            }
+        }
+    }
+
+    /// See [`Cmd::Promote`].
+    fn promote(&mut self) -> bool {
+        self.make_current();
+        let at = Instant::now();
+        if !self.slots.promote() {
+            return false;
+        }
+        self.standby_gone();
+        if self.debug() {
+            self.gaps.promoted = Some(at);
+        }
+        self.draw();
+        let warmed = self.slots.playing.as_ref().is_some_and(|s| s.warmed);
+        hand_over_log(&format!(
+            "swapped to the standby, first frame in {} ms (warmed up: {warmed})",
+            at.elapsed().as_millis()
+        ));
+        true
+    }
+
+    /// See [`Cmd::Retire`].
+    fn retire(&mut self) {
+        if self.slots.retiring.is_none() {
+            return;
+        }
+        self.make_current();
+        let started = Instant::now();
+        if let Some(slot) = self.slots.retiring.take() {
+            free_slot(slot);
+        }
+        hand_over_log(&format!("old render context freed in {} ms", started.elapsed().as_millis()));
+    }
+
+    /// See [`Cmd::DropStandby`].
+    fn drop_standby(&mut self) {
+        if self.slots.standby.is_none() {
+            return;
+        }
+        self.make_current();
+        if let Some(slot) = self.slots.standby.take() {
+            free_slot(slot);
+        }
+        self.standby_gone();
+        hand_over_log("standby dropped");
+    }
+
+    /// There is no standby any more, whatever became of it.
+    fn standby_gone(&mut self) {
+        self.warm = None;
+        if let Some(longest) = self.gaps.readying.take() {
+            hand_over_log(&readying_line(longest));
+        }
+    }
+
+    /// An update callback from render context `id`. `update()` must be called
+    /// for every one under advanced control, rendered or not.
+    fn update(&mut self, id: u64) {
+        let role = self.slots.role_of(id);
+        // None: sent by a context that has been freed since.
+        let Some(slot) = role.and_then(|r| self.slots.get(r)) else { return };
+        slot.dirty.store(false, Ordering::Release);
+        if slot.ctx.update() & RenderCtx::UPDATE_FRAME == 0 {
+            return;
+        }
+        match role {
+            // A hidden frame is simply dropped.
+            Some(Role::Playing) => self.draw(),
+            // Its first frame is drawn for real, off screen: without that the
+            // first one on screen would be the one to compile the shaders,
+            // some 80 ms. That holds this thread up, so it is left until the
+            // playing picture has just been swapped and has the longest to
+            // wait for its next frame.
+            Some(Role::Standby) if !slot.warmed && self.size.is_some() => {
+                if self.warm.is_none() {
+                    self.warm = Some(Warm {
+                        frames: self.handle.frames.load(Ordering::Relaxed),
+                        by: Instant::now() + WARM_WAIT,
+                    });
+                }
+            }
+            // Frames nobody sees. For the retiring one, taking them is what
+            // lets the old core's video wind down.
+            _ => {
+                if let Err(e) = slot.ctx.render_skip(true) {
+                    eprintln!("aquarium: video thread: {e}");
+                }
+                slot.ctx.report_swap();
+            }
+        }
+    }
+
+    /// Whether the standby's waiting first frame should be drawn now.
+    fn warm_due(&self) -> bool {
+        self.warm.is_some_and(|w| {
+            self.handle.frames.load(Ordering::Relaxed) != w.frames || Instant::now() >= w.by
+        })
+    }
+
+    /// Draw the standby's first frame into a buffer nobody sees.
+    fn warm_up(&mut self) {
+        self.warm = None;
+        self.make_current();
+        let (w, h) = self.buffer_dims();
+        let (Some(slot), Some(g)) = (self.slots.standby.as_mut(), crate::gl::api()) else { return };
+        let started = Instant::now();
+        let mut off = None;
+        let fbo = Offscreen::ensure(&mut off, g, w, h).fbo;
+        if let Err(e) = slot.ctx.render(fbo as i32, w, h, true) {
+            eprintln!("aquarium: video thread: {e}");
+        }
+        slot.ctx.report_swap();
+        slot.warmed = true;
+        if let Some(off) = off {
+            off.destroy(g);
+        }
+        hand_over_log(&format!("standby warmed up at {w}x{h} in {} ms", started.elapsed().as_millis()));
     }
 
     fn resize(&mut self, size: Size, parent: usize) {
@@ -435,7 +640,7 @@ impl State {
     }
 
     fn can_draw(&self) -> bool {
-        self.visible && self.size.is_some() && self.ctx.is_some() && self.win.is_some()
+        self.visible && self.size.is_some() && self.slots.playing.is_some() && self.win.is_some()
     }
 
     fn draw(&mut self) {
@@ -473,13 +678,14 @@ impl State {
             }
             if self.hidden {
                 if self.last_probe.elapsed() < HIDDEN_PROBE_EVERY {
-                    let ctx = self.ctx.as_ref().unwrap();
-                    if let Err(e) = ctx.render_skip() {
+                    let ctx = &self.slots.playing.as_ref().unwrap().ctx;
+                    if let Err(e) = ctx.render_skip(true) {
                         eprintln!("aquarium: video thread: {e}");
                     }
                     ctx.report_swap();
                     self.skipped += 1;
                     self.last_draw = None;
+                    self.gaps.interrupted();
                     return;
                 }
                 // Draw this one for real, with a callback of its own.
@@ -491,7 +697,7 @@ impl State {
             return;
         }
         let (w, h) = self.buffer_dims();
-        let ctx = self.ctx.as_ref().unwrap();
+        let ctx = &self.slots.playing.as_ref().unwrap().ctx;
         let win = self.win.as_ref().unwrap();
         if let Err(e) = ctx.render(0, w, h, true) {
             eprintln!("aquarium: video thread: {e}");
@@ -541,6 +747,9 @@ impl State {
                 }
             }
             self.last_draw = Some(now);
+            if let Some(line) = self.gaps.swapped(now) {
+                hand_over_log(&line);
+            }
         }
         if self.debug() && n.is_multiple_of(240) {
             // How the compositor has been showing our frames: `zero-copy` is
@@ -562,6 +771,13 @@ impl State {
             sub.unmap();
             self.globals.flush();
         }
+        // The hand-over was for a picture that is no longer there.
+        if self.slots.standby.is_some() || self.slots.retiring.is_some() {
+            self.make_current();
+            self.slots.clear_hidden();
+        }
+        self.standby_gone();
+        self.gaps.interrupted();
     }
 }
 
@@ -595,7 +811,9 @@ fn run(
         tx,
         sub: None,
         win: None,
-        ctx: None,
+        slots: Slots::new(),
+        warm: None,
+        gaps: Gaps::default(),
         size: None,
         pending: None,
         visible: false,
@@ -610,11 +828,20 @@ fn run(
     };
 
     loop {
-        let msg = match st.redraw_at {
+        if st.warm_due() {
+            st.warm_up();
+        }
+        let wake_at = match (st.redraw_at, st.warm) {
+            (Some(at), Some(w)) => Some(at.min(w.by)),
+            (at, w) => at.or(w.map(|w| w.by)),
+        };
+        let msg = match wake_at {
             Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                 Ok(m) => m,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    st.draw();
+                    if st.redraw_at.is_some_and(|at| at <= Instant::now()) {
+                        st.draw();
+                    }
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -633,6 +860,14 @@ fn run(
                 st.schedule_redraw(Duration::ZERO);
             }
             Msg::Cmd(Cmd::Detach) => st.detach(),
+            Msg::Cmd(Cmd::Standby { mpv, reply }) => {
+                let _ = reply.send(st.standby(mpv));
+            }
+            Msg::Cmd(Cmd::Promote { reply }) => {
+                let _ = reply.send(st.promote());
+            }
+            Msg::Cmd(Cmd::Retire) => st.retire(),
+            Msg::Cmd(Cmd::DropStandby) => st.drop_standby(),
             Msg::Cmd(Cmd::Resize { size, parent }) => st.resize(size, parent),
             Msg::Cmd(Cmd::Clip { bar_css }) => st.clip(bar_css),
             Msg::Cmd(Cmd::Hole(hole)) => st.set_hole(hole),
@@ -641,19 +876,7 @@ fn run(
                 st.schedule_redraw(Duration::ZERO);
             }
             Msg::Cmd(Cmd::Hide) => st.hide(),
-            Msg::Update => {
-                st.handle.dirty.store(false, Ordering::Release);
-                // Must be called for every callback under advanced control,
-                // rendered or not; a hidden frame is simply dropped.
-                let due = st
-                    .ctx
-                    .as_ref()
-                    .map(|c| c.update() & RenderCtx::UPDATE_FRAME != 0)
-                    .unwrap_or(false);
-                if due {
-                    st.draw();
-                }
-            }
+            Msg::Update(id) => st.update(id),
         }
     }
 

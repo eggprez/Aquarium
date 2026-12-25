@@ -161,6 +161,19 @@ describe("entering and leaving", () => {
   });
 });
 
+describe("a swap between two players", () => {
+  it("leaves fullscreen, and a bar that is showing, as they are", async () => {
+    await fullscreen();
+    const n = viewports().length;
+    document.dispatchEvent(
+      new CustomEvent("aquarium-player-started", { detail: { inherited: true, continuation: true, handedOver: true } })
+    );
+    await flush();
+    expect(document.body.classList.contains("video-fs")).toBe(true);
+    expect(viewports().length).toBe(n);
+  });
+});
+
 describe("the hidden bar does no work", () => {
   it("skips drawing ticks while out of sight, and catches up as it comes back", async () => {
     const shell = await fullscreen();

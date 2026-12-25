@@ -20,7 +20,8 @@ Sintel), the films the Jellyfin demo server carries, with their real TMDB
 details, posters and backdrops (`build/get-open-movies.sh` in the QA folder
 fetches them from the Internet Archive). Those checks open the library, a
 film's page, search for one, and play Big Buck Bunny's real picture and
-sound, seeking through it.
+sound, seeking through it; then have Auto step it down a rung and up again,
+each by a swap between two players (`test_auto_move`).
 
 It runs in a throwaway home: its own HOME and XDG folders and its own D-Bus
 session (`dbus-run-session`), so the token goes to a file there rather than
@@ -384,6 +385,106 @@ CHECKS_JS = r"""
     };
   });
 
+  // Auto's own step down and climb (`test_auto_move`), on a real transcode.
+  // debug.log's hand-over lines are copied into the report.
+  await check("handover: a step down and a climb by Auto each swap players with no stop, subtitle kept", async () => {
+    // 720p, so there is a rung under its top (Big Buck Bunny here is 360p).
+    const id = CFG.fixtures["film.long_multitrack"];
+    const T = window.__TAURI_INTERNALS__;
+    const events = [];
+    await T.invoke("plugin:event|listen", {
+      event: "player-handover", target: { kind: "Any" },
+      handler: T.transformCallback((e) => events.push(e.payload.phase)),
+    });
+    const ready = await go(`#/item/${id}`, () => /FX Long Remux/.test(text(document.querySelector("#content h1"))) && playFromStart(), 15000);
+    if (!ready) return { ok: false, detail: "the film's page never drew" };
+    click(playFromStart());
+    const settled = async (from) => until(async () => { const s = await inv("player_status"); return s.active && !s.buffering && s.position > from && s.buffered - s.position > 8 && s; }, 30000);
+    if (!await settled(3)) return { ok: false, detail: "never settled after opening: " + JSON.stringify(await inv("player_status")).slice(0, 300) };
+    // Into the middle, where the encode of a new stream isn't at the top.
+    await inv("player_seek", { seconds: 120, absolute: true });
+    if (!await settled(123)) return { ok: false, detail: "never settled after the seek" };
+    const track = async () => { const p = await inv("player_get_properties", { names: ["current-tracks/sub/lang", "current-tracks/sub/title"] }); return `${p["current-tracks/sub/lang"]}/${p["current-tracks/sub/title"]}`; };
+    // The third, so not one mpv would have picked by itself.
+    await inv("player_set_track", { kind: "sub", track: 3 });
+    await sleep(500);
+    const chosen = await track();
+    const size = async () => (await inv("player_get_properties", { names: ["height"] })).height;
+    const server = async () => { const s = (await jf("/Sessions")).find((s) => s.NowPlayingItem && s.NowPlayingItem.Id === id); return s ? `${s.PlayState && s.PlayState.PlayMethod} ${s.TranscodingInfo && s.TranscodingInfo.Height}p` : "no session"; };
+    const said = [];
+    let ok = true;
+    for (const up of [false, true]) {
+      const before = await size();
+      const n = events.filter((p) => p === "made").length;
+      await inv("test_auto_move", { up });
+      let from = { t: Date.now(), pos: (await inv("player_status")).position };
+      const first = from;
+      let stood = 0, back = 0, odd = 0, after = 0;
+      const end = Date.now() + 45000;
+      while (Date.now() < end && !(after && Date.now() > after)) {
+        const s = await inv("player_status");
+        const t = Date.now();
+        if (!s.active || s.paused) odd++;
+        back = Math.max(back, from.pos - s.position);
+        if (s.position > from.pos) from = { t, pos: s.position };
+        stood = Math.max(stood, t - from.t);
+        if (!after && events.filter((p) => p === "made").length > n) after = t + 4000;
+        await sleep(100);
+      }
+      // Ahead of the clock: something was skipped.
+      const drift = (from.pos - first.pos) - (from.t - first.t) / 1000;
+      const now = await size();
+      // Every core here is muted by its config: a swap that lost it would sound.
+      const { mute } = await inv("player_get_properties", { names: ["mute"] });
+      const made = !!after && (up ? now > before : now < before);
+      ok = ok && made && stood < 700 && back < 0.3 && Math.abs(drift) < 0.5 && odd === 0 && (await track()) === chosen && mute === "yes";
+      said.push(`${up ? "climb" : "step down"} ${before}p→${now}p swapped=${!!after} longest without moving ${stood} ms, back ${back.toFixed(2)} s, ahead of the clock ${drift.toFixed(2)} s, not playing ${odd}×, subtitle ${chosen}→${await track()}, muted ${mute}, server ${await server()}`);
+      if (!await settled(0)) { ok = false; said.push("never settled after it"); }
+    }
+    await playerStopped();
+    return { ok, detail: said.join(" ; ") };
+  });
+
+  // With no second player the readied stream is loaded into the one there is:
+  // a stop, but the film must go on from where it was (mpv opens an HLS stream
+  // at the keyframe after the place unless told to read back, `reach_back`).
+  await check("handover: with one player, a move's reload carries on from where the picture was", async () => {
+    const id = CFG.fixtures["film.long_multitrack"];
+    await inv("config_save", { cfg: { auto_two_players: false } });
+    try {
+      const ready = await go(`#/item/${id}`, () => /FX Long Remux/.test(text(document.querySelector("#content h1"))) && playFromStart(), 15000);
+      if (!ready) return { ok: false, detail: "the film's page never drew" };
+      click(playFromStart());
+      const settled = async (from) => until(async () => { const s = await inv("player_status"); return s.active && !s.buffering && s.position > from && s.buffered - s.position > 8 && s; }, 30000);
+      if (!await settled(3)) return { ok: false, detail: "never settled after opening" };
+      await inv("player_seek", { seconds: 300, absolute: true });
+      if (!await settled(301)) return { ok: false, detail: "never settled after the seek" };
+      const look = async () => { const p = await inv("player_get_properties", { names: ["time-pos", "core-idle", "height"] }); return { t: Date.now(), pos: p["time-pos"] == null ? null : +p["time-pos"], still: p["core-idle"] !== "no", height: +p.height }; };
+      const said = [];
+      let ok = true;
+      for (const up of [false, true]) {
+        const before = await look();
+        let was = before, now = null;
+        await inv("test_auto_move", { up });
+        const end = Date.now() + 45000;
+        // The last place the old picture was at, and the first the new one moves from.
+        while (Date.now() < end && !now) {
+          const s = await look();
+          if (s.pos != null && !s.still) { if (s.height === before.height) was = s; else if (s.height) now = s; }
+          await sleep(20);
+        }
+        const skipped = now ? now.pos - was.pos : NaN;
+        ok = ok && Math.abs(skipped) < 1;
+        said.push(`${up ? "climb" : "step down"} ${before.height}p→${now && now.height}p from ${was.pos.toFixed(2)} to ${now && now.pos.toFixed(2)} (${skipped.toFixed(2)} s), stopped for ${now && now.t - was.t} ms`);
+        if (!await settled(0)) { ok = false; said.push("never settled after it"); }
+      }
+      return { ok, detail: said.join(" ; ") };
+    } finally {
+      await playerStopped();
+      await inv("config_save", { cfg: { auto_two_players: true } });
+    }
+  });
+
   // ------------------------------------------------------------ settings
   const openPane = async (pane) => {
     await go("#/settings", () => $(`settings-tab-${pane}`), 10000);
@@ -693,8 +794,10 @@ def main() -> int:
         (home / sub).mkdir(parents=True)
     cfg = tmp / "mpv-config"
     shutil.copytree(LINUX / "src-tauri" / "mpv-config", cfg)
-    with open(cfg / "mpv.conf", "a") as f:
-        f.write("\nmute=yes\n")
+    # First, not last: the file ends inside a [profile] section, where the line
+    # would do nothing.
+    conf = cfg / "mpv.conf"
+    conf.write_text("mute=yes\n" + conf.read_text())
 
     only = [w.strip() for w in args.only.split(",") if w.strip()]
     page_cfg = {
@@ -719,6 +822,7 @@ def main() -> int:
         "XDG_CACHE_HOME": str(home / ".cache"),
         "AQUARIUM_MPV_CONFIG": str(cfg),
         "AQUARIUM_TEST_RESIZE": "1",
+        "AQUARIUM_TEST_AUTO": "1",
         "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)).replace("__CFG__", json.dumps(page_cfg)),
         "AQUARIUM_TEST_EVAL_BROWSE": BROWSE_JS.replace("__PORT__", str(PORT)),
     })
@@ -778,6 +882,11 @@ def main() -> int:
         lines.append(f"| {'✅' if c['ok'] else '❌'} | {c['name']} | {d} |")
     if problems:
         lines += ["", "## Run problems", ""] + [f"- {p}" for p in problems]
+    debug_log = home / ".local/share/aquarium/debug.log"
+    swaps = [l for l in debug_log.read_text(errors="replace").splitlines()
+             if "hand-over:" in l or "adaptive:" in l] if debug_log.exists() else []
+    if swaps:
+        lines += ["", "## Quality moves (debug.log)", "", "```", *swaps, "```"]
     tail = [l for l in log_text.splitlines() if "aquarium" in l.lower() or "error" in l.lower()][-40:]
     lines += ["", "## App output (last lines mentioning aquarium or error)", "", "```", *tail, "```", ""]
     Path(args.report).write_text("\n".join(lines))
