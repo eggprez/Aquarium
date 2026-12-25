@@ -110,7 +110,18 @@ final class WatchLink: NSObject {
         config.httpMaximumConnectionsPerHost = Self.fetchWindow
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
-    private var fetchCompletion: (() -> Void)?
+    /// One per wake the system is waiting to hear is done.
+    private var fetchCompletions: [() -> Void] = []
+    /// From `start` until the relay session's live tasks have been placed
+    /// (`rejoinFetches`): nothing is started meanwhile. A fetch still
+    /// running in the session is in neither `fetching` nor the queue until
+    /// then, and the watch asking for it in that moment — it asks again
+    /// whenever the phone comes into reach — started a second download of
+    /// the same item beside the first.
+    private var awaitingRejoin = false
+    /// Fetched and being measured. After a relaunch such an item is in
+    /// neither `fetching` nor the queue, and must not be fetched again.
+    private var landing: Set<String> = []
     /// When each item's progress last went to the watch.
     private var lastProgressSentAt: [String: Date] = [:]
     /// Which start of `fetching` is current: a cancel, or a second ask for
@@ -221,7 +232,12 @@ final class WatchLink: NSObject {
 
     nonisolated static let fetchSessionIdentifier = "scottai.FellyJin.watchrelay"
 
-    var isAvailable: Bool { WCSession.isSupported() && isPaired && isWatchAppInstalled }
+    var isAvailable: Bool {
+        #if DEBUG
+        if TestRuntime.isUITest, TestLaunch.bool(TestLaunch.watchPaired) == true { return true }
+        #endif
+        return WCSession.isSupported() && isPaired && isWatchAppInstalled
+    }
 
     private override init() {
         super.init()
@@ -259,6 +275,7 @@ final class WatchLink: NSObject {
         // After the first frame — this is what makes the relay session, see
         // `fetchSession`. A fetch the last run left is picked up a moment
         // later than it was; the watch's own session is already activating.
+        awaitingRejoin = true
         Launch.afterFirstFrame { [self] in
             Launch.mark("watch fetches rejoined")
             rejoinFetches()
@@ -271,7 +288,7 @@ final class WatchLink: NSObject {
 
     /// The system woke the app for the relay session's events.
     func handleFetchEvents(completion: @escaping () -> Void) {
-        fetchCompletion = completion
+        fetchCompletions.append(completion)
         _ = fetchSession
     }
 
@@ -280,8 +297,10 @@ final class WatchLink: NSObject {
     /// the next fetches started — so the queue keeps moving while the app
     /// is asleep.
     private func releaseFetchWake() {
-        guard let completion = fetchCompletion else { return }
-        fetchCompletion = nil
+        guard !fetchCompletions.isEmpty else { return }
+        let completions = fetchCompletions
+        fetchCompletions = []
+        let completion = { for done in completions { done() } }
         Task {
             try? await Task.sleep(for: .milliseconds(300))
             for _ in 0..<80 where settling > 0 { try? await Task.sleep(for: .milliseconds(250)) }
@@ -331,7 +350,12 @@ final class WatchLink: NSObject {
 
     private func pushContext() async {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        let context = await buildContext()
+        // Whoever is signed in now may be who a held fetch was waiting for.
+        pumpFetches()
+        guard let context = await buildContext() else {
+            Self.log.notice("context not sent: the sign-in can't be read just now")
+            return
+        }
         do {
             try WCSession.default.updateApplicationContext(WatchSync.pack(context))
             lastContextSentAt = Date()
@@ -462,7 +486,7 @@ final class WatchLink: NSObject {
         inventoryAskedAt = Date()
         sendContext(now: true)
         requestInventory()
-        let again = wants
+        let again = currentWants
         Task {
             for want in again { await sendDownload(want.request) }
         }
@@ -486,17 +510,53 @@ final class WatchLink: NSObject {
         Self.log.notice("sync now: \(self.wants.count) wants, \(Preferences.shared.watchPlaylistIds.count) playlists sent again")
     }
 
-    /// The sign-in and the plan as they stand.
-    private func buildContext() async -> PhoneContext {
+    /// Whether the plan names the books in progress: kept, and this
+    /// account's to download. Named for one that may not, each would be
+    /// asked for, refused, and shown on the watch as failed.
+    var sendsBooks: Bool { Preferences.shared.watchKeepsBooks && TranscodeAccess.shared.rights.downloads }
+
+    /// What the watch is to be told about the sign-in.
+    enum SignIn: Equatable {
+        case signedOut
+        case signedIn(WatchCredentials)
+        /// Somebody is signed in and their token can't be read: the
+        /// keychain is shut until the phone is first unlocked after a
+        /// restart, and the app can be woken before then — by the watch,
+        /// by a download finishing. Not the same as signed out.
+        case unreadable
+    }
+
+    nonisolated static func signIn(session: SavedSession?, token: String?) -> SignIn {
+        guard let s = session else { return .signedOut }
+        guard let token, !token.isEmpty else { return .unreadable }
+        return .signedIn(WatchCredentials(server: s.server, userId: s.userId, userName: s.userName, serverId: s.serverId, token: token))
+    }
+
+    /// The sign-in and the plan as they stand. Nil when there is a sign-in
+    /// and its token can't be read: a context with no credentials means
+    /// "signed out" to the watch, which then forgets its own token, stops
+    /// its downloads and shows the sign-in page — and that was sent
+    /// whenever the keychain didn't answer. Nothing is sent instead; the
+    /// watch keeps what it has until the next context.
+    private func buildContext() async -> PhoneContext? {
         let client = JellyfinClient.shared
         var credentials: WatchCredentials?
-        if let s = client.session, let token = Keychain.token(server: s.server, userId: s.userId) {
-            credentials = WatchCredentials(server: s.server, userId: s.userId, userName: s.userName, serverId: s.serverId, token: token)
+        switch Self.signIn(session: client.session, token: client.session.flatMap { Keychain.token(server: $0.server, userId: $0.userId) }) {
+        case .signedOut: break
+        case .signedIn(let found): credentials = found
+        case .unreadable: return nil
+        }
+        // A list from before wants had a name on them is whoever's is
+        // signed in now.
+        if let key = currentAccountKey, wants.contains(where: { $0.account == nil }) {
+            for i in wants.indices where wants[i].account == nil { wants[i].account = key }
+            persistWants()
         }
         var plan = WatchMirrorPlan()
         plan.playlistIds = Preferences.shared.watchPlaylistIds
-        plan.wants = wants.map(\.request)
-        if !Preferences.shared.watchKeepsBooks {
+        // Only what this account asked for: another's waits for them.
+        plan.wants = currentWants.map(\.request)
+        if !sendsBooks {
             plan.bookIds = []
         } else if credentials != nil, !client.isOffline {
             do {
@@ -514,7 +574,10 @@ final class WatchLink: NSObject {
         lastPlan = plan
         revision += 1
         UserDefaults.standard.set(revision, forKey: "watch_context_revision")
-        return PhoneContext(revision: revision, credentials: credentials, mirror: plan)
+        // The answer of the account whose sign-in goes with it: the one
+        // signed in may have changed while the books were asked for.
+        let mayDownload = credentials.flatMap { TranscodeAccess.shared.answers["\($0.server)|\($0.userId)"]?.downloads }
+        return PhoneContext(revision: revision, credentials: credentials, mirror: plan, mayDownload: mayDownload)
     }
 
     private var lastPlan: WatchMirrorPlan? {
@@ -596,6 +659,12 @@ final class WatchLink: NSObject {
     /// or either app is killed on the way; then what it comes to is looked
     /// up and sent over.
     func download(_ item: BaseItem) {
+        // The menu doesn't offer it to an account the server won't let
+        // download; nor does anything else that ends up here.
+        guard TranscodeAccess.shared.rights.downloads else {
+            Self.log.notice("not sent to the watch: this account may not download")
+            return
+        }
         let kind: WatchDownloadRequest.Kind
         if item.isAudiobook { kind = .book }
         else if item.isAlbum { kind = .album }
@@ -611,7 +680,7 @@ final class WatchLink: NSObject {
         wants.removeAll { $0.id == request.key }
         // Marked sent now, ahead of the send below: a report from the watch
         // landing in between would otherwise have it sent twice.
-        wants.insert(WatchWant(request: request, lastSentAt: Date()), at: 0)
+        wants.insert(WatchWant(request: request, lastSentAt: Date(), account: currentAccountKey), at: 0)
         wantStates[request.key] = nil
         persistWants()
         sendContext()
@@ -636,6 +705,45 @@ final class WatchLink: NSObject {
         sendContext()
     }
 
+    // MARK: Whose it is
+
+    #if DEBUG
+    /// Unit tests only: the account signed in, in place of the client's.
+    @ObservationIgnored var testAccountKey: String?
+    #endif
+
+    /// The account signed in on this phone (`SavedSession.accountKey`).
+    private var currentAccountKey: String? {
+        #if DEBUG
+        if let testAccountKey { return testAccountKey }
+        #endif
+        return JellyfinClient.shared.session?.accountKey
+    }
+
+    /// Asked for by an account that isn't the one signed in. The phone's
+    /// own downloads are kept across a change of account and held for the
+    /// account that asked; the watch's are the same. Its files are
+    /// anybody's once they are there, but a fetch goes to the server under
+    /// whoever is signed in, and a want is one person's list.
+    private func isHeld(_ account: String?) -> Bool {
+        guard let account, let now = currentAccountKey else { return false }
+        return account != now
+    }
+
+    /// The wants of the account signed in: what the plan names, what
+    /// Settings lists, what is sent again.
+    var currentWants: [WatchWant] { wants.filter { !isHeld($0.account) } }
+
+    /// The relay rows a pump may start now: in the queue, not waiting out
+    /// a retry, and not another account's.
+    func fetchable(now: Date = Date()) -> [String] {
+        let rows = Dictionary(relayItems.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return fetchQueue.filter { id in
+            guard let row = rows[id] else { return true }
+            return (row.retryAt ?? .distantPast) <= now && !isHeld(row.account) && !landing.contains(id)
+        }
+    }
+
     private func persistWants() {
         UserDefaults.standard.set(try? JSONEncoder().encode(wants), forKey: "watch_wants")
         UserDefaults.standard.set(try? JSONEncoder().encode(wantStates), forKey: "watch_want_states")
@@ -654,7 +762,7 @@ final class WatchLink: NSObject {
         guard isAvailable, wantsReportedAt != nil else { return }
         let now = Date()
         var again: [WatchWant] = []
-        for i in wants.indices {
+        for i in wants.indices where !isHeld(wants[i].account) {
             let state = wantStates[wants[i].id]
             guard state == nil || state!.needsContents else { continue }
             if let sent = wants[i].lastSentAt, now.timeIntervalSince(sent) < Self.resendInterval { continue }
@@ -979,6 +1087,7 @@ final class WatchLink: NSObject {
     }
 
     private func enqueueFetch(_ itemId: String, pumping: Bool = true) {
+        guard !landing.contains(itemId) else { return }
         guard !fetchQueue.contains(itemId), !fetching.contains(itemId), !transferring.contains(itemId) else {
             let stage = transferring.contains(itemId) ? "sending" : fetching.contains(itemId) ? "downloading" : "waiting"
             Self.log.notice("fetch of \(itemId, privacy: .public) already under way: \(stage, privacy: .public)")
@@ -989,6 +1098,14 @@ final class WatchLink: NSObject {
             if fetching.contains(itemId), let last = lastMovement[itemId], Date().timeIntervalSince(last.at) > 60,
                let checked = stallCheckedAt, Date().timeIntervalSince(checked) < 60 {
                 restartFetch(itemId, reason: "asked again with nothing new for \(Int(Date().timeIntervalSince(last.at)))s")
+            }
+            // Waiting for another account, and asked for now: the watch
+            // asks only for what the account signed in on it wants, so it
+            // is this account's to fetch.
+            if fetchQueue.contains(itemId), let row = relayItems.first(where: { $0.id == itemId }), isHeld(row.account) {
+                updateRelay(itemId) { $0.account = currentAccountKey }
+                persistRelay()
+                if pumping { pumpFetches() }
             }
             // Waiting out a retry: the watch asking is reason to try now,
             // unless it only just failed.
@@ -1019,6 +1136,14 @@ final class WatchLink: NSObject {
             r.downloadFraction = nil
             r.transferFraction = nil
             r.askedAt = Date()
+            r.account = currentAccountKey ?? r.account
+        }
+        // The server has said this account downloads nothing. The watch's
+        // fetch is the playback address, which the server would answer;
+        // the app doesn't go round the switch that way.
+        guard TranscodeAccess.shared.rights.downloads else {
+            fetchFailed(itemId, reason: TranscodeRights.downloadRefusedNote, permanent: true)
+            return
         }
         nameRelayItem(itemId)
         // Already fetched and waiting: hand it over again.
@@ -1171,39 +1296,47 @@ final class WatchLink: NSObject {
             self.taskMap.withLock { map in map = map.filter { !deadIds.contains($0.key) } }
             let strays = alive.count - found.count
             Task { @MainActor in
-                for (id, bytes) in deadItems {
-                    Self.log.notice("dropping a finished task for \(id, privacy: .public) (\(bytes / 1024)KB): it goes back in the queue")
-                    if !self.fetchQueue.contains(id) { self.fetchQueue.insert(id, at: 0) }
-                }
-                for (id, state, bytes) in found {
-                    Self.log.notice("rejoining fetch of \(id, privacy: .public): \(state, privacy: .public), \(bytes / 1024)KB so far")
-                }
-                if strays > 0 { Self.log.notice("\(strays) relay task(s) with no item; left to finish") }
-                for (id, _, _) in found where !self.fetching.contains(id) {
-                    self.fetching.append(id)
-                    self.fetchQueue.removeAll { $0 == id }
-                    self.updateRelay(id) { $0.stage = .downloading }
-                    self.nameRelayItem(id)
-                    self.lookUpEstimate(id)
-                }
-                if found.isEmpty {
-                    self.taskMap.withLock { $0 = [:] }
-                } else {
-                    self.watchForStall()
-                }
-                // A fetch running when the app was killed, with no task left
-                // and none on its way back: it goes at the head of the queue.
-                for r in self.relayItems where r.stage == .downloading && !self.fetching.contains(r.id)
-                    && !self.fetchQueue.contains(r.id) && !self.transferring.contains(r.id) {
-                    Self.log.notice("fetch of \(r.id, privacy: .public) was cut off with the app; picking it up again")
-                    self.fetchQueue.insert(r.id, at: 0)
-                }
-                Self.log.notice("relay at launch: \(self.fetchQueue.count) waiting")
-                self.tidyRelay()
-                self.persistFetches()
-                self.pumpFetches()
+                self.rejoined(found: found, dead: deadItems, strays: strays)
             }
         }
+    }
+
+    /// The relay session's tasks, placed: `found` are running (item, state,
+    /// bytes so far), `dead` finished without the app hearing. From here on
+    /// the queue may start things.
+    private func rejoined(found: [(String, String, Int64)], dead deadItems: [(String, Int64)], strays: Int) {
+        awaitingRejoin = false
+        for (id, bytes) in deadItems {
+            Self.log.notice("dropping a finished task for \(id, privacy: .public) (\(bytes / 1024)KB): it goes back in the queue")
+            if !self.fetchQueue.contains(id) { self.fetchQueue.insert(id, at: 0) }
+        }
+        for (id, state, bytes) in found {
+            Self.log.notice("rejoining fetch of \(id, privacy: .public): \(state, privacy: .public), \(bytes / 1024)KB so far")
+        }
+        if strays > 0 { Self.log.notice("\(strays) relay task(s) with no item; left to finish") }
+        for (id, _, _) in found where !self.fetching.contains(id) {
+            self.fetching.append(id)
+            self.fetchQueue.removeAll { $0 == id }
+            self.updateRelay(id) { $0.stage = .downloading }
+            self.nameRelayItem(id)
+            self.lookUpEstimate(id)
+        }
+        if found.isEmpty {
+            self.taskMap.withLock { $0 = [:] }
+        } else {
+            self.watchForStall()
+        }
+        // A fetch running when the app was killed, with no task left
+        // and none on its way back: it goes at the head of the queue.
+        for r in self.relayItems where r.stage == .downloading && !self.fetching.contains(r.id)
+            && !self.fetchQueue.contains(r.id) && !self.transferring.contains(r.id) && !self.landing.contains(r.id) {
+            Self.log.notice("fetch of \(r.id, privacy: .public) was cut off with the app; picking it up again")
+            self.fetchQueue.insert(r.id, at: 0)
+        }
+        Self.log.notice("relay at launch: \(self.fetchQueue.count) waiting")
+        self.tidyRelay()
+        self.persistFetches()
+        self.pumpFetches()
     }
 
     /// After a relaunch the estimate is gone; ask for the item again.
@@ -1249,7 +1382,7 @@ final class WatchLink: NSObject {
     /// Whether anything is still owed to the watch.
     var hasRelayWork: Bool {
         relayItems.contains { !$0.stage.isFinished } || !fetchQueue.isEmpty || !pendingEvents.isEmpty
-            || wants.contains { !$0.status(wantStates[$0.id]).done }
+            || currentWants.contains { !$0.status(wantStates[$0.id]).done }
     }
 
     /// The system's background processing, asked for whenever the app is
@@ -1342,6 +1475,9 @@ final class WatchLink: NSObject {
         inventory = nil
         inventoryAt = nil
         saidStagingFull = false
+        awaitingRejoin = false
+        landing = []
+        testAccountKey = nil
         try? FileManager.default.removeItem(at: Self.relayFolder)
         try? FileManager.default.createDirectory(at: Self.relayFolder, withIntermediateDirectories: true)
         var folder = Self.relayFolder
@@ -1389,6 +1525,42 @@ final class WatchLink: NSObject {
 
     /// A message as if from the watch.
     func testHear(_ message: WatchMessage) { handle(message) }
+
+    /// As in the first moments of a launch: the relay session's tasks not
+    /// yet placed.
+    func testAwaitRejoin() { awaitingRejoin = true }
+
+    /// The relay session has said what it is running: these items.
+    func testRejoin(running: [String]) {
+        rejoined(found: running.map { ($0, "running", 0) }, dead: [], strays: 0)
+    }
+
+    /// A fetch the last run left: the row says downloading, and nothing in
+    /// memory knows of it.
+    func testForgetFetching(_ itemId: String) {
+        forget(itemId)
+        updateRelay(itemId) { $0.stage = .downloading }
+    }
+
+    /// A fetched file that is being measured.
+    func testSetLanding(_ itemId: String) { landing.insert(itemId) }
+
+    /// The wants list, set as a launch would find it.
+    func testSetWants(_ list: [WatchWant]) {
+        wants = list
+        wantStates = [:]
+    }
+
+    /// The plan as the next context would carry it.
+    func testPlan() async -> WatchMirrorPlan? { await buildContext()?.mirror }
+
+    /// The next context itself.
+    func testContext() async -> PhoneContext? { await buildContext() }
+
+    /// How many background wakes are waiting to be let go, and the
+    /// session saying its events are in.
+    var testWakesHeld: Int { fetchCompletions.count }
+    func testFinishEvents() { releaseFetchWake() }
 
     /// A fetch as if it had failed.
     func testFailFetch(_ itemId: String, reason: String, permanent: Bool = false) {
@@ -1502,6 +1674,8 @@ final class WatchLink: NSObject {
     /// queue, and what is behind it waits too.
     private func pumpFetches() {
         let client = JellyfinClient.shared
+        // Not before the session's own tasks are known — see `awaitingRejoin`.
+        guard !awaitingRejoin else { return }
         guard client.isSignedIn else {
             if !fetchQueue.isEmpty { Self.log.notice("fetch waits: not signed in") }
             return
@@ -1520,7 +1694,10 @@ final class WatchLink: NSObject {
         // What failed a moment ago waits out its retry; the rest go round it.
         let now = Date()
         let notDue = Set(relayItems.filter { ($0.retryAt ?? .distantPast) > now }.map(\.id))
-        while fetching.count < Self.fetchWindow, let index = fetchQueue.firstIndex(where: { !notDue.contains($0) }) {
+        // What another account asked for waits for that account: fetched
+        // now, it would be asked of the server under this one's name.
+        let ready = Set(fetchable(now: now))
+        while fetching.count < Self.fetchWindow, let index = fetchQueue.firstIndex(where: { ready.contains($0) }) {
             let next = fetchQueue[index]
             if longFetch != nil, let known = fetchItems[next], Self.isLong(known) { break }
             fetchQueue.remove(at: index)
@@ -1725,7 +1902,9 @@ final class WatchLink: NSObject {
     private func fetched(itemId: String, at url: URL, expectedSeconds: Double?) async {
         let hold = UIApplication.shared.beginBackgroundTask(withName: "WatchRelayLanded")
         settling += 1
+        landing.insert(itemId)
         defer {
+            landing.remove(itemId)
             settling -= 1
             if hold != .invalid { UIApplication.shared.endBackgroundTask(hold) }
         }
@@ -1735,14 +1914,17 @@ final class WatchLink: NSObject {
         // measures the same way, and a file it would throw away is better
         // thrown away here than sent across first.
         let expected = expectedSeconds ?? fetchItems[itemId].map(\.runtimeSeconds).flatMap { $0 > 0 ? $0 : nil }
-        let whole = seconds.isFinite && seconds > 0 && (expected.map { seconds >= $0 * 0.97 } ?? true)
-        guard whole else {
+        guard Self.isWhole(seconds: seconds, expected: expected, lastShort: relayItems.first { $0.id == itemId }?.shortSeconds) else {
             try? FileManager.default.removeItem(at: url)
+            // Remembered: the same length next time is the file's own.
+            updateRelay(itemId) { $0.shortSeconds = seconds.isFinite && seconds > 0 ? seconds : nil }
             fetchFailed(itemId, reason: "The file arrived incomplete")
             return
         }
         Self.log.notice("fetched \(itemId, privacy: .public): \(Int(seconds))s of audio")
         forget(itemId)
+        // Asked for in the first moments of a launch, before this was known.
+        fetchQueue.removeAll { $0 == itemId }
         stallRestarts[itemId] = nil
         resumes[itemId] = nil
         loggedTenth[itemId] = nil
@@ -1757,6 +1939,21 @@ final class WatchLink: NSObject {
         persistFetches()
         handOver(itemId: itemId, file: url, seconds: seconds)
         pumpFetches()
+    }
+
+    /// Whether a fetched file is all of it: it opens, and is as long as the
+    /// item — or short of that, but exactly as long as the last fetch of
+    /// it was. A stream cut off stops somewhere different each time; the
+    /// same length twice is the length of the file, and the server's
+    /// runtime is what is wrong. Held only to the runtime, a file whose
+    /// runtime the server overstates by more than three percent could
+    /// never be fetched: thrown away every time, on the phone and again on
+    /// the watch. The watch measures the same way (`WatchDownloads.landed`).
+    nonisolated static func isWhole(seconds: Double, expected: Double?, lastShort: Double?) -> Bool {
+        guard seconds.isFinite, seconds > 0 else { return false }
+        guard let expected, expected > 0, seconds < expected * 0.97 else { return true }
+        guard let lastShort, lastShort > 0 else { return false }
+        return abs(seconds - lastShort) <= max(1, seconds * 0.005)
     }
 
     /// A fetch that has finished, one way or the other, is no longer running.
@@ -2528,7 +2725,12 @@ extension WatchLink: WCSessionDelegate {
         }
         Task { @MainActor in
             if case .requestContext = decoded {
-                let context = await buildContext()
+                // No context when the sign-in can't be read: the watch
+                // keeps the one it has.
+                guard let context = await buildContext() else {
+                    replyHandler(WatchSync.pack(WatchReply(ok: false, note: "the sign-in can't be read just now")))
+                    return
+                }
                 lastContextSentAt = Date()
                 replyHandler(WatchSync.pack(WatchReply(ok: true, context: context)))
                 return
@@ -2708,6 +2910,10 @@ struct WatchWant: Codable, Hashable, Identifiable, Sendable {
     var addedAt = Date()
     /// When its contents were last sent to the watch.
     var lastSentAt: Date?
+    /// Who asked (`SavedSession.accountKey`): the plan names it only while
+    /// they are signed in. Nil from a build before this, until the next
+    /// context gives it to whoever is signed in then.
+    var account: String?
 
     var id: String { request.key }
 
@@ -2759,6 +2965,12 @@ struct RelayItem: Codable, Hashable, Identifiable, Sendable {
     var sendTries: Int?
     /// Why a send is being held or was started again, for its row.
     var note: String?
+    /// Who was signed in when the watch asked: the fetch waits while
+    /// somebody else is. Nil for a row older than the field.
+    var account: String?
+    /// What the last fetch of this that measured short came to, in
+    /// seconds — see `WatchLink.isWhole`.
+    var shortSeconds: Double?
 
     /// A send that hasn't got anywhere for this long is called stuck.
     static let stuckAfter: TimeInterval = 10 * 60

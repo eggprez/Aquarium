@@ -130,6 +130,33 @@ enum Quality {
         return bitrate
     }
 
+    /// The rung the next title opens at when it follows another under Auto
+    /// (the next episode, Play Next, the queue) and `rung` is what the one
+    /// before was playing at. Below its own top, the line was what held it
+    /// there, so the rung is carried, and never past the new top. At its
+    /// own top, a next title whose top is the same or smaller opens at its
+    /// own. One whose top is bigger (a 4K film after a 1080p one) has never
+    /// been tried on this line: with `line` known, the connection's speed
+    /// in bits per second, it opens at the best rung that carries
+    /// (`autoFitting`), no lower than the rung that was playing; with none,
+    /// at the rung that was playing, and the policy climbs from there to
+    /// the new top (`AdaptiveQuality.begin(newTitle:)`). Opened at its top
+    /// unasked, the 4K stream was one a 20 Mbps line could not carry.
+    /// A title that doesn't say how big it is keeps the rung as it was.
+    static func autoCarried(_ rung: Int?, from previous: MediaSource?, to next: MediaSource?,
+                            line: Double? = nil) -> Int? {
+        guard let rung, let next else { return rung }
+        let top = autoTop(for: next)
+        // Held under its top by the line: carried, and never past the new top.
+        guard rungIndex(rung) <= rungIndex(autoTop(for: previous)) else {
+            return rungIndex(rung) < rungIndex(top) ? top : rung
+        }
+        guard rungIndex(top) < rungIndex(rung) else { return top }
+        guard let line, line > 0 else { return rung }
+        let fit = autoFitting(line, source: next)
+        return rungIndex(fit) > rungIndex(rung) ? rung : fit
+    }
+
     static func shortLabel(for bitrate: Int?) -> String {
         choices.first { $0.maxBitrate == bitrate }?.short ?? "Custom"
     }

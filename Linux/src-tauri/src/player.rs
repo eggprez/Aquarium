@@ -736,7 +736,10 @@ impl Player {
                         // while paused — a stall stands just as still, and
                         // the adaptive-quality policy times stalls off these
                         // ticks, so they must keep coming then.
-                        sample_link(&session_task, &status);
+                        // A stream the server is encoding fills at the
+                        // encoder's pace once it is ahead; a file does not.
+                        let is_file = ctx.as_ref().and_then(|c| c.play_method.as_deref()) != Some("Transcode");
+                        sample_link(&session_task, &status, is_file);
                         let payload = status_payload(&status.lock().unwrap());
                         let unchanged = payload.get("paused") == Some(&Value::Bool(true))
                             && last_tick.as_ref() == Some(&payload);
@@ -1134,31 +1137,65 @@ fn status_payload(st: &Status) -> Value {
 /// The demuxer's byte cap (`demuxer-max-bytes` in mpv.rs, 150 MiB).
 const CACHE_CAP_BYTES: f64 = 150.0 * 1024.0 * 1024.0;
 
+/// The read-ahead, in seconds, that counts as full for `link_reading`: a
+/// reading is taken only while less than three quarters of it is held, which
+/// is 30 s. That is the mark mpv starts refilling at here
+/// (`demuxer-hysteresis-secs` in mpv.rs): below it mpv has just woken to fill
+/// and reads as fast as the line gives. Above it on a transcode mpv has
+/// caught up with the server's encoder and reads at the encoder's pace, which
+/// says nothing of the line. The Apple app's figure is its own read-ahead,
+/// 20 s plugged in and 60 s handheld; this one has no such setting to copy,
+/// so the hysteresis mark stands in.
+const READ_AHEAD_TARGET_SECS: f64 = 40.0;
+
 /// What the line carries, from mpv's cache: its read speed, but only while it
-/// is filling flat out. Near the cap mpv reads at the pace the picture plays,
-/// and an idle cache reads nothing; neither is the line's speed. On a
-/// transcode the server's encoder can be the slower of the two, which reads
-/// low — a lower bound, the safe side for every use of it. The Apple app's
-/// `MPVEngine.takeLinkReading`, with the byte cap standing in for its
-/// read-ahead in seconds.
-fn link_reading(idle: Option<&str>, speed: Option<f64>, ahead_bytes: Option<f64>) -> Option<f64> {
+/// is filling flat out. An idle cache reads nothing, and one that is well
+/// ahead reads at the pace of whatever is holding it back; neither is the
+/// line's speed. On a transcode the server's encoder can be the slower of the
+/// two, which reads low — a lower bound, the safe side for every use of it.
+///
+/// The Apple app's `MPVEngine.takeLinkReading`: by seconds held ahead, under
+/// three quarters of `READ_AHEAD_TARGET_SECS`. A plain file (`is_file`) is
+/// not held back by an encoder, and what stops mpv reading it is the cache's
+/// size in bytes, so it also reads while well short of that. The byte cap
+/// alone was the gate here before, for transcodes too: a 2.5 Mbps one never
+/// comes near 150 MiB, so every second of the encoder's pace was read as the
+/// line's speed.
+fn link_reading(
+    idle: Option<&str>,
+    speed: Option<f64>,
+    ahead_secs: Option<f64>,
+    ahead_bytes: Option<f64>,
+    is_file: bool,
+) -> Option<f64> {
     if idle != Some("no") {
         return None;
     }
     let speed = speed.filter(|s| *s > 0.0 && s.is_finite())?;
-    if ahead_bytes.unwrap_or(0.0) >= CACHE_CAP_BYTES * 0.75 {
-        return None;
+    if ahead_secs.unwrap_or(0.0) < READ_AHEAD_TARGET_SECS * 0.75 {
+        return Some(speed * 8.0);
     }
-    Some(speed * 8.0)
+    if is_file && ahead_bytes.is_some_and(|held| held < CACHE_CAP_BYTES * 0.75) {
+        return Some(speed * 8.0);
+    }
+    None
 }
 
 /// Read the cache's state into `status` for the next tick. Asked for on the
 /// tick rather than observed: mpv updates these several times a second, and
 /// nothing needs them sooner.
-fn sample_link(session: &mpv::Session, status: &Arc<StdMutex<Status>>) {
+///
+/// `is_file` is false for a stream the server is encoding (`link_reading`).
+fn sample_link(session: &mpv::Session, status: &Arc<StdMutex<Status>>, is_file: bool) {
     let idle = session.get_string("demuxer-cache-idle");
     let num = |name: &str| session.get_string(name).and_then(|v| v.trim().parse::<f64>().ok());
-    let reading = link_reading(idle.as_deref(), num("cache-speed"), num("demuxer-cache-state/fw-bytes"));
+    let reading = link_reading(
+        idle.as_deref(),
+        num("cache-speed"),
+        num("demuxer-cache-duration"),
+        num("demuxer-cache-state/fw-bytes"),
+        is_file,
+    );
     let mut st = status.lock().unwrap();
     st.fetching = idle.as_deref() == Some("no");
     st.link_bps = reading;
@@ -1211,7 +1248,7 @@ async fn report_progress(ctx: &Option<PlayContext>, status: &Arc<StdMutex<Status
     if ctx.is_local {
         let ticks = (st.position.max(0.0) * TICKS_PER_SECOND) as u64;
         let played = st.duration > 0.0 && st.position / st.duration > 0.92;
-        progress::store_local(&ctx.item_id, ticks, played);
+        progress::store_local_for(ctx.server_url.as_deref(), ctx.user_id.as_deref(), &ctx.item_id, ticks, played);
         return;
     }
     let Some((server, token, device_id)) = server_creds(ctx) else { return };
@@ -1231,7 +1268,7 @@ async fn report_stopped(ctx: &Option<PlayContext>, st: &Status) {
     let played = st.duration > 0.0 && st.position / st.duration > 0.92;
     if ctx.is_local {
         let ticks = (st.position.max(0.0) * TICKS_PER_SECOND) as u64;
-        progress::store_local(&ctx.item_id, ticks, played);
+        progress::store_local_for(ctx.server_url.as_deref(), ctx.user_id.as_deref(), &ctx.item_id, ticks, played);
         // Opportunistic sync — succeeds silently when the server is reachable.
         let server = ctx
             .server_url
@@ -1592,18 +1629,47 @@ mod tests {
     }
 
     /// The line's speed is read only while the cache fills flat out: an idle
-    /// cache, or one near its cap sipping at the stream's pace, says nothing
-    /// about the line.
+    /// cache, or one well ahead and reading at the pace of what holds it
+    /// back, says nothing about the line.
     #[test]
     fn a_link_reading_comes_only_from_a_cache_filling_flat_out() {
         let mib = 1024.0 * 1024.0;
-        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), Some(10.0 * mib)), Some(8_000_000.0));
-        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), None), Some(8_000_000.0));
-        assert_eq!(link_reading(Some("yes"), Some(1_000_000.0), Some(10.0 * mib)), None);
-        assert_eq!(link_reading(None, Some(1_000_000.0), None), None);
-        assert_eq!(link_reading(Some("no"), Some(0.0), None), None);
-        assert_eq!(link_reading(Some("no"), None, None), None);
-        assert_eq!(link_reading(Some("no"), Some(1_000_000.0), Some(120.0 * mib)), None);
+        let speed = Some(1_000_000.0);
+        let read = Some(8_000_000.0);
+        // Little held ahead: reading flat out, file or transcode.
+        assert_eq!(link_reading(Some("no"), speed, Some(5.0), Some(10.0 * mib), false), read);
+        assert_eq!(link_reading(Some("no"), speed, Some(5.0), Some(10.0 * mib), true), read);
+        // mpv not saying how much it holds reads as nothing held.
+        assert_eq!(link_reading(Some("no"), speed, None, None, false), read);
+        // Idle, not known to be reading, or no speed: nothing.
+        assert_eq!(link_reading(Some("yes"), speed, Some(5.0), Some(10.0 * mib), false), None);
+        assert_eq!(link_reading(None, speed, Some(5.0), None, false), None);
+        assert_eq!(link_reading(Some("no"), Some(0.0), Some(5.0), None, false), None);
+        assert_eq!(link_reading(Some("no"), None, Some(5.0), None, false), None);
+        assert_eq!(link_reading(Some("no"), Some(f64::NAN), Some(5.0), None, false), None);
+    }
+
+    /// The gate is seconds of read-ahead (the Apple app's rule), three
+    /// quarters of the target. The byte cap alone let a small transcode,
+    /// minutes ahead and fed at the encoder's pace, pass as the line's speed.
+    #[test]
+    fn a_transcode_is_gated_by_seconds_held_and_a_file_by_bytes_too() {
+        let mib = 1024.0 * 1024.0;
+        let speed = Some(1_000_000.0);
+        let read = Some(8_000_000.0);
+        assert_eq!(READ_AHEAD_TARGET_SECS * 0.75, 30.0);
+        // A transcode: under 30 s held reads, at or over it does not, however
+        // few bytes that is.
+        assert_eq!(link_reading(Some("no"), speed, Some(29.9), Some(9.0 * mib), false), read);
+        assert_eq!(link_reading(Some("no"), speed, Some(30.0), Some(9.0 * mib), false), None);
+        assert_eq!(link_reading(Some("no"), speed, Some(300.0), Some(90.0 * mib), false), None);
+        // A plain file well ahead in seconds still reads flat out until the
+        // byte cap is near.
+        assert_eq!(link_reading(Some("no"), speed, Some(70.0), Some(100.0 * mib), true), read);
+        assert_eq!(link_reading(Some("no"), speed, Some(70.0), Some(112.5 * mib), true), None);
+        assert_eq!(link_reading(Some("no"), speed, Some(70.0), Some(140.0 * mib), true), None);
+        // Bytes not known: only the seconds can say.
+        assert_eq!(link_reading(Some("no"), speed, Some(70.0), None, true), None);
     }
 
     /// The scrubber's buffer band and chapter marks read these; they were
@@ -1945,5 +2011,20 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
         assert_eq!(server.requests().len(), 1, "kept fetching after the stop");
         assert!(!crate::test_support::debug_log().contains("player: sub-add failed"));
+    }
+
+    /// A switch of account stops the player after the switch: where it
+    /// stopped is the account's that was watching.
+    #[tokio::test]
+    async fn a_local_file_is_filed_under_who_was_watching() {
+        let _s = sandbox();
+        let server = FakeServer::start(|_| Resp::status(204));
+        sign_in(&server.url);
+        let mut local = ctx(&server.url);
+        local.is_local = true;
+        local.user_id = Some("before".into());
+        report_stopped(&Some(local), &Status { position: 50.0, duration: 100.0, ..Default::default() }).await;
+        assert_eq!(crate::progress::pending_count(), 0);
+        assert!(server.requests().is_empty(), "sent as the account signed in now");
     }
 }

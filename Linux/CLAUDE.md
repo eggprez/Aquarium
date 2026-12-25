@@ -42,6 +42,9 @@ Working without hands on this machine:
 - Keep the GtkOverlay as the window's direct child (Window > Overlay > WebView). With the old layout, wry's touch handler panicked on the first touchscreen tap.
 - libmpv's property setter is `mpv_set_property`. `Session::command` maps the IPC name `set_property` to it; keep that mapping.
 - Don't remove the legacy `fellyjin` migration code without asking: `config::migrate_legacy_dirs`, `secret::LEGACY_SERVICE`/`adopt_legacy` and the localStorage carry-over in `public/theme-boot.js`. It keeps existing installs logged in.
+- A finished download is never written over. A second copy arrives in `<id>.new` and takes the folder's place once whole (`promote`; `<id>.old` exists only during the swap, and `sweep` finishes or undoes it at launch). `download_discard` throws away an unfinished one and keeps a finished copy; `download_delete` takes everything.
+- `meta.json` is written only through `write_meta`/`edit_meta` (temp file, then rename), and a download folder whose record can't be read is listed, not deleted.
+- The frontend queue (`playback.ts`) is what resumes downloads, at launch too; the backend starts nothing by itself. An entry belongs to the account that asked (`owner`) and waits for it.
 - Frontend views that fetch server data go through `getCached`/`setCached` (`src/cache.ts`, backed by IndexedDB) with a signature compare, so screens paint instantly and repaint only on change.
 - Jellyfin API calls use the `userId=` query routes (`/UserViews`, `/UserItems/Resume`, `/Items?userId=`). Don't send `X-Emby-Token`, because Jellyfin 12 ignores legacy auth by default. The supported range is 10.9–12.x.
 

@@ -129,7 +129,7 @@ enum OfflineProgress {
                     continue
                 }
             }
-            manager.settleOwed(entry.itemId)
+            manager.settleOwed(entry)
             synced += 1
         }
         return Result(synced: synced, failed: failed, gone: gone)
@@ -334,13 +334,36 @@ enum OfflineProgress {
         await sync()
     }
 
+    /// Close the sitting of a download deleted while it played, which the
+    /// server heard start. `record` is the record as it stood, with where
+    /// the sitting got to on it: by the time this runs the record is gone,
+    /// and `end` would find nothing to report from. The one stopped report
+    /// carries the position. If it doesn't get through, what it would have
+    /// said is owed instead and goes with the next `sync`, as it does for a
+    /// sitting the server never heard of.
+    @MainActor
+    static func end(_ session: Session, deleted record: DownloadRecord) async {
+        for _ in 0..<100 where pushing {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        let client = JellyfinClient.shared
+        var stopped = false
+        if client.isSignedIn, client.session?.accountKey == session.accountKey {
+            stopped = (try? await client.reportPlaybackStoppedOrThrow(
+                session.report(for: record, paused: true)
+            )) != nil
+        }
+        if !stopped { DownloadManager.shared.owe(record) }
+        await sync()
+    }
+
     /// Bring local records back in step with the server, so an episode watched
     /// on another device shows its tick here too.
     @MainActor
     static func refreshFromServer() async {
         let client = JellyfinClient.shared
         let ids = DownloadManager.shared.records
-            .filter { $0.progressSynced && DownloadManager.shared.belongsToCurrentAccount($0) }
+            .filter { $0.progressSynced && DownloadManager.shared.holdsCurrentAccountsWatchState($0) }
             .map(\.itemId)
         guard !ids.isEmpty, client.isSignedIn, !client.isOffline else { return }
         guard let items = try? await client.itemsByIds(ids) else { return }
@@ -349,7 +372,8 @@ enum OfflineProgress {
             DownloadManager.shared.applyServerState(
                 itemId: item.Id,
                 positionTicks: data.positionTicks,
-                played: data.played
+                played: data.played,
+                playedAt: Format.parseDate(data.LastPlayedDate)
             )
         }
     }

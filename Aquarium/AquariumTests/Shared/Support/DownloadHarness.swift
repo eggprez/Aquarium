@@ -175,6 +175,7 @@ class DownloadTestCase: XCTestCase {
         manager.deleteEverything()
         manager.setPaused(false)
         for owed in manager.owedProgress { manager.settleOwed(owed.itemId) }
+        manager.forgetWatchStateForTests()
         manager.setRouteForTests(satisfied: true, cellularOnly: false)
         manager.flushPersisted()
         // Whatever a delete left behind (a write landing late), so that one

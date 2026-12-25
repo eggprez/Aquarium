@@ -15,6 +15,10 @@ struct AquariumWatchApp: App {
     /// UI test mode, when a test launched the app — see WatchTestMode.swift.
     /// First, so it runs before the properties below create the singletons.
     private let testMode: Void = WatchTestMode.prepare()
+    /// Before anything asks the network for anything: the system's cache is
+    /// given no room and what older versions wrote to it (the token) is
+    /// deleted. See Core/NetworkPrivacy.swift.
+    private let networkPrivacy: Void = NetworkPrivacy.prepare()
 
     @WKApplicationDelegateAdaptor(WatchDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase

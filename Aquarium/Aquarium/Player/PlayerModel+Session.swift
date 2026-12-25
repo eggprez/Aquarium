@@ -430,20 +430,46 @@ extension PlayerModel {
         return .some(fit)
     }
 
-    /// The connection's speed as far as anyone knows it now: the check's,
-    /// and what the engine is actually seeing arrive, whichever is lower.
-    /// What the engine sees arriving is read whether or not the speed check
-    /// is on: it costs nothing, and without it a stall on a 5 Mbps line
-    /// stepped a 15 Mbps file down one rung, to a stream twice what the line
-    /// carries, and sat frozen there. It only ever sizes a step down.
+    /// The connection's speed as far as anyone knows it now, for sizing a
+    /// step down: what the engine is actually seeing arrive, and what was
+    /// last remembered of the line (a check, a climb, a stall) while that
+    /// is news. What the engine sees arriving is read whether or not the
+    /// speed check is on: it costs nothing, and without it a stall on a
+    /// 5 Mbps line stepped a 15 Mbps file down one rung, to a stream twice
+    /// what the line carries, and sat frozen there.
     ///
     /// What arrives is the estimator's reading of the engine where it has
-    /// one, and the engine's own figure where it hasn't yet.
+    /// one, and the engine's own figure where it hasn't yet. See
+    /// `knownThroughput(remembered:reading:engine:at:)` for which is
+    /// believed.
     var knownThroughput: Double? {
         guard let item else { return nil }
-        let remembered = checksSpeed && speedMemory?.itemId == item.Id ? speedMemory?.bitsPerSecond : nil
-        let observed = throughput.estimate ?? engine?.streamFacts.observedBitrate
-        return [remembered, observed].compactMap { $0 }.filter { $0 > 0 }.min()
+        let memory = checksSpeed && speedMemory?.itemId == item.Id ? speedMemory : nil
+        let reading = throughput.estimate.flatMap { estimate in
+            throughput.lastReadingAt.map { (bitsPerSecond: estimate, at: $0) }
+        }
+        return Self.knownThroughput(remembered: memory, reading: reading,
+                                    engine: engine?.streamFacts.observedBitrate)
+    }
+
+    /// Which of the figures at hand sizes a step down. A fresh reading of
+    /// the stream's own (`ThroughputEstimator.estimate`, which goes stale
+    /// by itself) is believed over a remembered figure older than it, and a
+    /// remembered figure is not believed at all past
+    /// `SpeedCheck.stepMemory`: the smaller of an old one and today's, with
+    /// no limit on its age, sized steps by the first slow minute for the
+    /// rest of the title. One remembered since the reading was taken (the
+    /// fall that just showed what the line carries) still counts beside it,
+    /// the lower of the two. With no reading, the engine's own figure
+    /// stands in for it.
+    nonisolated static func knownThroughput(
+        remembered: SpeedMemory?, reading: (bitsPerSecond: Double, at: Date)?, engine: Double?, at now: Date = Date()
+    ) -> Double? {
+        var figures: [Double?] = [reading?.bitsPerSecond ?? engine]
+        if let remembered, reading.map({ remembered.at >= $0.at }) ?? true {
+            figures.append(remembered.forStepDown(at: now))
+        }
+        return figures.compactMap { $0 }.filter { $0 > 0 }.min()
     }
 
     /// What the stream playing takes, in bits per second, for the early step
@@ -457,6 +483,18 @@ extension PlayerModel {
         return currentBitrate.map(Double.init)
     }
 
+    /// What the stream being opened takes, for judging its opening
+    /// (`AdaptiveQuality.noteOpeningReading`): the rung asked for, or at
+    /// Auto's top what the server may send under it (`autoTopCeiling`), and
+    /// no more than the file's own rate with room for the sound, where
+    /// that is known. Nothing has been read of the stream itself yet.
+    var openingNeed: Double? {
+        guard !isLive, !isLocal, !isExternal, let item, let rung = currentBitrate else { return nil }
+        var need = autoTopCeiling(for: item, options: options) ?? rung
+        if let file = source?.mediaSource.Bitrate, file > 0 { need = min(need, file + Quality.copyMargin) }
+        return Double(need)
+    }
+
     /// Ask the engine what the line carried since last time — once a second,
     /// whatever the tick rate. See `ThroughputEstimator`.
     func collectLinkReading() {
@@ -464,7 +502,7 @@ extension PlayerModel {
         let now = Date()
         guard now.timeIntervalSince(lastLinkReadingAt) >= 1 else { return }
         lastLinkReadingAt = now
-        if let reading = engine.takeLinkReading() { throughput.add(reading) }
+        if let reading = engine.takeLinkReading() { throughput.add(reading, over: engine.linkReadingSpan) }
     }
 
     // MARK: - Speed checks mid-stream
@@ -482,10 +520,11 @@ extension PlayerModel {
             speedCheckWaitingSince = nil
             return
         }
-        if throughput.isFresh(within: 120), let estimate = throughput.estimate,
-           case let free = throughput.climbable(estimate),
+        if throughput.isFresh(within: AdaptiveQuality.freeReadingFresh), let estimate = throughput.estimate,
+           case let free = throughput.climbable(estimate, troubledAt: adaptive.troubledAt),
            adaptive.noteCheck(free, currentBitrate: currentBitrate, free: true) {
             Self.log.info("speed check: the stream's own \(Int(free / 1000)) kbps has room; climbing")
+            rememberClimb(on: free)
             speedCheckWaitingSince = nil
             maybeAdapt()
             return
@@ -493,9 +532,19 @@ extension PlayerModel {
         let now = Date()
         let waiting = speedCheckWaitingSince ?? now
         speedCheckWaitingSince = waiting
-        guard engine?.isFetching != true || now.timeIntervalSince(waiting) >= 20 else { return }
+        guard engine?.isFetching != true || now.timeIntervalSince(waiting) >= AdaptiveQuality.checkQuietWait else { return }
         speedCheckWaitingSince = nil
         runSpeedCheck(afterNetworkChange: false)
+    }
+
+    /// A climb was decided on `bitsPerSecond`, a reading of the stream's
+    /// own: that is what is known of the line now, and what was remembered
+    /// before (the slow spell the stream stepped down for, as often as not)
+    /// is replaced by it. A check's own answer is remembered as it is made
+    /// (`runSpeedCheck`).
+    func rememberClimb(on bitsPerSecond: Double) {
+        guard let item else { return }
+        speedMemory = SpeedMemory(item: item, bitsPerSecond: bitsPerSecond, interface: client.lastInterface)
     }
 
     /// Time the line now, mid-stream, and hand what it found to the policy.
@@ -518,7 +567,8 @@ extension PlayerModel {
             }
             // A climb goes by what the line can be counted on for; a step
             // down after a network change by what it carries now.
-            let figure = afterNetworkChange ? measured : self.throughput.climbable(measured)
+            let figure = afterNetworkChange
+                ? measured : self.throughput.climbable(measured, troubledAt: self.adaptive.troubledAt)
             let moved = self.adaptive.noteCheck(
                 figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange, measured: measured)
             Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, \(moved ? "moving" : "staying", privacy: .public)")

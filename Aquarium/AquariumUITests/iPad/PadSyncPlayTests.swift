@@ -11,17 +11,16 @@
 import XCTest
 
 final class PadSyncPlayTests: PadPlayerTestCase {
-    /// Where the server says this app is in `itemId`, once it is at least
-    /// `atLeast` seconds in.
-    private func serverPosition(_ api: JellyfinAPI, _ itemId: String, atLeast: Double, timeout: TimeInterval) -> Double? {
-        var found: Double?
+    /// Where the server says this app is in `itemId`, once that is in
+    /// `range`, or else the last it was. "At least" would be met at once by
+    /// an old position further on.
+    private func serverPosition(_ api: JellyfinAPI, _ itemId: String, in range: ClosedRange<Double>, timeout: TimeInterval) -> Double? {
+        var last: Double?
         _ = eventually(timeout) {
-            guard let p = (try? api.padSessions())?.first(where: { $0.nowPlayingId == itemId })?.positionSeconds,
-                  p >= atLeast else { return false }
-            found = p
-            return true
+            last = (try? api.padSessions())?.first(where: { $0.nowPlayingId == itemId })?.positionSeconds ?? last
+            return last.map(range.contains) == true
         }
-        return found
+        return last
     }
 
     private func openMoreCard() -> XCUIElement {
@@ -53,6 +52,8 @@ final class PadSyncPlayTests: PadPlayerTestCase {
     func testSyncPlayStartsAGroupAndFollowsIt() throws {
         let e3 = try episode("show.long", season: 1, episode: 3)
         let api = try api()
+        // From the start, wherever an earlier run left it.
+        try api.resetItem(e3.id)
         let bot = SyncPlayBot(api)
         addTeardownBlock {
             bot.leave()
@@ -88,11 +89,12 @@ final class PadSyncPlayTests: PadPlayerTestCase {
         // Someone else joins and jumps to 6:40: this player goes there.
         try bot.join(group.id)
         try bot.seek(to: 400)
-        let landed = serverPosition(api, e3.id, atLeast: 399, timeout: 60)
+        let landed = serverPosition(api, e3.id, in: 397...403, timeout: 60)
         XCTAssertEqual(landed ?? -1, 400, accuracy: 3, "didn't follow the jump")
         try bot.unpause()
         waitForPlaying(60)
-        XCTAssertGreaterThanOrEqual(serverPosition(api, e3.id, atLeast: 402, timeout: 60) ?? -1, 402, "not playing on from the jump")
+        let playing = serverPosition(api, e3.id, in: 402...480, timeout: 60) ?? -1
+        XCTAssertTrue((402...480).contains(playing), "not playing on from the jump: at \(playing)")
 
         _ = openMoreCard()
         let leave = app.button(TestID.Player.syncPlayLeave)
@@ -131,7 +133,8 @@ final class PadSyncPlayTests: PadPlayerTestCase {
         join.tap()
         player.waitToExist(60)
         XCTAssertNotNil(try api.waitForPlayback(of: e4.id, timeout: 60), "the group's title never opened here")
-        XCTAssertGreaterThanOrEqual(serverPosition(api, e4.id, atLeast: 119, timeout: 60) ?? -1, 119, "not opened at the group's 2:00")
+        let opened = serverPosition(api, e4.id, in: 119...200, timeout: 60) ?? -1
+        XCTAssertTrue((119...200).contains(opened), "not opened at the group's 2:00: at \(opened)")
     }
 
     /// Cancel on the question leaves nobody in a group and the row at Off.

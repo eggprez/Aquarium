@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # A proxy in front of the QA server that a UI test can switch: cut the
 # server, slow media down, or make some requests fail. The iPhone download,
-# on-device music and offline tests sign the app in through it, so they can
+# on-device music and offline tests, and the iPad's and the Mac's tests of a
+# download on a bad line, sign the app in through it, so they can
 # take "the server" away without touching the QA server or its 8098 proxy
 # (both are shared with every other run on this Mac).
 #
@@ -20,7 +21,8 @@
 #                               answer requests whose first line contains `fail`
 #                               with that status; each one counts in `hits`
 #
-# Tools/run-tests.sh starts one for the iphone suite and stops it afterwards.
+# Tools/run-tests.sh starts one for the iphone, ipad and mac suites and stops
+# it afterwards.
 # It keeps no files and writes nothing unless --verbose.
 import argparse, asyncio, json, os, sys, time
 from urllib.parse import urlsplit, parse_qsl

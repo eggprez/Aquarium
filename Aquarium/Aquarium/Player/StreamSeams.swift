@@ -526,8 +526,10 @@ enum StreamSeams {
         // whole one beside it was taken for a hole (2026-12-20).
         let frame = Dictionary(grouping: samples, by: \.length)
             .max { ($0.value.count, $0.key) < ($1.value.count, $1.key) }?.key ?? 0
+        // Wrapping sums, as everywhere a time from the file is added to: a
+        // fragment may say it starts at any 64-bit number.
         let holes = samples.filter { frame > 0 && $0.length > frame + frame / 2 }
-            .map { (start: $0.at + frame, end: $0.at + $0.length) }
+            .map { (start: $0.at &+ frame, end: $0.at &+ $0.length) }
         return (start, duration, holes)
     }
 
@@ -553,7 +555,9 @@ enum StreamSeams {
             } else if length == 0 {
                 length = range.upperBound - at
             }
-            guard length >= header, at + length <= range.upperBound else { break }
+            // Against what is left, not by adding: a box that says it is as
+            // long as a number can be overflowed the sum and stopped the app.
+            guard length >= header, length <= range.upperBound - at else { break }
             found.append(Box(type: fourCC(bytes, at + 4), body: (at + header)..<(at + length)))
             at += length
         }
@@ -611,7 +615,9 @@ struct SeamSlip {
     /// like with no need of the file.
     static func summary(_ seams: [StreamSeam], most: Int = 40) -> String {
         guard !seams.isEmpty else { return "none" }
-        let shown = seams.prefix(most).map { "\(Int($0.time.rounded()))s \(Int(($0.overlap * 1000).rounded())) ms" }
+        // The times are the file's own: `Format.whole`, not `Int`, which
+        // stops the app on one too large to hold or not a number.
+        let shown = seams.prefix(most).map { "\(Format.whole($0.time.rounded()))s \(Format.whole(($0.overlap * 1000).rounded())) ms" }
         return shown.joined(separator: ", ") + (seams.count > most ? ", and \(seams.count - most) more" : "")
     }
 

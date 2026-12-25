@@ -109,6 +109,14 @@ enum TestLaunch {
     /// `-AquariumTestNoTranscoding YES`: the server is read as one that won't
     /// transcode video for this account. See Core/TranscodeRights.swift.
     static let noTranscoding = "AquariumTestNoTranscoding"
+    /// `-AquariumTestNoDownloads YES`: the server is read as one that won't
+    /// let the account download (`TranscodeTestHook`). No QA account is changed.
+    static let noDownloads = "AquariumTestNoDownloads"
+    /// `-AquariumTestWatchPaired YES`: the phone behaves as one with an Apple
+    /// Watch that has the app, so what is offered only then (Download to
+    /// Apple Watch) can be seen on a simulator with no watch. Nothing is
+    /// sent anywhere: there is still no watch. See `WatchLink.isAvailable`.
+    static let watchPaired = "AquariumTestWatchPaired"
     /// Darwin notifications a UI test posts to change that answer while the
     /// app runs: the server stops, or starts, transcoding video for the
     /// account. The app finds out when it next asks, as it would of a real

@@ -1554,6 +1554,9 @@ struct SkeletonCard: View {
                     bar(widthFraction: 0.5, height: 7)
                 }
                 .padding(.top, 2)
+                // As wide as the picture over it, however little room the
+                // shelf has: a maximum squashed them on a phone.
+                .frame(width: width)
                 .frame(maxWidth: width ?? .infinity, alignment: .leading)
             }
         }
@@ -1577,7 +1580,8 @@ struct SkeletonCard: View {
     }
 }
 
-/// One line of text that hasn't arrived yet.
+/// One line of text that hasn't arrived yet. Its width is the most it takes:
+/// a fixed one held a row of them wider than a narrow page.
 struct SkeletonBar: View {
     var height: CGFloat = 9
     var width: CGFloat?
@@ -1585,8 +1589,8 @@ struct SkeletonBar: View {
     var body: some View {
         Capsule()
             .fill(Theme.skeletonBar)
-            .frame(width: width, height: height)
-            .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
+            .frame(idealWidth: width, maxWidth: width ?? .infinity)
+            .frame(height: height)
     }
 }
 
@@ -1678,6 +1682,14 @@ struct SkeletonShelf: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Metrics.gutter)
+            // As wide as the page and no wider: the cards run off its
+            // trailing edge, as a real shelf's do. Four of them are wider
+            // than a phone, and a scroll view grows to fit what is in it, so
+            // while Music or Audiobooks loaded the whole page, search field
+            // and all, was wider than the screen and then snapped back
+            // (2026-12-24). `minWidth: 0` is what lets the frame be narrower
+            // than the cards; with only a maximum it grows to fit them.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             #if os(macOS)
             .padding(.vertical, Metrics.shelfCardPadding)
             .background(WidthReader(width: $shelfWidth))

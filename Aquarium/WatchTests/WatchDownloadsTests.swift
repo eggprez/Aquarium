@@ -390,8 +390,11 @@ final class WatchDownloadsTests: WatchUnitTestCase {
         XCTAssertEqual(status("a"), .queued)
         XCTAssertEqual(downloads.record(for: "a")?.attempts, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: WatchDownloads.folder("a").appendingPathComponent("audio.wav").path))
-        for _ in 0..<2 {
-            let url = try WX.audioFile(seconds: 10, in: WatchDownloads.folder("a"), name: "audio.wav")
+        // A different length each time, as a stream cut short is: the same
+        // length twice running is taken as the file's own (see
+        // WatchDownloadRepairsTests).
+        for seconds in [14.0, 18.0] {
+            let url = try WX.audioFile(seconds: seconds, in: WatchDownloads.folder("a"), name: "audio.wav")
             await downloads.landed(itemId: "a", at: url, bytes: 1)
         }
         XCTAssertEqual(status("a"), .error)

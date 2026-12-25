@@ -57,10 +57,22 @@ const RETRY_DELAYS: [u64; 5] = [5, 15, 45, 120, 300];
 /// What an attempt has to fetch before it counts as having got somewhere.
 const PROGRESS_WORTH_RESETTING: u64 = 4 << 20;
 
-/// How long to wait on a single poll of the byte stream.
-const STALL_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long to wait on a single poll of the server, for its answer or its
+/// next bytes, before looking at whether the transfer was told to stop.
+const STALL_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 /// Total silence from the server before the download is declared stalled.
 const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+/// The same before a conversion's first byte: the server answers only once its
+/// encoder has something to send, which on a busy machine takes minutes.
+const FIRST_BYTE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+/// A poster is worth this long and no longer.
+const IMAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// What follows the item id in the name of the folder a finished download is
+/// being fetched again into, and of the old copy while the new one takes its
+/// place. Neither can be an item id, which has no dot.
+const STAGED: &str = ".new";
+const REPLACED: &str = ".old";
 
 /// The folder a download lives in, for an id that is safe to use as one.
 ///
@@ -79,6 +91,21 @@ pub(crate) fn item_dir(item_id: &str) -> Result<PathBuf, String> {
         return Err(format!("not a valid item id: {:?}", item_id.chars().take(70).collect::<String>()));
     }
     Ok(config::downloads_dir().join(item_id))
+}
+
+fn sibling_dir(item_id: &str, suffix: &str) -> Result<PathBuf, String> {
+    item_dir(item_id)?;
+    Ok(config::downloads_dir().join(format!("{item_id}{suffix}")))
+}
+
+/// Where an item's unfinished transfer is: beside the finished copy it is to
+/// replace, or in the item's own folder.
+fn work_dir(item_id: &str) -> Result<PathBuf, String> {
+    let staged = sibling_dir(item_id, STAGED)?;
+    if staged.exists() {
+        return Ok(staged);
+    }
+    item_dir(item_id)
 }
 
 /// Files in an item's folder that the app owns. A title called "meta" in a
@@ -174,9 +201,254 @@ pub fn free_space() -> Option<u64> {
     (st.f_bavail as u64).checked_mul(st.f_frsize as u64)
 }
 
-fn write_meta(dir: &PathBuf, meta: &Value) {
-    if let Ok(s) = serde_json::to_string_pretty(meta) {
-        let _ = std::fs::write(dir.join("meta.json"), s);
+fn write_meta(dir: &std::path::Path, meta: &Value) -> Result<(), String> {
+    let s = serde_json::to_string_pretty(meta).map_err(|e| e.to_string())?;
+    config::write_atomic(&dir.join("meta.json"), s.as_bytes())
+}
+
+/// Change some fields of a record that is there and readable. One change at a
+/// time, so two of them can't each write back what the other had replaced.
+/// False when there was no record, or it couldn't be written.
+pub(crate) fn edit_meta(dir: &std::path::Path, change: impl FnOnce(&mut Value)) -> bool {
+    static EDITING: Mutex<()> = Mutex::new(());
+    let _held = EDITING.lock().unwrap();
+    let Some(mut meta) = read_meta(&dir.join("meta.json")) else {
+        return false;
+    };
+    change(&mut meta);
+    write_meta(dir, &meta).is_ok()
+}
+
+/// Whether a file in an item's folder is one of the app's own small ones
+/// (record, artwork, subtitles, lyrics) rather than the download itself.
+fn is_side_file(name: &str) -> bool {
+    RESERVED_FILE_NAMES.contains(&name)
+        || name == "subtitles.json"
+        || name.ends_with(config::TEMP_SUFFIX)
+        || name.ends_with(".jpg.new")
+        || (name.starts_with("sub.") && (name.ends_with(".srt") || name.ends_with(".ass")))
+}
+
+/// Everything in a folder that isn't a side file, with its size. None when the
+/// folder can't be read, which is no reason to take it for empty.
+fn main_files(dir: &std::path::Path) -> Option<Vec<(String, u64)>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if !path.is_file() || !is_side_file(&name) {
+            out.push((name, path.metadata().map(|m| m.len()).unwrap_or(0)));
+        }
+    }
+    Some(out)
+}
+
+/// Whether a folder holds a finished download, or may: its record says so and
+/// the file is there, or the record can't be read and there is a file.
+fn holds_finished(dir: &std::path::Path) -> bool {
+    match read_meta(&dir.join("meta.json")) {
+        Some(mut meta) => {
+            refresh_paths(&mut meta, dir);
+            meta["status"] == "complete" && meta.get("path").is_some()
+        }
+        None => dir.exists() && main_files(dir).map_or(true, |f| f.iter().any(|(n, _)| !n.ends_with(".part"))),
+    }
+}
+
+/// How a folder whose record can't be read is listed: as a failed download
+/// that can only be deleted. None when there is nothing in it but side files.
+fn unreadable_record(name: &str, dir: &std::path::Path) -> Option<Value> {
+    item_dir(name).ok()?;
+    let files = main_files(dir)?;
+    let (title, _) = files.iter().max_by_key(|(_, size)| *size)?;
+    Some(json!({
+        "item_id": name,
+        "title": title,
+        "status": "error",
+        "error": "the record of this download can't be read",
+        "unreadable": true,
+        "size_bytes": files.iter().map(|(_, size)| size).sum::<u64>(),
+    }))
+}
+
+/// Put a download fetched again in the place of the copy it was to replace.
+/// Two renames: `sweep` finishes the job if the app stops between them.
+fn promote(item_id: &str) -> Result<(), String> {
+    let home = item_dir(item_id)?;
+    let staged = sibling_dir(item_id, STAGED)?;
+    let old = sibling_dir(item_id, REPLACED)?;
+    if home.exists() {
+        if old.exists() {
+            std::fs::remove_dir_all(&old).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&home, &old).map_err(|e| e.to_string())?;
+    }
+    if let Err(e) = std::fs::rename(&staged, &home) {
+        let _ = std::fs::rename(&old, &home);
+        return Err(e.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// Called once at startup, before any transfer: finish a replacement the last
+/// run left half way, and clear folders that hold no download at all. Anything
+/// with a file in it that isn't the app's own is left for `list` to show.
+pub fn sweep() {
+    let Ok(entries) = std::fs::read_dir(config::downloads_dir()) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    for name in &names {
+        if let Some(id) = name.strip_suffix(STAGED).or_else(|| name.strip_suffix(REPLACED)) {
+            settle_replacement(id);
+        } else if let Ok(dir) = item_dir(name) {
+            clear_leftovers(&dir);
+        }
+    }
+}
+
+fn settle_replacement(item_id: &str) {
+    let (Ok(home), Ok(staged), Ok(old)) =
+        (item_dir(item_id), sibling_dir(item_id, STAGED), sibling_dir(item_id, REPLACED))
+    else {
+        return;
+    };
+    let readable = read_meta(&staged.join("meta.json")).is_some();
+    if staged.exists() && !readable {
+        // Not known to be whole. Beside a good copy it can go; with none it is
+        // shown in the item's place, like any other folder without a record.
+        if holds_finished(&home) {
+            let _ = std::fs::remove_dir_all(&staged);
+        } else if !home.exists() && !old.exists() {
+            let _ = std::fs::rename(&staged, &home);
+        }
+    }
+    if readable && holds_finished(&staged) {
+        // It arrived whole, and the app stopped before it took its place.
+        if let Err(e) = promote(item_id) {
+            crate::debug_log_line(&format!("downloads: {item_id} not replaced: {e}"));
+        }
+    } else if old.exists() && !home.exists() {
+        let _ = std::fs::rename(&old, &home);
+    } else if old.exists() && holds_finished(&home) {
+        let _ = std::fs::remove_dir_all(&old);
+    }
+}
+
+fn clear_leftovers(dir: &std::path::Path) {
+    let no_record = read_meta(&dir.join("meta.json")).is_none();
+    let nothing_else = main_files(dir).is_some_and(|f| f.is_empty());
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let scrap = entry.file_name().to_string_lossy().ends_with(config::TEMP_SUFFIX);
+        if scrap || (no_record && nothing_else) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    if no_record && nothing_else {
+        // Not `remove_dir_all`: refuses if anything is in there after all.
+        let _ = std::fs::remove_dir(dir);
+    }
+}
+
+/// The watch state on a record is one account's (`watch_owner`). Shown to
+/// another it is that account's own, if it has some waiting to be sent, or
+/// none, which the next refresh from the server fills in.
+fn show_watch_state_of(meta: &mut Value, owner: Option<&str>, waiting: &[Value]) {
+    let theirs = match (meta["watch_owner"].as_str(), owner) {
+        (Some(whose), Some(me)) => whose != me,
+        _ => false,
+    };
+    if !theirs {
+        return;
+    }
+    let id = meta["item_id"].clone();
+    let mine = waiting.iter().find(|e| e["item_id"] == id);
+    meta["position_ticks"] = mine.map_or(json!(0), |e| e["position_ticks"].clone());
+    meta["played"] = mine.map_or(json!(false), |e| e["played"].clone());
+}
+
+/// Starting again in a folder that has a record already: what is there of the
+/// same file is carried on from, and a part of any other file goes.
+fn adopt_part(previous: &Value, meta: &mut Value, dir: &std::path::Path) {
+    let url = |m: &Value| m["request"]["url"].as_str().map(strip_api_key);
+    if previous["file"] == meta["file"] && url(previous) == url(meta) {
+        if previous["validator"].is_string() {
+            meta["validator"] = previous["validator"].clone();
+        }
+        return;
+    }
+    if let Some(o) = meta.as_object_mut() {
+        o.remove("validator");
+    }
+    if let Some(file) = previous["file"].as_str().filter(|f| check_file_name(f).is_ok()) {
+        let _ = std::fs::remove_file(dir.join(format!("{file}.part")));
+    }
+}
+
+/// The record of a transfer that arrived, and its place: a copy fetched again
+/// takes over from the one it replaces, with where that one was left.
+fn keep_finished(item_id: &str, dir: &std::path::Path, meta: &mut Value) -> Result<(), String> {
+    let home = item_dir(item_id)?;
+    meta["status"] = json!("complete");
+    if let Some(o) = meta.as_object_mut() {
+        for done_with in ["error", "auto_retries", "verify_failures", "validator"] {
+            o.remove(done_with);
+        }
+    }
+    if dir == home.as_path() {
+        return write_meta(dir, meta);
+    }
+    if let Some(earlier) = read_meta(&home.join("meta.json")) {
+        for key in ["position_ticks", "played", "watch_owner"] {
+            if let Some(v) = earlier.get(key) {
+                meta[key] = v.clone();
+            }
+        }
+    }
+    write_meta(dir, meta)?;
+    promote(item_id)
+}
+
+/// Settle a transfer that has ended in its folder, and say what to announce.
+fn finish(req: &DownloadRequest, dir: &std::path::Path, result: Result<(), String>, fetched: u64) -> Value {
+    let mut meta = read_meta(&dir.join("meta.json")).unwrap_or_else(|| req.meta.clone());
+    match result.and_then(|_| keep_finished(&req.item_id, dir, &mut meta)) {
+        Ok(()) => json!({ "item_id": req.item_id, "state": "complete" }),
+        Err(e) if e == "canceled" => {
+            let _ = std::fs::remove_dir_all(dir);
+            json!({ "item_id": req.item_id, "state": "canceled" })
+        }
+        Err(e) if e == "paused" => {
+            meta["status"] = json!("paused");
+            let _ = write_meta(dir, &meta);
+            json!({ "item_id": req.item_id, "state": "paused" })
+        }
+        Err(e) => {
+            let (message, retry_in) = after_failure(&mut meta, &e, fetched);
+            if e.starts_with("incomplete") {
+                // Nothing of the short copy is worth resuming from.
+                let _ = std::fs::remove_file(dir.join(format!("{}.part", req.file_name)));
+                let _ = std::fs::remove_file(dir.join(&req.file_name));
+            }
+            meta["status"] = json!("error");
+            meta["error"] = json!(message);
+            let _ = write_meta(dir, &meta);
+            json!({
+                "item_id": req.item_id,
+                "state": "error",
+                "message": message,
+                "retry_in": retry_in,
+            })
+        }
     }
 }
 
@@ -198,8 +470,41 @@ impl DlManager {
     /// asked, has already put it back in line to carry on from the `.part`.
     pub fn pause(&self, item_id: &str) {
         if let Some(flag) = self.cancels.lock().unwrap().get(item_id) {
-            flag.store(PAUSE, Ordering::SeqCst);
+            // Only a running one: a cancel already asked for stands.
+            let _ = flag.compare_exchange(RUN, PAUSE, Ordering::SeqCst, Ordering::SeqCst);
         }
+    }
+
+    /// Delete a download, finished or not, and anything on its way to replace
+    /// it. A running transfer is told to stop and clears its own folder when
+    /// it does: taken from under it, it failed and left a row behind.
+    pub fn delete(&self, item_id: &str) -> Result<(), String> {
+        let home = item_dir(item_id)?;
+        let running = self.cancels.lock().unwrap();
+        if let Some(flag) = running.get(item_id) {
+            flag.store(CANCEL, Ordering::SeqCst);
+            if sibling_dir(item_id, STAGED)?.exists() && home.exists() {
+                std::fs::remove_dir_all(&home).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+        delete(item_id)
+    }
+
+    /// Throw away an unfinished download: a failed or paused one, or one that
+    /// was to replace a finished copy, which stays.
+    pub fn discard(&self, item_id: &str) -> Result<(), String> {
+        item_dir(item_id)?;
+        let running = self.cancels.lock().unwrap();
+        if let Some(flag) = running.get(item_id) {
+            flag.store(CANCEL, Ordering::SeqCst);
+            return Ok(());
+        }
+        let dir = work_dir(item_id)?;
+        if dir.exists() && !holds_finished(&dir) {
+            std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// Take or drop the suspend inhibitor to match what is running now.
@@ -232,7 +537,7 @@ impl DlManager {
         self.cancels.lock().unwrap().len()
     }
 
-    pub fn start<R: Runtime>(&self, app: AppHandle<R>, req: DownloadRequest) -> Result<(), String> {
+    pub fn start<R: Runtime>(&self, app: AppHandle<R>, mut req: DownloadRequest) -> Result<(), String> {
         {
             let cancels = self.cancels.lock().unwrap();
             if cancels.contains_key(&req.item_id) {
@@ -240,8 +545,13 @@ impl DlManager {
             }
         }
 
-        let dir = item_dir(&req.item_id)?;
+        // A finished copy stays, and plays, until the new one has arrived
+        // whole: that is fetched into a folder beside it (see `promote`).
+        let mut dir = work_dir(&req.item_id)?;
         check_file_name(&req.file_name)?;
+        if holds_finished(&dir) {
+            dir = sibling_dir(&req.item_id, STAGED)?;
+        }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
         let mut meta = if req.meta.is_object() { req.meta.clone() } else { json!({}) };
@@ -263,7 +573,16 @@ impl DlManager {
             "season_image_url": req.season_image_url,
             "estimated_bytes": req.estimated_bytes,
         });
-        write_meta(&dir, &meta);
+        if let Some(previous) = read_meta(&dir.join("meta.json")) {
+            adopt_part(&previous, &mut meta, &dir);
+        }
+        if meta.get("watch_owner").is_none() {
+            if let Some(owner) = crate::progress::current_owner() {
+                meta["watch_owner"] = json!(owner);
+            }
+        }
+        write_meta(&dir, &meta)?;
+        req.meta = meta.clone();
 
         let flag = Arc::new(AtomicU8::new(RUN));
         self.cancels
@@ -278,15 +597,10 @@ impl DlManager {
             meta.get("title").and_then(|v| v.as_str()).unwrap_or("")
         ));
 
-        let cancels_key = req.item_id.clone();
-        // Self is managed state (alive for the app's lifetime); use a raw
-        // pointer-free approach: clean the map entry via a clone of the Arc map.
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
             let fetched = AtomicU64::new(0);
             let result = run_download(&app2, &req, &dir, flag.clone(), &fetched).await;
-
-            let mut meta = read_meta(&dir.join("meta.json")).unwrap_or_else(|| json!({}));
 
             crate::debug_log_line(&format!(
                 "download {} -> {}",
@@ -297,74 +611,38 @@ impl DlManager {
                 }
             ));
 
-            // Off the map before anything is announced: the frontend queue
-            // reacts to the event by starting the next one, and a retry of
-            // this same item would otherwise be refused as still running.
+            // Settled under the lock cancel and delete take, so either one
+            // comes before this and is heard, or after and finds the
+            // transfer gone. Off the map before anything is announced: the
+            // frontend queue reacts to the event by starting the next one,
+            // and a retry of this same item would otherwise be refused as
+            // still running.
+            let event = {
+                let mgr = app2.try_state::<DlManager>();
+                let mut running = mgr.as_ref().map(|m| m.cancels.lock().unwrap());
+                // Cancelled after its last byte: still cancelled.
+                let result = if flag.load(Ordering::SeqCst) == CANCEL {
+                    Err("canceled".to_string())
+                } else {
+                    result
+                };
+                let event = finish(&req, &dir, result, fetched.load(Ordering::SeqCst));
+                if let Some(map) = running.as_mut() {
+                    map.remove(&req.item_id);
+                }
+                event
+            };
             if let Some(mgr) = app2.try_state::<DlManager>() {
-                mgr.cancels.lock().unwrap().remove(&cancels_key);
                 mgr.sync_keep_awake();
             }
 
-            match result {
-                Ok(()) => {
-                    meta["status"] = json!("complete");
-                    if let Some(o) = meta.as_object_mut() {
-                        o.remove("error");
-                        o.remove("auto_retries");
-                        o.remove("verify_failures");
-                    }
-                    write_meta(&dir, &meta);
-                    emit(
-                        &app2,
-                        json!({ "item_id": req.item_id, "state": "complete" }),
-                    );
-                    // Best effort and after the fact: a download without its
-                    // subtitles is still a download.
-                    let original = is_original_url(&req.url);
-                    let item_id = req.item_id.clone();
-                    let song = meta["type"] == "Audio";
-                    tauri::async_runtime::spawn(async move {
-                        if song {
-                            // A song's words, so they show with no server.
-                            crate::download_extras::fetch_lyrics(&item_id).await;
-                        } else {
-                            crate::download_extras::fetch_subtitles(&item_id, original).await;
-                        }
-                    });
-                }
-                Err(e) if e == "canceled" => {
-                    let _ = std::fs::remove_dir_all(&dir);
-                    emit(
-                        &app2,
-                        json!({ "item_id": req.item_id, "state": "canceled" }),
-                    );
-                }
-                Err(e) if e == "paused" => {
-                    meta["status"] = json!("paused");
-                    write_meta(&dir, &meta);
-                    emit(&app2, json!({ "item_id": req.item_id, "state": "paused" }));
-                }
-                Err(e) => {
-                    let (message, retry_in) =
-                        after_failure(&mut meta, &e, fetched.load(Ordering::SeqCst));
-                    if e.starts_with("incomplete") {
-                        // Nothing of the short copy is worth resuming from.
-                        let _ = std::fs::remove_file(dir.join(format!("{}.part", req.file_name)));
-                        let _ = std::fs::remove_file(dir.join(&req.file_name));
-                    }
-                    meta["status"] = json!("error");
-                    meta["error"] = json!(message);
-                    write_meta(&dir, &meta);
-                    emit(
-                        &app2,
-                        json!({
-                            "item_id": req.item_id,
-                            "state": "error",
-                            "message": message,
-                            "retry_in": retry_in,
-                        }),
-                    );
-                }
+            let complete = event["state"] == "complete";
+            emit(&app2, event);
+            if complete {
+                // Best effort and after the fact: a download without its
+                // subtitles is still a download, and what is missing is
+                // asked for again at the next launch.
+                crate::download_extras::fetch_missing(&req.item_id).await;
             }
         });
 
@@ -532,18 +810,73 @@ fn auth_header_now() -> Option<String> {
     Some(jellyfin::auth_header(&token, device))
 }
 
+/// Await the server while still hearing Cancel and Pause, and give up after
+/// `limit` without an answer. The limit is on the silence, not the transfer.
+async fn answer<F: std::future::Future>(
+    asked: F,
+    stop: &AtomicU8,
+    limit: std::time::Duration,
+) -> Result<F::Output, String> {
+    tokio::pin!(asked);
+    let started = std::time::Instant::now();
+    loop {
+        match stop.load(Ordering::SeqCst) {
+            CANCEL => return Err("canceled".into()),
+            PAUSE => return Err("paused".into()),
+            _ => {}
+        }
+        if let Ok(out) = tokio::time::timeout(STALL_POLL.min(limit), &mut asked).await {
+            return Ok(out);
+        }
+        if started.elapsed() >= limit {
+            return Err(format!("stalled: no answer from the server for {}s", limit.as_secs()));
+        }
+    }
+}
+
 /// Best-effort image fetch, skipped if already on disk from a previous run.
-async fn fetch_image(url: &Option<String>, path: PathBuf) {
+async fn fetch_image(url: &Option<String>, path: PathBuf, stop: &AtomicU8) {
     let Some(img) = url.as_ref().filter(|_| !path.exists()) else {
         return;
     };
-    if let Ok(resp) = jellyfin::http().get(img).send().await {
-        if resp.status().is_success() {
-            if let Ok(bytes) = resp.bytes().await {
-                let _ = std::fs::write(path, &bytes);
-            }
+    let fetch = async {
+        let resp = jellyfin::http().get(img).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
         }
+        resp.bytes().await.ok()
+    };
+    if let Ok(Some(bytes)) = answer(fetch, stop, IMAGE_TIMEOUT).await {
+        let _ = config::write_atomic(&path, &bytes);
     }
+}
+
+/// `bytes 1000-1999/2000`: where the piece starts, and the whole length when
+/// the server says it.
+fn parse_content_range(v: &str) -> Option<(u64, Option<u64>)> {
+    let (range, total) = v.trim().strip_prefix("bytes ")?.split_once('/')?;
+    let (from, _) = range.split_once('-')?;
+    Some((from.trim().parse().ok()?, total.trim().parse().ok()))
+}
+
+/// What tells this version of the file from another, for `If-Range`: a strong
+/// ETag, or failing that the date it was changed. A weak ETag doesn't promise
+/// the same bytes, and a server must not honour one there.
+fn validator_from(etag: Option<&str>, modified: Option<&str>) -> Option<String> {
+    etag.map(str::trim).filter(|e| e.starts_with('"')).or(modified).map(String::from)
+}
+
+fn header_text<'a>(resp: &'a reqwest::Response, name: &str) -> Option<&'a str> {
+    resp.headers().get(name)?.to_str().ok()
+}
+
+/// Give a whole `.part` its real name, once its bytes are on the disk: a power
+/// cut after the rename must not leave a finished download full of zeros.
+async fn keep_part(part: &std::path::Path, name: &std::path::Path) -> Result<(), String> {
+    let file = tokio::fs::File::open(part).await.map_err(|e| e.to_string())?;
+    file.sync_all().await.map_err(|e| e.to_string())?;
+    drop(file);
+    tokio::fs::rename(part, name).await.map_err(|e| e.to_string())
 }
 
 async fn run_download<R: Runtime>(
@@ -562,9 +895,9 @@ async fn run_download<R: Runtime>(
 
     // Posters first (best effort, small): the item's own image, plus the
     // portrait series/season posters for episodes (used on show/season cards).
-    fetch_image(&req.image_url, dir.join("poster.jpg")).await;
-    fetch_image(&req.series_image_url, dir.join("series_poster.jpg")).await;
-    fetch_image(&req.season_image_url, dir.join("season_poster.jpg")).await;
+    fetch_image(&req.image_url, dir.join("poster.jpg"), &stop).await;
+    fetch_image(&req.series_image_url, dir.join("series_poster.jpg"), &stop).await;
+    fetch_image(&req.season_image_url, dir.join("season_poster.jpg"), &stop).await;
 
     let final_path = dir.join(&req.file_name);
     let part_path = dir.join(format!("{}.part", req.file_name));
@@ -573,6 +906,8 @@ async fn run_download<R: Runtime>(
     // where it stopped. Only static downloads honor Range; transcodes return
     // 200 and we start over.
     let mut part_len = std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+    let validator = req.meta.get("validator").and_then(|v| v.as_str()).map(String::from);
+    let patience = if is_original_url(&req.url) { STALL_TIMEOUT } else { FIRST_BYTE_TIMEOUT };
     let ask = |from: u64| {
         let mut request = jellyfin::http().get(&req.url);
         // Authenticate by header. The URL is persisted in meta.json so an
@@ -584,35 +919,59 @@ async fn run_download<R: Runtime>(
         }
         if from > 0 {
             request = request.header("Range", format!("bytes={}-", from));
+            // Changed on the server since: it sends the new file whole.
+            if let Some(v) = &validator {
+                request = request.header("If-Range", v.as_str());
+            }
         }
         request.send()
     };
-    let mut resp = ask(part_len).await.map_err(|e| format!("request failed: {}", e))?;
+    let mut resp = answer(ask(part_len), &stop, patience).await?.map_err(|e| format!("request failed: {}", e))?;
     // 416: the .part reaches the end of the file or past it. An earlier run
     // stopped between its last byte and the rename leaves the whole file
     // there (the server answers `bytes */<its length>`), and that copy is
-    // finished as it is; anything else is not this file, and starts over.
-    if part_len > 0 && resp.status().as_u16() == 416 {
-        let whole = resp
-            .headers()
-            .get("content-range")
-            .and_then(|v| v.to_str().ok())
+    // finished as it is; anything else is not this file, and starts over. So
+    // does a 206 that isn't the piece asked for: added on, it would be a hole.
+    let status = resp.status().as_u16();
+    let piece = header_text(&resp, "content-range").and_then(parse_content_range);
+    let wrong_piece = status == 206 && piece.map(|(from, _)| from) != Some(part_len);
+    if part_len > 0 && (status == 416 || wrong_piece) {
+        let whole = header_text(&resp, "content-range")
             .and_then(|v| v.strip_prefix("bytes */"))
             .and_then(|n| n.trim().parse::<u64>().ok());
-        if whole == Some(part_len) {
-            return tokio::fs::rename(&part_path, &final_path).await.map_err(|e| e.to_string());
+        if status == 416 && whole == Some(part_len) {
+            return keep_part(&part_path, &final_path).await;
         }
         let _ = tokio::fs::remove_file(&part_path).await;
         part_len = 0;
-        resp = ask(0).await.map_err(|e| format!("request failed: {}", e))?;
+        resp = answer(ask(0), &stop, patience).await?.map_err(|e| format!("request failed: {}", e))?;
     }
     if !resp.status().is_success() {
         return Err(format!("server returned {}", resp.status()));
     }
     let resumed = part_len > 0 && resp.status().as_u16() == 206;
-    let exact_total = resp
-        .content_length()
-        .map(|l| if resumed { l + part_len } else { l });
+    let of_whole = header_text(&resp, "content-range")
+        .and_then(parse_content_range)
+        .and_then(|(_, total)| total)
+        .filter(|_| resumed);
+    let exact_total = of_whole.or_else(|| {
+        resp.content_length().map(|l| if resumed { l + part_len } else { l })
+    });
+    if !resumed {
+        // Which version the bytes to come are of, for a later resume.
+        let now = validator_from(header_text(&resp, "etag"), header_text(&resp, "last-modified"));
+        if now != validator {
+            edit_meta(dir, |meta| match (&now, meta.as_object_mut()) {
+                (Some(v), Some(o)) => {
+                    o.insert("validator".into(), json!(v));
+                }
+                (None, Some(o)) => {
+                    o.remove("validator");
+                }
+                _ => {}
+            });
+        }
+    }
     let total = exact_total.or(req.estimated_bytes);
     let estimated = exact_total.is_none();
 
@@ -661,12 +1020,14 @@ async fn run_download<R: Runtime>(
             Ok(None) => break,
             Err(_) => {
                 idle += STALL_POLL;
-                if idle >= STALL_TIMEOUT {
+                // A conversion may have answered before it has any picture.
+                let limit = if fetched.load(Ordering::SeqCst) > 0 { STALL_TIMEOUT } else { patience };
+                if idle >= limit {
                     // The .part file is left in place: retry resumes from it
                     // for static downloads and restarts cleanly otherwise.
                     return Err(format!(
                         "stalled: no data from the server for {}s",
-                        STALL_TIMEOUT.as_secs()
+                        limit.as_secs()
                     ));
                 }
                 continue;
@@ -724,10 +1085,7 @@ async fn run_download<R: Runtime>(
         }
     }
 
-    tokio::fs::rename(&part_path, &final_path)
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    keep_part(&part_path, &final_path).await
 }
 
 /// Rebuild a DownloadRequest from an item's on-disk meta.json (the "request"
@@ -738,7 +1096,7 @@ async fn run_download<R: Runtime>(
 /// the incomplete-copy count over, where the queue's own retries carry on
 /// counting.
 pub fn restart<R: Runtime>(app: AppHandle<R>, mgr: &DlManager, item_id: &str, manual: bool) -> Result<(), String> {
-    let dir = item_dir(item_id)?;
+    let dir = work_dir(item_id)?;
     let mut meta: Value = std::fs::read_to_string(dir.join("meta.json"))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -768,63 +1126,43 @@ pub fn restart<R: Runtime>(app: AppHandle<R>, mgr: &DlManager, item_id: &str, ma
     mgr.start(app, req)
 }
 
-/// Called once at startup: restart any download that was mid-transfer when the
-/// app last exited (meta still says "downloading" but nothing is running).
-pub fn resume_interrupted<R: Runtime>(app: &AppHandle<R>) {
-    // Paused from the Downloads page: a pause that lifted itself at the next
-    // launch would not have been a pause. The frontend queue starts them when
-    // it's lifted.
-    if config::load().get("downloads_paused").and_then(|v| v.as_bool()) == Some(true) {
-        return;
-    }
-    let mgr = app.state::<DlManager>();
-    let Ok(entries) = std::fs::read_dir(config::downloads_dir()) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let p = entry.path();
-        let Ok(s) = std::fs::read_to_string(p.join("meta.json")) else {
-            continue;
-        };
-        let Ok(meta) = serde_json::from_str::<Value>(&s) else {
-            continue;
-        };
-        if meta.get("status").and_then(|v| v.as_str()) != Some("downloading") {
-            continue;
-        }
-        let Some(item_id) = meta.get("item_id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        if mgr.is_active(item_id) {
-            continue;
-        }
-        if let Err(e) = restart(app.clone(), &mgr, item_id, false) {
-            crate::debug_log_line(&format!("resume {} failed: {}", item_id, e));
-        }
-    }
-}
-
 pub fn list(mgr: &DlManager) -> Vec<Value> {
     let dir = config::downloads_dir();
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return out;
     };
+    let owner = crate::progress::current_owner();
+    let waiting = crate::progress::owned_entries();
     for entry in entries.flatten() {
         let p = entry.path();
         if !p.is_dir() {
             continue;
         }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.ends_with(REPLACED) {
+            continue;
+        }
         let Some(mut meta) = read_meta(&p.join("meta.json")) else {
+            out.extend(unreadable_record(&name, &p));
             continue;
         };
         refresh_paths(&mut meta, &p);
+        show_watch_state_of(&mut meta, owner.as_deref(), &waiting);
+        if name.strip_suffix(STAGED).and_then(|id| item_dir(id).ok()).is_some_and(|home| home.exists()) {
+            // On its way to replace a finished copy, listed beside it.
+            meta["replacing"] = json!(true);
+        }
         let subs = crate::download_extras::local_subtitles(&p);
         if !subs.is_empty() {
             meta["subtitles"] = json!(subs);
         }
         if meta.get("status").and_then(|v| v.as_str()) == Some("complete") {
-            meta["subtitles_settled"] = json!(crate::download_extras::subtitles_settled(&p));
+            meta["subtitles_settled"] = json!(if meta["type"] == "Audio" {
+                p.join(crate::download_extras::LYRICS_FILE).exists()
+            } else {
+                crate::download_extras::subtitles_settled(&p)
+            });
         }
         let item_id = meta
             .get("item_id")
@@ -848,21 +1186,23 @@ pub fn set_watch_state(item_id: &str, position_ticks: u64, played: bool) {
     let Ok(dir) = item_dir(item_id) else {
         return;
     };
-    let meta_path = dir.join("meta.json");
-    let Some(mut meta) = read_meta(&meta_path) else {
-        return;
-    };
-    meta["position_ticks"] = json!(position_ticks);
-    meta["played"] = json!(played);
-    if let Ok(out) = serde_json::to_string_pretty(&meta) {
-        let _ = std::fs::write(&meta_path, out);
-    }
+    let owner = crate::progress::current_owner();
+    edit_meta(&dir, |meta| {
+        meta["position_ticks"] = json!(position_ticks);
+        meta["played"] = json!(played);
+        if let Some(o) = owner {
+            meta["watch_owner"] = json!(o);
+        }
+    });
 }
 
+/// Remove everything kept for an item. `DlManager::delete` is what the app
+/// calls: it knows what is running.
 pub fn delete(item_id: &str) -> Result<(), String> {
-    let dir = item_dir(item_id)?;
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    for dir in [sibling_dir(item_id, STAGED)?, sibling_dir(item_id, REPLACED)?, item_dir(item_id)?] {
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -1222,6 +1562,129 @@ mod tests {
         assert_eq!(std::fs::read_to_string(item_dir("w4").unwrap().join("meta.json")).unwrap(), "\"text\"");
     }
 
+    fn folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = config::downloads_dir().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in files {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        dir
+    }
+
+    const WHOLE: &str = r#"{"status":"complete","file":"f.mkv"}"#;
+
+    #[test]
+    fn a_folder_with_no_readable_record_is_listed_so_it_can_be_deleted() {
+        let _s = crate::test_support::sandbox();
+        folder("lost1", &[("meta.json", "{ cut sho"), ("A Film.mkv", "picture"), ("poster.jpg", "p"), ("sub.2.eng.srt", "s")]);
+        folder("lost2", &[("B Film.mkv.part", "pic")]);
+        let app = crate::test_support::mock_app();
+        let mgr = app.state::<DlManager>();
+        sweep();
+        let mut all = list(&mgr);
+        all.sort_by_key(|m| m["item_id"].as_str().unwrap_or("").to_string());
+        assert_eq!(all.len(), 2, "nothing with a file in it is cleared away");
+        assert_eq!(all[0]["title"], json!("A Film.mkv"));
+        assert_eq!(all[0]["size_bytes"], json!(7));
+        assert_eq!(all[0]["unreadable"], json!(true));
+        assert_eq!(all[0]["status"], json!("error"));
+        assert_eq!(all[1]["title"], json!("B Film.mkv.part"));
+        mgr.delete("lost1").unwrap();
+        assert_eq!(list(&mgr).len(), 1);
+    }
+
+    #[test]
+    fn the_launch_sweep_clears_only_folders_with_no_download_in_them() {
+        let _s = crate::test_support::sandbox();
+        let scrap = format!("meta.json.7{}", config::TEMP_SUFFIX);
+        let empty = folder("empty", &[]);
+        let art = folder("art", &[("poster.jpg", "p"), ("meta.json", ""), (scrap.as_str(), "{")]);
+        let done = folder("done", &[("meta.json", WHOLE), ("f.mkv", "x"), (scrap.as_str(), "{")]);
+        let failed = folder("failed", &[("meta.json", r#"{"status":"error","file":"f.mkv"}"#)]);
+        let stranger = folder("not an id", &[]);
+        sweep();
+        assert!(!empty.exists() && !art.exists());
+        assert!(done.join("f.mkv").exists() && !done.join(&scrap).exists());
+        assert!(failed.exists(), "a failed download can still be retried");
+        assert!(stranger.exists(), "not one of ours");
+    }
+
+    #[test]
+    fn the_launch_sweep_finishes_a_replacement_cut_short() {
+        let _s = crate::test_support::sandbox();
+        let text = |id: &str| std::fs::read_to_string(item_dir(id).unwrap().join("f.mkv")).unwrap_or_default();
+        // Between the two renames.
+        folder("a1.old", &[("meta.json", WHOLE), ("f.mkv", "old")]);
+        folder("a1.new", &[("meta.json", WHOLE), ("f.mkv", "new")]);
+        // Whole, and not yet moved.
+        folder("a2", &[("meta.json", WHOLE), ("f.mkv", "old")]);
+        folder("a2.new", &[("meta.json", WHOLE), ("f.mkv", "new")]);
+        // Moved, and the old one not yet removed.
+        folder("a3", &[("meta.json", WHOLE), ("f.mkv", "new")]);
+        folder("a3.old", &[("meta.json", WHOLE), ("f.mkv", "old")]);
+        // Still arriving: the good copy stays, and so does the part.
+        folder("a4", &[("meta.json", WHOLE), ("f.mkv", "old")]);
+        folder("a4.new", &[("meta.json", r#"{"status":"downloading","file":"g.mkv"}"#), ("g.mkv.part", "ne")]);
+        // Only the old one left.
+        folder("a5.old", &[("meta.json", WHOLE), ("f.mkv", "old")]);
+        sweep();
+        assert_eq!(["a1", "a2", "a3", "a4", "a5"].map(text), ["new", "new", "new", "old", "old"]);
+        let mut left: Vec<String> = std::fs::read_dir(config::downloads_dir())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a1", "a2", "a3", "a4", "a4.new", "a5"]);
+    }
+
+    #[test]
+    fn another_accounts_place_in_a_download_is_not_shown_as_yours() {
+        let _s = crate::test_support::sandbox();
+        crate::test_support::sign_in("http://jf");
+        write_record("w1", json!({ "item_id": "w1", "status": "complete", "position_ticks": 9, "played": true, "watch_owner": "http://jf|other" }));
+        write_record("w2", json!({ "item_id": "w2", "status": "complete", "position_ticks": 9, "played": true }));
+        let app = crate::test_support::mock_app();
+        let mgr = app.state::<DlManager>();
+        let shown = |id: &str| {
+            let m = list(&mgr).into_iter().find(|m| m["item_id"] == id).unwrap();
+            (m["position_ticks"].as_u64(), m["played"].as_bool())
+        };
+        assert_eq!(shown("w1"), (Some(0), Some(false)));
+        assert_eq!(shown("w2"), (Some(9), Some(true)), "a record from before owners");
+        // This account's own place, not yet sent, once it has one.
+        set_watch_state("w1", 5, false);
+        assert_eq!(shown("w1"), (Some(5), Some(false)));
+        assert_eq!(record("w1")["watch_owner"], json!(crate::progress::current_owner()));
+    }
+
+    #[test]
+    fn content_range_and_validators_are_read() {
+        assert_eq!(parse_content_range("bytes 100-199/200"), Some((100, Some(200))));
+        assert_eq!(parse_content_range("bytes 0-1/*"), Some((0, None)));
+        for bad in ["", "bytes */200", "bytes x-1/2", "items 1-2/3", "bytes 12"] {
+            assert_eq!(parse_content_range(bad), None, "{bad}");
+        }
+        let v = |e, m| validator_from(e, m);
+        assert_eq!(v(Some("\"a\""), Some("Mon")).as_deref(), Some("\"a\""));
+        assert_eq!(v(Some("W/\"a\""), Some("Mon")).as_deref(), Some("Mon"));
+        assert_eq!(v(Some("W/\"a\""), None), None);
+        assert_eq!(v(None, None), None);
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_waited_for_only_so_long_and_a_stop_is_heard_meanwhile() {
+        let soon = std::time::Duration::from_millis(20);
+        let long = std::time::Duration::from_secs(60);
+        assert_eq!(answer(async { 7 }, &AtomicU8::new(RUN), long).await, Ok(7));
+        let silent = answer(std::future::pending::<()>(), &AtomicU8::new(RUN), soon).await.unwrap_err();
+        assert!(is_retryable(&silent), "{silent}");
+        for (flag, says) in [(CANCEL, "canceled"), (PAUSE, "paused")] {
+            let e = answer(std::future::pending::<()>(), &AtomicU8::new(flag), long).await;
+            assert_eq!(e, Err(says.to_string()));
+        }
+    }
+
     #[test]
     fn delete_removes_the_folder_and_is_fine_when_it_is_gone() {
         let _s = crate::test_support::sandbox();
@@ -1523,8 +1986,10 @@ mod tests {
         assert!(list(&mgr).is_empty());
     }
 
+    /// The frontend queue does the asking at launch (`restoreDownloadQueue`),
+    /// for the records listed as interrupted.
     #[tokio::test]
-    async fn an_interrupted_file_resumes_from_its_part_at_the_next_launch() {
+    async fn an_interrupted_file_is_listed_and_resumes_from_its_part() {
         let _s = sandbox();
         let whole = film(3000);
         let server = dl_server(ranged(DL, whole.clone()));
@@ -1532,27 +1997,20 @@ mod tests {
         let request = json!({ "url": format!("{}{DL}", server.url) });
         let dir = write_record(ID, json!({ "item_id": ID, "file": "f.mp4", "status": "downloading", "request": request }));
         std::fs::write(dir.join("f.mp4.part"), &whole[..1200]).unwrap();
-        // Records that are not to be restarted.
-        write_record("done1", json!({ "item_id": "done1", "file": "f.mp4", "status": "complete", "request": request }));
-        write_record("paused1", json!({ "item_id": "paused1", "file": "f.mp4", "status": "paused", "request": request }));
-        write_record("noid", json!({ "file": "f.mp4", "status": "downloading", "request": request }));
-        let junk = item_dir("junk").unwrap();
-        std::fs::create_dir_all(&junk).unwrap();
-        std::fs::write(junk.join("meta.json"), "{ not json").unwrap();
-        // A record from before resume support: logged, not fatal.
-        write_record("old1", json!({ "item_id": "old1", "file": "f.mp4", "status": "downloading" }));
-
         let app = mock_app();
         let events = capture_events(app.handle(), "download-progress");
-        resume_interrupted(app.handle());
+        let mgr = app.state::<DlManager>();
+        sweep();
+        assert_eq!(mgr.active_count(), 0, "nothing starts before the frontend is listening");
+        let listed = list(&mgr);
+        assert_eq!((&listed[0]["status"], &listed[0]["error"]), (&json!("error"), &json!("interrupted")));
+        restart(app.handle().clone(), &mgr, ID, false).unwrap();
         assert_eq!(nth_end(&events, 1).await, json!({ "item_id": ID, "state": "complete" }));
         subtitles_done(ID).await;
         let asked = server.requests_to(DL);
-        assert_eq!(asked.len(), 1, "only the interrupted download was restarted");
+        assert_eq!(asked.len(), 1);
         assert_eq!(asked[0].header("range"), Some("bytes=1200-"));
         assert_eq!(std::fs::read(dir.join("f.mp4")).unwrap(), whole);
-        assert!(crate::test_support::debug_log().contains("resume old1 failed: download predates resume support"));
-        assert_eq!(terminals(&events).len(), 1);
     }
 
     #[tokio::test]
@@ -1609,18 +2067,164 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("t.mkv")).unwrap(), b"new bytes");
     }
 
+    /// The server holds its whole answer back, as it does while a conversion
+    /// starts.
     #[tokio::test]
-    async fn resume_holds_off_while_downloads_are_paused() {
+    async fn cancel_and_pause_are_heard_before_the_server_has_answered() {
         let _s = sandbox();
-        let server = dl_server(ranged(DL, film(10)));
+        let answer_now = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let g = answer_now.clone();
+        let server = dl_server(move |_| {
+            while !g.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Resp::status(500)
+        });
         sign_in(&server.url);
-        config::merge(json!({ "downloads_paused": true })).unwrap();
-        write_record(ID, json!({ "item_id": ID, "file": "f.mp4", "status": "downloading", "request": { "url": format!("{}{DL}", server.url) } }));
         let app = mock_app();
-        resume_interrupted(app.handle());
-        assert_eq!(app.state::<DlManager>().active_count(), 0);
-        assert!(server.requests_to(DL).is_empty());
-        assert_eq!(record(ID)["status"], json!("downloading"));
+        let events = capture_events(app.handle(), "download-progress");
+        let mgr = app.state::<DlManager>();
+        mgr.start(app.handle().clone(), dl_request(&server, TRANSCODE, "t.mkv")).unwrap();
+        wait_until("the request", || !server.requests_to(TRANSCODE).is_empty()).await;
+        mgr.pause(ID);
+        assert_eq!(nth_end(&events, 1).await["state"], json!("paused"));
+        restart(app.handle().clone(), &mgr, ID, false).unwrap();
+        mgr.cancel(ID);
+        mgr.pause(ID); // too late: the cancel stands
+        assert_eq!(nth_end(&events, 2).await["state"], json!("canceled"));
+        assert!(!item_dir(ID).unwrap().exists());
+        answer_now.store(true, Ordering::SeqCst);
+    }
+
+    #[tokio::test]
+    async fn a_file_that_changed_on_the_server_is_fetched_whole_not_joined_to_the_old_half() {
+        let _s = sandbox();
+        let server = dl_server(|req| match req.header("if-range") {
+            // The version the part is of is gone: all of the new one.
+            Some("\"v1\"") => Resp::bytes(200, "video/mp4", b"NEW FILE".to_vec()).header("ETag", "\"v2\""),
+            _ => Resp::status(400),
+        });
+        sign_in(&server.url);
+        let dir = write_record(ID, json!({ "item_id": ID, "file": "f.mp4", "status": "error", "validator": "\"v1\"",
+            "request": { "url": format!("{}{DL}", server.url) } }));
+        std::fs::write(dir.join("f.mp4.part"), b"OLD").unwrap();
+        let app = mock_app();
+        let events = capture_events(app.handle(), "download-progress");
+        restart(app.handle().clone(), &app.state::<DlManager>(), ID, false).unwrap();
+        assert_eq!(nth_end(&events, 1).await["state"], json!("complete"));
+        subtitles_done(ID).await;
+        assert_eq!(server.requests_to(DL)[0].header("range"), Some("bytes=3-"));
+        assert_eq!(std::fs::read(dir.join("f.mp4")).unwrap(), b"NEW FILE");
+        assert!(record(ID).get("validator").is_none(), "of no use once finished");
+    }
+
+    #[tokio::test]
+    async fn a_piece_that_is_not_the_one_asked_for_is_not_added_on() {
+        let _s = sandbox();
+        let server = dl_server(|req| match req.header("range") {
+            Some(_) => Resp::bytes(206, "video/mp4", b"wrong".to_vec()).header("Content-Range", "bytes 0-4/8"),
+            None => Resp::bytes(200, "video/mp4", b"complete".to_vec()),
+        });
+        sign_in(&server.url);
+        let dir = write_record(ID, json!({ "item_id": ID, "file": "f.mp4", "status": "error",
+            "request": { "url": format!("{}{DL}", server.url) } }));
+        std::fs::write(dir.join("f.mp4.part"), b"com").unwrap();
+        let app = mock_app();
+        let events = capture_events(app.handle(), "download-progress");
+        restart(app.handle().clone(), &app.state::<DlManager>(), ID, false).unwrap();
+        assert_eq!(nth_end(&events, 1).await["state"], json!("complete"));
+        subtitles_done(ID).await;
+        assert_eq!(std::fs::read(dir.join("f.mp4")).unwrap(), b"complete");
+    }
+
+    #[tokio::test]
+    async fn the_validator_of_a_part_is_kept_for_its_resume() {
+        let _s = sandbox();
+        let server = dl_server(|req| {
+            let short = Resp::body(200, Body::Short { declared: 5000, sent: film(700) });
+            if req.path() == DL { short.header("ETag", "\"v1\"") } else { short }
+        });
+        sign_in(&server.url);
+        let app = mock_app();
+        let events = capture_events(app.handle(), "download-progress");
+        let mgr = app.state::<DlManager>();
+        mgr.start(app.handle().clone(), dl_request(&server, DL, "f.mp4")).unwrap();
+        nth_end(&events, 1).await;
+        assert_eq!(record(ID)["validator"], json!("\"v1\""));
+        // Asked for again from its page rather than by Retry: the same part.
+        mgr.start(app.handle().clone(), dl_request(&server, DL, "f.mp4")).unwrap();
+        assert_eq!(record(ID)["validator"], json!("\"v1\""));
+        nth_end(&events, 2).await;
+        // As another file: that part is of no use to it.
+        mgr.start(app.handle().clone(), dl_request(&server, TRANSCODE, "t.mkv")).unwrap();
+        assert!(record(ID).get("validator").is_none());
+        assert!(!item_dir(ID).unwrap().join("f.mp4.part").exists());
+        nth_end(&events, 3).await;
+    }
+
+    #[tokio::test]
+    async fn the_good_copy_stays_until_its_replacement_has_landed_whole() {
+        let _s = sandbox();
+        let gate = Gate::new();
+        let g = gate.clone();
+        let server = dl_server(move |_| {
+            Resp::body(200, Body::Gated { first: film(100), rest: film(100), gate: g.clone(), sized: true })
+        });
+        sign_in(&server.url);
+        let home = write_record(ID, json!({ "item_id": ID, "file": "old.mkv", "status": "complete", "position_ticks": 7, "played": false }));
+        std::fs::write(home.join("old.mkv"), b"good").unwrap();
+        let app = mock_app();
+        let events = capture_events(app.handle(), "download-progress");
+        let mgr = app.state::<DlManager>();
+        let part = config::downloads_dir().join(format!("{ID}.new")).join("new.mkv.part");
+        let arrived = || std::fs::metadata(&part).is_ok_and(|m| m.len() >= 100);
+
+        mgr.start(app.handle().clone(), dl_request(&server, DL, "new.mkv")).unwrap();
+        wait_until("the first half", &arrived).await;
+        let listed = list(&mgr);
+        assert_eq!(listed.len(), 2);
+        let (new, old): (Vec<&Value>, Vec<&Value>) = listed.iter().partition(|m| m["replacing"] == true);
+        assert_eq!((new[0]["status"].as_str(), old[0]["status"].as_str()), (Some("downloading"), Some("complete")));
+        // Cancelled: the good copy is as it was.
+        mgr.cancel(ID);
+        assert_eq!(nth_end(&events, 1).await["state"], json!("canceled"));
+        assert!(!part.parent().unwrap().exists());
+        assert_eq!(record(ID)["status"], json!("complete"));
+        assert_eq!(std::fs::read(home.join("old.mkv")).unwrap(), b"good");
+        // `discard` has nothing unfinished to throw away.
+        mgr.discard(ID).unwrap();
+        assert!(home.join("old.mkv").exists());
+
+        // Arrived whole: it takes the other's place, and its position.
+        mgr.start(app.handle().clone(), dl_request(&server, DL, "new.mkv")).unwrap();
+        wait_until("the first half", &arrived).await;
+        gate.open();
+        assert_eq!(nth_end(&events, 2).await["state"], json!("complete"));
+        subtitles_done(ID).await;
+        assert!(home.join("new.mkv").exists() && !home.join("old.mkv").exists());
+        assert_eq!(record(ID)["position_ticks"], json!(7));
+        assert_eq!(list(&mgr).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_running_download_that_is_deleted_leaves_no_failed_row_behind() {
+        let _s = sandbox();
+        let gate = Gate::new();
+        let g = gate.clone();
+        let server = dl_server(move |_| {
+            Resp::body(200, Body::Gated { first: film(100), rest: film(100), gate: g.clone(), sized: true })
+        });
+        sign_in(&server.url);
+        let app = mock_app();
+        let events = capture_events(app.handle(), "download-progress");
+        let mgr = app.state::<DlManager>();
+        mgr.start(app.handle().clone(), dl_request(&server, DL, "f.mkv")).unwrap();
+        wait_until("the first half", || part_len("f.mkv") >= 100).await;
+        mgr.delete(ID).unwrap();
+        gate.open();
+        assert_eq!(nth_end(&events, 1).await["state"], json!("canceled"));
+        assert!(list(&mgr).is_empty());
+        assert!(!item_dir(ID).unwrap().exists());
     }
 
     /// Regression: 251c55d (the running entry has to be gone by the time the

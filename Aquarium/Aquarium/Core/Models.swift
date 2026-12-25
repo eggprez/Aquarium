@@ -516,6 +516,14 @@ struct TrickplayInfo: Hashable, Sendable {
     /// Milliseconds between thumbnails.
     var interval: Int
     var thumbnailCount: Int
+
+    /// The largest side of a thumbnail believed, in pixels.
+    static let largestThumbnail = 8192
+    /// What a thumbnail's width or height may be.
+    static let thumbnailSizes = 1...largestThumbnail
+    /// How many thumbnails a sheet may hold across or down. Jellyfin's are
+    /// ten by ten.
+    static let tileCounts = 1...100
 }
 
 struct TrickplayTileInfo: Codable, Hashable, Sendable {

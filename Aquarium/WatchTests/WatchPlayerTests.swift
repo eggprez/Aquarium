@@ -102,6 +102,35 @@ final class WatchPlayerTests: WatchUnitTestCase {
         XCTAssertTrue(player.queue.isEmpty)
     }
 
+    /// Paused, a skip changes the song and stays silent until Play.
+    func testASkipWhilePausedStaysPausedUntilPlayIsPressed() async throws {
+        for id in ["a", "b"] {
+            downloads.enqueue([WX.song(id, seconds: 20)], reason: "song")
+            let file = try WX.audioFile(seconds: 20, in: WatchDownloads.folder(id), name: "audio.wav")
+            await downloads.landed(itemId: id, at: file, bytes: 1)
+        }
+        player.testLoad([WX.song("a", seconds: 20), WX.song("b", seconds: 20)], position: 1, playing: false)
+        player.skipNext()
+        let opened = await eventually { self.player.player.currentItem != nil && !self.player.isBuffering }
+        XCTAssertTrue(opened)
+        await settle(0.7)
+        XCTAssertEqual(player.current?.Id, "b")
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.player.rate, 0)
+
+        player.skipPrevious()
+        let back = await eventually { self.player.player.currentItem != nil && !self.player.isBuffering }
+        XCTAssertTrue(back)
+        await settle(0.7)
+        XCTAssertEqual(player.current?.Id, "a")
+        XCTAssertFalse(player.isPlaying)
+        XCTAssertEqual(player.player.rate, 0)
+
+        player.resume()
+        let played = await eventually { self.player.isPlaying && self.player.player.rate > 0 }
+        XCTAssertTrue(played)
+    }
+
     func testPlayLaterAddsToAQueueThatIsUp() {
         player.testLoad([WX.song("a")])
         player.playLater([WX.song("b"), WX.album("not-audio")])

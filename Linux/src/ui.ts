@@ -5,6 +5,7 @@ import { icon, iconSvg, type IconName } from "./icons";
 import { playItem, startDownload, downloadSeries, queueNext, queueLater } from "./playback";
 import { openInNewWindow } from "./windows";
 import * as seerr from "./seerr";
+import { inVersion, versionChoices } from "./downloadVersions";
 
 export { icon, type IconName } from "./icons";
 
@@ -804,45 +805,97 @@ export function downloadLabel(item: any, q: api.DownloadQuality): string {
   return eff === q ? `${q.label} · ${size}` : `${q.label} · ${size} (original file)`;
 }
 
-/** Download entry for a context menu: a nested page of quality choices. */
+/**
+ * The qualities of a Download menu, by version where the items have several:
+ * a row for each version, opening a page of that version's own qualities.
+ * With one version, the qualities alone. `rows` appends them to the menu.
+ */
+export function versionPages(menu: HTMLElement, items: any[], rows: (items: any[]) => void): void {
+  const choices = versionChoices(items);
+  if (!choices.length) {
+    rows(items);
+    return;
+  }
+  const settle = (): void => {
+    const anchor = (menu as any).__anchor as HTMLElement | { x: number; y: number } | undefined;
+    if (anchor && menu.classList.contains("menu-fixed")) positionFixed(menu, rectOf(anchor));
+    (menu.querySelector("button") as HTMLElement | null)?.focus({ preventScroll: true });
+  };
+  for (const c of choices) {
+    menu.append(
+      el("button", {
+        role: "menuitem",
+        "data-testid": "download-version",
+        onClick: () => {
+          const first = [...menu.childNodes];
+          menu.replaceChildren(
+            el("button", {
+              class: "menu-back",
+              onClick: () => {
+                menu.replaceChildren(...first);
+                settle();
+              },
+            }, [icon("arrow-left"), el("span", { class: "menu-text" }, ["Back"])]),
+            el("div", { class: "menu-label" }, [c.label])
+          );
+          rows(items.map((i) => inVersion(i, c)));
+          settle();
+        },
+      }, [el("span", { class: "menu-text" }, [c.label]), icon("chevron-right")])
+    );
+  }
+}
+
+/** Download entry for a context menu: a nested page of quality choices, by
+ *  version first where the title has several. */
 export function downloadAction(item: any): MenuAction {
   const isSeries = item.Type === "Series";
   // A season is a container too: the server has no stream for it, and asking
   // for one is a 400. Queue its episodes instead.
   const isSeason = item.Type === "Season" && !!item.SeriesId;
   const container = isSeries || isSeason;
+  // A show's episodes aren't known here: which version is asked once they
+  // are, for all of them (`downloadSeason`).
+  const versions = container ? [] : versionChoices([item]);
+  const qualities = (item: any): MenuAction[] =>
+    api.downloadQualityChoices().map((q) => ({
+      label: container ? q.label : downloadLabel(item, q),
+      run: async () => {
+        try {
+          if (!container) {
+            await startDownload(item, q);
+            return;
+          }
+          toast("Collecting episodes…");
+          const { queued, skipped, seasons, cancelled } = isSeason
+            ? await downloadSeries(item.SeriesId, q, [item])
+            : await downloadSeries(item.Id, q);
+          if (cancelled) return;
+          toast(
+            queued
+              ? `Queued ${queued} episode${queued === 1 ? "" : "s"}` +
+                  (isSeason ? "" : ` from ${seasons} season${seasons === 1 ? "" : "s"}`) +
+                  (skipped ? `, skipped ${skipped} already downloaded` : "")
+              : "Every episode is already downloaded or queued",
+            queued ? "ok" : "info"
+          );
+        } catch (e: any) {
+          toast(`Download failed: ${e.message ?? e}`, "error");
+        }
+      },
+    }));
   return {
     label: isSeries ? "Download series" : isSeason ? "Download season" : "Download",
     icon: "download",
     submenu: {
       label: container ? "Download every episode as" : "Download as",
       items: () =>
-        api.downloadQualityChoices().map((q) => ({
-          label: container ? q.label : downloadLabel(item, q),
-          run: async () => {
-            try {
-              if (!container) {
-                await startDownload(item, q);
-                return;
-              }
-              toast("Collecting episodes…");
-              const { queued, skipped, seasons, cancelled } = isSeason
-                ? await downloadSeries(item.SeriesId, q, [item])
-                : await downloadSeries(item.Id, q);
-              if (cancelled) return;
-              toast(
-                queued
-                  ? `Queued ${queued} episode${queued === 1 ? "" : "s"}` +
-                      (isSeason ? "" : ` from ${seasons} season${seasons === 1 ? "" : "s"}`) +
-                      (skipped ? `, skipped ${skipped} already downloaded` : "")
-                  : "Every episode is already downloaded or queued",
-                queued ? "ok" : "info"
-              );
-            } catch (e: any) {
-              toast(`Download failed: ${e.message ?? e}`, "error");
-            }
-          },
-        })),
+        versions.length
+          ? versions.map((c) => ({
+              label: c.label,
+              submenu: { label: c.label, items: () => qualities(inVersion(item, c)) },
+            }))
+          : qualities(item),
     },
   };
 }

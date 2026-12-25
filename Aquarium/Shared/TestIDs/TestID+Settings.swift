@@ -279,6 +279,8 @@ extension TestID {
 
         // Kept on the watch
         static let keptRoot = "watchSettings.kept.root"
+        /// "Download Not Available", for an account that may not download.
+        static let keptRefused = "watchSettings.kept.refused"
         /// A row of the Sent list, by want id; its swipe action.
         static func want(_ id: String) -> String { "watchSettings.kept.want.\(id)" }
         static func wantRemove(_ id: String) -> String { "watchSettings.kept.wantRemove.\(id)" }

@@ -762,8 +762,9 @@ describe("quality", () => {
     expect(rows()).toEqual([
       ["Auto", "Playing now · Direct Play (original)"],
       ["Direct (original)", "Playing now"],
-      ["35 Mbps · 4K", ""],
-      ["18 Mbps · 1440p", ""],
+      ["36 Mbps · 4K", ""],
+      ["20 Mbps · 1440p", ""],
+      ["16 Mbps · 1080p", ""],
       ["10 Mbps · 1080p", ""],
       ["5 Mbps · 720p", ""],
       ["2.5 Mbps · 480p", ""],

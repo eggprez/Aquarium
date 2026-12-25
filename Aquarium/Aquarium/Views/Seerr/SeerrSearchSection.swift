@@ -43,16 +43,8 @@ struct SeerrSearchSection: View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 0)
             if isWaiting {
-                // Four fixed cards are wider than a phone: unframed, they
-                // widened the whole page and pushed the bar's back button
-                // off its left edge. Cut at the screen's edge instead, as a
-                // real shelf runs off it.
                 SkeletonShelf()
                     .padding(.vertical, Metrics.shelfCardPadding)
-                    // `minWidth: 0` is what lets the frame be narrower than
-                    // the cards; with only a maximum it grows to fit them.
-                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    .clipped()
                     .testAnchor(TestID.Search.seerrLoading)
             } else if seerr.isConnected, answered == query {
                 RequestShelf(

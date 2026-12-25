@@ -24,6 +24,7 @@ import {
   registerPlayerBridge,
   restoreDownloadQueue,
   getQueuedDownloads,
+  holdDownloadsForAccount,
   resumeAutoplay,
   setLiveSetting,
   getEpisodeQueue,
@@ -49,6 +50,7 @@ import {
   getStreamSource,
   getNowPlayingFull,
   syncCode,
+  playingVersionId,
 } from "./playback";
 import {
   el,
@@ -982,6 +984,8 @@ async function showShell(): Promise<void> {
 }
 
 function showLogin(): void {
+  // What was downloading or waiting to is the account's that just went.
+  holdDownloadsForAccount();
   // A new session — a different account, or the same one signing back in —
   // must never paint a previous session's cached screens before its own
   // requests have landed.
@@ -1023,6 +1027,7 @@ function showAddAccount(): void {
  * back from disk.
  */
 async function enterAccount(): Promise<void> {
+  holdDownloadsForAccount();
   if (playerActive) await playerCtl.stop().catch(() => {});
   clearCache();
   seerr.forgetStatus();
@@ -2252,10 +2257,10 @@ function resetMediaExtras(itemId: string | null): void {
 
   // A downloaded file plays from disk, but it still has a server item behind
   // it — the requests are worth making, and simply come back empty offline.
-  void api.getTrickplay(itemId).then((info) => {
+  void api.getTrickplay(itemId, playingVersionId()).then((info) => {
     if (mediaItemId === itemId) tpInfo = info;
   }).catch(() => {});
-  void api.getMediaSegments(itemId).then((s) => {
+  void api.getMediaSegments(itemId, playingVersionId()).then((s) => {
     if (mediaItemId !== itemId) return;
     segments = s;
     renderSegments(lastBarStatus?.duration ?? 0);

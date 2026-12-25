@@ -170,6 +170,37 @@ final class PhoneMusicTests: PhoneMusicTestCase {
         XCTAssertTrue(app.element(TestID.NowPlaying.root).waitToVanish(10))
     }
 
+    /// Skipping while paused changes the song and leaves it paused.
+    func testNextWhilePausedStaysPaused() throws {
+        try standardOnly()
+        let api = try self.api
+        launchHome()
+        let album = try openAlbum("FX Long Tracks")
+        let ids = tracks(album)
+        // Earlier tests' sessions stay "playing" on the server, some of them
+        // these same songs, so follow the one that starts now.
+        let old = Set(try api.sessions().filter { $0.nowPlayingId != nil }.map(\.id))
+        playSong(ids[0])
+        var mine: String?
+        XCTAssertTrue(eventually(timeout: 40) {
+            mine = (try? api.sessions())?.first { $0.nowPlayingId == ids[0] && !old.contains($0.id) }?.id
+            return mine != nil
+        }, "the server never heard the song")
+        let session = try XCTUnwrap(mine)
+        func paused(_ song: String) -> Bool? {
+            (try? api.sessions())?.first { $0.id == session && $0.nowPlayingId == song }?.isPaused
+        }
+        openNowPlaying()
+        any(TestID.NowPlaying.playPause).tapNow(10)
+        XCTAssertTrue(eventually(timeout: 30) { paused(ids[0]) == true }, "Pause did not reach the server")
+        any(TestID.NowPlaying.next).tapNow(10)
+        XCTAssertTrue(eventually(timeout: 30) { paused(ids[1]) == true }, "the next song did not come up paused")
+        Thread.sleep(forTimeInterval: 5)
+        XCTAssertEqual(paused(ids[1]), true, "it started by itself")
+        any(TestID.NowPlaying.playPause).tapNow(10)
+        XCTAssertTrue(eventually(timeout: 30) { paused(ids[1]) == false }, "Play did not start it")
+    }
+
     func testQueueListsWhatComesNext() throws {
         try standardOnly()
         launchHome()

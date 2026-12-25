@@ -148,7 +148,11 @@ final class PhoneDownloadsTests: PhoneUITestCase {
         pause.tap()
     }
 
-    /// fx-nodownload: Download is refused (403) and the app says so.
+    /// fx-nodownload, the QA server's own account with "Allow media
+    /// downloads" off, read through `/Users/Me`: Download is still there,
+    /// every choice greyed out under "Download Not Available", and nothing
+    /// is queued. (Until 2026-12-23 the menu offered everything and the
+    /// server's 403 was the first the person heard of it.)
     func testDownloadRefusedForAccountWithoutPermission() throws {
         try standardOnly()
         let account = try XCTUnwrap(QA.account(named: "fx-nodownload"))
@@ -156,13 +160,28 @@ final class PhoneDownloadsTests: PhoneUITestCase {
         let item = try Fixtures.require().item("film.rated_g")
         openTitle(item.id, searching: item.name)
         let download = app.button(TestID.Detail.download)
-        guard download.waitForExistence(timeout: 10) else { return }   // hidden is also right
-        download.tap()
+        download.waitToExist(20)
+        // The account is asked about as the page opens; the menu is built
+        // when it is tapped.
+        let said = any(TestID.Transcode.detailDownloadRefused)
         let original = any(TestID.Detail.downloadQuality("Original quality"))
-        if original.waitForExistence(timeout: 5) { original.tap() }
+        XCTAssertTrue(eventually(timeout: 30) {
+            download.tap()
+            if said.waitForExistence(timeout: 3) { return true }
+            self.app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            return false
+        }, "the real account's Download menu never said it was not available")
+        XCTAssertEqual(said.label, "Download Not Available")
+        XCTAssertTrue(original.exists, "Original is still listed")
+        XCTAssertFalse(original.isEnabled, "Original can't be picked")
+        attachScreenshot("fx-nodownload download menu")
+        original.tap()
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
         goBack()
         moreSection("downloads")
-        XCTAssertFalse(any(TestID.Downloads.filmCard(item.id)).waitForExistence(timeout: 30), "a refused download was listed as done")
+        XCTAssertFalse(any(TestID.Downloads.filmCard(item.id)).waitForExistence(timeout: 10), "a refused download was listed as done")
+        XCTAssertFalse(any(TestID.Downloads.transfer(item.id)).exists, "a refused download is arriving")
+        XCTAssertFalse(any(TestID.Downloads.queued(item.id)).exists, "a refused download is waiting")
     }
 
     func testMusicAndAudiobookDoors() throws {

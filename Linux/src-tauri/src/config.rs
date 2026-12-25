@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// config.json holds the server URL, the user id, and — whenever the desktop
 /// keyring is unavailable — the access token itself. `std::fs::write` creates
@@ -178,6 +178,34 @@ pub fn save(cfg: &Value) -> Result<(), String> {
     }
     std::fs::rename(&tmp, config_path()).map_err(|e| e.to_string())
 }
+
+/// Replace a file in the data folder whole or not at all: written beside it,
+/// synced, then renamed over it. A crash or a full disk half way leaves the
+/// old contents, where writing in place left a file nothing could read. The
+/// temporary name is this process's own and numbered, so two writers at once
+/// don't share one.
+pub fn write_atomic(path: &Path, body: &[u8]) -> Result<(), String> {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().ok_or("not a file path")?.to_string_lossy().into_owned();
+    let tmp = path.with_file_name(format!(
+        "{name}.{}-{}{TEMP_SUFFIX}",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::SeqCst)
+    ));
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut f| {
+            f.write_all(body)?;
+            f.sync_all()
+        })
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written.map_err(|e| e.to_string())
+}
+
+/// What a file `write_atomic` hasn't finished with ends in.
+pub const TEMP_SUFFIX: &str = ".tmp-write";
 
 /// Merge top-level keys into the stored config. The Rust-side auth path needs
 /// to record the server, the pinned identity and the signed-in user without
@@ -534,6 +562,24 @@ mod tests {
         assert!(merge(json!(["server"])).is_err());
         assert!(merge(json!("x")).is_err());
         assert_eq!(config_on_disk()["server"], json!("http://a"));
+    }
+
+    #[test]
+    fn an_atomic_write_replaces_the_file_and_leaves_nothing_beside_it() {
+        let _s = sandbox();
+        let dir = data_dir().join("atomic");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("meta.json");
+        write_atomic(&file, b"one").unwrap();
+        write_atomic(&file, b"two").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"two");
+        // Where the rename can't land, the old contents and no scraps stay.
+        std::fs::create_dir_all(dir.join("folder/inside")).unwrap();
+        assert!(write_atomic(&dir.join("folder"), b"x").is_err());
+        let mut left: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["folder", "meta.json"]);
     }
 
     // ---------- Saved accounts ----------

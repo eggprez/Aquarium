@@ -101,6 +101,15 @@ final class AVEngine: PlaybackEngine {
     private var hadFirstFrame = false
     /// Gives up on a seek that is never going to be answered and plays anyway.
     private var seekWatchdog: Task<Void, Never>?
+    /// The place the item now held was aimed at before the player had it,
+    /// and whether it was told to play under the hold (`playsUnderHold`).
+    private var aimedAt: Double?
+    private var toldToPlay = false
+    /// Set while such an item, ready and at its place, is waited for to say
+    /// it is playing, or to be asked once more. See `HeldOpening`.
+    private var startWatch: AnyCancellable?
+    /// Times running its clock has said it is somewhere else.
+    private var readElsewhere = 0
     /// See `watchForPicture`.
     private var pictureWatchdog: Task<Void, Never>?
 
@@ -194,11 +203,13 @@ final class AVEngine: PlaybackEngine {
     /// AVFoundation's own choice.
     private var readAhead: Double = 0
 
-    /// The access log's running totals at the last link reading — see
-    /// `takeLinkReading`.
-    private var lastTransfer: (bytes: Int64, seconds: Double)?
+    /// The access log's running totals as `takeLinkReading` last saw them,
+    /// and what it makes of them.
+    private var transfers = TransferMeter()
     /// When the access log last showed bytes moving, and its byte total then.
     private var lastTransferMovedAt = Date.distantPast
+    /// The log's byte count when `takeOpeningReading` last looked, and when.
+    private var lastArrival: (bytes: Int64, at: Date)?
     private var lastSeenBytes: Int64 = -1
 
     func load(_ request: EngineLoadRequest) {
@@ -349,8 +360,9 @@ final class AVEngine: PlaybackEngine {
         lastReportedPaused = nil
         reportedBuffering = false
         droppedFramesSampledAt = .distantPast
-        lastTransfer = nil
+        transfers.reset()
         lastTransferMovedAt = .distantPast
+        lastArrival = nil
         lastSeenBytes = -1
 
         // A seek on the player can't be made yet. An HLS asset has no seekable
@@ -362,6 +374,9 @@ final class AVEngine: PlaybackEngine {
         // item is ready, with playback held back until then so the opening
         // seconds never flash up before the jump.
         pendingSeek = startAt > 1 && !inPlace ? startAt : nil
+        aimedAt = pendingSeek
+        toldToPlay = false
+        readElsewhere = 0
         wantsPlay = !paused
         installObservers(on: newItem)
         if inPlace {
@@ -374,8 +389,26 @@ final class AVEngine: PlaybackEngine {
             // last stream was playing at carries over to the new item, and
             // the opening seconds would play under the hold.
             player.rate = 0
+            if wantsPlay, playsUnderHold { startUnderHold() }
         }
     }
+
+    /// Whether a stream held for its place is told to play all the same,
+    /// which in Picture in Picture it has to be. Held at rate 0 there, with
+    /// its place in the last half second of a segment and the next one not
+    /// in yet, AVPlayer lets go of what it had made ready, and told to play
+    /// it seeks to where it already is, throws away all it has and fetches
+    /// from four or five segments back: 14 s more of a still picture on a
+    /// 4 Mbps line (2026-12-24, and the same in a bare player on a page of
+    /// its own, in Picture in Picture only). A stream that ran dry always
+    /// stops there, at the end of a segment. Told to play from the first it
+    /// waits for its buffer and starts at the place it was aimed at, and the
+    /// hold ends there with no seek made: see `HeldOpening`.
+    private var playsUnderHold: Bool {
+        holding && !primingLoad && !loadedLive && playerItem != nil && player.currentItem === playerItem && isFloating
+    }
+
+    private var isFloating: Bool { surfaces.allObjects.contains { $0.isFloating?() ?? false } }
 
     /// How far behind the live edge a channel is asked to sit, in seconds:
     /// enough to absorb a segment that arrives late without being long
@@ -468,7 +501,17 @@ final class AVEngine: PlaybackEngine {
     /// What is enough of the new stream of a step down once its first
     /// place has been missed, and how long it may take to draw that far
     /// ahead of the picture before it is moved further on instead.
-    private static let handoverLateFilled: Double = 2
+    static let handoverLateFilled: Double = 2
+    /// The same where the stream being left is one of the server's. AVPlayer
+    /// starts that one's next segment whatever it is told to read ahead, so
+    /// until the change it takes half the line, and on a line of 4 Mbps a
+    /// 2.5 Mbps stream then falls further behind the picture with every
+    /// segment: two seconds were asked for, 1.9 were there, and 1.1 and 0.3
+    /// the next times, until the old stream was out and the picture stopped
+    /// for 2.9 s (2026-12-24). Changed at once, the whole line is its own.
+    /// AVPlayer started on the clock with 0.7 s in hand plays straight on
+    /// so long as the next segment is in by then.
+    static let handoverStreamLateFilled: Double = 1.25
     private static let handoverGaining: TimeInterval = 8
     /// How far ahead of a paused picture the new stream is lined up again
     /// after a skip, and how far off the point may be before it is.
@@ -480,6 +523,10 @@ final class AVEngine: PlaybackEngine {
     /// And with less than this, it is stopped where it is until the new one
     /// can take over — see `heldForHandOver`.
     private static let handoverHoldAt: Double = 2
+    /// How far short of the picture what the new stream has may end and
+    /// still be worth waiting for: two of the server's segments. Moved
+    /// instead, it throws that away and starts its fetch again.
+    private static let handoverReach: Double = 6
     /// A picture stopped this close to the point the new stream was opened
     /// at is as good as there. Moving a stream that has not finished
     /// opening has it start its fetch again from segments back (a move of
@@ -530,7 +577,7 @@ final class AVEngine: PlaybackEngine {
         // itself, and would be left holding an empty one.
         let made: Bool
         if keepsPlayer() || player.isExternalPlaybackActive
-            || surfaces.allObjects.contains(where: { $0.isFloating?() ?? false }) {
+            || isFloating {
             made = await handOverInPlace(to: request, at: target)
         } else {
             made = await handOverBetweenPlayers(to: request, at: target)
@@ -589,6 +636,10 @@ final class AVEngine: PlaybackEngine {
         // A plain file takes no notice of that once it is short: it reads
         // flat out for as long as it is installed — see step 2a.
         let outgoingIsFile = currentURL.map { $0.pathExtension.lowercased() != "m3u8" } ?? false
+        // A step down from one of the server's streams: its place, once
+        // missed, is chosen by what each stream has (`afterMiss`).
+        let stepsDownFromStream = request.eager && !outgoingIsFile
+        let lateFilled = stepsDownFromStream ? Self.handoverStreamLateFilled : Self.handoverLateFilled
         // For the frame it stops on, should it come to that.
         var stillOutput: AVPlayerItemVideoOutput?
         if outgoingIsFile, request.eager {
@@ -684,6 +735,23 @@ final class AVEngine: PlaybackEngine {
 
         /// Since when the old picture has been asked to play and isn't.
         var notPlayingSince: Date?
+        /// Whether the wait has been lengthened once for a new stream that
+        /// is being filled where it is.
+        var givenLonger = false
+
+        /// The old stream is stopped as it comes to the end of what it
+        /// holds — see `heldForHandOver`. At the point, that is, or with
+        /// next to nothing left: a picture stopped short of the point would
+        /// have the new stream moved back to it, which starts its encoder
+        /// again.
+        func holdIfNearlyOut(at now: Double, left: Double, point: Double) {
+            guard request.eager, !heldForHandOver, wantsPlay, !holding, player.timeControlStatus == .playing,
+                  left < Self.handoverHoldAt, now >= point - 0.3 || left < 0.6 else { return }
+            Self.log.info("hand-over: the old stream is nearly out at \(now, format: .fixed(precision: 1), privacy: .public) and the new one isn't ready; holding the picture")
+            heldForHandOver = true
+            player.rate = 0
+            reportBuffering(true)
+        }
 
         while stillMine(), Date() < deadline {
             if candidate.status == .failed || parking.failed || request.isAbandoned?() == true { return false }
@@ -723,7 +791,13 @@ final class AVEngine: PlaybackEngine {
                     // stopped, or is about to, a second of it is better
                     // than the wait.
                     sure = true
-                    if late { wanted = min(wanted, Self.handoverLateFilled) }
+                    // The picture is at the place already: what is enough
+                    // after a miss is enough now. Held to four seconds, a
+                    // stream with 3.5 was left until the picture had used
+                    // them up (2026-12-24).
+                    if late || (stepsDownFromStream && now >= at - 0.35 * rate) {
+                        wanted = min(wanted, lateFilled)
+                    }
                     if stopped || outgoingLeft < Self.handoverRunningDry { wanted = min(wanted, 1) }
                 }
                 ready = filled >= wanted && sure
@@ -767,22 +841,13 @@ final class AVEngine: PlaybackEngine {
                     startPlaying()
                     return true
                 }
-                // The old stream is stopped as it comes to the end of what
-                // it holds — see `heldForHandOver`. At the point, that is,
-                // or with next to nothing left: a picture stopped short of
-                // the point would have the new stream moved back to it,
-                // which starts its encoder again.
-                if request.eager, !heldForHandOver, wantsPlay, !holding, player.timeControlStatus == .playing,
-                   outgoingLeft < Self.handoverHoldAt, now >= point - 0.3 || outgoingLeft < 0.6 {
-                    Self.log.info("hand-over: the old stream is nearly out at \(now, format: .fixed(precision: 1), privacy: .public) and the new one isn't ready; holding the picture")
-                    heldForHandOver = true
-                    player.rate = 0
-                    reportBuffering(true)
-                }
+                holdIfNearlyOut(at: now, left: outgoingLeft, point: point)
                 // The old picture has stopped away from the point with
                 // nothing of the new stream where it stands: the new one is
                 // moved there rather than filled where the picture isn't.
+                // Not one whose fetch is about to get there by itself.
                 if request.eager, stopped, opening.done, parking.settled,
+                   !(stepsDownFromStream && Self.willReach(now, from: point, end: Self.loadedEnd(candidate, holding: point))),
                    abs(point - now) > Self.handoverNear, Self.loaded(candidate, from: now) < 0.2,
                    stoodAt.map({ abs($0 - now) > 3 }) ?? true {
                     stoodAt = now
@@ -823,6 +888,14 @@ final class AVEngine: PlaybackEngine {
             //    A picture out of buffer will not reach the point: the
             //    change is made where it stands.
             guard player.timeControlStatus == .playing, !holding else {
+                // With nothing of the new stream there yet but its fetch
+                // about to get there, it is left to: moved past what it
+                // has, it starts again from segments back.
+                if stepsDownFromStream, Self.loaded(candidate, from: now) < min(1, max(candidate.duration.seconds - now - 1, 0.5)),
+                   Self.willReach(now, from: at, end: Self.loadedEnd(candidate, holding: at)) {
+                    _ = await wake.next()
+                    continue
+                }
                 if abs(at - now) > 0.05 {
                     park(at: now)
                     continue
@@ -844,31 +917,43 @@ final class AVEngine: PlaybackEngine {
                 // that came and went the picture got there first four times
                 // running (2026-12-12). Not there yet but gaining, it is
                 // given a while to draw ahead of the picture.
-                let inside = now + min(max(parking.took + 0.75, catchUp), 3) * rate
-                let margin = request.eager ? Self.handoverLateFilled : Self.handoverFilled
-                if Self.loaded(candidate, from: inside) >= margin {
-                    Self.log.info("hand-over: the picture is past \(at, format: .fixed(precision: 1), privacy: .public); moving the change to \(inside, format: .fixed(precision: 1), privacy: .public), inside what the new stream has")
+                let near = min(max(parking.took + 0.75, catchUp), 3)
+                let passed = passedAt ?? Date()
+                passedAt = passed
+                let far = Self.catchUp(after: catchUp, seek: parking.took,
+                                       ready: (parkedAt ?? opening.doneAt).map { Date().timeIntervalSince($0) })
+                let next: Double
+                switch Self.afterMiss(
+                    now: now, rate: rate, held: Self.loaded(candidate, from: now),
+                    coming: Self.willReach(now, from: at, end: Self.loadedEnd(candidate, holding: at)),
+                    near: near, far: far, left: stepsDownFromStream ? outgoingLeft : nil,
+                    margin: request.eager ? lateFilled : Self.handoverFilled,
+                    waited: Date().timeIntervalSince(passed)) {
+                case .inside(let place):
+                    Self.log.info("hand-over: the picture is past \(at, format: .fixed(precision: 1), privacy: .public); moving the change to \(place, format: .fixed(precision: 1), privacy: .public), inside what the new stream has")
                     late = true
                     passedAt = nil
                     catchUp = min(catchUp + 0.5, 3)
                     retries += 1
                     if retries <= 3 { deadline = max(deadline, Date().addingTimeInterval(Self.handoverWait)) }
-                    park(at: inside)
+                    park(at: place)
                     continue
-                }
-                let passed = passedAt ?? Date()
-                passedAt = passed
-                if Date().timeIntervalSince(passed) < Self.handoverGaining, Self.loaded(candidate, from: now) > 0 {
+                case .fill:
+                    if stepsDownFromStream {
+                        if !givenLonger {
+                            givenLonger = true
+                            deadline = max(deadline, Date().addingTimeInterval(outgoingLeft / rate + Self.handoverWait))
+                        }
+                        holdIfNearlyOut(at: now, left: outgoingLeft, point: at)
+                    }
                     _ = await wake.next()
                     continue
+                case .onward:
+                    next = Self.retryPlace(from: now, lead: far * rate, left: request.eager ? outgoingLeft : nil)
                 }
                 passedAt = nil
                 late = true
-                catchUp = Self.catchUp(after: catchUp, seek: parking.took,
-                                       ready: (parkedAt ?? opening.doneAt).map { Date().timeIntervalSince($0) })
-                let next = Self.retryPlace(from: now, lead: catchUp * rate,
-                                           left: outgoingIsFile && request.eager ? outgoingLeft : nil)
-                catchUp += 0.5
+                catchUp = far + 0.5
                 // Given until then, and the wait after: with the limit left
                 // where it was, the try that would have made it was cut off
                 // for a full reload with 43 s still in hand (2026-12-12).
@@ -929,12 +1014,59 @@ final class AVEngine: PlaybackEngine {
         max(last, min(seek + 0.75, 6), min((ready ?? 0) * 1.25 + 1, 15))
     }
 
-    /// Where a missed change is tried next. No further on than the old file
-    /// has picture for (`left`): aimed past that, the picture stopped short
-    /// of the place two seconds later and the new stream's fetch was started
-    /// a third time, back where it stood (2026-12-12).
+    /// Where a missed change is tried next. No further on than the old
+    /// stream has picture for (`left`): aimed past that, the picture stopped
+    /// short of the place two seconds later and the new stream's fetch was
+    /// started a third time, back where it stood (2026-12-12, a file; the
+    /// same with a stream of the server's, 2026-12-24).
     static func retryPlace(from now: Double, lead: Double, left: Double?) -> Double {
         now + min(lead, max(left ?? lead, 0.5))
+    }
+
+    /// What is done about a change whose place the picture has passed.
+    enum MissedChange: Equatable {
+        /// Made a little ahead of the picture, in what the new stream has.
+        case inside(Double)
+        /// Left where it is: its fetch goes on, and is drawing ahead of the
+        /// picture or will be there when the old stream runs out.
+        case fill
+        /// Tried again further on, the new stream starting its fetch there
+        /// afresh.
+        case onward
+    }
+
+    /// Inside what the new stream has for choice, `near` seconds ahead of
+    /// the picture with `margin` in hand from there. Failing that it is
+    /// given a while to draw ahead, and then tried `far` seconds on.
+    ///
+    /// `left` is what the old stream has to play, for a step down from one
+    /// of the server's streams, and nil for any other change. The far place
+    /// is then only for an old stream that will still be playing there. A
+    /// 2.5 Mbps stream that had fetched up to the picture and was coming in
+    /// about as fast as it played was sent 15 s on, with 3 s left to play:
+    /// what it had was thrown away, the picture was held, and the stream
+    /// reopened, 11 s stopped in all, six runs in ten (2026-12-24). Left to
+    /// go on, it has the next seconds in hand by the time the old one is
+    /// out. Close to that end, less in hand will do.
+    static func afterMiss(now: Double, rate: Double, held: Double, coming: Bool, near: Double, far: Double,
+                          left: Double?, margin: Double, waited: TimeInterval) -> MissedChange {
+        var near = near * rate
+        var margin = margin
+        if let left, left < handoverRunningDry {
+            near = min(near, max(left - 0.6, 0.5))
+            margin = min(margin, 1)
+        }
+        if held - near >= margin { return .inside(now + near) }
+        if waited < handoverGaining, held > 0 { return .fill }
+        if let left, coming, left < far * rate + handoverRunningDry { return .fill }
+        return .onward
+    }
+
+    /// Whether a stream filling from `point`, with what it has ending at
+    /// `end` (nil for nothing yet), will come to `now` by itself soon
+    /// enough to be waited for.
+    static func willReach(_ now: Double, from point: Double, end: Double?) -> Bool {
+        point <= now + handoverNear && now - max(end ?? point, point) <= handoverReach
     }
 
     /// For reading the frame an item stops on.
@@ -999,6 +1131,12 @@ final class AVEngine: PlaybackEngine {
             }
         }
         return 0
+    }
+
+    /// Where what `item` has loaded in the range that holds `seconds` ends.
+    private static func loadedEnd(_ item: AVPlayerItem, holding seconds: Double) -> Double? {
+        let more = loaded(item, from: seconds)
+        return more > 0 ? seconds + more : nil
     }
 
     /// The second player becomes the playing one, with `item` already in it
@@ -1253,7 +1391,11 @@ final class AVEngine: PlaybackEngine {
 
     func play() {
         wantsPlay = true
-        guard !holding else { return }
+        if !holding { startPlaying() } else if playsUnderHold { startUnderHold() }
+    }
+
+    private func startUnderHold() {
+        toldToPlay = true
         startPlaying()
     }
 
@@ -1261,6 +1403,8 @@ final class AVEngine: PlaybackEngine {
         wantsPlay = false
         heldForHandOver = false
         player.pause()
+        // It will not say it is playing now: opened as any paused stream is.
+        if startWatch != nil { applyPendingSeek() }
     }
 
     /// Start the picture moving.
@@ -1289,6 +1433,9 @@ final class AVEngine: PlaybackEngine {
         // the position the hold is waiting to jump to instead.
         if holding {
             pendingSeek = target
+            // Past the seek the hold would have made: nothing else is left
+            // to pick this one up.
+            if startWatch != nil { applyPendingSeek() }
             return true
         }
         // A live playlist's seekable window slides forward as segments age
@@ -1653,32 +1800,139 @@ final class AVEngine: PlaybackEngine {
     /// with the buffer full and segments fetched in bursts — unlike the
     /// log's `observedBitrate`, an average over the whole item that is slow
     /// to notice anything. Small deltas are left to add up: a few hundred
-    /// kilobytes is mostly the connection getting going.
+    /// kilobytes is mostly the connection getting going. A stream's first
+    /// transfer is read another way: see `TransferMeter`.
     func takeLinkReading() -> Double? {
         guard let event = playerItem?.accessLog()?.events.last,
               event.numberOfBytesTransferred >= 0, event.transferDuration >= 0 else {
-            lastTransfer = nil
+            transfers.reset()
             return nil
         }
-        let now = (bytes: event.numberOfBytesTransferred, seconds: event.transferDuration)
-        if now.bytes != lastSeenBytes {
-            lastSeenBytes = now.bytes
+        if event.numberOfBytesTransferred != lastSeenBytes {
+            lastSeenBytes = event.numberOfBytesTransferred
             lastTransferMovedAt = Date()
         }
-        guard let last = lastTransfer, now.bytes >= last.bytes, now.seconds >= last.seconds else {
-            // The first reading, or a new log event whose totals started over.
-            lastTransfer = now
-            return nil
+        return transfers.reading(bytes: event.numberOfBytesTransferred, transferSeconds: event.transferDuration,
+                                 at: Date())
+    }
+
+    var linkReadingSpan: TimeInterval? { transfers.span }
+    /// `transferDuration` stands still until a segment is whole.
+    var linkReadingLags: Bool { true }
+
+    /// The access log's running totals, look by look, turned into readings
+    /// of the line: bytes over `transferDuration`, each since the last
+    /// reading.
+    ///
+    /// But for a stream's first transfer. The log counts a transfer's time
+    /// from when it was asked for, and adds it only once the transfer is
+    /// whole: the first segment's includes however long the server took to
+    /// start its encoder. On a line shaped to 50 Mbps, with the server ten
+    /// seconds starting, the log showed nothing arriving for ten seconds,
+    /// 15 MB in the next four, and then a `transferDuration` of 13.1 s: a
+    /// reading of 9 Mbps, low enough to undersize a step, stop a climb or
+    /// fail an opening the line carries (measured 2026-12-23). The byte
+    /// count does move while a transfer is coming in, so until the log has
+    /// counted a first transfer this meter times the arrival itself, as
+    /// `takeOpeningReading` does: the bytes since the last look that found
+    /// nothing new, over the clock since that look. The server's wait is
+    /// then not in it, and the reading is 30 Mbps. It has to have seen the
+    /// count rise at two looks or more: one that found a whole segment
+    /// arrived since the last cannot say how long it took, and gives no
+    /// reading where it used to give a low one.
+    struct TransferMeter {
+        /// The totals at the last reading, or at the first look.
+        private var last: (bytes: Int64, seconds: Double)?
+        /// The byte count at the last look.
+        private var seen: Int64 = 0
+        /// Before the first transfer is counted: the count and the time at
+        /// the last look that found nothing new arriving, and how many
+        /// looks in a row since have found some.
+        private var quiet: (bytes: Int64, at: Date)?
+        private var arrivals = 0
+        /// The seconds of transfer the last reading given was taken over,
+        /// by the log's count; nil when the last look gave none, and for a
+        /// first transfer timed by the clock.
+        private(set) var span: Double?
+
+        mutating func reset() {
+            self = TransferMeter()
         }
-        let bytes = now.bytes - last.bytes
-        let seconds = now.seconds - last.seconds
-        guard bytes >= 256 * 1024, seconds >= 0.2 else { return nil }
-        lastTransfer = now
-        return Double(bytes) * 8 / seconds
+
+        /// One look at the log's totals. Bits per second, or nil when there
+        /// is too little since the last reading to make one of.
+        mutating func reading(bytes: Int64, transferSeconds: Double, at now: Date) -> Double? {
+            defer { seen = bytes }
+            span = nil
+            guard let last, bytes >= last.bytes, transferSeconds >= last.seconds else {
+                // The first look, or a new log event whose totals started over.
+                self.last = (bytes, transferSeconds)
+                quiet = (bytes, now)
+                arrivals = 0
+                return nil
+            }
+            // No transfer counted yet when the totals were last kept: what
+            // has come in since is the stream's first, with the server's
+            // wait in its `transferDuration`.
+            if last.seconds == 0 {
+                if bytes > seen { arrivals += 1 } else {
+                    quiet = (bytes, now)
+                    arrivals = 0
+                }
+                guard transferSeconds > 0 else { return nil }
+                // Counted: from here on the log's own time is the measure.
+                self.last = (bytes, transferSeconds)
+                guard arrivals >= 2, let quiet, bytes - quiet.bytes >= Self.leastBytes else { return nil }
+                return AVEngine.arrivalRate(bytes: bytes - quiet.bytes, over: now.timeIntervalSince(quiet.at))
+            }
+            let moved = bytes - last.bytes
+            let seconds = transferSeconds - last.seconds
+            guard moved >= Self.leastBytes, seconds >= 0.2 else { return nil }
+            self.last = (bytes, transferSeconds)
+            span = seconds
+            return Double(moved) * 8 / seconds
+        }
+
+        private static let leastBytes: Int64 = 256 * 1024
     }
 
     var isFetching: Bool {
         Date().timeIntervalSince(lastTransferMovedAt) < 2
+    }
+
+    /// Before the first frame `takeLinkReading` has nothing to say: the
+    /// log's `transferDuration` stays at zero until a whole segment is in,
+    /// and then counts the wait for the server to make the segment as time
+    /// spent transferring; `observedBitrate` averages over that wait too.
+    /// What the log does keep up to date while a segment is still coming
+    /// in is its byte count, so the reading here is that count's rise over
+    /// the clock since the last call (measured 2026-12-23: a 12 MB first
+    /// segment on a 3 Mbps line showed bytes climbing every second for 38
+    /// seconds with `transferDuration` at zero throughout; one held back
+    /// ten seconds by the server on a 50 Mbps line showed none until it
+    /// came, then all of it in two). Nothing arriving is no reading.
+    ///
+    /// The same in the middle of a stream (measured 2026-12-24: 16 Mbps in
+    /// 6 s segments, the line cut from 40 to 4 Mbps with 14 s read ahead).
+    /// The count rose by half a megabyte every second, through the stall
+    /// and out of it, while `transferDuration` stood still for 23 s.
+    func takeOpeningReading() -> Double? {
+        guard let event = playerItem?.accessLog()?.events.last, event.numberOfBytesTransferred >= 0 else {
+            lastArrival = nil
+            return nil
+        }
+        let now = (bytes: event.numberOfBytesTransferred, at: Date())
+        defer { lastArrival = now }
+        guard let last = lastArrival, now.bytes >= last.bytes else { return nil }
+        return Self.arrivalRate(bytes: now.bytes - last.bytes, over: now.at.timeIntervalSince(last.at))
+    }
+
+    /// Bits per second for `bytes` arriving over `seconds` of the clock, or
+    /// nil for too short a look or too little to call arriving: a playlist
+    /// or a header is not the stream coming in.
+    nonisolated static func arrivalRate(bytes: Int64, over seconds: TimeInterval) -> Double? {
+        guard seconds >= 1, bytes >= 16 * 1024 else { return nil }
+        return Double(bytes) * 8 / seconds
     }
 
     // MARK: - Observers
@@ -1801,6 +2055,7 @@ final class AVEngine: PlaybackEngine {
     private func teardownObservers() {
         pictureWatchdog?.cancel()
         pictureWatchdog = nil
+        startWatch = nil
         if let timeObserver { (timeObserverOwner ?? player).removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -1994,7 +2249,9 @@ final class AVEngine: PlaybackEngine {
 
     /// Jump to the position this stream was started at, now that its asset can
     /// answer a seek.
-    private func applyPendingSeek() {
+    /// `again` when a stream told to play is looked at once more.
+    private func applyPendingSeek(again: Bool = false) {
+        startWatch = nil
         guard let target = pendingSeek else {
             hadFirstFrame = true
             deliver(.firstFrame)
@@ -2003,15 +2260,41 @@ final class AVEngine: PlaybackEngine {
         // Both answers below belong to the item this seek was made on, and
         // must not release the hold of whatever has replaced it since.
         let seekItem = playerItem.map { ObjectIdentifier($0) }
+        let opening = opening(for: target)
+        var seeks = false
+        if case .seek = opening { seeks = true }
         // A transcode that has to be encoding at the offset before it can
         // serve it can take tens of seconds to answer, and a server that has
-        // given up never answers at all. Either way the hold has to end.
-        seekWatchdog?.cancel()
-        seekWatchdog = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(30))
-            guard !Task.isCancelled, let self, self.holding,
-                  self.playerItem.map({ ObjectIdentifier($0) }) == seekItem else { return }
-            self.releaseHold(at: nil)
+        // given up never answers at all. Either way the hold has to end. Not
+        // put off by asking again, or it might never.
+        if seeks || !again {
+            seekWatchdog?.cancel()
+            seekWatchdog = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled, let self, self.holding,
+                      self.playerItem.map({ ObjectIdentifier($0) }) == seekItem else { return }
+                self.releaseHold(at: nil)
+            }
+        }
+        switch opening {
+        case .open:
+            Self.log.info("opened at its place, no seek: \(self.openingFigures(target), privacy: .public)")
+            releaseHold(at: max(target, player.currentTime().seconds))
+            return
+        case .wait:
+            readElsewhere = 0
+            // Playing, or stopped by something other than this engine:
+            // looked at again either way.
+            askAgain(on: player.publisher(for: \.timeControlStatus).filter { $0 != .waitingToPlayAtSpecifiedRate })
+            return
+        case .askAgain:
+            readElsewhere += 1
+            askAgain(on: Just(()).delay(for: .milliseconds(100), scheduler: DispatchQueue.main))
+            return
+        case .seek(let reason):
+            if toldToPlay {
+                Self.log.notice("sought under the hold, \(reason, privacy: .public): \(self.openingFigures(target), privacy: .public)")
+            }
         }
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
@@ -2033,16 +2316,87 @@ final class AVEngine: PlaybackEngine {
         }
     }
 
+    /// What to do about the place a stream was held for, now it is ready.
+    enum HeldOpening: Equatable {
+        /// It is playing there: no seek.
+        case open
+        /// It stands there and hasn't started: asked again when it does.
+        case wait
+        /// Its clock says somewhere else, which one reading doesn't settle.
+        case askAgain
+        case seek(String)
+    }
+
+    /// Whether a stream told to play under the hold is opening at the place
+    /// it is held for, so that no seek is wanted.
+    ///
+    /// Such an item says it is ready only as it starts to play, and a seek
+    /// to where it stands is then no small thing: made 5 ms after it had
+    /// started, AVPlayer stopped it, dropped the 6 s it had and fetched
+    /// again from five segments back, 17 s more of a still picture on a
+    /// 4 Mbps line (2026-12-24). So the seek is for a stream that needs it:
+    /// one that was not told to play, or was paused; one whose place the
+    /// viewer has moved since; one whose aim was dropped, by its clock, read
+    /// `elsewhere` times over. What it says it has loaded is not asked: in
+    /// Picture in Picture that can begin a third of a second past the place
+    /// it is playing at. Its clock starts a tenth of a second short of the
+    /// place, for the sound to be on its way, and may have run on a little
+    /// by the time it is asked.
+    static func opening(at aimed: Double?, for target: Double, now: Double, toldToPlay: Bool,
+                        status: AVPlayer.TimeControlStatus, elsewhere: Int) -> HeldOpening {
+        if status == .paused { return .seek("paused") }
+        guard let aimed, toldToPlay else { return .seek("not told to play") }
+        if abs(target - aimed) >= 0.05 { return .seek("its place was moved") }
+        guard now > aimed - 0.5, now < aimed + 3 else {
+            return elsewhere < 2 ? .askAgain : .seek("its clock is somewhere else")
+        }
+        return status == .playing ? .open : .wait
+    }
+
+    private func opening(for target: Double) -> HeldOpening {
+        guard let item = playerItem, player.currentItem === item else { return .seek("not in the player") }
+        return Self.opening(at: aimedAt, for: target, now: player.currentTime().seconds,
+                            toldToPlay: toldToPlay && wantsPlay, status: player.timeControlStatus,
+                            elsewhere: readElsewhere)
+    }
+
+    /// The figures `opening` was judged by, and what is loaded, for the log.
+    private func openingFigures(_ target: Double) -> String {
+        let loaded = (playerItem?.loadedTimeRanges ?? []).map {
+            String(format: "%.3f-%.3f", $0.timeRangeValue.start.seconds, $0.timeRangeValue.end.seconds)
+        }
+        return String(format: "aimed %.3f, wanted %.3f, clock %.3f, status %ld, loaded [%@]",
+                      aimedAt ?? -1, target, player.currentTime().seconds, player.timeControlStatus.rawValue,
+                      loaded.joined(separator: ", "))
+    }
+
+    /// Asks `applyPendingSeek` again when `sign` comes, unless the hold has
+    /// ended or the item gone by then.
+    private func askAgain<P: Publisher>(on sign: P) where P.Failure == Never {
+        let asked = playerItem.map { ObjectIdentifier($0) }
+        startWatch = sign.first().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.startWatch != nil, self.holding,
+                      self.playerItem.map({ ObjectIdentifier($0) }) == asked else { return }
+                self.applyPendingSeek(again: true)
+            }
+        }
+    }
+
     /// Start playing the stream that was held open at a position.
     private func releaseHold(at target: Double?) {
         seekWatchdog?.cancel()
         seekWatchdog = nil
+        startWatch = nil
         guard holding else { return }
         pendingSeek = nil
         if let target { deliver(.position(target)) }
         hadFirstFrame = true
         deliver(.firstFrame)
-        if wantsPlay { startPlaying() }
+        // One already playing under the hold is not told again.
+        if wantsPlay, player.timeControlStatus != .playing || abs(Double(player.rate) - wantedRate) > 0.001 {
+            startPlaying()
+        }
     }
 
     /// Give the stream a few seconds to produce a frame, then take silence for
@@ -2089,6 +2443,7 @@ final class AVEngine: PlaybackEngine {
                 "player's own log: \(event.errorDomain, privacy: .public) \(event.errorStatusCode, privacy: .public) \(event.errorComment ?? "", privacy: .private)")
         }
         pendingSeek = nil
+        startWatch = nil
         seekWatchdog?.cancel()
         seekWatchdog = nil
         deliver(.failed(EngineFailure(

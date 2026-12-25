@@ -16,10 +16,30 @@ enum Format {
         return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
+    /// A number from outside the app (a server, a file, someone else's
+    /// device) as a whole number. `Int(_:)` stops the app on one that is not
+    /// a number or is too large to hold; this gives 0 for the first and the
+    /// nearest it will hold for the second. Truncates, as `Int(_:)` does.
+    static func whole(_ value: Double) -> Int {
+        guard value.isFinite else { return 0 }
+        return Int(min(max(value, -wholeLimit), wholeLimit))
+    }
+
+    /// Far past any length of time or count the app shows, far inside what
+    /// an `Int` holds.
+    static let wholeLimit: Double = 1e15
+
+    /// The longest time `clock` writes out: about 31 years. Anything said to
+    /// be longer reads as this.
+    static let clockLimit: Double = 1e9
+
     /// "1:04:12" / "4:12".
     static func clock(_ seconds: Double) -> String {
         var sec = seconds
         if !sec.isFinite || sec < 0 { sec = 0 }
+        // A time that is finite and absurd (1e30 from someone's SharePlay
+        // message) used to stop the app at the conversions below.
+        sec = min(sec, clockLimit)
         let s = Int(sec.truncatingRemainder(dividingBy: 60))
         let m = Int((sec / 60).truncatingRemainder(dividingBy: 60))
         let h = Int(sec / 3600)

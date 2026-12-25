@@ -10,56 +10,15 @@
 #if os(iOS)
 import XCTest
 
-enum PhoneProxy {
-    static var port: Int { Int(QA.env["AQUARIUM_PHONE_PROXY_PORT"] ?? "") ?? 8177 }
-    static var controlPort: Int { Int(QA.env["AQUARIUM_PHONE_PROXY_CONTROL"] ?? "") ?? port + 1 }
-    /// What the app signs in to.
-    static var server: String { "http://127.0.0.1:\(port)" }
-
-    /// One GET on the control port; the proxy's state as it answers.
-    @discardableResult
-    static func control(_ path: String) -> [String: Any]? {
-        guard let url = URL(string: "http://127.0.0.1:\(controlPort)\(path)") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 4
-        let done = DispatchSemaphore(value: 0)
-        var state: [String: Any]?
-        URLSession(configuration: .ephemeral).dataTask(with: request) { data, _, _ in
-            if let data { state = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
-            done.signal()
-        }.resume()
-        _ = done.wait(timeout: .now() + 5)
-        return state
-    }
-
-    static var isRunning: Bool { control("/state")?["up"] != nil }
-    /// Up, no cap, nothing refused.
-    static func reset() { control("/reset") }
-    /// The server goes away: nothing listens, open connections drop.
-    static func cut() { control("/set?up=0") }
-    static func restore() { control("/set?up=1") }
-    /// Caps what the server sends for requests whose first line contains
-    /// `matching` (stay above ~3 Mbps: a transfer still has to move).
-    static func slow(_ bitsPerSecond: Int, matching: String) {
-        control("/set?rate=\(bitsPerSecond)&throttle=\(matching)")
-    }
-    static func unslow() { control("/set?rate=0&throttle=") }
-    /// Requests whose first line contains `matching` are answered `status`.
-    /// 410 is one the app does not ask again for: the download fails at once.
-    static func fail(_ matching: String, status: Int = 410) { control("/set?fail=\(matching)&status=\(status)") }
-    static func stopFailing() { control("/set?fail=") }
-    /// How many requests have been refused since the last reset.
-    static var hits: Int { control("/state")?["hits"] as? Int ?? 0 }
-}
+/// The proxy itself is every platform's: see Shared/SwitchProxy.swift.
+typealias PhoneProxy = SwitchProxy
 
 /// Signed in through the switch proxy, on the standard phone only.
 class PhoneProxyTestCase: PhoneMusicTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
         try standardOnly()
-        try XCTSkipUnless(PhoneProxy.isRunning,
-                          "the switch proxy is not answering on \(PhoneProxy.controlPort): Tools/run-tests.sh iphone starts it (Tools/qa-switch-proxy.py)")
-        PhoneProxy.reset()
+        try requireSwitchProxy()
     }
 
     override func tearDownWithError() throws {

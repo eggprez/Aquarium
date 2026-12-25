@@ -162,6 +162,18 @@ describe("downloadActions", () => {
     expect(lastToast()).toBe("Download deleted");
   });
 
+  it("removing one also takes it out of the download queue, which would bring it back", async () => {
+    await boot({ items: () => [] }, [{ item_id: "s1", status: "complete", path: "/d/s1" }, { item_id: "s1", status: "error", replacing: true }]);
+    onInvoke("download_delete", null);
+    onInvoke("download_fetch_subtitles", null);
+    const pb = await import("../../src/playback");
+    localStorage.setItem("aquarium-dl-queue", JSON.stringify([{ kind: "retry", id: "s1", title: "Song", owner: "ann" }]));
+    await pb.restoreDownloadQueue();
+    expect(pb.getQueuedDownloads().map((p) => p.id)).toEqual(["s1"]);
+    await md.removeDownloads(["s1"]);
+    expect(pb.getQueuedDownloads()).toEqual([]);
+  });
+
   it("for an album: Download Album until all of it is here, Remove Download once any of it is, Downloading… while any is on its way", async () => {
     localStorage.setItem(META_KEY, JSON.stringify({
       t1: song("t1"), t2: song("t2"),

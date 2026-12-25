@@ -48,6 +48,19 @@ fn sub_file_name(index: u64, lang: Option<&str>, forced: bool, fmt: &str) -> Str
     format!("sub.{index}.{lang}{}.{fmt}", if forced { ".forced" } else { "" })
 }
 
+/// Fetch what goes beside a finished download and isn't there yet: a song's
+/// words, anything else's subtitles.
+pub async fn fetch_missing(item_id: &str) {
+    let Ok(dir) = downloads::item_dir(item_id) else { return };
+    let Some(meta) = read_json(&dir.join("meta.json")) else { return };
+    if meta["type"] == "Audio" {
+        fetch_lyrics(item_id).await;
+    } else {
+        let original = meta["request"]["url"].as_str().is_some_and(downloads::is_original_url);
+        fetch_subtitles(item_id, original).await;
+    }
+}
+
 /// Fetch every text subtitle of a download into its folder. Safe to call
 /// again and cheap once done: a complete index ends it before the network,
 /// and a file already there isn't fetched twice. `original` downloads keep
@@ -65,7 +78,15 @@ pub async fn fetch_subtitles(item_id: &str, original: bool) {
         Ok(v) if v["status"] == 200 => v["body"].clone(),
         _ => return,
     };
-    let Some(source) = item["MediaSources"].get(0) else { return };
+    // The version this is a download of, where the title has several; none
+    // when that one is gone, since another's are timed to another picture.
+    let version = read_json(&dir.join("meta.json")).and_then(|m| m["media_source_id"].as_str().map(String::from));
+    let Some(source) = item["MediaSources"].as_array().and_then(|all| match &version {
+        Some(id) => all.iter().find(|s| s["Id"] == id.as_str()),
+        None => all.first(),
+    }) else {
+        return;
+    };
     let source_id = source["Id"].as_str().unwrap_or(item_id).to_string();
     let streams = source["MediaStreams"].as_array().cloned().unwrap_or_default();
 
@@ -86,7 +107,7 @@ pub async fn fetch_subtitles(item_id: &str, original: bool) {
             let url = format!("/Videos/{item_id}/{source_id}/Subtitles/{index}/0/Stream.{fmt}");
             match crate::server::get_bytes(&url).await {
                 Ok(bytes) if !bytes.is_empty() && dir.exists() => {
-                    if std::fs::write(&path, &bytes).is_err() {
+                    if config::write_atomic(&path, &bytes).is_err() {
                         complete = false;
                         continue;
                     }
@@ -124,7 +145,7 @@ pub async fn fetch_subtitles(item_id: &str, original: bool) {
         "attempts": attempts,
     });
     if let Ok(s) = serde_json::to_string_pretty(&index) {
-        let _ = std::fs::write(dir.join(SUB_INDEX), s);
+        let _ = config::write_atomic(&dir.join(SUB_INDEX), s.as_bytes());
     }
     crate::debug_log_line(&format!("subtitles for {item_id}: {} file(s)", entries.len()));
 }
@@ -157,7 +178,7 @@ pub async fn fetch_lyrics(item_id: &str) {
         return;
     }
     if let Ok(s) = serde_json::to_string(&keep) {
-        let _ = std::fs::write(&path, s);
+        let _ = config::write_atomic(&path, s.as_bytes());
     }
 }
 
@@ -290,15 +311,15 @@ pub async fn update_details(
             replace_image(&url, &dir.join(file)).await;
         }
     }
-    // Re-read so a status change that landed meanwhile isn't overwritten.
-    let mut current = read_json(&meta_path).unwrap_or(meta.clone());
-    for k in DETAIL_KEYS {
-        if let Some(v) = meta.get(*k) {
-            current[*k] = v.clone();
+    // Read afresh, so a status change that landed meanwhile isn't overwritten.
+    let saved = downloads::edit_meta(&dir, |current| {
+        for k in DETAIL_KEYS {
+            if let Some(v) = meta.get(*k) {
+                current[*k] = v.clone();
+            }
         }
-    }
-    let s = serde_json::to_string_pretty(&current).map_err(|e| e.to_string())?;
-    std::fs::write(&meta_path, s).map_err(|e| e.to_string())
+    });
+    if saved { Ok(()) } else { Err("couldn't write the download's details".into()) }
 }
 
 /// Fetch an image over the old one, through a temporary file so a failed
@@ -814,6 +835,29 @@ mod tests {
             assert_eq!(subs.len(), entries.len());
         })
         .await;
+    }
+
+    /// What the catch-up at the next launch asks for: a song's words, and
+    /// never a look for subtitles in it.
+    #[tokio::test]
+    async fn what_a_download_lacks_goes_by_its_kind() {
+        let _s = sandbox();
+        let server = FakeServer::jellyfin(|req| match req.path() {
+            "/Audio/song1/Lyrics" => Resp::json(200, json!({ "Lyrics": [{ "Text": "la" }] })),
+            "/Items/film1" => Resp::json(200, json!({ "MediaSources": [{ "Id": "src", "MediaStreams": [] }] })),
+            _ => Resp::status(404),
+        });
+        sign_in(&server.url);
+        let song = item_folder("song1");
+        std::fs::write(song.join("meta.json"), r#"{"type":"Audio"}"#).unwrap();
+        let film = item_folder("film1");
+        std::fs::write(film.join("meta.json"), r#"{"type":"Movie"}"#).unwrap();
+        fetch_missing("song1").await;
+        fetch_missing("film1").await;
+        fetch_missing("nothing").await;
+        assert!(song.join(LYRICS_FILE).exists() && !song.join(SUB_INDEX).exists());
+        assert!(film.join(SUB_INDEX).exists() && !film.join(LYRICS_FILE).exists());
+        assert!(server.requests_to("/Items/song1").is_empty());
     }
 
     // ---------- Details refresh ----------

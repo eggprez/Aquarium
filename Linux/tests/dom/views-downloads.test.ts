@@ -108,6 +108,10 @@ async function boot(cfg: Record<string, any> = {}, opts: { signedIn?: boolean } 
       list = list.filter((d) => d.item_id !== itemId);
       return null;
     },
+    download_discard: ({ itemId }: any) => {
+      list = list.filter((d) => d.item_id !== itemId);
+      return null;
+    },
     download_cancel: null,
     download_pause: null,
     download_retry: null,
@@ -1313,11 +1317,13 @@ describe("Queue tab", () => {
     list = [
       { item_id: "d1", status: "downloading", title: "Alpha S1E1", quality: "720p · 4.5 Mbps", estimated_bytes: GiB, poster_path: "/dl/d1.jpg" },
       { item_id: "d2", status: "downloading", name: "Unnamed" },
+      { item_id: "d3", status: "downloading", title: "Beta", quality: "Original quality", version: "1080p H264" },
     ];
     await boot();
     await open();
+    expect(row("Beta").querySelector(".dl-sub")?.textContent).toBe("1080p H264 · Original quality");
     expect(texts(root, "h3.season-group")).toEqual(["Downloading"]);
-    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("2 downloads in the queue · 2 running");
+    expect(root.querySelector(".lib-crumb > span")?.textContent).toBe("3 downloads in the queue · 3 running");
     const r = row("Alpha S1E1");
     expect(r.querySelector(".dl-sub")?.textContent).toBe("720p · 4.5 Mbps · of ~1.00 GiB");
     expect(r.querySelector<HTMLElement>('.dl-bar[data-item="d1"] > div')!.style.width).toBe("0%");
@@ -1410,6 +1416,20 @@ describe("Queue tab", () => {
     expect(row("Next transcode").querySelector(".dl-sub")?.textContent).toBe("Waiting for the transcode ahead of it");
     expect(row("An original").querySelector(".dl-sub")?.textContent).toBe("Waiting · Original quality");
     expect(row("Retry of a transcode").querySelector(".dl-sub")?.textContent).toBe("Waiting for the transcode ahead of it");
+  });
+
+  it("another account's download says whose it is and can be started as this one", async () => {
+    serverItems = [{ Id: "w1", Name: "Pilot" }];
+    await boot();
+    mockJellyfin([[/^\/Items/, { Id: "w1", Name: "Pilot", Type: "Movie" }]]);
+    onInvoke("download_start", null);
+    await restoreQueue([{ item: { Id: "w1", Name: "Pilot" }, q: QORIG, owner: "ann", ownerName: "Ann" }]);
+    await open();
+    expect(row("Pilot").querySelector(".dl-sub")?.textContent).toBe("Waiting for Ann, who asked for it");
+    expect(invokeCalls("download_start")).toEqual([]);
+    click(button(row("Pilot"), "Start"));
+    await settle();
+    expect(invokeCalls("download_start").map((c) => c.args.req.item_id)).toEqual(["w1"]);
   });
 
   it("Clear queue asks on the button, then drops the waiting ones and cancels the running ones", async () => {
@@ -1571,14 +1591,38 @@ describe("Queue tab", () => {
     it("Delete removes a failed download", async () => {
       await boot();
       await open();
+      const discarded = () => invokeCalls("download_discard").map((c) => c.args.itemId);
       click(button(row("Broke"), "Delete"));
       await settle();
-      expect(deleted()).toEqual(["f1"]);
+      expect(discarded()).toEqual(["f1"]);
       expect(texts(root, "h3.season-group")).toEqual(["Failed · 2"]);
       rightClick(row("Stopped"));
       await pickMenu("Delete");
       await settle();
-      expect(deleted()).toEqual(["f1", "f2"]);
+      expect(discarded()).toEqual(["f1", "f2"]);
+      // Which leaves a finished copy the failed one was to replace.
+      expect(deleted()).toEqual([]);
+    });
+
+    it("one whose record can't be read has only Delete, and asks first", async () => {
+      list = [
+        list[0],
+        { item_id: "u1", status: "error", unreadable: true, title: "Reef.mkv", error: "the record of this download can't be read", size_bytes: GiB },
+      ];
+      await boot();
+      await open();
+      expect(row("Reef.mkv").querySelector(".dl-sub")?.textContent).toBe("failed: the record of this download can't be read");
+      expect(texts(row("Reef.mkv"), "button")).toEqual(["Delete"]);
+      expect(byText(root, "button", /Retry all/)).toBeNull();
+      rightClick(row("Reef.mkv"));
+      expect(menuLabels()).toEqual(["Delete"]);
+      click(button(row("Reef.mkv"), "Delete"));
+      await settle();
+      expect(deleted()).toEqual([]);
+      expect(dialogEl()).not.toBeNull();
+      await pickDialog("Delete");
+      await settle();
+      expect(deleted()).toEqual(["u1"]);
     });
   });
 });
@@ -2156,8 +2200,30 @@ describe("updateDownloadProgress", () => {
     expect(sub()).toBe("4.0 MiB downloaded");
   });
 
-  it("repaints the page when a download finishes, fails or is cancelled", async () => {
-    for (const state of ["complete", "error", "canceled"]) {
+  it("undims the bar once a size is known", () => {
+    view.updateDownloadProgress({ item_id: "d1", state: "downloading", received: 3 << 20, total: 0 }, root);
+    view.updateDownloadProgress({ item_id: "d1", state: "downloading", received: GiB / 2, total: GiB }, root);
+    expect(bar().style.opacity).toBe("");
+    expect(bar().style.width).toBe("50%");
+  });
+
+  it("a redraw keeps the bar where it was rather than at 0%", async () => {
+    view.updateDownloadProgress({ item_id: "d1", state: "downloading", received: GiB / 2, total: GiB }, root);
+    await open({ keepTab: true });
+    expect(bar().style.width).toBe("50%");
+    expect(sub()).toBe("50% · 512.0 MiB of 1.00 GiB");
+  });
+
+  it("never says 60 seconds", () => {
+    view.updateDownloadProgress(
+      { item_id: "d1", state: "downloading", received: GiB - Math.round(119.7 * 1024), total: GiB, speed_bps: 1024 },
+      root
+    );
+    expect(sub().split(" · ").at(-1)).toBe("2m 0s left");
+  });
+
+  it("repaints the page when a download finishes, fails, is cancelled or is paused", async () => {
+    for (const state of ["complete", "error", "canceled", "paused"]) {
       const before = invokeCalls("downloads_list").length;
       view.updateDownloadProgress({ item_id: "d1", state }, root);
       await settle();

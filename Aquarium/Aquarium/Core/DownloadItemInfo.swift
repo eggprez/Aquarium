@@ -20,9 +20,20 @@ enum DownloadItemInfo {
     @MainActor
     @discardableResult
     static func fetch(itemId: String, into folder: URL) async -> BaseItem? {
-        guard DownloadManager.shared.record(for: itemId)?.isAudio == false,
+        // The server's own answer or none: the library's copy, which the
+        // client falls back on when the server can't be reached, kept here
+        // would stand as the description for good.
+        guard let record = DownloadManager.shared.record(for: itemId), !record.isAudio,
               !JellyfinClient.shared.isOffline,
-              var item = try? await JellyfinClient.shared.item(itemId) else { return nil }
+              let item = try? await JellyfinClient.shared.itemFromServer(itemId) else { return nil }
+        return save(record.inItsVersion(item), into: folder)
+    }
+
+    /// Keep the server's description of a download, less its bulk. Nothing
+    /// is written once the folder has gone.
+    @discardableResult
+    static func save(_ item: BaseItem, into folder: URL) -> BaseItem {
+        var item = item
         // Nothing the Info page draws, and the bulk of the answer.
         item.People = nil
         item.Chapters = nil

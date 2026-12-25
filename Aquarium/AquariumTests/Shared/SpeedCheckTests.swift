@@ -133,4 +133,48 @@ final class SpeedCheckTests: XCTestCase {
     func testNothingToGoOnIsNil() {
         XCTAssertNil(SpeedCheck.rate(of: []))
     }
+
+    // MARK: A line too fast for the first download (2026-12-23)
+
+    /// 8 MB read for a second and a half shows 42.7 Mbps at most. A download
+    /// that was all in before then is followed by one longer one.
+    func testADownloadThatFinishedEarlyIsFollowedByALongerOne() {
+        XCTAssertEqual(SpeedCheck.firstBytes, 8_000_000)
+        XCTAssertEqual(SpeedCheck.longerBytes, 50_000_000)
+        XCTAssertTrue(SpeedCheck.wantsLongerRead(done: true, seconds: 0.4, bytes: 7_900_000, asked: SpeedCheck.firstBytes))
+        XCTAssertTrue(SpeedCheck.wantsLongerRead(done: true, seconds: 1.49, bytes: 7_900_000, asked: SpeedCheck.firstBytes))
+    }
+
+    /// A slow or ordinary line is read exactly as before: it is still
+    /// reading at a second and a half, or has only just finished.
+    func testASlowOrOrdinaryLineIsReadOnce() {
+        let first = SpeedCheck.firstBytes
+        // 30 Mbps: 5.6 MB in by 1.5 s, cut off there, not done.
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: false, seconds: 1.5, bytes: 5_600_000, asked: first))
+        // 3 Mbps, read for three seconds.
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: false, seconds: 3, bytes: 1_100_000, asked: first))
+        // All in, but not early.
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: true, seconds: 1.5, bytes: 7_900_000, asked: first))
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: true, seconds: 2.2, bytes: 7_900_000, asked: first))
+    }
+
+    /// A download that ended early because it failed says nothing about
+    /// the line, and the longer one is never itself followed by another.
+    func testAFailedDownloadOrTheLongerOneIsNotFollowed() {
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: true, seconds: 0.2, bytes: 300_000, asked: SpeedCheck.firstBytes))
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: true, seconds: 0.2, bytes: 0, asked: SpeedCheck.firstBytes))
+        XCTAssertFalse(SpeedCheck.wantsLongerRead(done: true, seconds: 0.5, bytes: 49_900_000, asked: SpeedCheck.longerBytes))
+    }
+
+    /// The whole check stays under about three seconds: the first download
+    /// ended before `shortRead`, and the longer one is read for `shortRead`
+    /// at most on a line that fast (it reads far over `slowLine`).
+    func testTheTwoReadsTogetherStayUnderThreeSeconds() {
+        XCTAssertLessThanOrEqual(SpeedCheck.shortRead * 2, 3)
+        // The slowest line that is given the longer read still can't finish
+        // it inside the read: the figure comes from a full second and a half.
+        let slowestBitsPerSecond = Double(SpeedCheck.firstBytes) * 8 / SpeedCheck.shortRead
+        XCTAssertGreaterThan(slowestBitsPerSecond, SpeedCheck.slowLine)
+        XCTAssertLessThan(slowestBitsPerSecond * SpeedCheck.shortRead / 8, Double(SpeedCheck.longerBytes))
+    }
 }

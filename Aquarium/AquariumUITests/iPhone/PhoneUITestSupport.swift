@@ -236,6 +236,17 @@ extension PhoneUITestCase {
         return last
     }
 
+    /// The same for a place that may be behind where it was: "at least"
+    /// is met at once by an old position further on.
+    func waitForServerPosition(_ api: JellyfinAPI, itemId: String, in range: ClosedRange<Double>, timeout: TimeInterval = 60) -> Double? {
+        var last: Double?
+        _ = eventually(timeout: timeout) {
+            last = PhoneSessions.current(api, itemId)?.positionSeconds ?? last
+            return last.map(range.contains) == true
+        }
+        return last
+    }
+
     // MARK: Layout checks
 
     /// The element sits wholly inside the window (not clipped off an edge).

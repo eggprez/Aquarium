@@ -28,6 +28,7 @@ import {
   askAddToNextUp,
   itemActions,
   downloadLabel,
+  versionPages,
   emptyState,
   errorState,
   skeletonDetail,
@@ -343,24 +344,26 @@ function playButtons(item: any): HTMLElement {
   dBtn.addEventListener("click", () =>
     openMenu(dBtn, (menu) => {
       if (isDownloadArriving(item.Id)) {
-        startOverChoices(menu, [item], [item.Id], redownloadWarning(), (q) => downloadLabel(item, q));
+        startOverChoices(menu, [item], [item.Id], redownloadWarning(), (q, [it]) => downloadLabel(it, q));
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.downloadQualityChoices()) {
-        menu.append(
-          el("button", {
-            onClick: async () => {
-              menu.remove();
-              try {
-                await startDownload(item, q);
-              } catch (e: any) {
-                toast(`Download failed to start: ${e.message ?? e}`, "error");
-              }
-            },
-          }, [downloadLabel(item, q)])
-        );
-      }
+      versionPages(menu, [item], ([it]) => {
+        for (const q of api.downloadQualityChoices()) {
+          menu.append(
+            el("button", {
+              onClick: async () => {
+                menu.remove();
+                try {
+                  await startDownload(it, q);
+                } catch (e: any) {
+                  toast(`Download failed to start: ${e.message ?? e}`, "error");
+                }
+              },
+            }, [downloadLabel(it, q)])
+          );
+        }
+      });
     })
   );
   dWrap.append(dBtn);
@@ -579,20 +582,22 @@ function episodeRow(ep: any): HTMLElement {
     ev.stopPropagation();
     openMenu(dlBtn, (menu) => {
       if (isDownloadArriving(ep.Id)) {
-        startOverChoices(menu, [ep], [ep.Id], redownloadWarning(), (q) => downloadLabel(ep, q));
+        startOverChoices(menu, [ep], [ep.Id], redownloadWarning(), (q, [it]) => downloadLabel(it, q));
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download as"]));
-      for (const q of api.downloadQualityChoices()) {
-        menu.append(
-          el("button", {
-            onClick: () => {
-              menu.remove();
-              startDownload(ep, q).catch((e) => toast(String(e), "error"));
-            },
-          }, [downloadLabel(ep, q)])
-        );
-      }
+      versionPages(menu, [ep], ([it]) => {
+        for (const q of api.downloadQualityChoices()) {
+          menu.append(
+            el("button", {
+              onClick: () => {
+                menu.remove();
+                startDownload(it, q).catch((e) => toast(String(e), "error"));
+              },
+            }, [downloadLabel(it, q)])
+          );
+        }
+      });
     });
   });
 
@@ -679,14 +684,16 @@ function seasonLabel(eps: any[], q: api.DownloadQuality): string {
  * Downloading first, where a long list of rungs can't push it out of sight,
  * then the rungs under a warning that choosing one stops what is coming down
  * and downloads it again. `items` (or a way to fetch them) is everything the
- * menu is for; `arriving` the ids of it on their way now.
+ * menu is for; `arriving` the ids of it on their way now. Items to hand that
+ * have several versions are offered by version first (`versionPages`), and
+ * `label` is given them in the version whose qualities it names.
  */
 export function startOverChoices(
   menu: HTMLElement,
   items: any[] | (() => Promise<any[]>),
   arriving: string[],
   warning: string,
-  label: (q: api.DownloadQuality) => string
+  label: (q: api.DownloadQuality, items: any[]) => string
 ): void {
   menu.append(
     el("button", {
@@ -700,26 +707,28 @@ export function startOverChoices(
     }, [icon("close"), "Stop Downloading"]),
     el("div", { class: "menu-label", "data-testid": "download-redo-warning" }, [warning])
   );
-  for (const q of api.downloadQualityChoices()) {
-    menu.append(
-      el("button", {
-        onClick: async () => {
-          menu.remove();
-          try {
-            const list = typeof items === "function" ? await items() : items;
-            const r = await redownload(list, q);
-            if (r.cancelled) return;
-            const total = r.queued + r.restarted;
-            if (!total) toast("Everything is already downloaded");
-            else if (list.length === 1) toast(`Downloading again · ${q.label}`, "ok");
-            else toast(`Downloading ${total} episode${total === 1 ? "" : "s"} again · ${q.label}`, "ok");
-          } catch (e: any) {
-            toast(`Download failed to start: ${e.message ?? e}`, "error");
-          }
-        },
-      }, [label(q)])
-    );
-  }
+  versionPages(menu, typeof items === "function" ? [] : items, (known) => {
+    for (const q of api.downloadQualityChoices()) {
+      menu.append(
+        el("button", {
+          onClick: async () => {
+            menu.remove();
+            try {
+              const list = typeof items === "function" ? await items() : known;
+              const r = await redownload(list, q);
+              if (r.cancelled) return;
+              const total = r.queued + r.restarted;
+              if (!total) toast("Everything is already downloaded");
+              else if (list.length === 1) toast(`Downloading again · ${q.label}`, "ok");
+              else toast(`Downloading ${total} episode${total === 1 ? "" : "s"} again · ${q.label}`, "ok");
+            } catch (e: any) {
+              toast(`Download failed to start: ${e.message ?? e}`, "error");
+            }
+          },
+        }, [label(q, known)])
+      );
+    }
+  });
 }
 
 function seasonDownloadBar(eps: any[]): HTMLElement {
@@ -731,35 +740,37 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
     openMenu(btn, (menu) => {
       const arriving = eps.filter((ep) => isDownloadArriving(ep.Id)).map((ep) => ep.Id);
       if (arriving.length) {
-        startOverChoices(menu, eps, arriving, redownloadWarning(arriving.length), (q) => seasonLabel(eps, q));
+        startOverChoices(menu, eps, arriving, redownloadWarning(arriving.length), (q, list) => seasonLabel(list, q));
         return;
       }
       menu.append(el("div", { class: "menu-label" }, ["Download all episodes as"]));
-      for (const q of api.downloadQualityChoices()) {
-        const label = seasonLabel(eps, q);
-        menu.append(
-          el("button", {
-            onClick: async () => {
-              menu.remove();
-              try {
-                const { queued, skipped, cancelled } = await downloadSeason(eps, q);
-                if (cancelled) return;
-                if (queued) {
-                  toast(
-                    `Queued ${queued} episode${queued === 1 ? "" : "s"}` +
-                      (skipped ? `, skipped ${skipped} already downloaded` : ""),
-                    "ok"
-                  );
-                } else {
-                  toast("All episodes are already downloaded or queued");
+      versionPages(menu, eps, (eps) => {
+        for (const q of api.downloadQualityChoices()) {
+          const label = seasonLabel(eps, q);
+          menu.append(
+            el("button", {
+              onClick: async () => {
+                menu.remove();
+                try {
+                  const { queued, skipped, cancelled } = await downloadSeason(eps, q);
+                  if (cancelled) return;
+                  if (queued) {
+                    toast(
+                      `Queued ${queued} episode${queued === 1 ? "" : "s"}` +
+                        (skipped ? `, skipped ${skipped} already downloaded` : ""),
+                      "ok"
+                    );
+                  } else {
+                    toast("All episodes are already downloaded or queued");
+                  }
+                } catch (e: any) {
+                  toast(`Season download failed: ${e.message ?? e}`, "error");
                 }
-              } catch (e: any) {
-                toast(`Season download failed: ${e.message ?? e}`, "error");
-              }
-            },
-          }, [label])
-        );
-      }
+              },
+            }, [label])
+          );
+        }
+      });
     })
   );
   return el("div", { class: "season-actions" }, [

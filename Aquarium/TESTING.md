@@ -148,6 +148,8 @@ side is `Aquarium/Core/TestMode.swift` and `Watch/WatchTestMode.swift`.
 | `-AquariumTestEngine automatic\|apple\|mpv` | the player engine preference (the policy still pins iPad) |
 | `-AquariumTestAnimations NO` | `UIView.setAnimationsEnabled(false)` (iOS, tvOS) |
 | `-AquariumTestNoTranscoding YES` | the server is read as one that won't transcode video for the account (`TranscodeTestHook`, Core/TranscodeRights.swift); no QA account is changed |
+| `-AquariumTestNoDownloads YES` | the server is read as one that won't let the account download (`TranscodeTestHook`, Core/TranscodeRights.swift): every Download choice says "Download Not Available"; no QA account is changed |
+| `-AquariumTestWatchPaired YES` | the phone behaves as one with an Apple Watch that has the app (`WatchLink.isAvailable`), so Download to Apple Watch can be seen in a menu on a simulator with no watch; nothing is sent, there is still no watch |
 | `-AquariumTestTranscodeWatch <seconds>` | how often an open screen asks the server what it will transcode (a minute otherwise) |
 | Darwin notes `…uitest.transcoding.off` / `.on` (`TestLaunch.transcodingOffNote`, `transcodingOnNote`) | what that "server" answers from now on; the app finds out when it next asks. `TranscodeSwitch` in the UI tests posts them |
 
@@ -361,6 +363,26 @@ with its body, answers 404 to anything not stubbed, and can fail with a
 `StubURLProtocol.swift` is also compiled into `AquariumWatchTests` by a project
 exception; anything else watch tests need goes in `WatchTests/`.
 
+The single requests made outside the client (a repair fetch, a Top Shelf
+poster, a download's artwork, the SharePlay poster, the watch's covers) go
+through `NetworkPrivacy.session`, which keeps nothing in the system's cache.
+Its seam is `NetworkPrivacy.testAnswer(through: [StubURLProtocol.self])`, and
+`nil` to undo. `URLProtocol.registerClass` no longer reaches any of them: it
+only reaches `URLSession.shared`, which the app has stopped using so that no
+request is written to disk (`Core/NetworkPrivacy.swift`, 2026-12-23). New code
+that talks to a server uses the client or that session, never
+`URLSession.shared`.
+
+Two simulator traps met that day. A watch session with no cache sends every
+request past its protocol classes to the network on the watchOS 27 simulator,
+so a stubbed watch session keeps the (empty) shared cache. And stopping a
+`unit` run part-way leaves the test host apps running on the phone simulator;
+if the watch app is then reinstalled, the two link up, the watch is answered
+"signed out" mid-test and
+`WatchClientTests.testATransportFailureIsOfflineAndAnAnswerIsBackOnline` fails
+with `notConfigured`. `xcrun simctl uninstall <test watch> scottai.FellyJin.watchkitapp`
+and a restart of that simulator before the next run put it right.
+
 More support in `AquariumTests/Shared` for code the path stub does not fit:
 
 - `MusicTestSupport.swift`: `MusicServer` and `MusicLibraryStub` answer by
@@ -378,6 +400,10 @@ More support in `AquariumTests/Shared` for code the path stub does not fit:
   the stub. Seams in `Downloads.swift` (DEBUG only): `seedForTests`,
   `setRouteForTests`, `sweepForTests`. No test starts a transfer on the real
   background sessions.
+  `DownloadVersionTests` makes its own titles with several versions; the UI
+  tests use the fixture `film.versions` (FX Versions, three files). The QA
+  server has no episodes with several, so the rule for a batch is unit tested
+  only.
 
 Music and download tests are wrapped in `#if !os(tvOS)`: the Apple TV has
 neither.
@@ -457,13 +483,20 @@ neither.
 - **Throttle proxy.** Port 8098 can hang below ~2.6 Mbps and look like "Server
   offline"; tests use 8196 unless a test sets `AQUARIUM_QA_SERVER`.
 - **Switch proxy.** The iPhone download-queue, on-device music and offline
-  tests (`PhoneProxyTestCase`) sign the app in through
+  tests (`PhoneProxyTestCase`), the loading-width tests
+  (`PhoneLoadingWidthTests`, `PadLoadingWidthTests`), the iPad's `PadDownloadLineTests` and the
+  Mac's `MacDownloadLineUITests` sign the app in through
   `Tools/qa-switch-proxy.py` (8177, switched by GETs on 8178: cut, slow,
-  refuse), which `run-tests.sh iphone` starts and stops; run by hand without
-  it they skip. The QA server and its 8098 proxy are never touched.
+  refuse; `SwitchProxy` in `AquariumUITests/Shared`), which `run-tests.sh`
+  starts and stops for `iphone`, `ipad` and `mac`; run by hand without it
+  they skip. There is one proxy for the whole Mac, so don't run two of those
+  suites at once. The QA server and its 8098 proxy are never touched.
 - **Anchors.** `.testAnchor` elements only exist in test mode, and a view inside
   an element with `.accessibilityElement(children: .ignore)` or `.combine`
   hides its anchors; tag the outer element.
 - **Duo.** The Duo simulator needs the iOS 27.1 (Duo) runtime; if it is missing
   the script reports the Duo as skipped. Hinge poses are driven by Device Hub,
   not by XCUITest.
+- **A real phone.** The suites above are for simulators. `Tools/PhoneHelper`
+  drives the build already installed on a phone, with its real account; see its
+  README.

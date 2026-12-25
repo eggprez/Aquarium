@@ -61,6 +61,22 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertEqual(MusicServer.calls(to: "/Sessions/Playing").first?.body?["ItemId"] as? String, "here")
     }
 
+    #if !os(tvOS)
+    /// What mends and replaces downloads asks this before it touches one:
+    /// the copy playing, and the one made ready to follow it.
+    func testTheDownloadedCopyLoadedIsSaidToBeOpenUntilItIsLetGo() async {
+        player.play([local("here"), local("after"), local("later")])
+        await open()
+        XCTAssertTrue(player.hasOpen(downloaded: "here"))
+        await eventually("the next is made ready") { self.player.hasOpen(downloaded: "after") }
+        XCTAssertFalse(player.hasOpen(downloaded: "later"), "only in the queue: nothing has its file")
+        XCTAssertFalse(player.hasOpen(downloaded: "elsewhere"))
+        _ = player.stop()
+        XCTAssertFalse(player.hasOpen(downloaded: "here"))
+        XCTAssertFalse(player.hasOpen(downloaded: "after"))
+    }
+    #endif
+
     func testASongTheServerCannotOpenIsSkippedForTheNextOne() async {
         // "gone" is not on the device and the server answers 404 for it.
         player.play([MusicFixture.song("gone"), local("here")])
@@ -196,6 +212,81 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertEqual(OfflineMusicIndex.shared.facts["skipped"]?.playCount ?? 0, 0, "a skip is not a play")
     }
 
+    // MARK: Skipping while paused
+
+    private func assertStaysPaused(on id: String, _ line: UInt = #line) async throws {
+        await eventually("\(id) is loaded") {
+            player.current?.Id == id && player.hasOpen(downloaded: id) && !player.isBuffering
+        }
+        // Long enough for a player that was going to start to have started.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertFalse(player.isPlaying, line: line)
+        XCTAssertEqual(player.player.rate, 0, line: line)
+        XCTAssertEqual(player.position, 0, accuracy: 0.05, line: line)
+    }
+
+    /// The next song already buffered, which the player moves into itself.
+    func testNextWhilePausedStaysPausedUntilPlayIsPressed() async throws {
+        player.play([local("one"), local("two"), local("three")])
+        await open()
+        await eventually("the next is made ready") { self.player.hasOpen(downloaded: "two") }
+        player.pause()
+        player.skipNext()
+        try await assertStaysPaused(on: "two")
+        player.resume()
+        await eventually("it plays") { player.isPlaying && player.position > 0 }
+        XCTAssertEqual(player.current?.Id, "two")
+    }
+
+    /// Two quick skips: the second finds nothing buffered and opens its song
+    /// the long way.
+    func testSkippingTwiceWhilePausedStaysPaused() async throws {
+        player.play([local("one"), local("two"), local("three"), local("four")])
+        await open()
+        player.pause()
+        player.skipNext()
+        await eventually("on the second") { player.current?.Id == "two" }
+        player.skipNext()
+        try await assertStaysPaused(on: "three")
+    }
+
+    func testPreviousWhilePausedStaysPaused() async throws {
+        player.play([local("one"), local("two")], startingAt: 1)
+        await open()
+        player.pause()
+        player.seek(to: 40)
+        player.skipPrevious()
+        try await assertStaysPaused(on: "two")
+        player.skipPrevious()
+        try await assertStaysPaused(on: "one")
+    }
+
+    func testPlayPressedWhileASkippedToSongIsStillOpeningPlaysIt() async {
+        player.play([local("one"), local("two")], startingAt: 1)
+        await open()
+        player.pause()
+        player.seek(to: 0)
+        player.skipPrevious()
+        player.resume()
+        await eventually("it plays") { player.current?.Id == "one" && player.isPlaying && player.position > 0 }
+    }
+
+    func testASkipWhilePausedPastASongThatWontOpenStaysPaused() async throws {
+        player.play([local("one"), MusicFixture.song("gone"), local("three")])
+        await open()
+        player.pause()
+        player.skipNext()
+        try await assertStaysPaused(on: "three")
+    }
+
+    func testASongPickedFromUpNextPlaysEvenWhenPaused() async {
+        player.play([local("one"), local("two")])
+        await open()
+        player.pause()
+        player.skip(to: player.queue[1])
+        await eventually("it plays") { player.current?.Id == "two" && player.isPlaying && player.position > 0 }
+    }
+
     func testStoppingTellsTheServerAboutTheSongThatWasPlaying() async throws {
         player.play([local("stopped")])
         await open()
@@ -236,6 +327,20 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(record.resumeSeconds, 1.4)
         XCTAssertFalse(record.progressSynced, "and is owed to the server")
         XCTAssertEqual(player.resumePoint(for: book, explicit: nil), record.resumeSeconds)
+    }
+
+    /// Stopped because another account has already taken this one's place:
+    /// where the book was left is not written on the record, which is the
+    /// next account's to write on by then.
+    func testABookStoppedForAnAccountThatHasGoneIsNotNotedAsTheNextOnes() async throws {
+        let book = MusicFixture.book("left-book", seconds: 3600, chapters: [0, 900, 1800])
+        MusicOnDevice.add(book, fileSeconds: 3)
+        player.play([book], at: 1.5)
+        await eventually("the book opened part-way") { player.isPlaying && player.position >= 1.4 }
+        player.stop(tellServer: false, accountGone: true)
+        let record = try XCTUnwrap(DownloadManager.shared.record(for: "left-book"))
+        XCTAssertEqual(record.resumeSeconds, 0)
+        XCTAssertTrue(record.progressSynced, "nothing is owed under the next account's name")
     }
 
     // MARK: Stations listen back

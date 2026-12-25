@@ -65,6 +65,13 @@ extension TestID {
         static let serverDeleteBoth = "shell.serverDeleteDialog.both"
         static let serverDeleteCancel = "shell.serverDeleteDialog.cancel"
 
+        /// "Which version?", for a download chosen where the menu had no
+        /// versions to offer. By media source id, or by name for a season.
+        static func downloadVersion(_ choice: String) -> String {
+            "shell.downloadVersionDialog.\(TestID.key(choice))"
+        }
+        static let downloadVersionCancel = "shell.downloadVersionDialog.cancel"
+
         /// The Mac sidebar's sign-out confirmation.
         static let signOutConfirm = "shell.signOutDialog.confirm"
         static let signOutCancel = "shell.signOutDialog.cancel"
@@ -223,6 +230,9 @@ extension TestID {
         /// "1440p-18-mbps-transcoded", "1080p-9-mbps-transcoded",
         /// "720p-4-5-mbps-transcoded", "480p-2-mbps-transcoded".
         static func menuDownloadQuality(_ quality: String) -> String { "item.menu.downloadQuality.\(quality)" }
+        /// One version's submenu, on a title with several, by its media
+        /// source id. Its qualities keep the ids above.
+        static func menuDownloadVersion(_ mediaSourceId: String) -> String { "item.menu.downloadVersion.\(TestID.key(mediaSourceId))" }
 
         /// A crumb above a title (its show, its season), by the id it opens.
         static func ancestor(_ itemId: String) -> String { "item.ancestor.link.\(itemId)" }

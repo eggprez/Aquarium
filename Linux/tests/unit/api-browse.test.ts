@@ -1095,6 +1095,16 @@ describe("getTrickplay", () => {
     expect(info).toMatchObject({ itemId: "m1", mediaSourceId: "v-1080", interval: 10000 });
   });
 
+  it("uses the previews of the version a download is of, and none rather than another's", async () => {
+    const api = await signIn();
+    answer({
+      MediaSources: [{ Id: "m1" }, { Id: "hd" }],
+      Trickplay: { m1: { 320: tiles(320) }, hd: { 320: tiles(320) } },
+    });
+    expect(await api.getTrickplay("m1", "hd")).toMatchObject({ mediaSourceId: "hd" });
+    expect(await api.getTrickplay("m1", "gone")).toBeNull();
+  });
+
   it("falls back to the first set when none is filed under the playing version", async () => {
     const api = await signIn();
     answer({ MediaSources: [{ Id: "other" }], Trickplay: { "v-a": { 320: tiles(320) } } });
@@ -1175,6 +1185,15 @@ describe("trickplayTile", () => {
 });
 
 describe("getMediaSegments", () => {
+  it("asks under a version's own id, and keeps them under the title's", async () => {
+    const api = await signIn();
+    answer({ Items: [{ Type: "Intro", StartTicks: 50_000_000, EndTicks: 950_000_000 }] });
+    await api.keepMediaSegments("m1", "hd");
+    expect(jfCalls().map((c) => c.path.split("?")[0])).toEqual(["/MediaSegments/hd"]);
+    expect(Object.keys(localStorage).filter((k) => k.endsWith("m1"))).toHaveLength(1);
+    await expect(api.getMediaSegments("m1", "hd")).resolves.toEqual([{ type: "Intro", start: 5, end: 95 }]);
+  });
+
   it("asks for intros and credits and converts ticks to seconds", async () => {
     const api = await signIn();
     answer({

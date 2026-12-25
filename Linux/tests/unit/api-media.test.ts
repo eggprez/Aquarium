@@ -174,9 +174,9 @@ describe("seriesPosterUrl and seasonPosterUrl", () => {
 describe("probeBandwidth", () => {
   it("asks the backend to time a download of the size given, 1 MB by default", async () => {
     const api = await signIn();
-    onInvoke("jf_bitrate_test", () => 42_000_000);
-    expect(await api.probeBandwidth()).toBe(42_000_000);
-    expect(await api.probeBandwidth(250_000)).toBe(42_000_000);
+    onInvoke("jf_bitrate_test", () => 1_000_000);
+    expect(await api.probeBandwidth()).toBe(1_000_000);
+    expect(await api.probeBandwidth(250_000)).toBe(1_000_000);
     expect(invokeCalls("jf_bitrate_test").map((c) => c.args)).toEqual([{ size: 1_000_000 }, { size: 250_000 }]);
   });
 
@@ -186,6 +186,66 @@ describe("probeBandwidth", () => {
       throw "offline|Server unreachable";
     });
     expect(await api.probeBandwidth()).toBeNull();
+  });
+
+  // 8 MB read for a second and a half shows 42.7 Mbps at most (2026-12-23).
+  it("a slow or ordinary line is read once, exactly as before", async () => {
+    const api = await signIn();
+    onInvoke("jf_bitrate_test", () => 30_000_000);
+    expect(await api.probeBandwidth(8_000_000)).toBe(30_000_000);
+    expect(invokeCalls("jf_bitrate_test").map((c) => c.args)).toEqual([{ size: 8_000_000 }]);
+    expect(api.probeAtCap(42_000_000, 8_000_000)).toBe(false);
+    expect(api.probeAtCap(42_700_000, 8_000_000)).toBe(true);
+  });
+
+  it("a line that brought the whole download in early is read once more with a bigger one, and that figure used", async () => {
+    const api = await signIn();
+    onInvoke("jf_bitrate_test", (a: any) => (a.size === 8_000_000 ? 55_000_000 : 180_000_000));
+    expect(await api.probeBandwidth(8_000_000)).toBe(180_000_000);
+    expect(invokeCalls("jf_bitrate_test").map((c) => c.args)).toEqual([{ size: 8_000_000 }, { size: 50_000_000 }]);
+  });
+
+  it("the longer read is made once, and a failed one leaves the first figure", async () => {
+    const api = await signIn();
+    onInvoke("jf_bitrate_test", (a: any) => {
+      if (a.size === 8_000_000) return 55_000_000;
+      throw "offline|Server unreachable";
+    });
+    expect(await api.probeBandwidth(8_000_000)).toBe(55_000_000);
+    expect(invokeCalls("jf_bitrate_test")).toHaveLength(2);
+    // Whatever the longer one reads, it is not read again.
+    onInvoke("jf_bitrate_test", () => 900_000_000);
+    expect(await api.probeBandwidth(8_000_000)).toBe(900_000_000);
+    expect(invokeCalls("jf_bitrate_test")).toHaveLength(4);
+  });
+});
+
+// The opening speed check is skipped for a server at home (the Apple app's
+// `SpeedCheck.isHomeAddress` / `serverIsHome`).
+describe("isHomeAddress / serverIsHome", () => {
+  it("private, loopback and link-local addresses and .local names are home; the carrier-grade range is not", async () => {
+    const api = await signIn();
+    for (const host of ["192.168.1.20", "10.0.0.5", "172.16.0.1", "172.31.255.1", "127.0.0.1", "169.254.3.4", "localhost", "nas.local", "NAS.Local", "::1", "[::1]", "fe80::1", "fe80::1%eth0", "fd12:3456::1", "fc00::1"]) {
+      expect(api.isHomeAddress(host), host).toBe(true);
+    }
+    for (const host of ["100.64.1.2", "100.100.100.100", "8.8.8.8", "172.32.0.1", "172.15.0.1", "192.169.1.1", "jf.example.com", "local", "2001:db8::1", "999.1.1.1", ""]) {
+      expect(api.isHomeAddress(host), host).toBe(false);
+    }
+  });
+
+  it("an address written out is judged as it is; a name is looked up, and is home only when every address is", async () => {
+    const api = await signIn();
+    // The test session's server is a name (jf.test).
+    onInvoke("jf_server_addresses", () => ["192.168.1.20", "fd00::20"]);
+    expect(await api.serverIsHome()).toBe(true);
+    onInvoke("jf_server_addresses", () => ["192.168.1.20", "203.0.113.9"]);
+    expect(await api.serverIsHome()).toBe(false);
+    onInvoke("jf_server_addresses", () => []);
+    expect(await api.serverIsHome()).toBe(false);
+    onInvoke("jf_server_addresses", () => {
+      throw "offline|no such host";
+    });
+    expect(await api.serverIsHome()).toBe(false);
   });
 });
 
@@ -267,6 +327,29 @@ describe("resolvePlayback", () => {
     const b = jfCalls()[0]!.body;
     expect(b.MaxStreamingBitrate).toBe(8_000_000);
     expect(b.DeviceProfile.MaxStreamingBitrate).toBe(8_000_000);
+    // No size was named, so none is asked for.
+    expect(b.DeviceProfile.CodecProfiles).toEqual([]);
+  });
+
+  // A small ceiling alone can come back as the file's own size, smeared
+  // (the Apple app's `DeviceProfile.buildMPV`).
+  it("asks for the picture size that goes with the rung, as conditions on the codec it encodes to", async () => {
+    const api = await signIn();
+    playbackInfo(direct);
+    await api.resolvePlayback("item-1", { maxBitrate: 2_500_000, forceTranscode: true, sizeCap: { width: 854, height: 480 } });
+    expect(jfCalls()[0]!.body.DeviceProfile.CodecProfiles).toEqual([
+      {
+        Type: "Video",
+        Codec: "h264",
+        Conditions: [
+          { Condition: "LessThanEqual", Property: "Width", Value: "854", IsRequired: false },
+          { Condition: "LessThanEqual", Property: "Height", Value: "480", IsRequired: false },
+        ],
+      },
+    ]);
+    // Direct Play has no ceiling and no size.
+    await api.resolvePlayback("item-1", { sizeCap: { width: 854, height: 480 } });
+    expect(jfCalls()[1]!.body.DeviceProfile.CodecProfiles).toEqual([]);
   });
 
   // Auto's top asks for the file's own picture (2026-12-16).
@@ -288,7 +371,7 @@ describe("resolvePlayback", () => {
   it("at Auto's top raises the ceiling to the file and lets its picture be copied", async () => {
     const api = await signIn();
     playbackInfo(unratedRemux);
-    const src = await api.resolvePlayback("item-1", { maxBitrate: 35_000_000, forceTranscode: true, copiesUpTo: 41_500_000 });
+    const src = await api.resolvePlayback("item-1", { maxBitrate: 16_000_000, forceTranscode: true, copiesUpTo: 41_500_000 });
     const b = jfCalls()[0]!.body;
     expect(b.MaxStreamingBitrate).toBe(41_500_000);
     expect(b.DeviceProfile.MaxStreamingBitrate).toBe(41_500_000);
@@ -299,8 +382,8 @@ describe("resolvePlayback", () => {
   it("under any other rung the cap and the server's video budget stand", async () => {
     const api = await signIn();
     playbackInfo(unratedRemux);
-    const src = await api.resolvePlayback("item-1", { maxBitrate: 35_000_000, forceTranscode: true });
-    expect(jfCalls()[0]!.body.MaxStreamingBitrate).toBe(35_000_000);
+    const src = await api.resolvePlayback("item-1", { maxBitrate: 36_000_000, forceTranscode: true });
+    expect(jfCalls()[0]!.body.MaxStreamingBitrate).toBe(36_000_000);
     expect(src.url).toContain("VideoBitrate=33000000");
   });
 
@@ -623,6 +706,23 @@ describe("buildDownload", () => {
     const api = await signIn();
     const d = api.buildDownload({ Id: "i1", Name: "Film", MediaSources: [{ Container: "mp4" }] }, orig);
     expect(d).toEqual({ url: `${SERVER}/Items/i1/Download`, fileName: "Film.mp4" });
+  });
+
+  it("asks for a version of a title with several by the version's own id, original and converted", async () => {
+    const api = await signIn();
+    const versions = [{ Id: "v2", Name: "1080p", Container: "mp4", Size: 5 }, { Id: "i1", Name: "4K", Container: "mkv", Size: 9 }];
+    const item = { Id: "i1", Name: "Film", MediaSources: versions };
+    const q = api.DOWNLOAD_QUALITIES.find((x) => x.name === "720p")!;
+    expect(api.buildDownload(item, orig)).toEqual({ url: `${SERVER}/Items/v2/Download`, fileName: "Film.mp4" });
+    expect(api.estimateDownloadSize(item, orig)).toBe(5);
+    const url = new URL(api.buildDownload(item, q).url);
+    expect(url.pathname).toBe("/Videos/i1/stream.mkv");
+    expect(url.searchParams.get("mediaSourceId")).toBe("v2");
+    // Out of the saved queue, which keeps the chosen one alone.
+    const slim = { ...item, MediaSources: [versions[0]], DownloadVersion: "1080p" };
+    expect(api.buildDownload(slim, orig).url).toBe(`${SERVER}/Items/v2/Download`);
+    // One version: as ever.
+    expect(new URL(api.buildDownload({ ...item, MediaSources: [versions[0]] }, q).url).searchParams.has("mediaSourceId")).toBe(false);
   });
 
   it("takes the first entry of a container list as the extension (regression: f1e01de server text in file names)", async () => {

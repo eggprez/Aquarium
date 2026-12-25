@@ -27,6 +27,53 @@ final class StreamSeamsTests: XCTestCase {
 
     // MARK: Reading it
 
+    // MARK: What a file may say of itself
+
+    private func be32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+
+    /// A box may give its length as a 64-bit number. One as long as a number
+    /// can be, anywhere but the very start, overflowed the sum that checked
+    /// it and stopped the app; the repair sweep reads segments at launch.
+    func testABoxLongerThanAnyFileIsWhereReadingStops() {
+        let free = be32(8) + Array("free".utf8)
+        let endless = be32(1) + Array("mdat".utf8) + [0x7F] + [UInt8](repeating: 0xFF, count: 7) + [1, 2, 3, 4]
+        let found = StreamSeams.boxes(in: free + endless, 0..<(free.count + endless.count))
+        XCTAssertEqual(found.map(\.type), ["free"])
+        let larger = be32(1) + Array("mdat".utf8) + [UInt8](repeating: 0xFF, count: 8)
+        XCTAssertEqual(StreamSeams.boxes(in: free + larger, 0..<(free.count + larger.count)).map(\.type), ["free"],
+                       "nor one past what a signed number holds")
+        XCTAssertEqual(StreamSeams.boxes(in: endless, 0..<endless.count).map(\.type), [], "nor first in the file")
+        // A 64-bit length that fits is still read.
+        let fits = be32(1) + Array("mdat".utf8) + [UInt8](repeating: 0, count: 7) + [20] + [1, 2, 3, 4]
+        let read = StreamSeams.boxes(in: free + fits, 0..<(free.count + fits.count))
+        XCTAssertEqual(read.map(\.type), ["free", "mdat"])
+        XCTAssertEqual(read.last?.body, 24..<28)
+    }
+
+    /// A fragment may say it starts at any 64-bit time. With a hole in it,
+    /// the hole's end was worked out with a sum that could not wrap.
+    func testAFragmentAtTheEndOfTimeDoesNotStopTheApp() throws {
+        let made = try package([
+            segment(audioStart: 0, frames: 141),
+            StreamPackageFixture.segment(audioStart: Int64.max - 50 * 1024, frames: 121,
+                                         long: (frame: 100, length: 21_008), picture: 0..<3000, noPicture: true),
+        ])
+        _ = StreamSeams.scan(StreamSeams.fragmentFiles(in: made))
+        _ = StreamSeams.cutShort(in: made)
+    }
+
+    /// The lengths in a fault come from the file. One too large for a whole
+    /// number stopped the app as the Downloads page wrote its line.
+    func testAFaultOfAnyLengthCanBeDescribed() {
+        for seconds in [1e19, 1e300, .infinity, .nan, -1e19] {
+            XCTAssertNotNil(StreamSeams.describe([.missing(at: seconds, seconds: seconds)]), "\(seconds)")
+            XCTAssertNotNil(StreamSeams.describe([.repeated(at: 10, seconds: seconds)]))
+            XCTAssertNotNil(StreamSeams.describe([.endsEarly(seconds: seconds)]))
+            XCTAssertNotNil(StreamSeams.describe([.cutOff(at: seconds), .cutOff(at: seconds)]))
+        }
+        XCTAssertEqual(StreamSeams.describe([.missing(at: 3852, seconds: 12)]), "About 12 seconds missing at 1:04:12")
+    }
+
     func testInitSegmentNamesTheSoundTrack() {
         XCTAssertEqual(StreamSeams.audioTrack(inInitSegment: Data(initSegment)),
                        StreamSeams.Track(id: 2, timescale: 48000, defaultDuration: 0))
