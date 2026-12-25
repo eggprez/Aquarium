@@ -123,7 +123,9 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   - Names, overviews and artwork of downloaded items are refreshed from the
     server at most every six hours when the Downloads page opens; watched state
     is reconciled on every visit.
-  - **Manage** menu: Retry All Failed, Clear Queue, Delete Watched Downloads,
+  - The page's tools are one group of icons: pause or resume all, Show in
+    Files, Sync now (with a dot while watch state is waiting), the limits
+    (Parallel, Conversions) and the **Manage** menu: Retry All Failed, Clear Queue, Delete Watched Downloads,
     Delete All Downloads, each confirmed. Series and seasons offer Play Next
     (the next unwatched episode), Shuffle this season and **Show in Files**
     (FileManager1 `ShowItems`, or the folder via `xdg-open`). The Delete key

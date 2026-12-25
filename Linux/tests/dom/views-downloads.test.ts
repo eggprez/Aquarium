@@ -165,6 +165,14 @@ function button(scope: ParentNode, label: string | RegExp): HTMLButtonElement {
   return b;
 }
 
+/** An icon of the header's group, by its accessible name. */
+function tool(label: string | RegExp): HTMLButtonElement | null {
+  return Array.from(root.querySelectorAll<HTMLButtonElement>(".dl-tools button.dl-tool")).find((b) => {
+    const name = b.getAttribute("aria-label")!;
+    return typeof label === "string" ? name === label : label.test(name);
+  }) ?? null;
+}
+
 function played(): any[] {
   return invokeCalls("player_play").map((c) => c.args.req);
 }
@@ -240,13 +248,13 @@ describe("first paint and the header", () => {
     await open({ keepTab: true });
     expect(root.querySelector(".dl-title h1.page-title")?.textContent).toBe("Downloads");
     expect(root.querySelector(".dl-storage")?.textContent).toBe("2 items · 3.00 GiB · 10.00 GiB free");
-    click(button(root.querySelector(".head-tools")!, "Show in Files"));
+    click(tool("Show in Files")!);
     await flush();
     expect(invokeCalls("downloads_reveal").at(-1)!.args).toEqual({ itemIds: [] });
     onInvoke("downloads_reveal", () => {
       throw new Error("no file manager");
     });
-    click(button(root.querySelector(".head-tools")!, "Show in Files"));
+    click(tool("Show in Files")!);
     await flush();
     expect(lastToast()).toBe("Couldn't show the downloads folder: Error: no file manager");
     list = [];
@@ -278,7 +286,10 @@ describe("first paint and the header", () => {
     pendingCount = 2;
     await boot();
     await open();
-    expect(root.querySelector(".sync-pill")?.textContent).toBe("2 watch state(s) waiting to sync");
+    const waiting = tool(/^Sync now/)!;
+    expect(waiting.classList.contains("waiting")).toBe(true);
+    expect(waiting.title).toBe("Sync now: 2 watch states waiting to sync");
+    expect(waiting.getAttribute("aria-label")).toBe("Sync now, 2 waiting");
     let queueEvents = 0;
     const onQueue = (): void => void queueEvents++;
     document.addEventListener("aquarium-progress-queue", onQueue);
@@ -286,13 +297,14 @@ describe("first paint and the header", () => {
       pendingCount = 0;
       return { synced: 2, failed: 0 };
     });
-    click(button(root, "Sync now"));
+    click(waiting);
     await settle();
     document.removeEventListener("aquarium-progress-queue", onQueue);
     expect(invokeCalls("progress_sync").length).toBe(1);
     expect(toasts()).toContain("Synced 2 item(s) to Jellyfin");
     expect(queueEvents).toBe(1);
-    expect(root.querySelector(".sync-pill")?.textContent).toBe("Watch state in sync");
+    expect(tool("Sync now")!.classList.contains("waiting")).toBe(false);
+    expect(tool("Sync now")!.title).toBe("Sync now: watch state is in sync");
   });
 
   it("a show opened from its tile stays open through a refresh, and a fresh visit is the whole page again", async () => {
@@ -310,48 +322,73 @@ describe("first paint and the header", () => {
     expect(texts(root, ".card-title")).toEqual(["Alpha", "Arrival"]);
   });
 
-  it("the parallel selector lists 1 to the maximum, shows the current limit and changes it", async () => {
+  it("the header is one group of named icons, with nothing else in it", async () => {
+    list = [{ item_id: "d1", status: "downloading", title: "Running" }];
+    await boot();
+    await open();
+    const tools = [...root.querySelectorAll<HTMLButtonElement>(".head-tools button:not([hidden])")];
+    expect(tools.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Pause all", "Show in Files", "Sync now", "Download limits", "Manage Downloads",
+    ]);
+    for (const b of tools) {
+      expect(b.title).not.toBe("");
+      expect(b.textContent).toBe("");
+      expect(b.querySelector("svg")).not.toBeNull();
+    }
+    expect(root.querySelector(".head-tools select, .head-tools .sync-pill")).toBeNull();
+  });
+
+  /** The labels in the open menu that carry the tick. */
+  const ticked = (): string[] =>
+    [...document.querySelectorAll(".menu button[role=menuitem]")].filter((b) => b.querySelector("svg")).map((b) => b.textContent!);
+
+  it("the limits menu lists 1 to the maximum for Parallel, ticks the current limit and changes it", async () => {
     localStorage.setItem("aquarium-dl-concurrency", "3");
     await boot();
     await open();
-    const select = root.querySelector<HTMLSelectElement>(".dl-concurrency-wrap select")!;
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      "1 at a time", "2 at a time", "3 at a time", "4 at a time", "5 at a time", "6 at a time",
-    ]);
-    expect(select.options.length).toBe(playback.MAX_DOWNLOAD_CONCURRENCY);
-    expect(select.value).toBe("3");
-    select.value = "1";
-    select.dispatchEvent(new Event("change"));
+    click(tool("Download limits")!);
+    expect(menuLabels()).toEqual(["Parallel: 3 at a time", "Conversions: within the parallel limit"]);
+    await pickMenu("Parallel");
+    expect(menuLabels()).toEqual(["1 at a time", "2 at a time", "3 at a time", "4 at a time", "5 at a time", "6 at a time"]);
+    expect(menuLabels()).toHaveLength(playback.MAX_DOWNLOAD_CONCURRENCY);
+    expect(ticked()).toEqual(["3 at a time"]);
+    await pickMenu("1 at a time");
     expect(playback.getDownloadConcurrency()).toBe(1);
     expect(lastToast()).toBe("Downloading one at a time");
-    select.value = "4";
-    select.dispatchEvent(new Event("change"));
+    expect(openMenuEl()).toBeNull();
+    // The same button reads the new limit without the page being drawn again.
+    click(tool("Download limits")!);
+    expect(menuLabels()[0]).toBe("Parallel: 1 at a time");
+    await pickMenu("Parallel");
+    await pickMenu("4 at a time");
     expect(playback.getDownloadConcurrency()).toBe(4);
     expect(lastToast()).toBe("Downloading up to 4 at a time");
   });
-});
 
-describe("conversions selector", () => {
-  it("shows whether conversions run one at a time, and saves the change", async () => {
+  it("the limits menu says whether conversions run one at a time, and saves the change", async () => {
     await boot({ downloads_transcode_serial: true });
     await open();
-    const wrap = Array.from(root.querySelectorAll(".dl-concurrency-wrap")).find((w) => w.textContent?.startsWith("Conversions"))!;
-    const select = wrap.querySelector("select")!;
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["1 at a time", "Within the parallel limit"]);
-    expect(select.value).toBe("serial");
-    select.value = "shared";
-    select.dispatchEvent(new Event("change"));
-    await flush(10);
+    click(tool("Download limits")!);
+    await pickMenu("Conversions: 1 at a time");
+    expect(menuLabels()).toEqual(["1 at a time", "Within the parallel limit"]);
+    expect(ticked()).toEqual(["1 at a time"]);
+    await pickMenu("Within the parallel limit");
     expect(invokeCalls("config_save").at(-1)!.args).toEqual({ cfg: { downloads_transcode_serial: false } });
     expect(playback.isTranscodeSerial()).toBe(false);
     expect(lastToast()).toBe("Conversions share the parallel limit");
   });
 
-  it("reads off when the setting was never set", async () => {
+  it("Conversions is blurred and dead, and says why, for an account the server won't convert for", async () => {
     await boot();
+    mockJellyfin([[/\/Users\/Me$/, () => ({ Policy: { EnableVideoPlaybackTranscoding: false } })]]);
+    await api.refreshTranscodeRights(true);
     await open();
-    const wrap = Array.from(root.querySelectorAll(".dl-concurrency-wrap")).find((w) => w.textContent?.startsWith("Conversions"))!;
-    expect(wrap.querySelector("select")!.value).toBe("shared");
+    click(tool("Download limits")!);
+    const locked = document.querySelector<HTMLButtonElement>(".menu button.no-transcode")!;
+    expect(locked.disabled).toBe(true);
+    expect(locked.querySelector(".nt-label")!.textContent).toContain("Conversions");
+    expect(locked.textContent).toContain(api.TRANSCODE_UNAVAILABLE);
+    localStorage.removeItem("aquarium.transcode-rights");
   });
 });
 
@@ -1110,10 +1147,12 @@ describe("several tiles at once (the Mac's tile selection)", () => {
     key(document.body, "Escape");
     expect(root.querySelectorAll(".card.selected")).toHaveLength(0);
     expect(selBtn().hidden).toBe(true);
-    const field = root.querySelector<HTMLSelectElement>(".head-tools select")!;
+    const field = document.createElement("input");
+    document.body.append(field);
     const b = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
     field.dispatchEvent(b);
     expect(b.defaultPrevented).toBe(false);
+    field.remove();
   });
 });
 
@@ -1251,7 +1290,7 @@ describe("the Delete key (f0902f2)", () => {
   });
 
   it("does nothing when focus is not on a download", async () => {
-    button(root.querySelector(".head-tools")!, "Show in Files").focus();
+    tool("Show in Files")!.focus();
     const ev = key(document.activeElement, "Delete");
     expect(ev.defaultPrevented).toBe(false);
     expect(dialogEl()).toBeNull();
@@ -1633,7 +1672,7 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     await boot();
     await restoreQueue([]);
     await open();
-    const pause = button(root.querySelector(".head-tools")!, "Pause all");
+    const pause = tool("Pause all")!;
     expect(pause.classList.contains("primary")).toBe(false);
     click(pause);
     await settle();
@@ -1641,9 +1680,9 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
     expect(toasts()).toContain("Downloads paused");
     // The running transfer was set aside, keeping its partial file.
     expect(invokeCalls("download_pause").map((c) => c.args)).toEqual([{ itemId: "d1" }]);
-    const resume = button(root.querySelector(".head-tools")!, "Resume all");
+    const resume = tool("Resume all")!;
     expect(resume.classList.contains("primary")).toBe(true);
-    expect(resume.title).toBe("Carry on with every download");
+    expect(resume.title).toBe("Resume all: carry on with every download");
     click(resume);
     await settle();
     expect(invokeCalls("config_save").at(-1)!.args).toEqual({ cfg: { downloads_paused: false } });
@@ -1654,12 +1693,12 @@ describe("holds: paused, and waiting for an unmetered connection (d352047)", () 
   it("has no pause button with nothing to pause, but always shows the way out while paused", async () => {
     await boot();
     await open();
-    expect(byText(root.querySelector(".head-tools")!, "button", /Pause all|Resume all/)).toBeNull();
+    expect(tool(/Pause all|Resume all/)).toBeNull();
     vi.resetModules();
     root = mountShell();
     await boot({ downloads_paused: true });
     await open();
-    expect(byText(root.querySelector(".head-tools")!, "button", "Resume all")).not.toBeNull();
+    expect(tool("Resume all")).not.toBeNull();
   });
 
   it("the Queue tab says downloads are paused, with Resume all on the banner", async () => {

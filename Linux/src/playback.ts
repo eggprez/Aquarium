@@ -498,14 +498,14 @@ let pictureWatch: { np: NowPlaying; watch: NoPictureWatch } | null = null;
 export function onNoPicture(np: NowPlaying | null, position: number): void {
   if (!np) return;
   invoke("ui_log", { msg: `no picture after ${position.toFixed(1)} s (${np.source?.playMethod ?? (np.isLocal ? "local" : "live")})` }).catch(() => {});
-  const canTranscode = !np.isLocal && !np.opts.live && !!np.item?.Id && np.source?.playMethod !== "Transcode";
+  const canTranscode = api.canTranscode() && !np.isLocal && !np.opts.live && !!np.item?.Id && np.source?.playMethod !== "Transcode";
   if (canTranscode) {
     const top = QUALITY_CHOICES.map((q) => q.maxBitrate).find((b): b is number => typeof b === "number");
     toast("No picture in this stream — asking the server for one that plays");
     void playItem(np.item, { ...np.opts, maxBitrate: np.opts.maxBitrate ?? top, startSeconds: position }, { stream: true }).catch(() => {});
     return;
   }
-  document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail: { text: noPictureDetail(lastTracks) } }));
+  document.dispatchEvent(new CustomEvent("aquarium-no-picture", { detail: { text: noPictureDetail(lastTracks, api.canTranscode()) } }));
 }
 
 export function getTracks(): any[] {
@@ -1093,7 +1093,10 @@ export async function playItem(
   // picked in the player's Quality card), and nothing is measured.
   const fresh = opts.maxBitrate === undefined && !meta.inherited && !meta.stream && !opts.live;
   const ownOpening = fresh && isAdaptiveEnabled();
-  const picked = !fresh
+  // An account the server won't convert for gets the file, whatever was asked.
+  const picked = !api.canTranscode()
+    ? undefined
+    : !fresh
     ? opts.maxBitrate
     : isAdaptiveEnabled() || opts.audio
       ? await pickStartingBitrate(item, ownOpening)
@@ -1615,6 +1618,7 @@ async function resolveSpace(
 
   // Rungs below the chosen one that would actually fit, cheapest fit first.
   const alternatives = api.DOWNLOAD_QUALITIES.filter((alt) => {
+    if (!alt.original && !api.canTranscode()) return false;
     if (alt.label === q.label) return false;
     const n = estimateTotal(items, alt);
     return n != null && n + SPACE_HEADROOM <= free;
@@ -3416,6 +3420,11 @@ export function speedCheckEnabled(): boolean {
  * stops every few seconds to buffer — is worse than the switch it makes.
  */
 export function isAdaptiveEnabled(): boolean {
+  return adaptiveWanted() && api.canTranscode();
+}
+
+/** What was chosen, whether or not the account may have it now. */
+export function adaptiveWanted(): boolean {
   return localStorage.getItem(ADAPTIVE_KEY) !== "off";
 }
 
@@ -3437,7 +3446,7 @@ export function setAdaptiveEnabled(on: boolean): void {
 export function defaultBitrate(): number | undefined {
   // Snapped: a rung saved under an older ladder (35 or 18 Mbps) is the rung
   // of the same picture size on this one, where it used to read as Direct.
-  return snappedBitrate(Number(api.getConfig()?.default_bitrate));
+  return api.canTranscode() ? snappedBitrate(Number(api.getConfig()?.default_bitrate)) : undefined;
 }
 
 /**
@@ -3468,13 +3477,15 @@ export async function showQualityMenu(): Promise<void> {
   }
   const current = q.current;
   const auto = isAdaptiveEnabled();
+  const may = api.canTranscode();
   await openUoscMenu({
     title: "Quality",
     items: [
       {
         title: `Adapt to the connection: ${auto ? "on" : "off"}`,
-        hint: auto ? "drops a rung when the stream stalls" : "stays where you put it",
-        value: "script-message aquarium-adaptive toggle",
+        ...(may ? {} : { muted: true }),
+        hint: !may ? api.TRANSCODE_UNAVAILABLE : auto ? "drops a rung when the stream stalls" : "stays where you put it",
+        value: may ? "script-message aquarium-adaptive toggle" : "ignore",
       },
       ...(q.download
         ? [{
@@ -3487,7 +3498,8 @@ export async function showQualityMenu(): Promise<void> {
       ...QUALITY_CHOICES.map((c) => ({
         title: c.label,
         active: !q.isLocal && c.maxBitrate === current,
-        value: `script-message aquarium-quality ${c.maxBitrate ?? "direct"}`,
+        ...(may || c.maxBitrate === undefined ? {} : { muted: true, hint: api.TRANSCODE_UNAVAILABLE }),
+        value: may || c.maxBitrate === undefined ? `script-message aquarium-quality ${c.maxBitrate ?? "direct"}` : "ignore",
       })),
     ],
   });

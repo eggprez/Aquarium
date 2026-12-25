@@ -166,7 +166,9 @@ export function backdropLayer(url: string | null | undefined, cls: string): HTML
  */
 export function heroTitle(item: any, text: string, cls: string): HTMLElement {
   const h = el("h1", { class: cls }, [el("span", { class: "title-text" }, [text])]);
-  const url = api.logoUrl(item, 640);
+  // Drawn up to 528 CSS px wide (.title-logo), on screens with two pixels to
+  // each: 640 was stretched, and looked it.
+  const url = api.logoUrl(item, 1080);
   if (!url) return h;
   const img = el("img", { class: "title-logo", src: url, alt: text }) as HTMLImageElement;
   // Only switch to the logo once it has actually decoded — a 404 or a broken
@@ -706,7 +708,28 @@ export interface MenuAction {
   danger?: boolean;
   /** Renders a nested page inside the same dropdown (e.g. quality lists). */
   submenu?: { label: string; items: () => MenuAction[] };
+  /** Needs the server to convert: blurred and dead for an account that can't. */
+  converts?: boolean;
   run?: () => void | Promise<void>;
+}
+
+/**
+ * A quality in a menu. One the server would have to convert for is blurred and
+ * dead, and says why, for an account that may not (`api.canTranscode`).
+ */
+export function qualityButton(label: string, converts: boolean, onClick: () => void): HTMLElement {
+  if (!converts || api.canTranscode()) return el("button", { onClick }, [label]);
+  return el("button", { class: "no-transcode", role: "menuitem", disabled: "", title: api.TRANSCODE_NOTE }, [
+    el("span", { class: "nt-label" }, [label]),
+    el("span", { class: "nt-why" }, [api.TRANSCODE_UNAVAILABLE]),
+  ]);
+}
+
+/** The options of a quality `<select>`. A native list can't blur a line, so
+ *  one the account can't have is greyed and says why. */
+export function qualityOption(value: string, label: string, converts: boolean): HTMLOptionElement {
+  const locked = converts && !api.canTranscode();
+  return el("option", { value, disabled: locked ? "" : null }, [locked ? `${label} — ${api.TRANSCODE_UNAVAILABLE}` : label]);
 }
 
 /** Render a list of actions into an open menu, handling nested pages. */
@@ -731,6 +754,10 @@ export function fillMenu(
   const anyIcons = actions.some((a) => a?.icon);
   for (const a of actions) {
     if (!a) continue;
+    if (a.converts && !api.canTranscode()) {
+      menu.append(qualityButton(a.label, true, () => {}));
+      continue;
+    }
     menu.append(
       el("button", {
         class: a.danger ? "danger" : null,
@@ -798,6 +825,8 @@ export function attachContextMenu(
  * rule is going to override says so before it's clicked rather than after.
  */
 export function downloadLabel(item: any, q: api.DownloadQuality): string {
+  // Out of reach: its name, not the size of the original it can't replace.
+  if (!q.original && !api.canTranscode()) return q.label;
   const eff = api.effectiveDownloadQuality(item, q);
   const est = api.estimateDownloadSize(item, eff);
   if (est == null) return q.label;
@@ -860,6 +889,7 @@ export function downloadAction(item: any): MenuAction {
   const qualities = (item: any): MenuAction[] =>
     api.downloadQualityChoices().map((q) => ({
       label: container ? q.label : downloadLabel(item, q),
+      converts: !q.original,
       run: async () => {
         try {
           if (!container) {

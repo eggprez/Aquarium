@@ -82,7 +82,6 @@ import { renderLogin } from "./views/login";
 import { openIntro, shouldShowIntro } from "./views/intro";
 import { renderHome } from "./views/home";
 import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
-import * as thumbs from "./thumbSize";
 import { renderPerson } from "./views/person";
 import { startDesktopIntegration } from "./desktop";
 import { renderFavorites } from "./views/favorites";
@@ -216,7 +215,7 @@ function fsArmHide(): void {
     // Don't hide under the pointer or while a panel is open.
     // Nor while paused: a stopped picture with no controls says nothing
     // about why it stopped.
-    if (fsBarHovered || $("player-bar").querySelector(".pb-panel") || openCard || lastBarStatus?.paused) {
+    if (fsBarHovered || openCard || lastBarStatus?.paused) {
       fsArmHide();
       return;
     }
@@ -947,6 +946,7 @@ async function showShell(): Promise<void> {
   // player, the intro, the offline-progress push, the download queue, the
   // line-up and the desktop's launcher actions.
   if (isBrowseWindow()) {
+    void api.refreshTranscodeRights();
     buildNav();
     updateOfflineStrip();
     const opening = openingRoute();
@@ -957,6 +957,8 @@ async function showShell(): Promise<void> {
   void wireMusicPlayer();
   buildNav();
   updateOfflineStrip();
+  // What this account may convert, for every place that offers a smaller size.
+  void api.refreshTranscodeRights();
   // Whether this account has a Seerr server. Asked behind the first page:
   // when the answer is yes, `aquarium-seerr-changed` redraws what shows it.
   void seerr.loadStatus();
@@ -1236,55 +1238,6 @@ function renderChapters(duration: number): void {
   }
 }
 
-/**
- * Panels open as an overlay INSIDE the player bar. Anywhere else (a dropdown,
- * a uosc menu) they can be hidden — the X11 video child window covers all HTML
- * above the bar, and uosc can't draw before mpv's video output is up (which
- * is exactly when a stuck stream makes you want a lower bitrate).
- *
- * A panel may attach a `sync` callback: it's re-run on every player-status so
- * the panel keeps telling the truth while mpv is also being driven from its own
- * key bindings and overlay.
- */
-interface BarPanel extends HTMLElement {
-  sync?: (st: PlayerState) => void;
-}
-
-function closeBarPanel(): void {
-  $("player-bar").querySelector(".pb-panel")?.remove();
-  closeBarCard();
-  markPills();
-}
-
-function toggleBarPanel(name: string, label: string, build: (panel: BarPanel) => void): void {
-  const bar = $("player-bar");
-  const open = bar.querySelector(".pb-panel") as HTMLElement | null;
-  const reopeningSame = open?.dataset.panel === name;
-  open?.remove();
-  closeBarCard();
-  // Pressing the same button again closes rather than redraws.
-  if (reopeningSame) {
-    markPills();
-    return;
-  }
-  const panel = el("div", { class: "pb-panel", "data-panel": name }, [
-    el("span", { class: "pb-panel-label" }, [label]),
-  ]) as BarPanel;
-  build(panel);
-  panel.append(
-    el("button", {
-      class: "btn small pb-panel-close",
-      title: "Close",
-      "aria-label": "Close",
-      onClick: closeBarPanel,
-    }, [icon("close", 15)])
-  );
-  bar.append(panel);
-  markPills();
-  panel.sync?.(pbState);
-}
-
-
 // ---------- Cards ----------
 
 /**
@@ -1293,12 +1246,22 @@ function toggleBarPanel(name: string, label: string, build: (panel: BarPanel) =>
  * above the bar — so the backend leaves the card's own rounded rectangle out
  * of the picture (`player_set_card_hole`) and the card shows through there.
  * It lives in `#player-cards`, outside `#player-bar`, which clips its content.
+ *
+ * Two smaller things show the same way: the frame under the pointer while
+ * scrubbing, and the offer of the next episode. There is one hole, so one of
+ * the three is up at a time (`floating`).
+ *
+ * A card may attach a `sync` callback: it's re-run on every player-status so
+ * the card keeps telling the truth while mpv is also being driven from its own
+ * key bindings and overlay.
  */
 interface CardRow {
   title: string;
   detail?: string;
   selected?: boolean;
   disabled?: boolean;
+  /** Needs the server to convert: blurred and dead for an account that can't. */
+  converts?: boolean;
   /** Stays open after the click (a toggle, a chip); the default closes. */
   keepOpen?: boolean;
   onClick?: () => void;
@@ -1313,7 +1276,8 @@ interface BarCard {
   section(label: string): void;
   row(r: CardRow): HTMLElement;
   chips(items: { text: string; active?: boolean; onClick: () => void }[]): HTMLElement;
-  note(text: string): void;
+  note(text: string): HTMLElement;
+  setTitle(text: string): void;
   sync?: (st: PlayerState) => void;
 }
 
@@ -1325,15 +1289,15 @@ let cardBandWatch: ResizeObserver | null = null;
 function cardBand(): HTMLElement {
   let band = document.getElementById("player-cards");
   if (!band) {
-    band = el("div", { id: "player-cards", class: "hidden" });
+    band = el("div", { id: "player-cards", class: "hidden" }, [buildPreview(), buildUpNext()]);
     document.body.append(band);
     // The hole follows the card: one that loads its rows late, or the
     // window being resized, must not leave picture over part of the card or
     // the page showing beside it. A window made only taller or shorter
     // moves the card without changing the band, hence the second listener.
     const follow = (): void => {
-      placeCard();
-      syncCardHole();
+      placeFloat();
+      void syncCardHole();
     };
     cardBandWatch = new ResizeObserver(follow);
     cardBandWatch.observe(band);
@@ -1342,13 +1306,29 @@ function cardBand(): HTMLElement {
   return band;
 }
 
-/** Tell the backend where the open card is, or that there is none. */
+/** Where the pointer (or the thumb being dragged) is on the scrubber, in page
+ *  px, while its frame is wanted. */
+let previewX: number | null = null;
+/** The next episode is being offered. */
+let upNextOn = false;
+
+/** What shows above the bar now. An open menu keeps its place; the frame under
+ *  the pointer comes before the offer, which is back once the pointer goes. */
+function floating(): HTMLElement | null {
+  if (openCard) return openCard.root;
+  if (previewX !== null) return document.getElementById("pb-preview");
+  if (upNextOn) return document.getElementById("pb-upnext");
+  return null;
+}
+
+/** Tell the backend where the float is, or that there is none. */
 function syncCardHole(): Promise<unknown> {
   let hole = null;
-  if (openCard) {
-    const r = openCard.root.getBoundingClientRect();
+  const float = floating();
+  if (float) {
+    const r = float.getBoundingClientRect();
     const [x, y] = [Math.round(r.left), Math.round(r.top)];
-    const radius = Math.round(parseFloat(getComputedStyle(openCard.root).borderTopLeftRadius)) || 0;
+    const radius = Math.round(parseFloat(getComputedStyle(float).borderTopLeftRadius)) || 0;
     hole = { x, y, w: Math.round(r.right) - x, h: Math.round(r.bottom) - y, radius };
   }
   const key = JSON.stringify(hole);
@@ -1358,22 +1338,57 @@ function syncCardHole(): Promise<unknown> {
 }
 
 /**
- * Put the open card over its pill, kept inside the window. Run again whenever
- * the band changes size, because tiling the window moves the pill.
+ * Put the float over what it belongs to, kept inside the window: a card over
+ * its pill, the offer over Up Next, the frame over the pointer. Run again
+ * whenever the band changes size, because tiling the window moves the pill.
  */
-function placeCard(): void {
-  if (!openCard) return;
-  const { root, anchorId } = openCard;
-  const anchor = document.getElementById(anchorId)?.getBoundingClientRect();
-  const width = root.getBoundingClientRect().width;
-  const furthest = window.innerWidth - width - 20;
-  const left = anchor && anchor.width ? Math.min(furthest, anchor.left + anchor.width / 2 - width / 2) : furthest;
-  root.style.marginLeft = `${Math.max(20, left)}px`;
+function placeFloat(): void {
+  const float = floating();
+  if (!float) return;
+  const preview = float.id === "pb-preview";
+  const edge = preview ? 12 : 20;
+  const width = float.getBoundingClientRect().width;
+  const furthest = window.innerWidth - width - edge;
+  const anchor = document.getElementById(openCard?.anchorId ?? "pb-episodes")?.getBoundingClientRect();
+  const at = preview ? previewX : anchor && anchor.width ? anchor.left + anchor.width / 2 : null;
+  float.style.marginLeft = `${Math.max(edge, at === null ? furthest : Math.min(furthest, at - width / 2))}px`;
 }
 
-/** Light the pill whose card or strip is open. */
+/** Show whatever `floating` says, and take the rest away. */
+function paintFloat(): void {
+  const band = cardBand();
+  const float = floating();
+  if (!float) {
+    // The picture comes back over the card first; the card is taken away once
+    // it has, so the page underneath never shows through.
+    void syncCardHole().then(() => {
+      if (floating()) return;
+      band.classList.add("hidden");
+      band.classList.remove("previewing");
+      band.querySelector(".pb-card")?.remove();
+      for (const f of Array.from(band.querySelectorAll(".pb-float"))) f.classList.remove("shown");
+    });
+    return;
+  }
+  for (const f of Array.from(band.children)) {
+    if (f.classList.contains("pb-card")) {
+      if (f !== float) f.remove();
+    } else f.classList.toggle("shown", f === float);
+  }
+  band.classList.toggle("previewing", float.id === "pb-preview");
+  band.classList.remove("hidden");
+  placeFloat();
+  void syncCardHole();
+}
+
+/** Scroll a card's list so `row` is the first in view, once it is laid out. */
+function scrollToRow(body: HTMLElement, row: HTMLElement): void {
+  body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 6;
+}
+
+/** Light the pill whose card is open. */
 function markPills(): void {
-  const open = openCard?.name ?? ($("player-bar").querySelector(".pb-panel") as HTMLElement | null)?.dataset.panel ?? "";
+  const open = openCard?.name ?? "";
   for (const pill of Array.from($("player-bar").querySelectorAll<HTMLElement>("[data-for]"))) {
     pill.classList.toggle("on", !!open && pill.dataset.for!.split(" ").includes(open));
   }
@@ -1382,14 +1397,7 @@ function markPills(): void {
 function closeBarCard(): void {
   if (!openCard) return;
   openCard = null;
-  const band = document.getElementById("player-cards");
-  // The picture comes back over the card first; the card is taken away once
-  // it has, so the page underneath never shows through.
-  void syncCardHole().then(() => {
-    if (openCard || !band) return;
-    band.classList.add("hidden");
-    clear(band);
-  });
+  paintFloat();
   markPills();
 }
 
@@ -1403,21 +1411,20 @@ function toggleBarCard(
   glyph: string,
   anchorId: string,
   build: (card: BarCard) => void,
-  wide = false
+  /** "wide" for the Info card, "queue" for a list of episodes or channels. */
+  shape: "" | "wide" | "queue" = ""
 ): void {
   const same = openCard?.name === name;
-  $("player-bar").querySelector(".pb-panel")?.remove();
   if (same) {
     closeBarCard();
     return;
   }
-  const band = cardBand();
-  clear(band);
   const body = el("div", { class: "pb-card-body" });
-  const root = el("div", { class: `pb-card${wide ? " wide" : ""}`, "data-card": name, role: "dialog", "aria-label": title }, [
+  const heading = el("h4", {}, [title]);
+  const root = el("div", { class: `pb-card${shape ? ` ${shape}` : ""}`, "data-card": name, role: "dialog", "aria-label": title }, [
     el("div", { class: "pb-card-head" }, [
       el("span", { class: "pb-card-glyph", html: glyph }),
-      el("h4", {}, [title]),
+      heading,
       el("button", { class: "pb-card-close", title: "Close", "aria-label": "Close", onClick: closeBarCard }, [icon("close", 14)]),
     ]),
     body,
@@ -1431,17 +1438,23 @@ function toggleBarCard(
       body.append(el("div", { class: "pb-card-section" }, [label]));
     },
     row(r) {
+      const locked = !!r.converts && !api.canTranscode();
       const row = el("button", {
-        class: `pb-card-row${r.selected ? " selected" : ""}`,
-        disabled: r.disabled ? "" : null,
+        class: `pb-card-row${r.selected ? " selected" : ""}${locked ? " no-transcode" : ""}`,
+        disabled: r.disabled || locked ? "" : null,
+        title: locked ? api.TRANSCODE_NOTE : null,
         onClick: () => {
           if (!r.keepOpen) closeBarCard();
           r.onClick?.();
         },
       }, [
         el("span", { class: "pb-card-text" }, [
-          el("span", { class: "pb-card-title" }, [r.title]),
-          r.detail ? el("span", { class: "pb-card-detail" }, [r.detail]) : null,
+          el("span", { class: "pb-card-title nt-label" }, [r.title]),
+          locked
+            ? el("span", { class: "pb-card-detail" }, [api.TRANSCODE_UNAVAILABLE])
+            : r.detail
+              ? el("span", { class: "pb-card-detail" }, [r.detail])
+              : null,
         ]),
         r.selected ? el("span", { class: "pb-card-tick" }, [icon("check", 15)]) : null,
       ]);
@@ -1456,18 +1469,22 @@ function toggleBarCard(
       return wrap;
     },
     note(text) {
-      body.append(el("p", { class: "pb-card-note" }, [text]));
+      const p = el("p", { class: "pb-card-note" }, [text]);
+      body.append(p);
+      return p;
+    },
+    setTitle(text) {
+      heading.textContent = text;
+      root.setAttribute("aria-label", text);
     },
   };
   build(card);
-  band.append(root);
-  band.classList.remove("hidden");
+  cardBand().append(root);
   openCard = card;
-  placeCard();
+  paintFloat();
   // In fullscreen the bar comes up with the card, and stays up while it is
   // open (see `fsArmHide`).
   if (videoFullscreen) fsPokeControls();
-  void syncCardHole();
   markPills();
   card.sync?.(pbState);
 }
@@ -1488,6 +1505,8 @@ function qualityPillText(): string {
  * playing now), the download when there is one, then Direct and the rungs.
  */
 function toggleQualityPicker(): void {
+  // Asked again behind the card; `aquarium-transcode-changed` redraws it.
+  void api.refreshTranscodeRights();
   toggleBarCard("quality", "Quality", PB_ICONS.quality, "pb-quality", (card) => {
     const state = getQualityState();
     if (!state || state.live) {
@@ -1505,6 +1524,7 @@ function toggleQualityPicker(): void {
       title: "Auto",
       detail: auto ? `Playing now · ${playing}` : "Moves between the rungs as the connection allows",
       selected: auto,
+      converts: true,
       onClick: () => {
         setAdaptiveEnabled(true);
         flashBarNote("Quality: Auto");
@@ -1529,6 +1549,7 @@ function toggleQualityPicker(): void {
         title: q.maxBitrate === undefined ? "Direct (original)" : q.label,
         detail: current ? (q.maxBitrate === undefined ? "Playing now" : "Playing now · transcoding") : undefined,
         selected: current && !auto,
+        converts: q.maxBitrate !== undefined,
         onClick: () => {
           // A rung picked by hand is a choice to stay on it, for this title
           // and the ones after it.
@@ -1538,7 +1559,7 @@ function toggleQualityPicker(): void {
         },
       });
     }
-    card.note("Auto drops to a smaller stream when playback stalls or can't keep up, and climbs back when the connection steadies. A rung picked here is where every stream opens until you pick another, here or in Settings.");
+    card.note(!api.canTranscode() ? api.TRANSCODE_NOTE : "Auto drops to a smaller stream when playback stalls or can't keep up, and climbs back when the connection steadies. A rung picked here is where every stream opens until you pick another, here or in Settings.");
   });
 }
 
@@ -1702,134 +1723,92 @@ function toggleMoreCard(): void {
     // A channel with no chapters has nothing left for this section.
     if (pbChapters.length || !live) card.section("This player");
     if (pbChapters.length) card.row({ title: "Chapters", detail: `${pbChapters.length + 1} in this file`, onClick: () => toggleChapterPanel() });
-    if (!live) card.row({ title: "Subtitle and audio delay", onClick: () => togglePlaybackPanel() });
+    if (!live) card.row({ title: "Subtitle and audio delay", onClick: () => toggleDelayCard() });
   });
 }
 
-/** Speed and subtitle timing — the two knobs that don't fit in the bar itself
- *  but are needed mid-episode (a fast talker, or subs running ahead). */
-function togglePlaybackPanel(): void {
-  toggleBarPanel("tune", "Speed", (panel) => {
-    panel.classList.add("pb-tune");
-    const speedBtns = SPEEDS.map(
-      (s) =>
-        el("button", {
-          class: "btn small",
-          "data-speed": String(s),
-          onClick: () => playerCtl.setSpeed(s).catch(() => {}),
-        }, [s === 1 ? "Normal" : `${s}×`]) as HTMLButtonElement
+/** Subtitle and audio timing: needed mid-episode, for subs running ahead or a
+ *  headset whose sound runs behind the picture. */
+function toggleDelayCard(): void {
+  toggleBarCard("tune", "Subtitle and audio delay", PB_ICONS.more, "pb-more", (card) => {
+    const stepper = (step: string, less: () => void, more: () => void, reset: () => void, keys: string[]): HTMLElement => {
+      const value = el("span", { class: "pb-step-value" });
+      const chip = (text: string, title: string, onClick: () => void): HTMLElement =>
+        el("button", { class: "pb-chip", title, onClick }, [text]);
+      card.body.append(
+        el("div", { class: "pb-stepper" }, [
+          chip("−", `${step} earlier${keys[0]}`, less),
+          value,
+          chip("+", `${step} later${keys[1]}`, more),
+          chip("Reset", `No delay${keys[2]}`, reset),
+        ])
+      );
+      return value;
+    };
+    const sub = (v: number): void => void playerCtl.setSubDelay(v).catch(() => {});
+    card.section("Subtitles");
+    const subs = stepper(
+      `Subtitles ${SUB_DELAY_STEP}s`,
+      () => sub(pbState.subDelay - SUB_DELAY_STEP),
+      () => sub(pbState.subDelay + SUB_DELAY_STEP),
+      () => sub(0),
+      [" (z)", " (Z)", ""]
     );
-    const delay = el("span", { class: "pb-panel-value" }, ["0.0s"]);
-    const audioDelay = el("span", { class: "pb-panel-value" }, ["0 ms"]);
-    panel.append(
-      ...speedBtns,
-      el("span", { class: "pb-panel-label" }, ["Subtitle delay"]),
-      el("button", {
-        class: "btn small",
-        title: `Subtitles ${SUB_DELAY_STEP}s earlier`,
-        onClick: () => playerCtl.setSubDelay(pbState.subDelay - SUB_DELAY_STEP).catch(() => {}),
-      }, ["−"]),
-      delay,
-      el("button", {
-        class: "btn small",
-        title: `Subtitles ${SUB_DELAY_STEP}s later`,
-        onClick: () => playerCtl.setSubDelay(pbState.subDelay + SUB_DELAY_STEP).catch(() => {}),
-      }, ["+"]),
-      el("button", {
-        class: "btn small",
-        onClick: () => playerCtl.setSubDelay(0).catch(() => {}),
-      }, ["Reset"]),
-      // For a headset whose sound runs behind the picture. Saved, so the next
-      // file starts with it as well.
-      el("span", { class: "pb-panel-label" }, ["Audio delay"]),
-      el("button", {
-        class: "btn small",
-        title: `Sound ${AUDIO_DELAY_STEP * 1000} ms earlier (Ctrl+−)`,
-        onClick: () => nudgeAudioDelay(-1, true),
-      }, ["−"]),
-      audioDelay,
-      el("button", {
-        class: "btn small",
-        title: `Sound ${AUDIO_DELAY_STEP * 1000} ms later (Ctrl+=)`,
-        onClick: () => nudgeAudioDelay(1, true),
-      }, ["+"]),
-      el("button", {
-        class: "btn small",
-        title: "No audio delay (Ctrl+0)",
-        onClick: () => nudgeAudioDelay(0, true),
-      }, ["Reset"])
+    // Saved, so the next file starts with it as well.
+    card.section("Audio");
+    const audio = stepper(
+      `Sound ${AUDIO_DELAY_STEP * 1000} ms`,
+      () => nudgeAudioDelay(-1, true),
+      () => nudgeAudioDelay(1, true),
+      () => nudgeAudioDelay(0, true),
+      [" (Ctrl+−)", " (Ctrl+=)", " (Ctrl+0)"]
     );
-    panel.sync = (st) => {
-      for (const b of speedBtns) {
-        b.classList.toggle("primary", Math.abs(parseFloat(b.dataset.speed!) - st.speed) < 0.001);
-      }
-      delay.textContent = `${st.subDelay > 0 ? "+" : ""}${st.subDelay.toFixed(1)}s`;
+    card.sync = (st) => {
+      subs.textContent = `${st.subDelay > 0 ? "+" : ""}${st.subDelay.toFixed(1)}s`;
       const ms = Math.round(st.audioDelay * 1000);
-      audioDelay.textContent = `${ms > 0 ? "+" : ""}${ms} ms`;
+      audio.textContent = `${ms > 0 ? "+" : ""}${ms} ms`;
     };
   });
 }
 
-/** The two ways to say "stop on your own": at the end of this episode, or after
- *  a stretch of time. */
 /**
- * The Up Next panel: the playing episode's season as a strip of tiles, the
- * one that's on highlighted and the strip scrolled so it sits at the left
- * with what follows it in view. It used to be mpv's own OSD menu (uosc),
- * drawn at subtitle scale inside the picture — a few lines of 10px text that
- * nobody could read from a couch.
- *
- * A strip rather than a list because the bar is the only surface there is:
- * the video covers every pixel above it, so a panel that grew upward would
- * disappear behind the picture. Each tile is a frame from the episode with
- * its number and name beside it, which is what the series page shows, at
- * the size the bar allows.
+ * The Up Next card: titles queued by hand, then the playing episode's season,
+ * the one that's on marked and the list opened at it with what follows below.
+ * Each row is a frame from the episode with its number and name, which is what
+ * the series page shows.
  */
 function toggleEpisodePanel(): void {
-  toggleBarPanel("episodes", "Up next", (panel) => {
-    panel.classList.add("pb-queue");
-    const note = el("span", { class: "pb-panel-note" }, ["Loading episodes…"]);
-    panel.append(note);
-    // Titles queued by hand play first, so they lead the strip, with the one
-    // way to be rid of them all beside it.
+  toggleBarCard("episodes", "Up Next", PB_ICONS.episodes, "pb-episodes", (card) => {
+    const note = card.note("Loading episodes…");
+    // Titles queued by hand play first, so they lead the list, with the one
+    // way to be rid of them all above it.
     const queued = queueTiles();
     if (queued.length) {
-      panel.append(
-        el("button", {
-          class: "btn small",
-          title: "Take everything you queued off Up Next",
-          onClick: () => {
-            clearQueue();
-            closeBarPanel();
-            toast("Up Next cleared", "ok");
-          },
-        }, ["Clear Up Next"])
-      );
+      card.row({
+        title: "Clear Up Next",
+        detail: "Take off everything you queued",
+        onClick: () => {
+          clearQueue();
+          toast("Up Next cleared", "ok");
+        },
+      });
     }
     void getEpisodeQueue()
       .then((queue) => {
-        if (!panel.isConnected) return;
+        if (!card.root.isConnected) return;
         note.remove();
         if (!queue) {
-          if (queued.length) {
-            panel.append(el("div", { class: "pb-queue-strip", role: "list" }, queued));
-            return;
-          }
-          panel.append(el("span", { class: "pb-panel-note" }, ["Not playing an episode"]));
+          if (queued.length) card.body.append(el("div", { class: "pb-queue-list", role: "list" }, queued));
+          else card.note("Not playing an episode");
           return;
         }
         if (!queue.episodes.length) {
-          panel.append(
-            el("span", { class: "pb-panel-note" }, [
-              api.isOffline() ? "Offline — the queue needs the server" : "No other episodes in this season",
-            ])
-          );
+          card.note(api.isOffline() ? "Offline — the queue needs the server" : "No other episodes in this season");
           return;
         }
         const { current, episodes } = queue;
-        const label = panel.querySelector(".pb-panel-label");
-        if (label) label.textContent = `${current.SeriesName ?? "Up next"} · ${current.SeasonName ?? ""}`.replace(/ · $/, "");
-        const strip = el("div", { class: "pb-queue-strip", role: "list" }, queued);
+        card.setTitle(`${current.SeriesName ?? "Up Next"} · ${current.SeasonName ?? ""}`.replace(/ · $/, ""));
+        const list = el("div", { class: "pb-queue-list", role: "list" }, queued);
         let currentTile: HTMLElement | null = null;
         const at = episodes.findIndex((ep: any) => ep.Id === current.Id);
         episodes.forEach((ep: any, i: number) => {
@@ -1852,11 +1831,8 @@ function toggleEpisodePanel(): void {
             title: `${num}${ep.Name ?? ""}`,
             "aria-current": playing ? "true" : null,
             onClick: () => {
-              if (playing) {
-                closeBarPanel();
-                return;
-              }
-              closeBarPanel();
+              closeBarCard();
+              if (playing) return;
               playQueuedEpisode(ep.Id)
                 .then((ok) => { if (!ok) toast("Couldn't start that episode", "error"); })
                 .catch((e) => toast(String(e), "error"));
@@ -1878,76 +1854,55 @@ function toggleEpisodePanel(): void {
             ]),
           ]);
           if (playing) currentTile = tile;
-          strip.append(tile);
+          list.append(tile);
         });
-        panel.append(strip);
-        // Vertical wheel scrolls the strip sideways: there is no vertical
-        // direction to scroll in, and nobody tilts a wheel.
-        strip.addEventListener("wheel", (ev: WheelEvent) => {
-          if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
-          ev.preventDefault();
-          strip.scrollLeft += ev.deltaY;
-        }, { passive: false });
-        // Open on the playing episode, with what follows it to the right. A
-        // jump, not a glide: the strip's smooth scrolling is for the wheel.
-        if (currentTile) {
-          const t = currentTile as HTMLElement;
-          strip.style.scrollBehavior = "auto";
-          strip.scrollLeft = Math.max(0, t.offsetLeft - strip.offsetLeft - 4);
-          strip.style.scrollBehavior = "";
-        }
+        card.body.append(list);
+        // Open on the playing episode, with what follows it below — unless
+        // there are titles queued by hand, which come first.
+        if (currentTile && !queued.length) scrollToRow(card.body, currentTile);
       })
       .catch((e) => {
-        if (!panel.isConnected) return;
+        if (!card.root.isConnected) return;
         note.textContent = `Couldn't load the season: ${e?.message ?? e}`;
       });
-  });
+  }, "queue");
 }
 
 /** Live TV's line-up, to change channel without leaving the player. See
  *  channels-panel.ts; shown only while a channel plays. */
 function toggleChannelsPanel(): void {
-  toggleBarPanel("channels", "Channels", (panel) => fillChannelsPanel(panel, closeBarPanel));
+  toggleBarCard("channels", "Channels", ICONS.livetv, "pb-channels", (card) => fillChannelsPanel(card.body, closeBarCard), "queue");
 }
 
 /**
- * Chapters as a strip of buttons, the one playing highlighted: a click jumps
- * there. The tick marks on the scrubber say where they are; this says what
- * they are called.
+ * Chapters by name, the one playing marked: a click jumps there. The tick
+ * marks on the scrubber say where they are; this says what they are called.
  */
 function toggleChapterPanel(): void {
-  toggleBarPanel("chapters", "Chapters", (panel) => {
+  toggleBarCard("chapters", "Chapters", PB_ICONS.more, "pb-more", (card) => {
     const chapters = [{ time: 0, title: "" }, ...pbChapters];
     if (!pbChapters.length) {
-      panel.append(el("span", { class: "pb-panel-note" }, ["This file has no chapters"]));
+      card.note("This file has no chapters");
       return;
     }
-    const buttons = chapters.map((c, i) =>
-      el("button", {
-        class: "btn small pb-chapter",
-        "data-time": String(c.time),
-        title: api.secondsToClock(c.time),
-        onClick: () => {
-          closeBarPanel();
-          playerCtl.seek(c.time, true).catch(() => {});
-        },
-      }, [
-        el("span", { class: "pb-chapter-time" }, [api.secondsToClock(c.time)]),
-        c.title || `Chapter ${i + 1}`,
-      ]) as HTMLButtonElement
+    const rows = chapters.map((c, i) =>
+      card.row({
+        title: c.title || `Chapter ${i + 1}`,
+        detail: api.secondsToClock(c.time),
+        onClick: () => void playerCtl.seek(c.time, true).catch(() => {}),
+      })
     );
-    panel.append(...buttons);
     let scrolled = false;
-    panel.sync = () => {
+    card.sync = () => {
       const pos = lastBarStatus?.position ?? 0;
       let at = 0;
       chapters.forEach((c, i) => {
         if (c.time <= pos + 0.5) at = i;
       });
-      buttons.forEach((b, i) => b.classList.toggle("primary", i === at));
+      rows.forEach((b, i) => b.classList.toggle("selected", i === at));
       if (!scrolled) {
         scrolled = true;
-        buttons[at]?.scrollIntoView({ inline: "center", block: "nearest" });
+        scrollToRow(card.body, rows[at]);
       }
     };
   });
@@ -2091,7 +2046,7 @@ function toggleInfoPanel(): void {
     };
     void refresh();
     card.sync = () => void refresh();
-  }, true);
+  }, "wide");
 }
 
 /** Up Next with nothing to say about a season: the queue, on its own. */
@@ -2103,13 +2058,13 @@ function queueTiles(): HTMLElement[] {
       role: "listitem",
       title: upNextTitle(item),
       onClick: () => {
-        closeBarPanel();
+        closeBarCard();
         playQueued(item.Id).catch((e) => toast(String(e), "error"));
       },
       onContextmenu: (ev: MouseEvent) => {
         ev.preventDefault();
         removeFromQueue(item.Id);
-        closeBarPanel();
+        closeBarCard();
         toggleEpisodePanel();
       },
     }, [
@@ -2222,11 +2177,6 @@ function stepSpeed(dir: number): void {
 
 // ---------- Scrubber previews, skippable segments, Up Next ----------
 // All three are per-file state, thrown away when the playing item changes.
-//
-// Every one of them lives *inside* the player bar. The embedded X11 video
-// covers every pixel of HTML above it, so the frame preview can't float over
-// the video the way it does in a browser player, and the Up Next card can't sit
-// in the corner of the picture. The bar is the only surface there is.
 
 let mediaItemId: string | null = null;
 let tpInfo: api.TrickplayInfo | null = null;
@@ -2249,10 +2199,9 @@ function resetMediaExtras(itemId: string | null): void {
   upNextCount = 0;
   renderSegments(0);
   closeBarCard();
-  document.getElementById("pb-preview")?.classList.remove("on");
+  hideScrubPreview();
   document.getElementById("pb-skip")?.classList.remove("on");
-  document.getElementById("pb-upnext")?.classList.remove("on");
-  document.getElementById("player-bar")?.classList.remove("upnext");
+  offerUpNext(false);
   if (!itemId) return;
 
   // A downloaded file plays from disk, but it still has a server item behind
@@ -2311,51 +2260,93 @@ function trickplayTile(info: api.TrickplayInfo, tile: number): string | null {
   void api
     .trickplayTile(info, tile)
     .then((url) => {
-      if (tpInfo === info) tpTiles.set(tile, url);
+      if (tpInfo !== info) return;
+      tpTiles.set(tile, url);
+      // The pointer may be resting on the frame this sheet holds.
+      if (previewX !== null) showScrubPreview(previewAt, previewX);
     })
     .catch(() => {});
   return null;
 }
 
-/**
- * Show the frame at `seconds` in the bar's preview slot. Trickplay tiles are
- * sprite sheets — one image holding a grid of thumbnails — so this is arithmetic
- * on a background offset rather than an image request per frame.
- */
-function showScrubPreview(seconds: number): void {
-  const box = document.getElementById("pb-preview");
-  const img = document.getElementById("pb-preview-img");
-  const time = document.getElementById("pb-preview-time");
-  if (!box || !img || !time) return;
-  const info = tpInfo;
-  if (!info) {
-    box.classList.remove("on");
+/** The second the preview shows. */
+let previewAt = 0;
+/** A hole is on its way to the backend, and whether the frame moved since. */
+let previewSending = false;
+let previewMoved = false;
+
+/** The frame's hole, one message at a time: the pointer moves faster than the
+ *  picture is redrawn, and only where it is now matters. */
+function sendPreviewHole(): void {
+  if (previewSending) {
+    previewMoved = true;
     return;
   }
+  previewSending = true;
+  void syncCardHole().finally(() => {
+    previewSending = false;
+    if (!previewMoved) return;
+    previewMoved = false;
+    sendPreviewHole();
+  });
+}
+
+function buildPreview(): HTMLElement {
+  return el("div", { class: "pb-float pb-preview", id: "pb-preview" }, [
+    el("div", { class: "pb-preview-img", id: "pb-preview-img" }),
+    el("div", { class: "pb-preview-cap" }, [
+      el("span", { class: "pb-preview-time", id: "pb-preview-time" }, ["0:00"]),
+      el("span", { class: "pb-preview-chapter", id: "pb-preview-chapter" }),
+    ]),
+  ]);
+}
+
+/**
+ * Show the frame at `seconds` above the scrubber, centred on `x` (page px).
+ * Trickplay tiles are sprite sheets — one image holding a grid of thumbnails —
+ * so this is arithmetic on a background offset rather than an image request per
+ * frame. Without them (or with a menu open, which has the space) the time
+ * bubble in the bar says where a click would land.
+ */
+function showScrubPreview(seconds: number, x: number): void {
+  const info = tpInfo;
+  if (!info || openCard) {
+    hideScrubPreview();
+    return;
+  }
+  const already = previewX !== null;
+  previewX = x;
+  previewAt = seconds;
+  const img = $("pb-preview-img") as HTMLElement;
   const per = Math.max(1, info.tileWidth * info.tileHeight);
   const n = Math.max(0, Math.floor((seconds * 1000) / info.interval));
-  const url = trickplayTile(info, Math.floor(n / per));
-  time.textContent = api.secondsToClock(seconds);
-  box.classList.add("on");
-  if (!url) return; // tile still in flight; the box shows the time meanwhile
-
-  // Fit one thumbnail into the bar's preview slot, then scale the whole sheet
-  // by the same factor so the offsets land on frame boundaries.
-  const scale = Math.min(104 / info.width, 56 / info.height);
+  // Fit one thumbnail into the frame, then scale the whole sheet by the same
+  // factor so the offsets land on frame boundaries.
+  const scale = Math.min(240 / info.width, 135 / info.height);
   const w = Math.round(info.width * scale);
   const h = Math.round(info.height * scale);
   const idx = n % per;
-  const x = idx % info.tileWidth;
-  const y = Math.floor(idx / info.tileWidth);
   img.style.width = `${w}px`;
   img.style.height = `${h}px`;
-  img.style.backgroundImage = `url("${url}")`;
   img.style.backgroundSize = `${info.tileWidth * w}px ${info.tileHeight * h}px`;
-  img.style.backgroundPosition = `-${x * w}px -${y * h}px`;
+  img.style.backgroundPosition = `-${(idx % info.tileWidth) * w}px -${Math.floor(idx / info.tileWidth) * h}px`;
+  // A sheet still in flight leaves the frame black; the time shows meanwhile.
+  const url = trickplayTile(info, Math.floor(n / per));
+  img.style.backgroundImage = url ? `url("${url}")` : "";
+  $("pb-preview-time").textContent = api.secondsToClock(seconds);
+  $("pb-preview-chapter").textContent = chapterNameAt(seconds) ?? "";
+  document.querySelector(".pb-scrub")?.classList.add("previewing");
+  if (already) {
+    placeFloat();
+    sendPreviewHole();
+  } else paintFloat();
 }
 
 function hideScrubPreview(): void {
-  document.getElementById("pb-preview")?.classList.remove("on");
+  if (previewX === null) return;
+  previewX = null;
+  document.querySelector(".pb-scrub")?.classList.remove("previewing");
+  paintFloat();
 }
 
 /** The intro or credits sequence `position` is inside, if any. */
@@ -2385,17 +2376,49 @@ function syncSkipButton(st: any): void {
  */
 const UPNEXT_LEAD = 25;
 
+/** Put the offer up or take it away. */
+function offerUpNext(on: boolean): void {
+  // The bar's Skip button stands down while the offer is up.
+  document.getElementById("player-bar")?.classList.toggle("upnext", on);
+  if (upNextOn === on) return;
+  upNextOn = on;
+  paintFloat();
+}
+
+function buildUpNext(): HTMLElement {
+  // The same card the Apple app shows: a quiet "Up next · in 12s" over the
+  // episode's full name, with "Play now" and "Not now" as two labelled
+  // buttons (Return answers it on a Mac; Enter does here), and the TV app's
+  // frame from the episode.
+  return el("div", { class: "pb-float pb-upnext", id: "pb-upnext", role: "status" }, [
+    el("div", { class: "pb-upnext-thumb", id: "pb-upnext-thumb" }),
+    el("div", { class: "pb-upnext-text" }, [
+      el("span", { class: "pb-upnext-when", id: "pb-upnext-when" }, ["Up next"]),
+      el("span", { class: "pb-upnext-title", id: "pb-upnext-title" }, [""]),
+      el("div", { class: "pb-upnext-actions" }, [
+        el("button", {
+          class: "btn small primary",
+          title: "Play the next episode now (Enter)",
+          onClick: () => void startUpNext(),
+        }, ["Play now"]),
+        el("button", {
+          class: "btn small",
+          title: "Stop after this episode",
+          onClick: dismissUpNext,
+        }, ["Not now"]),
+      ]),
+    ]),
+  ]);
+}
+
 function syncUpNext(st: any): void {
-  const card = document.getElementById("pb-upnext");
-  if (!card) return;
   const left = st.duration > 0 ? st.duration - (st.position ?? 0) : Infinity;
   const show =
     !!upNextItem && !isAutoplayCancelled() && st.duration > 0 && left <= UPNEXT_LEAD && left > 0;
-  card.classList.toggle("on", show);
-  // The card needs the whole title slot; the bar holds it open at full width
-  // while it's up so the card can't be crushed on a narrow window.
-  $("player-bar").classList.toggle("upnext", show);
-  if (!show) return;
+  if (!show) {
+    offerUpNext(false);
+    return;
+  }
   const label = document.getElementById("pb-upnext-when");
   const title = document.getElementById("pb-upnext-title");
   const item = upNextItem;
@@ -2420,6 +2443,8 @@ function syncUpNext(st: any): void {
     thumb.classList.toggle("on", !!src);
     if (src) thumb.append(art(src, () => icon("play", 16), { lazy: false, hash: api.imageHash(item, "Primary") }));
   }
+  // Last, so it is measured with its words in.
+  offerUpNext(true);
 }
 
 /** Something that changes when the next episode does, for the thumbnail. */
@@ -2446,13 +2471,12 @@ function upNextTitle(item: any): string {
 /** "Not now": this episode plays out and playback stops there. */
 function dismissUpNext(): void {
   cancelAutoplay();
-  $("player-bar").classList.remove("upnext");
-  document.getElementById("pb-upnext")?.classList.remove("on");
+  offerUpNext(false);
 }
 
 /** Whether the card is on screen — the keys that answer it only count then. */
 function upNextShowing(): boolean {
-  return !!document.getElementById("pb-upnext")?.classList.contains("on");
+  return upNextOn;
 }
 
 async function startUpNext(): Promise<void> {
@@ -2504,42 +2528,7 @@ function buildPlayerBar(): void {
   const bar = $("player-bar");
   clear(bar);
 
-  // The preview covers the title while the scrubber is being hovered: with the
-  // video occupying everything above the bar, this slot is the only place a
-  // frame can be shown at a useful size.
-  const preview = el("div", { class: "pb-preview", id: "pb-preview" }, [
-    el("div", { class: "pb-preview-img", id: "pb-preview-img" }),
-    el("div", { class: "pb-preview-time", id: "pb-preview-time" }, ["0:00"]),
-  ]);
-  // Up Next takes over the title slot rather than being inserted into the bar:
-  // the bar's layout is identical whether it's showing or not, so the scrubber
-  // doesn't jump sideways at the exact moment you might be reaching for it.
-  //
-  // The same card the Apple app shows: a quiet "Up next · in 12s" over the
-  // episode's full name, with "Play now" and "Not now" as two labelled
-  // buttons (Return answers it on a Mac; Enter does here). The TV app adds a
-  // frame from the episode, and there's room for one in the bar, so it's here
-  // too.
-  const upnext = el("div", { class: "pb-upnext", id: "pb-upnext", role: "status" }, [
-    el("div", { class: "pb-upnext-thumb", id: "pb-upnext-thumb" }),
-    el("div", { class: "pb-upnext-text" }, [
-      el("span", { class: "pb-upnext-when", id: "pb-upnext-when" }, ["Up next"]),
-      el("span", { class: "pb-upnext-title", id: "pb-upnext-title" }, [""]),
-    ]),
-    el("div", { class: "pb-upnext-actions" }, [
-      el("button", {
-        class: "btn small primary",
-        title: "Play the next episode now (Enter)",
-        onClick: () => void startUpNext(),
-      }, ["Play now"]),
-      el("button", {
-        class: "btn small",
-        title: "Stop after this episode",
-        onClick: dismissUpNext,
-      }, ["Not now"]),
-    ]),
-  ]);
-
+  cardBand();
   const title = el("div", { class: "pb-title" }, [
     // Series (or the movie's own name) on its own bold line; season/episode
     // underneath. A flat "Series Season 2, Episode 4 · Name" in one box this
@@ -2549,10 +2538,6 @@ function buildPlayerBar(): void {
     // A transient badge (Paused / Buffering… / a speed change), not part of
     // the steady two-line title — see updatePlayerBar.
     el("span", { id: "pb-state" }, [""]),
-    upnext,
-    // Last, so scrubbing during the closing seconds shows the frame over the
-    // Up Next card rather than under it.
-    preview,
   ]);
 
   const skip = el("button", {
@@ -2590,11 +2575,18 @@ function buildPlayerBar(): void {
   range.addEventListener("input", () => {
     seeking = true;
     setRangeFill(range, parseInt(range.value) / 10);
+    // A drag goes on after the pointer has left the track, and a finger never
+    // hovers: the thumb says where the frame is.
+    const durS = parseFloat(range.dataset.duration ?? "0");
+    const r = scrub.getBoundingClientRect();
+    const frac = parseInt(range.value) / 1000;
+    if (durS > 0) showScrubPreview(frac * durS, r.left + frac * r.width);
   });
   range.addEventListener("change", () => {
     const durS = parseFloat(range.dataset.duration ?? "0");
     if (durS > 0) playerCtl.seek((parseInt(range.value) / 1000) * durS, true);
     seeking = false;
+    if (!scrub.matches(":hover")) hideScrubPreview();
   });
 
   // Chapter marks and the hover time readout both need a positioned box around
@@ -2624,14 +2616,15 @@ function buildPlayerBar(): void {
     const name = chapterNameAt(frac * durS);
     if (name) tip.append(el("b", {}, [name]));
     tip.append(document.createTextNode(api.secondsToClock(frac * durS)));
-    showScrubPreview(frac * durS);
+    if (!seeking) showScrubPreview(frac * durS, ev.clientX);
   });
-  scrub.addEventListener("mouseleave", hideScrubPreview);
+  scrub.addEventListener("mouseleave", () => {
+    if (!seeking) hideScrubPreview();
+  });
 
   // Two rows beside the title: the timeline with its clocks, then the
   // transport and the pills — the Apple player's bottom band, in the bar.
-  // The title slot spans both, since the frame preview and the Up Next card
-  // both need its full height.
+  // The title slot spans both.
   const exit = pbButton("pb-exit", PB_ICONS.exit, "Back (stop and leave the player)", async () => {
     if (videoFullscreen) await setVideoFullscreen(false);
     await playerCtl.stop();
@@ -2918,7 +2911,6 @@ function nudgeAudioDelay(dir: -1 | 0 | 1, quiet = false): void {
   pbState.audioDelay = v;
   playerCtl.setAudioDelay(v).catch(() => {});
   if (!quiet) flashBarNote(`Audio delay ${v > 0 ? "+" : ""}${Math.round(v * 1000)} ms`);
-  ($("player-bar").querySelector(".pb-panel") as BarPanel | null)?.sync?.(pbState);
   openCard?.sync?.(pbState);
 }
 
@@ -3118,7 +3110,7 @@ function updatePlayerBar(st: any): void {
       return;
     }
     resetMediaExtras(null);
-    closeBarPanel();
+    closeBarCard();
     barNote.clear();
     playerActive = false;
     playerEmbedded = false;
@@ -3159,6 +3151,8 @@ function updatePlayerBar(st: any): void {
   // Paused in fullscreen with the controls away: bring them up, and
   // `fsArmHide` keeps them up until it plays again.
   if (st.paused && videoFullscreen && !fsBarShown && playerEmbedded && !videoPip) fsPokeControls();
+  // Over the picture, so it shows with the bar away too.
+  syncUpNext(st);
   if (barOutOfSight()) return;
 
   // mpv reports a duration for a live mux too — a growing one, which is worse
@@ -3254,7 +3248,6 @@ function updatePlayerBar(st: any): void {
   renderChapters(st.duration ?? 0);
   renderSegments(live ? 0 : st.duration ?? 0);
   syncSkipButton(st);
-  syncUpNext(st);
   syncAudioState(st);
 }
 
@@ -3288,7 +3281,6 @@ function syncAudioState(st: any): void {
   if (state && Math.abs(pbState.speed - 1) > 0.001 && !st.paused && !barNoteShowing()) {
     paintState(`${pbState.speed}× speed`);
   }
-  ($("player-bar").querySelector(".pb-panel") as BarPanel | null)?.sync?.(pbState);
   openCard?.sync?.(pbState);
 }
 
@@ -3474,21 +3466,6 @@ function shellShortcut(ev: KeyboardEvent): boolean {
     }
     case ",":
       return go("#/settings");
-    // The grids' poster size, the Mac's ⌘= / ⌘− / ⌘0. While something plays
-    // these are the player's audio delay, which its own handler takes.
-    case "=":
-    case "+":
-      if (playerActive) return false;
-      thumbs.bigger();
-      return true;
-    case "-":
-      if (playerActive) return false;
-      thumbs.smaller();
-      return true;
-    case "0":
-      if (playerActive) return false;
-      thumbs.actualSize();
-      return true;
   }
   return false;
 }
@@ -3545,7 +3522,6 @@ const SHORTCUTS: { group: string; rows: [string[], string][] }[] = [
       [["Ctrl", "Alt", "J"], "Downloads"],
       [["Ctrl", ","], "Settings"],
       [["Ctrl", "R"], "Refresh the page (also F5)"],
-      [["Ctrl", "=", "−"], "Bigger / smaller posters in grids (Ctrl+0 resets; not while playing)"],
       [["Ctrl", "A"], "Select every title in a library (Ctrl-click or Shift-click for some; Esc lets go)"],
     ],
   },
@@ -3727,8 +3703,6 @@ async function boot(): Promise<void> {
     console.error("config load failed:", e);
   }
   await initTheme();
-  // The grids' poster size, as left last time.
-  thumbs.applyThumbSize();
   if (isBrowseWindow()) return bootBrowseWindow();
   buildPlayerBar();
   try {
@@ -3828,6 +3802,17 @@ async function boot(): Promise<void> {
   // drawn again without it.
   document.addEventListener("aquarium-item-deleted", () => {
     if (!playerActive) route();
+  });
+
+  // What the account may convert changed on the server: the player's Quality
+  // card and pill, and a page whose choices depend on it, are drawn again.
+  document.addEventListener("aquarium-transcode-changed", () => {
+    if (openCard?.name === "quality") {
+      closeBarCard();
+      toggleQualityPicker();
+    }
+    if (lastBarStatus) updatePlayerBar(lastBarStatus);
+    if (/^#\/(settings|downloads)/.test(location.hash) && !document.querySelector(".dialog")) void route();
   });
 
   // A Seerr server was connected, disconnected, or its session ran out or
@@ -4182,10 +4167,10 @@ async function boot(): Promise<void> {
         void setVideoPip(!videoPip);
         break;
       case "Escape":
-        // An open card or strip closes first; then the Up Next card takes
+        // An open card closes first; then the Up Next offer takes
         // "Not now"; only then does Esc leave fullscreen.
-        if (openCard || $("player-bar").querySelector(".pb-panel")) {
-          closeBarPanel();
+        if (openCard) {
+          closeBarCard();
         } else if (upNextShowing()) {
           dismissUpNext();
         } else if (videoFullscreen) {

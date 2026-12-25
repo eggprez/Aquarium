@@ -11,6 +11,7 @@ vi.mock("../../src/playback", async (importOriginal) => {
   return {
     ...real,
     isAdaptiveEnabled: vi.fn(() => true),
+    adaptiveWanted: vi.fn(() => true),
     setAdaptiveEnabled: vi.fn(),
     holdQuality: vi.fn(),
     defaultBitrate: vi.fn(() => undefined),
@@ -174,6 +175,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   document.body.innerHTML = '<div id="toasts"></div>';
   pb.isAdaptiveEnabled.mockReturnValue(true);
+  pb.adaptiveWanted.mockReturnValue(true);
   tv.isCustom.mockReturnValue(false);
   tv.lastRead.mockReturnValue(null);
   ln.cachedLineup.mockReturnValue(undefined);
@@ -1402,7 +1404,7 @@ describe("basic and advanced modes (the Apple app's SettingsMode)", () => {
     const mode = await import("../../src/settingsMode");
     const pb = await import("../../src/playback");
     // playback.ts is mocked in this file: Auto reads as off, and turning it on is a call.
-    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(false);
+    vi.mocked(pb.adaptiveWanted).mockReturnValue(false);
     vi.mocked(pb.setAdaptiveEnabled).mockClear();
     await mode.setAdvancedMode(false);
     let cfg = api.getConfig();
@@ -1418,7 +1420,7 @@ describe("basic and advanced modes (the Apple app's SettingsMode)", () => {
     cfg = api.getConfig();
     expect(cfg).toMatchObject({ settings_advanced_mode: true, hwdec: "vaapi", music_mix_source: "aquarium", night_mode: true, audio_delay: 0.2, settings_own_advanced: null });
     expect(vi.mocked(pb.setAdaptiveEnabled).mock.calls.at(-1)).toEqual([false]);
-    vi.mocked(pb.isAdaptiveEnabled).mockReturnValue(true);
+    vi.mocked(pb.adaptiveWanted).mockReturnValue(true);
     localStorage.removeItem("aquarium.library-copy");
   });
 });

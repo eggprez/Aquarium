@@ -28,6 +28,8 @@ rm -f src-tauri/icons/Square*Logo.png src-tauri/icons/StoreLogo.png \
 npx tauri icon "$tmp/small.svg" -o "$tmp/out" -p 32 >/dev/null
 cp "$tmp/out/32x32.png" src-tauri/icons/32x32.png
 
-# The webview shows the logo at 30–56 CSS px on HiDPI screens; ship the vector.
-cp Aquarium.svg public/aquarium-logo.svg
+# The webview shows the logo at 30–56 CSS px on HiDPI screens; ship the vector,
+# without the drop shadows: WebKitGTK rasterizes a filtered shape at 1x and
+# stretches it, which blurred the ring and the play mark.
+sed 's/ filter="url(#lift)"//g' Aquarium.svg > public/aquarium-logo.svg
 echo "==> Icons regenerated"

@@ -469,15 +469,11 @@ export function mouseLeave(target: Element): void {
   target.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
 }
 
-/** The bar button whose label is `text`, inside the open panel (or `root`). */
+/** The button whose label is `text`, inside `root`. */
 export function buttonNamed(text: string, root: ParentNode = document): HTMLButtonElement {
   const hit = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
   if (!hit) throw new Error(`no button named "${text}"`);
   return hit as HTMLButtonElement;
-}
-
-export function panel(): HTMLElement | null {
-  return document.querySelector("#player-bar .pb-panel");
 }
 
 /** Every toast on screen, as text. */

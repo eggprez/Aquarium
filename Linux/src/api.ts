@@ -247,6 +247,62 @@ export async function logout(): Promise<{ revoked: boolean; pending: boolean }> 
   return { revoked: !!res.revoked, pending: !!res.pending };
 }
 
+// ---------- What the account may convert ----------
+// Whoever runs a Jellyfin server can stop an account converting video. Auto,
+// every rung below Direct and every download but Original are the server
+// converting video, so those choices are shown blurred and dead while it
+// won't, and come back the moment it will: the Apple app's
+// `TranscodeAccess`. What a person chose is never rewritten; only what is
+// used changes.
+
+const TRANSCODE_KEY = "aquarium.transcode-rights";
+/** The least time between two questions. */
+const TRANSCODE_GAP_MS = 15_000;
+let transcodeAsked = { account: "", at: 0 };
+
+export const TRANSCODE_UNAVAILABLE = "Transcode Not Available";
+export const TRANSCODE_NOTE =
+  "Your account can't use transcoding on this server, so everything plays and downloads at its original quality. Whoever runs the server can turn it on.";
+
+function transcodeAnswers(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(TRANSCODE_KEY) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** May the server convert video for the signed-in account? Its last answer,
+ *  kept across launches; yes until it has said otherwise, Jellyfin's default. */
+export function canTranscode(): boolean {
+  return !session || transcodeAnswers()[`${session.server}|${session.userId}`] !== false;
+}
+
+/** Ask the server again. Resolves to its answer, or null when it couldn't be
+ *  asked. `aquarium-transcode-changed` says the answer is a new one. */
+export async function refreshTranscodeRights(force = false): Promise<boolean | null> {
+  const s = session;
+  if (!s) return null;
+  const account = `${s.server}|${s.userId}`;
+  if (!force && (offline || (transcodeAsked.account === account && Date.now() - transcodeAsked.at < TRANSCODE_GAP_MS))) {
+    return transcodeAnswers()[account] ?? null;
+  }
+  transcodeAsked = { account, at: Date.now() };
+  try {
+    const policy = (await api("/Users/Me"))?.Policy;
+    // Signed out or switched while it was asked: nobody's answer.
+    if (!policy || session?.server !== s.server || session?.userId !== s.userId) return null;
+    const may = policy.EnableVideoPlaybackTranscoding !== false;
+    const before = canTranscode();
+    localStorage.setItem(TRANSCODE_KEY, JSON.stringify({ ...transcodeAnswers(), [account]: may }));
+    if (may !== before) document.dispatchEvent(new CustomEvent("aquarium-transcode-changed"));
+    return may;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- Before sign-in: discovery, public users, Quick Connect ----------
 
 /** A Jellyfin server that answered the LAN broadcast. */
@@ -1431,7 +1487,7 @@ export function imageHash(item: any, type = "Primary"): string | null {
  * hero for "S2:E4" still gets the show's wordmark. Returns null when the server
  * has no logo for the item, which is common — callers fall back to text.
  */
-export function logoUrl(item: any, width = 640): string | null {
+export function logoUrl(item: any, width = 1080): string | null {
   const s = session;
   if (!s) return null;
   let id = item.Id;
@@ -1871,6 +1927,7 @@ export const DOWNLOAD_QUALITIES: DownloadQuality[] = [
 /** The rung Settings → Storage names as the default: the one every download
  *  menu offers first. Kept by its label, the key the Apple app uses too. */
 export function defaultDownloadQuality(): DownloadQuality {
+  if (!canTranscode()) return DOWNLOAD_QUALITIES[0]!;
   const label = appConfig.download_quality;
   return DOWNLOAD_QUALITIES.find((q) => q.label === label) ?? DOWNLOAD_QUALITIES[0]!;
 }
@@ -2059,6 +2116,7 @@ export function effectiveDownloadQuality(item: any, q: DownloadQuality): Downloa
   if (q.original) return q;
   const original = DOWNLOAD_QUALITIES.find((x) => x.original);
   if (!original) return q;
+  if (!canTranscode()) return original;
   const originalSize = estimateDownloadSize(item, original);
   const transcoded = estimateDownloadSize(item, q);
   if (originalSize == null || transcoded == null) return q;

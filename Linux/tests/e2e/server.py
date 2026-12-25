@@ -575,10 +575,10 @@ CHECKS_JS = r"""
     if (!await go(`#/item/${id}`, () => /FX Long Direct/.test(text(document.querySelector("#content h1"))) && playFromStart())) return { ok: false, detail: "the film's page never drew" };
     click(playFromStart());
     if (!await until(async () => (await inv("player_status")).duration > 0, 20000)) return { ok: false, detail: "never played" };
-    const bar = $("player-bar"), ep = $("pb-episodes"), skip = $("pb-skip"), up = $("pb-upnext");
+    const bar = $("player-bar"), ep = $("pb-episodes"), skip = $("pb-skip");
     const faults = () => {
-      const v = $$("#player-bar button, #player-bar input, #player-bar .pb-seek span, #player-bar .pb-upnext-text")
-        .filter((e) => drawn(e) && !e.closest(".pb-preview"))
+      const v = $$("#player-bar button, #player-bar input, #player-bar .pb-seek span")
+        .filter(drawn)
         .map((e) => ({ n: e.id || text(e).slice(0, 12) || e.className, r: box(e) }));
       const out = v.filter((a) => a.r.left < 0 || a.r.right > innerWidth).map((a) => a.n + " is off the window");
       v.forEach((a, i) => v.slice(i + 1).forEach((b) => {
@@ -592,19 +592,40 @@ CHECKS_JS = r"""
       film: () => ep.classList.add("hidden"),
       episode: () => ep.classList.remove("hidden"),
       skip: () => { ep.classList.remove("hidden"); skip.textContent = "Skip credits"; skip.classList.add("on"); },
-      upnext: () => { ep.classList.remove("hidden"); skip.classList.remove("on"); bar.classList.add("upnext"); up.classList.add("on"); $("pb-upnext-title").textContent = "A Show With a Long Name · Season 12: Episode 24 · And a Long Episode"; },
+      upnext: () => { ep.classList.remove("hidden"); skip.classList.remove("on"); bar.classList.add("upnext"); },
     };
     const bad = [];
     const widths = [480, 600, 680, 681, 720, 760, 761, 860, 861, 960, 1020, 1021, 1100, 1101, 1180, 1181, 1300, 1301, 1440];
     for (const w of widths) {
       if (!await resize(w, 430)) { bad.push(`${w}: the window stayed ${innerWidth}`); continue; }
-      const was = [bar, ep, skip, up].map((e) => e.className);
+      const was = [bar, ep, skip].map((e) => e.className);
       for (const [name, set] of Object.entries(states)) {
         set();
         const f = faults();
         if (f.length) bad.push(`${w} ${name}: ${f.slice(0, 2).join(", ")}`);
       }
-      [bar, ep, skip, up].forEach((e, i) => { e.className = was[i]; });
+      [bar, ep, skip].forEach((e, i) => { e.className = was[i]; });
+    }
+    // What floats over the picture sits above the bar, inside the window,
+    // clear of the scrubber it belongs to.
+    for (const w of [480, 720, 1440]) {
+      await resize(w, 430);
+      const scrub = document.querySelector("#player-bar .pb-scrub");
+      if (!drawn(scrub)) continue;
+      const s = box(scrub);
+      for (const at of [0.01, 0.5, 0.99]) {
+        for (let i = 0; i < 2; i++) {
+          scrub.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: s.left + s.width * at + i, clientY: s.top + 2 }));
+          await sleep(150);
+        }
+        const p = $("pb-preview");
+        if (!await until(() => drawn(p), 5000)) { bad.push(`${w}: no scrub image at ${at}`); continue; }
+        const r = box(p);
+        if (r.left < 0 || r.right > innerWidth || r.top < 0) bad.push(`${w}: scrub image off the window at ${at}`);
+        if (r.bottom > box(bar).top) bad.push(`${w}: scrub image reaches into the bar at ${at}`);
+      }
+      scrub.dispatchEvent(new MouseEvent("mouseleave"));
+      if (!await until(() => !drawn($("pb-preview")), 3000)) bad.push(`${w}: the scrub image stays`);
     }
     // A card opened wide follows its pill when the window is tiled.
     await resize(1440, 890);
