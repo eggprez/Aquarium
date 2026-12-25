@@ -5,6 +5,83 @@ Phase 0 spike. Paths are relative to `Linux/` unless they start with
 `../Aquarium/`. Read `CLAUDE.md` (invariants) and `TESTING.md` ("A move is
 readied behind the picture, then reloaded") first.
 
+## What shipped (2026-12-25, Linux 1.5.4)
+
+All five phases, phase 4 (GtkGLArea and X11) included. **This file is a
+record**: from section 1 on it is the plan as written before the work. How
+the app behaves now is in `TESTING.md` and the headers of `src/handover.ts`
+and `src-tauri/src/player/handover.rs`.
+
+**What differs from the plan**
+
+- The GLArea backend has its own standby, so X11 swaps too; only picture in
+  picture falls back to the reload.
+- mpv opens a Jellyfin stream at the keyframe *after* the place it is sent
+  to. The reload skipped up to 7.2 s of the film that way. A readied stream
+  is now read back one segment and decoded up to the place (`reachBack`), and
+  asked for no sooner than the second segment of its encode (`primePlan`'s
+  `opens`). Six reloads afterwards: within 0.6 s of the picture, stopped
+  0.45–0.6 s.
+- Progress reports left the loop that reads mpv's events (`report_after`): on
+  a full line one took 5 s, the position stood and then leapt, and the move was
+  dropped as a jump.
+
+**Measured** on the QA server (localhost, muted, laptop on battery in
+power-saver, vaapi, Wayland subsurface), with "FX Long Remux" and "FX Long
+Direct" (720p H.264) and, for six steps down, "FX Versions" (1080p H.264).
+Median, then worst:
+
+| | steps down | climbs | GLArea, 6 + 6 |
+|---|---|---|---|
+| made | 32 of 34 | 25 of 26 | 12 of 12 |
+| the two cores apart, ms | 20, 21 | 21, 42 | 21, 42 |
+| readied on the server, s | 1.8, 1.9 | 0.8, 0.9 | 1.4, 1.9 |
+| lined up in, ms | 505, 560 | 564, 635 | 553, 628 |
+| swapped after it was asked for, s | 4.6, 9.5 | 3.5, 4.6 | 3.9, 7.5 |
+| longest frame gap while lining up, ms | 49, 94 | 48, 114 | 58, 71 |
+| in the second before, ms | 43, 77 | 43, 110 | 43, 44 |
+| across the swap, ms | 11, 52 | 8, 57 | 11, 44 |
+| in the second after, ms | 78, 118 | 56, 84 | 51, 81 |
+
+A frame of these films is 42 ms. Every gap over 85 ms before or after a swap
+fell within a second of one of GNOME's own stalls. The position never went back.
+Not made: two steps down that Auto asked for by itself as the test jumped
+ahead (dropped, rightly), and one climb that opened 68 s too far on (below).
+
+- **A slow line** (through `qa-switch-proxy.py`). 4 Mbps: Auto stepped down by
+  itself, missed the place, caught up and swapped 12 and 15 s after asking,
+  nothing to be seen. 4 Mbps falling to 1.5 as it lined up: the old stream ran
+  out, the picture stood 1 s, then swapped. 0.7 Mbps: stood 3.5 s, then
+  swapped. 60 kbps: stood for the 8 s limit, `failed (dry)`, then the reload,
+  which had to wait for the line (7 to 19 s more).
+- **The old encode is stopped** 10–20 ms after the swap (18 of the 18 climbs
+  looked at whose old encode was still running, in Jellyfin's log).
+- **CPU**, of one core, streaming from the server with the test's own polling:
+  12.6–13.2 % alone, 12.4–13.2 % after a swap, 20–48 % for the 4–7 s with a
+  second player starting up and lining up. After 18 swaps in one run: 56
+  threads and 112 file descriptors, as before the first.
+
+**Not verified**
+
+- **The sound at the swap**, by ear. Every run was muted. If it clicks, ramp
+  both volumes over 60 ms.
+- A real X11 session, a card open during a swap, plain ALSA with an exclusive
+  device, and a 4K or HEVC film: the QA server has none.
+- A server that is not on this machine.
+
+**Known, and left alone**
+
+- Every other opening of a transcode (a rung picked by hand, a resume, a jump
+  past the cache) still opens at the keyframe after the place and skips to it.
+- Where the server copies the picture and does not know its keyframes (an MP4
+  with keyframes further apart than its six-second segments), Jellyfin's
+  playlist gives the wrong times for an encode that ran from the top, which is
+  what it serves for places in about the first 2.5 minutes. Seen once: a climb at 108 s
+  opened at 177 s. The swap waited, the climb was given up after 30 s, and
+  the old stream played on.
+- A long jump can make Auto see a drained read-ahead and ask for a step down,
+  which the jump then drops.
+
 ## 1. Where things stand
 
 **The policy is the Apple app's**, and has been audited

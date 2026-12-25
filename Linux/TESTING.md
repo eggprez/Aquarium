@@ -79,7 +79,7 @@ not anything is handed over (the app logs "swap took"); a long frame within a se
 named in the report and not failed. `--only controls` or `--only handover` runs one of the two.
 `--backend gl` runs either on the GtkGLArea path, and `--backend x11` does so through Xwayland; there
 the app logs "GTK took" for a frame that waited over 50 ms for GTK's frame clock, which the compositor
-stops in the same way. Last runs: 2026-12-24, 28 and 5 passed on the subsurface; 2026-12-25, hand-over
+stops in the same way. Last runs: 2026-12-25, 28 and 5 passed on the subsurface, hand-over
 5 passed on each of the three, controls 28 passed with `--backend gl`. "Picture in picture turns on
 and off" asks only whether the film plays on: on the GLArea it passes with no picture (step 6 below).
 
@@ -87,7 +87,8 @@ and off" asks only whether the film plays on: on the GLArea it passes with no pi
 is told to step down and then climb (`AQUARIUM_TEST_AUTO`), and each must swap with the position
 neither standing, going back nor getting ahead of the clock, the subtitle and the mute kept. A second
 one turns the second player off (`"auto_two_players": false`): the reload must carry on within a second of
-where the picture was. Last run: LASTRUN.
+where the picture was. Last run 2026-12-25: all 26 checks of `server.py` passed, both of these and the "tiled:"
+ones among them (those failed before because GNOME opens the app maximized in a fresh profile).
 
 Build first with `npx tauri build --no-bundle`. It opens a window for about two minutes and plays
 local files only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
