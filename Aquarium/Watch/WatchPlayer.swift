@@ -92,6 +92,12 @@ final class WatchPlayer: NSObject {
     private var artworkFor: URL?
     private var snapshotTask: Task<Void, Never>?
     private var userPaused = false
+    /// Whether a skip should leave the next item paused: the listener paused
+    /// this one, or the system did. One still opening, or one that failed, is
+    /// not paused.
+    private var staysPausedOnSkip: Bool {
+        userPaused || (player.currentItem != nil && !isPlaying && !isBuffering && errorMessage == nil)
+    }
     private var startedReport = false
     /// The item this play has already been counted as heard for — see `note`.
     private var countedPlay: String?
@@ -201,6 +207,8 @@ final class WatchPlayer: NSObject {
             player.playImmediately(atRate: Float(speed))
             isPlaying = true
             updateNowPlaying()
+            // Skipped to while paused: the server hears it start now.
+            if positionKnown, !startedReport { await reportLive(started: true) }
         }
     }
 
@@ -220,9 +228,10 @@ final class WatchPlayer: NSObject {
             stop()
             return
         }
+        let paused = staysPausedOnSkip
         closeCurrent(finished: false)
         currentIndex = i + 1
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     func skipPrevious() {
@@ -231,9 +240,10 @@ final class WatchPlayer: NSObject {
             seek(to: 0)
             return
         }
+        let paused = staysPausedOnSkip
         closeCurrent(finished: false)
         currentIndex = i - 1
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     func skipChapter(_ direction: Int) {
@@ -286,8 +296,10 @@ final class WatchPlayer: NSObject {
 
     // MARK: - Opening
 
-    private func startCurrent(startAt: Double? = nil, recovering: Bool = false) {
+    /// `paused` brings the item up ready but silent, until Play is pressed.
+    private func startCurrent(startAt: Double? = nil, recovering: Bool = false, paused: Bool = false) {
         guard let entry = currentEntry else { return stop() }
+        userPaused = paused
         generation &+= 1
         let mine = generation
         recoveryTask?.cancel()
@@ -324,7 +336,11 @@ final class WatchPlayer: NSObject {
         if let old, old.isTranscode { Task { await client.stopTranscode(playSessionId: old.playSessionId) } }
 
         Task {
-            guard await activateSession() else {
+            // Paused, nothing is about to sound: `resume` activates, and asks
+            // for a route if there is none, when Play is pressed.
+            var activated = paused
+            if !paused { activated = await activateSession() }
+            guard activated else {
                 guard generation == mine else { return }
                 errorMessage = "Choose where to play, then try again"
                 isBuffering = false
@@ -398,8 +414,8 @@ final class WatchPlayer: NSObject {
         player.replaceCurrentItem(with: avItem)
         installItemObservers(on: avItem)
         position = max(0, startAt)
-        isPlaying = true
-        userPaused = false
+        // Paused before it opened, or while it was opening.
+        isPlaying = !userPaused
         updateNowPlaying()
         let mine = generation
         guard startAt > 0.5 else { return begin(mine) }
@@ -418,7 +434,10 @@ final class WatchPlayer: NSObject {
     private func begin(_ mine: Int) {
         guard generation == mine else { return }
         positionKnown = true
-        guard !userPaused else { return }
+        guard !userPaused else {
+            isBuffering = false
+            return
+        }
         player.playImmediately(atRate: Float(speed))
         Task { await reportLive(started: true) }
     }

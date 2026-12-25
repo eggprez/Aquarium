@@ -184,10 +184,6 @@ final class MusicPlayer {
 
     private var currentPrepared: Prepared?
     private var nextPrepared: Prepared?
-    /// The opening (by `generation`) that comes up paused rather than
-    /// playing: a track reopened under a listener who had paused it. See
-    /// `downloadWillBeDeleted`.
-    private var opensPaused: Int?
 
     /// Whether the copy of this item on the device is loaded here: playing,
     /// or made ready to follow what is. Its files are then in the player's
@@ -230,9 +226,7 @@ final class MusicPlayer {
             }
             return
         }
-        let wasPaused = !isPlaying
-        startCurrent(startAt: position)
-        if wasPaused { opensPaused = generation }
+        startCurrent(startAt: position, paused: !isPlaying)
     }
     #endif
 
@@ -282,9 +276,18 @@ final class MusicPlayer {
     /// queued since is what Play opens — see `resume`.
     private var currentRanOut = false
     /// Paused by someone rather than by the system, so an interruption that
-    /// ends doesn't start what they stopped.
+    /// ends doesn't start what they stopped, and a track still opening comes
+    /// up paused (see `install`).
     private var userPaused = false
     private var interruptedWhilePlaying = false
+    /// Whether a skip should leave the next track paused: the listener paused
+    /// it, or the system did and nothing is about to start it again. A track
+    /// still opening, or one that failed, is not paused.
+    private var staysPausedOnSkip: Bool {
+        if userPaused { return true }
+        return currentPrepared != nil && !isPlaying && !isBuffering
+            && !interruptedWhilePlaying && errorMessage == nil
+    }
 
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     /// Whether the current network is one to be careful on — cellular, a
@@ -592,6 +595,9 @@ final class MusicPlayer {
             skipChapter(1)
             return
         }
+        // Paused stays paused, whichever way the next track comes up.
+        let paused = staysPausedOnSkip
+        if paused { userPaused = true }
         // Asked for, so repeat-one steps aside.
         let target = nextIndex(after: i, byUser: true)
         // The prepared item is already buffered: hand the player its own
@@ -601,7 +607,7 @@ final class MusicPlayer {
            player.items().contains(where: { $0 === next.avItem }) {
             skippedByUser = true
             player.advanceToNextItem()
-            player.playImmediately(atRate: Float(speed))
+            if !paused { player.playImmediately(atRate: Float(speed)) }
             return
         }
         guard let target else {
@@ -613,7 +619,7 @@ final class MusicPlayer {
         }
         leaveAs = .skipped
         currentIndex = target
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     func skipPrevious() {
@@ -622,13 +628,14 @@ final class MusicPlayer {
             skipChapter(-1)
             return
         }
+        let paused = staysPausedOnSkip
         if position > 3 || i == 0 {
             seek(to: 0)
-            if !isPlaying { resume() }
+            if !isPlaying, !paused { resume() }
             return
         }
         currentIndex = i - 1
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     /// The audiobook's chapter that `position` is inside.
@@ -746,8 +753,9 @@ final class MusicPlayer {
     // MARK: - Opening the current entry
 
     /// Open whatever `currentIndex` points at, from the top or from its
-    /// resume point, replacing what the player holds.
-    private func startCurrent(startAt: Double? = nil) {
+    /// resume point, replacing what the player holds. `paused` brings it up
+    /// ready but silent, until Play is pressed.
+    private func startCurrent(startAt: Double? = nil, paused: Bool = false) {
         guard let entry = currentEntry else {
             stop()
             return
@@ -776,7 +784,7 @@ final class MusicPlayer {
         teardownItemObservers()
         currentPrepared = nil
         currentRanOut = false
-        userPaused = false
+        userPaused = paused
 
         isActive = true
         isBuffering = true
@@ -787,7 +795,9 @@ final class MusicPlayer {
         duration = entry.item.runtimeSeconds
         chapters = entry.item.Chapters ?? []
         speed = entry.item.isAudiobook ? prefs.audiobookSpeed : 1
-        activateSession()
+        // Silent for now, so another app's sound is left alone; `resume`
+        // takes the session when Play is pressed.
+        if !paused { activateSession() }
         updateNowPlaying()
 
         Task {
@@ -821,7 +831,7 @@ final class MusicPlayer {
                 return
             }
             install(prepared, startAt: resumePoint(for: entry.item, explicit: startAt))
-            await client.reportPlaybackStart(report(paused: false))
+            await client.reportPlaybackStart(report(paused: userPaused))
             // The full item, for an audiobook's chapters, which the list
             // query doesn't carry.
             if entry.item.isAudiobook, entry.item.Chapters == nil {
@@ -871,15 +881,14 @@ final class MusicPlayer {
             player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600),
                         toleranceBefore: .zero, toleranceAfter: .zero)
         }
-        if opensPaused == generation {
-            userPaused = true
+        // Paused before it opened, or while it was opening.
+        if userPaused {
             isPlaying = false
             updateNowPlaying()
         } else {
             player.playImmediately(atRate: Float(speed))
             isPlaying = true
         }
-        opensPaused = nil
         Self.log.info(
             "playing \(prepared.entryId, privacy: .public) local=\(prepared.isLocal) transcode=\(prepared.isTranscode) at=\(startAt, format: .fixed(precision: 1))")
         prepareNext()
@@ -1074,7 +1083,7 @@ final class MusicPlayer {
                     #endif
                 }
                 currentIndex = target
-                startCurrent(startAt: 0)
+                startCurrent(startAt: 0, paused: userPaused)
                 return
             }
             reachedEnd()
@@ -1127,7 +1136,7 @@ final class MusicPlayer {
                 DownloadManager.shared.noteProgress(itemId: finishedLocalId, positionSeconds: 0, played: heardToTheEnd ? true : nil)
             }
             #endif
-            await client.reportPlaybackStart(report(paused: false))
+            await client.reportPlaybackStart(report(paused: userPaused))
         }
         prepareNext()
     }
@@ -1195,7 +1204,7 @@ final class MusicPlayer {
         station = built
         if queueTitle != nil { queueTitle = "Autoplay" }
         currentIndex = i + 1
-        startCurrent()
+        startCurrent(paused: userPaused)
     }
 
     private func failedToOpen(_ entry: Entry, error: any Error) {
@@ -1214,7 +1223,7 @@ final class MusicPlayer {
             return
         }
         currentIndex = next
-        startCurrent()
+        startCurrent(paused: userPaused)
     }
 
     // MARK: - Observers

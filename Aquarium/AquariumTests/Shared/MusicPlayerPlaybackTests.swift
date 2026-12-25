@@ -212,6 +212,81 @@ final class MusicPlayerPlaybackTests: XCTestCase {
         XCTAssertEqual(OfflineMusicIndex.shared.facts["skipped"]?.playCount ?? 0, 0, "a skip is not a play")
     }
 
+    // MARK: Skipping while paused
+
+    private func assertStaysPaused(on id: String, _ line: UInt = #line) async throws {
+        await eventually("\(id) is loaded") {
+            player.current?.Id == id && player.hasOpen(downloaded: id) && !player.isBuffering
+        }
+        // Long enough for a player that was going to start to have started.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertFalse(player.isPlaying, line: line)
+        XCTAssertEqual(player.player.rate, 0, line: line)
+        XCTAssertEqual(player.position, 0, accuracy: 0.05, line: line)
+    }
+
+    /// The next song already buffered, which the player moves into itself.
+    func testNextWhilePausedStaysPausedUntilPlayIsPressed() async throws {
+        player.play([local("one"), local("two"), local("three")])
+        await open()
+        await eventually("the next is made ready") { self.player.hasOpen(downloaded: "two") }
+        player.pause()
+        player.skipNext()
+        try await assertStaysPaused(on: "two")
+        player.resume()
+        await eventually("it plays") { player.isPlaying && player.position > 0 }
+        XCTAssertEqual(player.current?.Id, "two")
+    }
+
+    /// Two quick skips: the second finds nothing buffered and opens its song
+    /// the long way.
+    func testSkippingTwiceWhilePausedStaysPaused() async throws {
+        player.play([local("one"), local("two"), local("three"), local("four")])
+        await open()
+        player.pause()
+        player.skipNext()
+        await eventually("on the second") { player.current?.Id == "two" }
+        player.skipNext()
+        try await assertStaysPaused(on: "three")
+    }
+
+    func testPreviousWhilePausedStaysPaused() async throws {
+        player.play([local("one"), local("two")], startingAt: 1)
+        await open()
+        player.pause()
+        player.seek(to: 40)
+        player.skipPrevious()
+        try await assertStaysPaused(on: "two")
+        player.skipPrevious()
+        try await assertStaysPaused(on: "one")
+    }
+
+    func testPlayPressedWhileASkippedToSongIsStillOpeningPlaysIt() async {
+        player.play([local("one"), local("two")], startingAt: 1)
+        await open()
+        player.pause()
+        player.seek(to: 0)
+        player.skipPrevious()
+        player.resume()
+        await eventually("it plays") { player.current?.Id == "one" && player.isPlaying && player.position > 0 }
+    }
+
+    func testASkipWhilePausedPastASongThatWontOpenStaysPaused() async throws {
+        player.play([local("one"), MusicFixture.song("gone"), local("three")])
+        await open()
+        player.pause()
+        player.skipNext()
+        try await assertStaysPaused(on: "three")
+    }
+
+    func testASongPickedFromUpNextPlaysEvenWhenPaused() async {
+        player.play([local("one"), local("two")])
+        await open()
+        player.pause()
+        player.skip(to: player.queue[1])
+        await eventually("it plays") { player.current?.Id == "two" && player.isPlaying && player.position > 0 }
+    }
+
     func testStoppingTellsTheServerAboutTheSongThatWasPlaying() async throws {
         player.play([local("stopped")])
         await open()

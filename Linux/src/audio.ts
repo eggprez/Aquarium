@@ -254,7 +254,8 @@ function publishQueue(): void {
   }).catch(() => {});
 }
 
-async function startAt(index: number, startSeconds?: number): Promise<void> {
+/** `paused` brings the song up ready but silent, until Play is pressed. */
+async function startAt(index: number, startSeconds?: number, paused = false): Promise<void> {
   const item = q.items[index];
   if (!item) return;
   // Moving on from a song before it ended is a skip, for a station that learns.
@@ -266,7 +267,7 @@ async function startAt(index: number, startSeconds?: number): Promise<void> {
   const nextIdx = followingIndex();
   const next = nextIdx != null && sleepMode !== "track" ? q.items[nextIdx] : null;
   queuedNext = next?.Id ?? null;
-  status = { ...status, active: true, paused: false, position: startSeconds ?? 0, item_id: item.Id, duration: secondsOf(item.RunTimeTicks) };
+  status = { ...status, active: true, paused, position: startSeconds ?? 0, item_id: item.Id, duration: secondsOf(item.RunTimeTicks) };
   changed();
   publishQueue();
   playEcho = item.Id;
@@ -280,6 +281,7 @@ async function startAt(index: number, startSeconds?: number): Promise<void> {
         speed: q.book ? readNumber(SPEED_KEY, 1) : 1,
         replaygain: soundCheck(),
         loop_file: q.repeat === "one",
+        paused,
         server_url: s?.server ?? null,
         user_id: s?.userId ?? null,
         device_id: s?.deviceId ?? null,
@@ -489,13 +491,15 @@ export async function playLater(items: any[]): Promise<void> {
   await handDownNext();
 }
 
+/** The following song. Paused stays paused: a skip only plays on if the music
+ *  was playing. */
 export async function next(): Promise<void> {
   const i = followingIndex();
-  if (i != null) return startAt(i);
+  if (i != null) return startAt(i, undefined, status.paused);
   if (q.source) {
     await topUp();
     const j = followingIndex();
-    if (j != null) return startAt(j);
+    if (j != null) return startAt(j, undefined, status.paused);
   }
   await stop();
 }
@@ -506,7 +510,7 @@ export async function previous(): Promise<void> {
     await seek(0);
     return;
   }
-  await startAt(q.index - 1);
+  await startAt(q.index - 1, undefined, status.paused);
 }
 
 export async function jump(index: number): Promise<void> {

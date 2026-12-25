@@ -420,6 +420,7 @@ the other four on the standard phone).
 | Mini player play/pause | testMiniPlayerPlayPause | UI | pass (17) |
 | Now Playing controls, next, shuffle, repeat, close | testNowPlayingControls | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Queue | testQueueListsWhatComesNext | UI | pass (17) |
+| Next while paused | testNextWhilePausedStaysPaused; `MusicPlayerPlaybackTests` (next, twice, previous, Play while opening) | UI, unit | pass (17) |
 | Next on the last song | testNextOnTheLastSongStops | UI | pass (17) (R-f72bd13a) |
 | Lyrics (synced) | testSyncedLyrics | UI, layout | pass (17, SE, Pro Max, Duo) |
 | Favourite from Now Playing | testFavouriteFromNowPlayingReachesTheServer | UI | pass (17) |

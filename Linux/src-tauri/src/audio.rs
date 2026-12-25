@@ -74,6 +74,9 @@ pub struct PlayRequest {
     /// Repeat One: mpv loops the file itself, so the gapless join still holds.
     #[serde(default)]
     pub loop_file: bool,
+    /// Come up ready but silent: a skip made while the music was paused.
+    #[serde(default)]
+    pub paused: bool,
     #[serde(default)]
     pub server_url: Option<String>,
     #[serde(default)]
@@ -273,6 +276,10 @@ impl AudioPlayer {
             let _ = session.command(json!(["set_property", "replaygain", rg]));
         }
         let _ = session.command(json!(["set_property", "loop-file", if req.loop_file { "inf" } else { "no" }]));
+        // Before the load, so a song skipped to while paused makes no sound.
+        if req.paused {
+            let _ = session.command(json!(["set_property", "pause", true]));
+        }
         let start = req.start_seconds.filter(|s| *s > 1.0);
         let load = match start {
             Some(s) => json!(["loadfile", url, "replace", -1, format!("start=+{:.1}", s)]),
@@ -282,12 +289,14 @@ impl AudioPlayer {
         if let Some(n) = next_url {
             let _ = session.command(json!(["loadfile", n, "append"]));
         }
-        let _ = session.command(json!(["set_property", "pause", false]));
+        if !req.paused {
+            let _ = session.command(json!(["set_property", "pause", false]));
+        }
 
         {
             let mut st = self.status.lock().unwrap();
             st.active = true;
-            st.paused = false;
+            st.paused = req.paused;
             st.position = start.unwrap_or(0.0);
             st.duration = req.track.duration;
             st.item_id = req.track.item_id.clone();
@@ -296,7 +305,13 @@ impl AudioPlayer {
         let rep = self.reporting.lock().unwrap().clone();
         let track = req.track.clone();
         let st = self.status();
-        tokio::spawn(async move { report_start(&rep, &track, &st).await });
+        tokio::spawn(async move {
+            report_start(&rep, &track, &st).await;
+            // A start is never reported paused, so say so straight after.
+            if st.paused {
+                report_progress(&rep, &track, &st).await;
+            }
+        });
         emit_status(&app, &self.status);
         let _ = app.emit("audio-track", json!({ "item_id": req.track.item_id }));
         Ok(())
@@ -935,7 +950,7 @@ mod tests {
         assert_eq!(req.track.duration, 0.0);
         assert!(!req.track.is_local && req.track.art_url.is_none() && req.track.track_number.is_none());
         assert!(req.next.is_none() && req.start_seconds.is_none() && req.volume.is_none());
-        assert!(req.speed.is_none() && req.replaygain.is_none() && !req.loop_file);
+        assert!(req.speed.is_none() && req.replaygain.is_none() && !req.loop_file && !req.paused);
         assert!(req.server_url.is_none() && req.user_id.is_none() && req.device_id.is_none());
     }
 

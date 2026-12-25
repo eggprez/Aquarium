@@ -310,8 +310,8 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | `WatchPlayer.resume` | 187 | through `WatchPlayer.togglePlayPause` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchPlayer.seek` | 207 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
 | `WatchPlayer.seek` | 214 | `WatchPlayerTests.testSeekStaysInsideTheItem`, `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter` | unit | pass |
-| `WatchPlayer.skipNext` | 216 | `WatchPlayerTests.testNextOnTheLastSongStops` | unit | pass |
-| `WatchPlayer.skipPrevious` | 228 | `WatchPlayerTests.testPreviousPartWayInGoesToTheTop` | unit | pass |
+| `WatchPlayer.skipNext` | 216 | `WatchPlayerTests.testNextOnTheLastSongStops`, `testASkipWhilePausedStaysPausedUntilPlayIsPressed` | unit | pass |
+| `WatchPlayer.skipPrevious` | 228 | `WatchPlayerTests.testPreviousPartWayInGoesToTheTop`, `testASkipWhilePausedStaysPausedUntilPlayIsPressed` | unit | pass |
 | `WatchPlayer.skipChapter` | 239 | `WatchPlayerTests.testChapterSkipsAndTheCurrentChapter`, `WatchPlayerTests.testWithNoChaptersTheSkipsAreThirtyAndFifteen` | unit | pass |
 | `WatchPlayer.stepSpeed` | 257 | `WatchPlayerTests.testTheSpeedStepsUpAndDown`, `WatchPlayerTests.testTheSpeedGoesRoundFromTheTop` | unit | pass |
 | `WatchPlayer.stop` | 264 | `WatchPlayerTests.testStopClearsEverything`, `WatchServerReachTests.testAStreamThatWontOpenIsTriedAgainBeforeItFails` | unit | pass |
