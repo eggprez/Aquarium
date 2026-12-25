@@ -102,6 +102,14 @@ fn place(now: f64, parked_at: f64, floor: f64, catch_up: f64, held: bool) -> f64
     }
 }
 
+/// Where the standby is, if that is past the place it was sent to: a stream
+/// from a server is opened at the first keyframe *after* the place, a segment
+/// or two on (seen 2026-12-24: 2 to 7 s, on every one of Jellyfin's). Swapped
+/// to as the picture reached the place, it skipped that much of the film.
+fn landed_past(parked_at: f64, at: f64) -> Option<f64> {
+    (at > parked_at + 0.25).then_some(at)
+}
+
 fn next_catch_up(catch_up: f64) -> f64 {
     (catch_up * 1.5).min(4.0)
 }
@@ -556,6 +564,10 @@ impl<R: Runtime> Move<'_, R> {
         let floor = self.req.floor.max(0.0);
         let mut parked_at = self.req.target.max(floor);
         let mut settled_after = 1;
+        // The last of those whose landing has been looked at, and whether it
+        // was past the place asked for.
+        let mut looked_at = 0;
+        let mut past = false;
         let mut missed = false;
         let mut catch_up = 1.0;
         let mut held_at: Option<Instant> = None;
@@ -599,8 +611,21 @@ impl<R: Runtime> Move<'_, R> {
             }
 
             let new = &self.standby.session;
+            let settled = self.standby.restarts.load(Ordering::SeqCst) >= settled_after && !new.get_flag("seeking");
+            if settled && looked_at < settled_after {
+                if let Some(at) = new.get_f64("time-pos") {
+                    looked_at = settled_after;
+                    if let Some(at) = landed_past(parked_at, at) {
+                        crate::debug_log_line(&format!(
+                            "hand-over: the new stream opened at {at:.2}, not {parked_at:.2}; the swap waits for the picture there"
+                        ));
+                        parked_at = at;
+                        past = true;
+                    }
+                }
+            }
             let reach = Reach {
-                settled: self.standby.restarts.load(Ordering::SeqCst) >= settled_after && !new.get_flag("seeking"),
+                settled: settled && looked_at == settled_after,
                 reaches: new.get_f64("demuxer-cache-time").unwrap_or(0.0),
                 all: new.get_flag("demuxer-cache-idle"),
                 seek_end: new
@@ -611,7 +636,13 @@ impl<R: Runtime> Move<'_, R> {
                 floor,
                 margin: margin(eager, missed || self.held),
             };
-            let place = place(now, parked_at, floor, catch_up, self.held);
+            // A standing picture is swapped where it stands, unless the new
+            // stream has shown it can't be had there.
+            let place = if self.held && past && parked_at > now {
+                parked_at
+            } else {
+                place(now, parked_at, floor, catch_up, self.held)
+            };
             if !reach.holds(place) {
                 if held_at.is_some_and(|at| at.elapsed() > DRY_LIMIT) {
                     return Err("dry");
@@ -639,6 +670,7 @@ impl<R: Runtime> Move<'_, R> {
                     reach.reaches
                 ));
                 parked_at = place;
+                past = false;
                 settled_after = self.standby.restarts.load(Ordering::SeqCst) + 1;
                 let _ = new.command(json!(["seek", place, "absolute+exact"]));
                 continue;

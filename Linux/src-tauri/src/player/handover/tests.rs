@@ -54,6 +54,16 @@ fn the_place_follows_the_picture_and_never_goes_before_the_floor() {
 }
 
 #[test]
+fn a_stream_opened_past_the_place_is_swapped_to_where_it_opened() {
+    assert_eq!(landed_past(130.35, 132.04), Some(132.04));
+    assert_eq!(landed_past(139.08, 145.88), Some(145.88));
+    // On the frame, or the one either side of it, is where it was sent.
+    assert_eq!(landed_past(130.35, 130.35), None);
+    assert_eq!(landed_past(130.35, 130.39), None);
+    assert_eq!(landed_past(130.35, 130.31), None);
+}
+
+#[test]
 fn each_miss_aims_further_ahead_up_to_four_seconds() {
     let mut c = 1.0;
     let mut all = Vec::new();
