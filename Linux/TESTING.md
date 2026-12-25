@@ -81,8 +81,8 @@ Last run 2026-12-24: 28 and 5 passed.
 
 Build first with `npx tauri build --no-bundle`. It opens a window for about two minutes and plays
 local files only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
-server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting, a hand-over
-between two streams from the server), and how the picture looks (see the manual checklist).
+server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting; a hand-over
+between two streams from the server is `server.py`'s), and how the picture looks (see the manual checklist).
 
 Node 25 and later define a built-in `localStorage` that is undefined without `--localstorage-file`
 and hides jsdom's; `vitest.config.ts` runs the workers with `--no-experimental-webstorage` for that
@@ -253,34 +253,43 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
 
 - **"Test connection speed before playing"** is on by default here. On Apple it is on in basic
   mode and always on Apple TV, and off by default in advanced mode.
-- **A move is readied behind the picture, then reloaded** (`src/handover.ts`, playback.ts
-  `moveQuality`, since 2026-12-23; every move was a cut before). There is one mpv here, so the
-  swap itself is still a reload of the player, where Apple swaps between two players (AVPlayer)
-  or two mpv handles (Apple TV) with no stop. What is taken out of the reload is the wait for
-  the server: the new stream is asked for 4–12 s ahead of the picture (Apple's
+- **A move is readied behind the picture, then swapped to** (`src/handover.ts`, playback.ts
+  `moveQuality`, since 2026-12-23; every move was a cut before). Since 2026-12-24 the swap is
+  between two mpv cores with no stop, as on Apple TV (`player_hand_over`,
+  `src-tauri/src/player/handover.rs`): once readied, the stream is opened paused in a second
+  player 3–10 s ahead of the picture (`standbyTarget`; 5 s before one has been timed) and takes
+  over as the picture gets there. Where the backend can't (`unavailable`: X11, picture in
+  picture, `"auto_two_players": false`) or it comes to nothing (`failed`), the one player is
+  **reloaded** onto the readied stream, a short stop without the wait for the server; not when
+  the viewer paused, jumped or stopped, which drops the move. The new stream is asked for 4–12 s ahead of the picture (Apple's
   `handoverLead`), its encode is started from this side while the old stream plays on, and mpv
   is given it once its segments are answered. Differences from Apple inside that:
   - The priming asks for the playlist's **first two segments and then the place** (one
     segment early), because mpv's HLS reader fetches the first two whatever the place; Apple's
     `EncodePrimer` asks only for the place, two segments early, and only for AVPlayer.
-  - The stream is loaded **where the picture is when it is ready**, not at the place asked
-    for: a reload repeats or skips nothing that way. It waits for the picture to reach where
+  - By a reload, the stream is loaded **where the picture is when it is ready**, not at the
+    place asked for: a reload repeats or skips nothing that way. It waits for the picture to reach where
     the encode runs from, if it is ready sooner.
-  - A climb is taken as soon as it is ready; Apple wants to see 8 s of it held first
-    (`handoverClimbAhead`), which one mpv has no way to see.
+  - A climb by a reload is taken as soon as it is ready; by a swap, once 8 s of it are held, as
+    on Apple (`handoverClimbAhead`).
+  - mpv opens a Jellyfin stream at the first keyframe **after** the place it is sent to, 2–7 s
+    on in every swap tried. The swap waits for the picture to get to where the new stream
+    really is (`landed_past`, handover.rs), or that much of the film would be skipped.
   - A step down's limit is the 40 s the policy made it with (`HAND_OVER_RUNWAY`, one figure
     for the policy and the player; Apple's mpv figure, 20 s on AVPlayer), where Apple gives
-    45 s; a climb's is Apple's 30 s. Out of read-ahead (under 2 s, or stalled) a step down
-    cuts over at once and a climb is given up; Apple holds the old picture paused instead.
-  - The old stream is not throttled while a step down is readied (Apple squeezes its cache so
-    the line is the new stream's): the priming is a few bytes, and the old stream reading on
-    is what keeps the picture going.
+    45 s; a climb's is Apple's 30 s. Out of read-ahead (under 2 s, or stalled) a climb is given up and a step down
+    cuts over at once, unless the second player is lining up: then the backend holds the old
+    picture on its last frame, for 8 s at most, as Apple does.
+  - The old stream is not throttled while a step down is readied: the priming is a few bytes,
+    and the old stream reading on is what keeps the picture going. It is once the second player
+    lines up (Apple squeezes its cache from the start).
   - Pausing or jumping drops the move (Apple keeps a paused hand-over waiting): Jellyfin stops
     an encode nobody reads, and the place asked for is no longer where the picture is going.
   - **A rung picked by hand is still a cut**, from the Quality card and from mpv's menu: the
     person asked, and a spinner at once says so. Apple hands those over too.
   - `"auto_hand_over": false` in `config.json` (no control in Settings) turns the hand-over
-    off: every move is then the cut it used to be. There is no Apple counterpart.
+    off: every move is then the cut it used to be. `"auto_two_players": false` turns off only
+    the second player: moves are readied and reloaded. There is no Apple counterpart to either.
   - The hand-over's own figures (lead 12 / 4 / 10 s, a climb's 30 s) are Apple's but are not in
     the shared table: `tests/unit/handover.test.ts` pins them here.
 - **The check while paused** (Apple's `wantsPausedCheck`, here since 2026-12-23:
@@ -429,8 +438,17 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
   on its own (audio track change) that empties the cache at once causes no step. (7) With
   readings, a line short of the stream steps down while about 40 s is still held (it was 20).
 - [ ] (2026-12-23) Auto's moves handed over (`src/handover.ts`). Unit tests cover the rules and
-  every interleaving against a mocked backend; nothing here has run against a real server or a
-  real mpv, and the Rust half (`server::stream_get`, the `jf_stream_get` command and three
+  every interleaving against a mocked backend. **Since 2026-12-24 a readied move is swapped to in
+  a second player**, and the steps below are of the reload it falls back to: run them with
+  `"auto_two_players": false`. The swap has been run on a real transcode from the QA server
+  (`tests/e2e/server.py --only handover`), on a good line only. By hand for the swap, on the same
+  server and shaped line, without that key: steps 1, 2 and 5–8 again, reading `hand-over: lining a
+  second player up`, `lined up`, `changed with the old stream at …` and `swapped to …` for
+  `loading the readied stream` (step 1: the picture and the sound go on through it; step 6: the
+  picture stands on its last frame and `the old stream has run out` is logged); and one move each
+  in fullscreen with the bar revealed, with a Quality card open, and in picture in picture
+  (`unavailable (pip)`, then the reload). As first written: nothing here has run against a real
+  server or a real mpv, and the Rust half (`server::stream_get`, the `jf_stream_get` command and three
   tests in `server.rs`) was written on a machine with no Rust toolchain, so **run `cargo test`
   in `src-tauri/` first** and fix what does not compile. Then, on a server off this machine,
   with `tc`/`wondershaper` to shape the line, `AQUARIUM_MPV_LOG=1`, and the server's own
@@ -1131,10 +1149,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | downloadedLabel | src/playback.ts:1947 | tests/unit/playback-prefs.test.ts | unit | tested |
 | switchQuality | src/playback.ts:1956 | tests/unit/playback-start.test.ts, tests/unit/playback-handover.test.ts | unit | tested (a cut; takes the place of a move being readied) |
 | moveQuality, handOverEnabled | src/playback.ts | tests/unit/playback-handover.test.ts | unit | tested (handed over: asked ahead, readied while the old stream plays, loaded where the picture is with mpv given the priming's User-Agent, one PlaybackInfo; cut over with `auto_hand_over` off, a picture stalled, paused, opening, short of read-ahead or near the end, a playlist that can't be had). What a real server and mpv make of it: manual |
+| lineUp, swapped, playRequest, twoPlayersEnabled | src/playback.ts | tests/unit/playback-handover.test.ts ("a readied stream swapped to in a second player"), tests/e2e/server.py ("handover:") | unit, e2e | tested (the request a reload would be given; made by the event, by the answer, and announced once; the next move handed over at once; each `why` of `failed` and `unavailable`, and a refused address: loaded or dropped; run dry while lining up; both limits; pause, jump, Stop, the end, a hand pick, another title, soundtrack or the downloaded copy, Auto off and a second move each cancel, and each with the swap made after all; an encode never stopped under a player still reading it; `auto_two_players` off). End to end on a good line: a step down and a climb, subtitle kept |
+| onTestMove | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | test hook for `test_auto_move` |
 | makeReady, lookAtReadying, loadReadied, cutInstead, endReadying, overtakeReadying, takeReadied, releaseStream, notePicture | src/playback.ts | tests/unit/playback-handover.test.ts | unit | tested via moveQuality and each interleaving: a stall or an empty read-ahead (step down cut over to the readied stream, climb given up), the 30 s and 40 s limits, pause, a jump either way, Stop and the end, a second move, a hand pick, another soundtrack, another title, the downloaded copy, a channel, the sync test, Auto turned off, a server that can't be asked, a readied stream mpv can't open; the dropped stream's encode is stopped (and again when a request still out returns) and never loaded |
-| handOverLead, canHandOver, parsePlaylist, primePlan, readyingVerdict | src/handover.ts | tests/unit/handover.test.ts | unit | tested (Apple's lead; the first two segments then the place, never the init file; every verdict) |
+| handOverLead, canHandOver, parsePlaylist, primePlan, standbyTarget, readyingVerdict | src/handover.ts | tests/unit/handover.test.ts | unit | tested (Apple's lead; the first two segments then the place, never the init file; every verdict) |
 | primeEncode | src/handover.ts | tests/unit/handover.test.ts, tests/unit/playback-handover.test.ts | unit | tested against a mocked `jf_stream_get` (order, one request at a time, one byte, the User-Agent, a redirect, each failure, nothing asked once given up). The real requests: manual |
-| noteOutcome, noteClimbFailed, noteClimbAbandoned, noteMoveNotMade, noteMoveOvertaken | src/adaptive.ts | tests/unit/adaptive.test.ts ("a move handed over") | unit | tested (nothing decided while a stream is readied; a climb given up held 10 then 20 minutes; one dropped, not made or overtaken not held and with no probation left; probation from the stream's start; a step down not made asked again at once; one overtaken leaves no mark on the stream that started; "Staying at …" flashed) |
+| noteOutcome, noteClimbFailed, noteClimbAbandoned, noteMoveNotMade, noteMoveOvertaken | src/adaptive.ts | tests/unit/adaptive.test.ts ("a move handed over") | unit | tested (nothing decided while a stream is readied; a climb given up held 10 then 20 minutes; one dropped, not made or overtaken not held and with no probation left; probation from the stream's start; a step down not made asked again at once; one overtaken leaves no mark on the stream that started; "Staying at …" flashed; a stream swapped to: the old picture held still is no stall of it, 5 s of start-up grace for 15, ceiling and probation kept) |
 | stopEncode | src/api.ts | tests/unit/playback-handover.test.ts | unit | tested via the dropped moves (DELETE `/Videos/ActiveEncodings` with the device and the play session) |
 | playingAudio | src/playback.ts:1996 | tests/unit/playback-start.test.ts | unit | tested via switchQuality |
 | switchToDownload | src/playback.ts:1984 | tests/unit/playback-start.test.ts | unit | tested |
@@ -2275,6 +2295,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Player::begin_transition | src-tauri/src/player.rs:480 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: a Stop during a line-up is not queued behind it |
 | Player::spawn_supervisor, next_event, observe_all | src-tauri/src/player.rs:736 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested through the hand-overs: one end told, old stopped reported before new start, held pauses untold |
 | margin, Reach::holds, place, next_catch_up, nap, learn_start_lead | src-tauri/src/player/handover.rs:57 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| landed_past | src-tauri/src/player/handover.rs | src-tauri/src/player/handover/tests.rs, tests/e2e/server.py ("handover:", which fails if the position gets ahead of the clock) | unit, e2e | tested |
 | seekable_end, jumped | src-tauri/src/player/handover.rs:127 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
 | selected_sub, matching_sub, choose_subs | src-tauri/src/player/handover.rs:166 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
 | match_subs, Standby::follow_subs | src-tauri/src/player/handover.rs:445 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | the choice tested via choose_subs; on a stream with subtitles by hand (manual 3a) |
@@ -2519,7 +2540,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | audio_status | src-tauri/src/lib.rs:464 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | audio_set_queue | src-tauri/src/lib.rs:470 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | player_stop | src-tauri/src/lib.rs:481 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
-| player_hand_over | src-tauri/src/lib.rs:472 | src-tauri/src/player/handover/tests.rs | unit | tested via Player::hand_over; the command itself has no caller until Phase 3 of AUTO-HANDOVER-PLAN.md |
+| player_hand_over | src-tauri/src/lib.rs:472 | src-tauri/src/player/handover/tests.rs | unit | tested via Player::hand_over; the command itself by tests/e2e/server.py |
 | player_hand_over_cancel | src-tauri/src/lib.rs:482 | src-tauri/src/lib.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
 | player_pause_toggle | src-tauri/src/lib.rs:488 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
 | player_seek | src-tauri/src/lib.rs:495 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
@@ -2992,5 +3013,6 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | tiled windows: page widths, poster shape, Play in view, rail names, music tabs | src/styles.css, music.css, settings.css | tests/e2e/server.py ("tiled:") | e2e | tested at 720x890, 720x430, 1440x430, 480x430 |
 | tiled windows: player bar overlaps (film, episode, Skip, Up Next) and the card after a resize | src/styles.css, src/main.ts placeCard | tests/e2e/server.py ("tiled:"); tests/dom/main-panels.test.ts | e2e, dom | tested at 19 widths |
 | test_resize_window | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
+| test_auto_move | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
 | real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |
 | startDownload, setDownloadsPaused, restoreDownloadQueue, playLocal, the Downloads page's row and card | src/playback.ts, src/views/downloads.ts, item.ts, src-tauri/src/downloads.rs | tests/e2e/downloads.py | e2e | written, not run |

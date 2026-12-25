@@ -2138,6 +2138,109 @@ describe("a move handed over", () => {
     expect(move.asked).toEqual([20_000_000]);
   });
 
+  it("the old picture held still for a swap is not a stall of the stream swapped to", async () => {
+    await wire();
+    await start(1);
+    await playFor(20);
+    const move = held();
+    await twoStalls();
+    await wait(0);
+    // Held on its last frame while the new stream lines up.
+    stall();
+    for (let i = 0; i < 6; i++) {
+      tick({ buffering: true, buffered: pos });
+      await wait(1_000);
+    }
+    m.q = { ...m.q, current: 20_000_000 };
+    started(true, true, { handedOver: true });
+    await move.end("made", false);
+    // Its first seconds, with little read ahead yet.
+    for (let i = 0; i < 20; i++) {
+      pos += 1;
+      tick({ buffered: pos + 3 + i });
+      await wait(1_000);
+    }
+    expect(move.asked).toEqual([20_000_000]);
+  });
+
+  it("a stream swapped to has no opening to wait out: a picture that freezes ten seconds in is stepped down from sooner than after a reload", async () => {
+    const steppedAfter = async (extra: Record<string, any>): Promise<number> => {
+      const move = held();
+      stall();
+      await wait(5_100);
+      stall();
+      await wait(0);
+      const before = move.asked.length;
+      expect(before).toBe(1);
+      m.q = { ...m.q, current: move.asked[0] };
+      started(true, true, extra);
+      await move.end("made", false);
+      pos += 1;
+      tick();
+      await wait(1_000);
+      pos += 1;
+      tick();
+      stall();
+      let s = 0;
+      while (move.asked.length === before && s < 60) {
+        tick({ buffering: true });
+        await wait(1_000);
+        s++;
+      }
+      await move.end("notMade");
+      return s;
+    };
+    await wire();
+    await start(1);
+    await playFor(20);
+    const swapped = await steppedAfter({ handedOver: true });
+    await start(1);
+    await playFor(20);
+    const reloaded = await steppedAfter({});
+    expect(swapped).toBeLessThan(reloaded);
+    expect(swapped).toBeLessThanOrEqual(10);
+  });
+
+  it("a stream swapped to keeps the title's ceiling and what the checks found: it is no fresh pick", async () => {
+    await aboutToClimb();
+    const move = held();
+    await playFor(20);
+    m.q = { ...m.q, current: 36_000_000 };
+    started(true, true, { handedOver: true });
+    await move.end("made", false);
+    m.outcome = null;
+    // Failing inside its probation holds the climb off, as a reloaded one's does.
+    pos = 0;
+    await playFor(40);
+    await twoStalls();
+    await wait(0);
+    expect(switches.at(-1)).toBe(20_000_000);
+    pos = 0;
+    await playFor(580);
+    expect(switches.filter((b) => b === 36_000_000)).toHaveLength(0);
+    // And after the hold it may climb there again.
+    for (let i = 0; i < 40 && switches.at(-1) !== 36_000_000; i++) await playFor(10);
+    expect(switches.at(-1)).toBe(36_000_000);
+  });
+
+  it("the end-to-end run can ask for a step either way, made as any of Auto's is", async () => {
+    await wire();
+    await start(2);
+    m.q = { ...m.q, ...src(60_000_000) };
+    await playFor(20);
+    emitEvent("test-auto-move", { up: false });
+    await wait(0);
+    expect(switches).toEqual([16_000_000]);
+    emitEvent("test-auto-move", { up: true });
+    await wait(0);
+    expect(switches).toEqual([16_000_000, 20_000_000]);
+    expect(m.moves).toEqual([{ climb: false }, { climb: true }]);
+    m.q = { ...m.q, isLocal: true };
+    emitEvent("test-auto-move", { up: false });
+    await wait(0);
+    expect(switches).toHaveLength(2);
+  });
+
   it("a climb the player gave up is held off ten minutes, as one that stalled is, and says it is staying", async () => {
     await aboutToClimb();
     const seen = notes();

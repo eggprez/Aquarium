@@ -91,6 +91,9 @@ const LONG_STALL = 8_000;
 /** Every stream buffers as it opens; that isn't evidence of anything. (Of one
  *  opened too big it is: see `openedJudged`.) */
 const STARTUP_GRACE = 15_000;
+/** The same for a stream swapped to behind the picture (`handedOver`): it was
+ *  open, and holding seconds, before it was shown. */
+const SWAPPED_GRACE = 5_000;
 /** After a switch of our own, say nothing until the new stream has settled. */
 const SWITCH_COOLDOWN = 45_000;
 /** A rung picked by hand in the player is left alone for this long. The
@@ -360,6 +363,8 @@ let lastReason: DropReason = "stall";
 let checkRunning = false;
 let checkWaitingSince = 0;
 let lastNetworkChangeAt = 0;
+/** The start-up grace of the stream playing. */
+let startupGrace = STARTUP_GRACE;
 /** Bumped by every stream, so a speed check outlived by its stream is dropped. */
 let generation = 0;
 /** The fetch state and read-ahead from the last status tick. */
@@ -555,7 +560,7 @@ function settling(forLongStall = false): boolean {
   return (
     switching ||
     t < manualUntil ||
-    t - streamStartedAt < STARTUP_GRACE ||
+    t - streamStartedAt < startupGrace ||
     coolingDown ||
     t - lastSeekAt < SEEK_GRACE
   );
@@ -1303,7 +1308,9 @@ function onStarted(ev: Event): void {
   // nothing at all, is judged as it opens. Not a rung a check has just fitted
   // to the line, a pick, our own switch, a download or a channel.
   judgesOpening = (ownOpening || newTitle) && !fitted && !steppedDownTo && !!q && !q.isLocal && !q.live;
-  awaitingPicture = steppedDownTo || judgesOpening;
+  // Swapped to behind the picture, there is no opening to wait out.
+  awaitingPicture = !detail.handedOver && (steppedDownTo || judgesOpening);
+  startupGrace = detail.handedOver ? SWAPPED_GRACE : STARTUP_GRACE;
   // Only our own switches earn the cooldown; a user who just picked a quality
   // shouldn't have to wait 45 seconds for the policy to start watching it.
   lastSwitchAt = inherited ? streamStartedAt : 0;
@@ -1352,6 +1359,22 @@ function onNetworkChanged(payload: any): void {
   if (checks && !checkRunning && lastRunway >= 8) void runSpeedCheck(true);
 }
 
+/** A step asked for from outside, for the end-to-end run (`test_auto_move`,
+ *  lib.rs): one rung either way, by the road every move of Auto's takes, with
+ *  none of the waiting that would hold it off. */
+function onTestMove(up: boolean): void {
+  const idx = currentRung();
+  if (idx === null || switching) return;
+  if (up) {
+    climbTarget = effectiveIndex(idx) - 1;
+    queueUp();
+  } else {
+    urgentDown = true;
+    queueDown("drain");
+  }
+  void act();
+}
+
 /** Wire the policy to the player. Called once at boot. */
 export async function registerAdaptiveQuality(): Promise<void> {
   document.addEventListener("aquarium-player-started", onStarted);
@@ -1362,6 +1385,7 @@ export async function registerAdaptiveQuality(): Promise<void> {
   await listen("player-stall", () => onStall());
   await listen("player-status", (ev) => onStatus(ev.payload as any));
   await listen("network-changed", (ev) => onNetworkChanged(ev.payload));
+  await listen("test-auto-move", (ev) => onTestMove(!!(ev.payload as any)?.up));
 }
 
 /** The policy's figures, in seconds where they are times and Mbps where they

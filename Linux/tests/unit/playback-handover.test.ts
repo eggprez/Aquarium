@@ -1,15 +1,16 @@
 // src/playback.ts `moveQuality`: a quality move of Auto's own, handed over —
 // the new stream asked for a little ahead of the picture and its encode
-// started while the old one plays on, then loaded — or cut over as every
-// move used to be. And everything that can happen while a stream is being
+// started while the old one plays on, then swapped to in a second player, or
+// loaded where there is none — or cut over as every move used to be. And everything that can happen while a stream is being
 // readied: each must leave no stale load and no stray encode on the server.
 //
 // The backend is the mocked bridge: `jf_stream_get` answers the playlists and
 // the segments (held back until a test lets them go), `player_play` records
-// what mpv was given. What a real server and a real mpv do with it is on the
+// what mpv was given, and `player_hand_over` answers what a test says (in the
+// first half, that there is no second player here). What a real server and a real mpv do with it is on the
 // manual checklist (TESTING.md).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearInvokeCalls, invokeCalls, mockJellyfin, onInvoke, type JfArgs } from "../helpers/tauri";
+import { clearInvokeCalls, emitEvent, invokeCalls, mockJellyfin, onInvoke, type JfArgs } from "../helpers/tauri";
 import { SERVER, boot, download, lastPlay, movie, playbackInfos, plays, recordEvents, settle, status, teardown } from "../helpers/playback";
 
 afterEach(teardown);
@@ -101,6 +102,8 @@ async function playing(config: Record<string, any> = {}, opts: Parameters<typeof
   const booted = await boot({ config });
   server(opts);
   streams();
+  onInvoke("player_hand_over", { outcome: "unavailable", why: "backend" });
+  onInvoke("player_hand_over_cancel", null);
   await booted.pb.playItem(film(), { maxBitrate: 16_000_000, startSeconds: 600 }, { stream: true });
   pos = 600;
   tick();
@@ -535,5 +538,376 @@ describe("while a stream is being readied", () => {
     await settle();
     expect(r.outcome()).toBeNull();
     expect(String((r.failed() as any)?.message ?? r.failed())).toContain("mpv said no");
+  });
+});
+
+describe("a readied stream swapped to in a second player", () => {
+  const asks = (): any[] => invokeCalls("player_hand_over").map((c) => c.args.req);
+  const cancels = (): number => invokeCalls("player_hand_over_cancel").length;
+  /** The swap itself, as the backend announces it. */
+  const swap = (at = pos): void => emitEvent("player-handover", { phase: "made", at });
+
+  /** A move with its stream readied and the second player lining up;
+   *  `reply` is the backend's answer, sent when a test says so. */
+  async function liningUp(climb = false, config: Record<string, any> = {}) {
+    const booted = await playing(config);
+    let answers: Array<(a: any) => void> = [];
+    onInvoke("player_hand_over", () => new Promise((r) => answers.push(r)));
+    const seen = recordEvents("aquarium-player-started");
+    let outcome: string | null = null;
+    let failed: unknown = null;
+    booted.pb.moveQuality(5_000_000, AUTO, { climb }).then(
+      (o) => (outcome = o),
+      (e) => (failed = e)
+    );
+    await settle();
+    return {
+      ...booted,
+      seen,
+      outcome: () => outcome,
+      failed: () => failed,
+      reply: async (a: any) => {
+        answers.shift()!(a);
+        await settle();
+      },
+    };
+  }
+
+  it("asks with the request a reload would be given, where the encode runs from, and which way it goes", async () => {
+    for (const climb of [false, true]) {
+      const r = await liningUp(climb);
+      expect(asks()).toHaveLength(1);
+      // At 603 s, readied from 606 s, nothing timed: five seconds ahead.
+      expect(asks()[0]).toMatchObject({ target: 608, floor: 606, eager: !climb });
+      expect(asks()[0].play.user_agent).toBe("libmpv");
+      expect(plays()).toHaveLength(1);
+      // Refused, it is loaded: the same request but for where it starts.
+      await r.reply({ outcome: "unavailable", why: "surface" });
+      await playOn(3);
+      await settle();
+      expect(r.outcome()).toBe("made");
+      expect({ ...lastPlay(), start_seconds: 0 }).toEqual({ ...asks()[0].play, start_seconds: 0 });
+      expect(playbackInfos()).toHaveLength(2);
+      teardown();
+    }
+  });
+
+  it("made: the stream playing is the new one from the swap on, announced once as a carrying-on, and nothing is loaded or stopped", async () => {
+    const r = await liningUp();
+    await playOn(5);
+    expect(r.outcome()).toBeNull();
+    expect(r.pb.getQualityState()!.current).toBe(16_000_000);
+    swap(608.02);
+    await settle();
+    expect(r.outcome()).toBe("made");
+    expect(r.pb.getQualityState()!.current).toBe(5_000_000);
+    expect(r.pb.getStreamSource()!.playSessionId).toBe("ps-2");
+    expect(r.seen.map((e) => e.detail)).toEqual([{ inherited: true, continuation: true, handedOver: true }]);
+    // The new stream's first ticks show little read ahead: it is not a move
+    // to be given up any more. Then the command answers.
+    await playOn(1, {}, 0);
+    await r.reply({ outcome: "made", at: 608.02, lined_up_ms: 900 });
+    await playOn(2);
+    expect(r.seen).toHaveLength(1);
+    expect(plays()).toHaveLength(1);
+    expect(stopped()).toEqual([]);
+    expect(cancels()).toBe(0);
+  });
+
+  it("made is taken from the command's answer if the event never comes", async () => {
+    const r = await liningUp(true);
+    await r.reply({ outcome: "made", at: 608, lined_up_ms: 900 });
+    expect(r.outcome()).toBe("made");
+    expect(r.seen).toHaveLength(1);
+    expect(r.pb.getQualityState()!.current).toBe(5_000_000);
+  });
+
+  it("the picture has not stopped: the next move can be handed over at once, opened by what the last took", async () => {
+    const r = await liningUp();
+    await playOn(5);
+    swap();
+    await r.reply({ outcome: "made", at: pos, lined_up_ms: 6000 });
+    void r.pb.moveQuality(2_500_000, AUTO, { climb: false });
+    await settle();
+    expect(asks()).toHaveLength(2);
+    expect(asks()[1]).toMatchObject({ target: pos + 8, play: { ctx: { play_session_id: "ps-3" } } });
+  });
+
+  it("keeps the viewer's tracks and the Up Next card's Cancel: nothing is chosen again", async () => {
+    const booted = await playing();
+    onInvoke("player_hand_over", { outcome: "made", at: 608, lined_up_ms: 500 });
+    localStorage.setItem("aquarium.tracks.show", JSON.stringify({ sub: "eng" }));
+    booted.pb.cancelAutoplay();
+    expect(await booted.pb.moveQuality(5_000_000, AUTO, { climb: false })).toBe("made");
+    emitEvent("player-tracks", [
+      { id: 1, type: "audio", lang: "eng", selected: true, title: "Commentary" },
+      { id: 2, type: "audio", lang: "eng" },
+      { id: 1, type: "sub", lang: "eng" },
+    ]);
+    await settle();
+    expect(invokeCalls("player_set_track")).toHaveLength(0);
+    expect(booted.pb.isAutoplayCancelled()).toBe(true);
+  });
+
+  it("no swap after all: the readied stream is loaded once the picture is at it, with no second request", async () => {
+    const answers = [
+      { outcome: "unavailable", why: "backend" },
+      { outcome: "unavailable", why: "pip" },
+      { outcome: "unavailable", why: "busy" },
+      { outcome: "failed", why: "stream" },
+      { outcome: "failed", why: "timeout" },
+      { outcome: "failed", why: "swap" },
+    ];
+    for (const a of answers) {
+      const r = await liningUp();
+      await r.reply(a);
+      expect(plays()).toHaveLength(1);
+      await playOn(3);
+      await settle();
+      expect(r.outcome()).toBe("made");
+      expect(lastPlay()).toMatchObject({ start_seconds: 606, ctx: { play_session_id: "ps-2" } });
+      expect(asks()).toHaveLength(1);
+      expect(playbackInfos()).toHaveLength(2);
+      expect(stopped()).toEqual([]);
+      expect(r.seen.map((e) => e.detail)).toEqual([{ inherited: true, continuation: true }]);
+      teardown();
+    }
+  });
+
+  it("an address the backend refuses, or a backend without the command, falls back the same way", async () => {
+    const booted = await playing();
+    onInvoke("player_hand_over", () => {
+      throw "not an address to play";
+    });
+    let outcome: string | null = null;
+    void booted.pb.moveQuality(5_000_000, AUTO, { climb: true }).then((o) => (outcome = o));
+    await settle();
+    await playOn(3);
+    await settle();
+    expect(outcome).toBe("made");
+    expect(plays()).toHaveLength(2);
+  });
+
+  it("the viewer paused or jumped, or the film ended or was stopped elsewhere: dropped, and never loaded", async () => {
+    for (const a of [
+      { outcome: "failed", why: "paused" },
+      { outcome: "failed", why: "jumped" },
+      { outcome: "failed", why: "cancelled" },
+      { outcome: "failed", why: "gone" },
+      { outcome: "unavailable", why: "nothing-playing" },
+      { outcome: "unavailable", why: "another-title" },
+    ]) {
+      const r = await liningUp();
+      await r.reply(a);
+      expect(r.outcome()).toBe("dropped");
+      expect(stopped()).toEqual(["ps-2"]);
+      await playOn(5);
+      expect(plays()).toHaveLength(1);
+      expect(r.pb.getQualityState()!.current).toBe(16_000_000);
+      teardown();
+    }
+  });
+
+  it("a step down that runs dry waits for the swap, and cuts over when the backend can't make it", async () => {
+    const r = await liningUp();
+    await playOn(2, {}, 0.3);
+    tick({ buffering: true }, 0);
+    await settle();
+    expect(r.outcome()).toBeNull();
+    expect(plays()).toHaveLength(1);
+    await r.reply({ outcome: "failed", why: "dry" });
+    expect(r.outcome()).toBe("cut");
+    expect(lastPlay()).toMatchObject({ start_seconds: 605, ctx: { play_session_id: "ps-2" }, user_agent: "libmpv" });
+    expect(playbackInfos()).toHaveLength(2);
+  });
+
+  it("a climb that runs dry, or out of its thirty seconds, tells the backend to stop, and its encode is stopped once it has", async () => {
+    for (const end of [async () => playOn(1, {}, 1), async () => playOn(30)]) {
+      const r = await liningUp(true);
+      await end();
+      await settle();
+      expect(cancels()).toBe(1);
+      // Stopped sooner, the player still reading it would start it again.
+      expect(stopped()).toEqual([]);
+      expect(r.outcome()).toBeNull();
+      await r.reply({ outcome: "failed", why: "cancelled" });
+      expect(r.outcome()).toBe("givenUp");
+      expect(stopped()).toEqual(["ps-2"]);
+      expect(plays()).toHaveLength(1);
+      teardown();
+    }
+  });
+
+  it("a step down out of its forty seconds is loaded once the backend has let go", async () => {
+    const r = await liningUp();
+    await playOn(41);
+    expect(cancels()).toBe(1);
+    expect(plays()).toHaveLength(1);
+    await r.reply({ outcome: "failed", why: "cancelled" });
+    expect(r.outcome()).toBe("cut");
+    expect(lastPlay().ctx.play_session_id).toBe("ps-2");
+    expect(stopped()).toEqual([]);
+  });
+
+  it("out of time as the swap is made: it is the swap that counts", async () => {
+    const down = await liningUp();
+    await playOn(40);
+    swap();
+    await down.reply({ outcome: "made", at: pos });
+    expect(down.outcome()).toBe("made");
+    expect(plays()).toHaveLength(1);
+    teardown();
+    const up = await liningUp(true);
+    await playOn(30);
+    await up.reply({ outcome: "made", at: pos });
+    expect(up.outcome()).toBe("made");
+    expect(stopped()).toEqual([]);
+    expect(up.pb.getQualityState()!.current).toBe(5_000_000);
+  });
+
+  it("a jump, Stop, the end, and a pause said by a tick each cancel it; nothing is loaded", async () => {
+    const ends: Array<(pb: any) => unknown> = [
+      (pb) => pb.playerCtl.seek(30, false),
+      (pb) => pb.playerCtl.stop(),
+      () => status({ active: false, ended: true, requested_stop: true }),
+      () => tick({ paused: true }),
+      () => {
+        pos += 100;
+        tick();
+      },
+    ];
+    for (const end of ends) {
+      const r = await liningUp();
+      await end(r.pb);
+      await settle();
+      expect(cancels()).toBe(1);
+      await r.reply({ outcome: "failed", why: "cancelled" });
+      expect(r.outcome()).toBe("dropped");
+      expect(stopped()).toEqual(["ps-2"]);
+      expect(plays()).toHaveLength(1);
+      teardown();
+    }
+  });
+
+  it("the bar's Pause is left for the backend to see, which may be holding the picture itself", async () => {
+    const r = await liningUp();
+    await r.pb.playerCtl.pauseToggle();
+    tick({ paused: true });
+    await settle();
+    expect(cancels()).toBe(0);
+    expect(invokeCalls("player_pause_toggle")).toHaveLength(1);
+    await r.reply({ outcome: "failed", why: "paused" });
+    expect(r.outcome()).toBe("dropped");
+    expect(stopped()).toEqual(["ps-2"]);
+  });
+
+  it("a press that came just after the swap: the new stream is the one playing, and its encode is left alone", async () => {
+    for (const press of [(pb: any) => pb.playerCtl.pauseToggle(), (pb: any) => pb.playerCtl.seek(30, false), (pb: any) => pb.setAdaptiveEnabled(false)]) {
+      const r = await liningUp();
+      await press(r.pb);
+      swap();
+      await r.reply({ outcome: "made", at: pos });
+      expect(r.pb.getQualityState()!.current).toBe(5_000_000);
+      expect(r.pb.getStreamSource()!.playSessionId).toBe("ps-2");
+      expect(stopped()).toEqual([]);
+      expect(r.seen).toHaveLength(1);
+      teardown();
+    }
+  });
+
+  it("a hand pick, another title, another soundtrack and the downloaded copy take its place, whichever way the swap went", async () => {
+    const starts: Array<(pb: any, state: any) => Promise<unknown>> = [
+      (pb) => pb.switchQuality(10_000_000),
+      (pb) => pb.playItem(film("m2"), {}, { stream: true, inherited: true }),
+      (pb) => pb.switchStreamAudio(3),
+      async (pb, state) => {
+        state.downloads = [download("m1")];
+        return pb.playLocal(download("m1"));
+      },
+    ];
+    for (const start of starts) {
+      for (const answer of [{ outcome: "failed", why: "cancelled" }, { outcome: "made", at: 604 }]) {
+        const r = await liningUp();
+        await start(r.pb, r.state);
+        await settle();
+        // Said at once: the policy hears of it before the next stream starts.
+        expect(r.outcome()).toBe("overtaken");
+        expect(cancels()).toBe(1);
+        expect(plays()).toHaveLength(2);
+        const now = r.pb.getStreamSource();
+        const quality = r.pb.getQualityState()!.current;
+        const said = r.seen.length;
+        await r.reply(answer);
+        // An answer this late changes nothing about what is playing now.
+        expect(r.pb.getStreamSource()).toBe(now);
+        expect(r.pb.getQualityState()!.current).toBe(quality);
+        expect(r.seen).toHaveLength(said);
+        expect(plays()).toHaveLength(2);
+        // Never played, its encode is stopped; swapped to, the backend's own
+        // stopped report does that as it is replaced.
+        expect(stopped()).toEqual(answer.outcome === "made" ? [] : ["ps-2"]);
+        teardown();
+      }
+    }
+  });
+
+  it("dropped and then something else started before the backend answers: overtaken, told before it starts", async () => {
+    const r = await liningUp();
+    await r.pb.playerCtl.seek(30, false);
+    await settle();
+    expect(r.outcome()).toBeNull();
+    const next = r.pb.playItem(film("m2"), {}, { stream: true, inherited: true });
+    await Promise.resolve();
+    expect(r.seen).toHaveLength(0);
+    await next;
+    expect(r.outcome()).toBe("overtaken");
+    await r.reply({ outcome: "failed", why: "cancelled" });
+    expect(stopped()).toEqual(["ps-2"]);
+  });
+
+  it("a second move waits for the first one's player to go before it asks for its own", async () => {
+    const r = await liningUp();
+    let second: string | null = null;
+    void r.pb.moveQuality(2_500_000, AUTO, { climb: false }).then((o) => (second = o));
+    await settle();
+    await playOn(2);
+    expect(r.outcome()).toBe("overtaken");
+    expect(cancels()).toBe(1);
+    expect(asks()).toHaveLength(1);
+    await r.reply({ outcome: "failed", why: "cancelled" });
+    expect(stopped()).toEqual(["ps-2"]);
+    await playOn(1);
+    expect(asks()).toHaveLength(2);
+    expect(asks()[1].play.ctx.play_session_id).toBe("ps-3");
+    swap();
+    await r.reply({ outcome: "made", at: pos });
+    expect(second).toBe("made");
+    expect(r.pb.getQualityState()!.current).toBe(2_500_000);
+    expect(plays()).toHaveLength(1);
+  });
+
+  it("a swap nobody here asked for (the handover test step) is not taken for a move", async () => {
+    const booted = await playing();
+    const seen = recordEvents("aquarium-player-started");
+    swap();
+    await settle();
+    expect(seen).toHaveLength(0);
+    expect(booted.pb.getQualityState()!.current).toBe(16_000_000);
+  });
+
+  it("is on unless switched off in config.json, and off never asks the backend", async () => {
+    const on = await playing();
+    expect(on.pb.twoPlayersEnabled()).toBe(true);
+    teardown();
+    const booted = await playing({ auto_two_players: false });
+    expect(booted.pb.twoPlayersEnabled()).toBe(false);
+    let outcome: string | null = null;
+    void booted.pb.moveQuality(5_000_000, AUTO, { climb: false }).then((o) => (outcome = o));
+    await settle();
+    await playOn(3);
+    await settle();
+    expect(outcome).toBe("made");
+    expect(asks()).toHaveLength(0);
+    expect(lastPlay().start_seconds).toBe(606);
   });
 });

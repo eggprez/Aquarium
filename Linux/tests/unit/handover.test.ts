@@ -21,6 +21,11 @@ import {
   primeEncode,
   primePlan,
   readyingVerdict,
+  STANDBY_CLEAR,
+  STANDBY_LEAD,
+  STANDBY_LEAD_FLOOR,
+  STANDBY_LEAD_UNTIMED,
+  standbyTarget,
   type Picture,
   type ReadyingLook,
 } from "../../src/handover";
@@ -246,11 +251,35 @@ describe("primeEncode", () => {
   });
 });
 
+describe("standbyTarget", () => {
+  it("opens the second player five seconds ahead of the picture before one has been timed", () => {
+    expect(standbyTarget(600, 594, null)).toBe(605);
+  });
+
+  it("then what the last one took and two seconds, between three and ten", () => {
+    expect(standbyTarget(600, 594, 2.5)).toBe(604.5);
+    expect(standbyTarget(600, 594, 0.2)).toBe(603);
+    expect(standbyTarget(600, 594, 30)).toBe(610);
+  });
+
+  it("never before half a second past where the encode runs from", () => {
+    expect(standbyTarget(600, 606, null)).toBe(606.5);
+    expect(standbyTarget(600, 604.5, null)).toBe(605);
+    expect(standbyTarget(600, 604.6, null)).toBeCloseTo(605.1);
+  });
+
+  it("goes by the figures the plan gives", () => {
+    expect([STANDBY_LEAD_FLOOR, STANDBY_LEAD, STANDBY_LEAD_UNTIMED, STANDBY_CLEAR]).toEqual([3, 10, 5, 0.5]);
+  });
+});
+
 describe("readyingVerdict", () => {
   const look = (over: Partial<ReadyingLook> = {}): ReadyingLook => ({
     climb: false,
     ready: false,
     from: null,
+    // Without a second player, the readied stream is loaded.
+    standby: "failed",
     forMs: 3000,
     lastPosition: 599,
     sinceLastMs: 1000,
@@ -292,6 +321,34 @@ describe("readyingVerdict", () => {
     expect(readyingVerdict(look({ climb: true }), playing({ runway: 1 }))).toBe("giveUp");
     // Even one that is ready: the line it was made on is gone.
     expect(readyingVerdict(look({ climb: true, ready: true, from: 0 }), playing({ buffering: true }))).toBe("giveUp");
+  });
+
+  it("has a second player line up on a ready stream at once, wherever the picture is, and then waits for it", () => {
+    for (const climb of [false, true]) {
+      for (const from of [594, 603, null]) {
+        expect(readyingVerdict(look({ climb, ready: true, from, standby: "none" }), playing())).toBe("lineUp");
+        expect(readyingVerdict(look({ climb, ready: true, from, standby: "liningUp" }), playing())).toBe("wait");
+      }
+      expect(readyingVerdict(look({ climb, standby: "none" }), playing())).toBe("wait");
+    }
+  });
+
+  it("a step down that runs dry with a second player lining up waits for it; a climb is given up", () => {
+    for (const dry of [{ buffering: true }, { runway: 0 }]) {
+      expect(readyingVerdict(look({ ready: true, from: 594, standby: "liningUp" }), playing(dry))).toBe("wait");
+      expect(readyingVerdict(look({ ready: true, from: 594, standby: "none" }), playing(dry))).toBe("cut");
+      expect(readyingVerdict(look({ ready: true, from: 594, standby: "failed" }), playing(dry))).toBe("cut");
+      expect(readyingVerdict(look({ climb: true, ready: true, from: 594, standby: "liningUp" }), playing(dry))).toBe("giveUp");
+    }
+  });
+
+  it("the limits, and a pause, a jump or a stop, count with a second player lining up too", () => {
+    const up = { ready: true, from: 594, standby: "liningUp" as const };
+    expect(readyingVerdict(look({ ...up, climb: true, forMs: CLIMB_LIMIT }), playing())).toBe("giveUp");
+    expect(readyingVerdict(look({ ...up, forMs: HAND_OVER_RUNWAY * 1000 }), playing())).toBe("cut");
+    expect(readyingVerdict(look(up), playing({ paused: true }))).toBe("drop");
+    expect(readyingVerdict(look(up), playing({ position: 700 }))).toBe("drop");
+    expect(readyingVerdict(look(up), playing({ active: false }))).toBe("drop");
   });
 
   it("gives a climb thirty seconds and a step down the read-ahead the policy made it with", () => {

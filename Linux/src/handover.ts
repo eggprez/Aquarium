@@ -1,6 +1,6 @@
 /**
  * Handing a quality move over: the new stream is made ready on the server
- * while the old one plays on, and only then loaded.
+ * while the old one plays on, and only then swapped to.
  *
  * A move used to be a cut (`switchQuality` in playback.ts): the stream was
  * stopped and the new one started, so the picture stood still for the
@@ -9,12 +9,15 @@
  * the read-ahead it was made to protect; a climb interrupted a picture that
  * was playing fine.
  *
- * There is one mpv here and no second player (the Apple TV has two handles,
- * `MPVStandby`), so the swap is still a reload. What is taken out of it is
- * the waiting: the server is asked for the new stream at a place a little
- * ahead of the picture, its encode is started from this side
- * (`primeEncode`), and mpv is pointed at it once the segments it will ask
- * for are there.
+ * The server is asked for the new stream at a place a little ahead of the
+ * picture, and its encode is started from this side (`primeEncode`). Once the
+ * segments mpv will ask for are there, the backend opens the stream in a
+ * second player, paused behind the picture, and swaps to it as the picture
+ * reaches it (`player_hand_over`, player/handover.rs; the Apple TV's
+ * `MPVStandby`): no stop at all. Where that can't be done (X11, picture in
+ * picture, `"auto_two_players": false`) or comes to nothing, the one player is
+ * reloaded onto the readied stream instead: a short stop, but with the wait
+ * for the server taken out of it.
  *
  * What the priming has to know about Jellyfin, each learnt the hard way on
  * the Apple app (`EncodePrimer.swift`):
@@ -35,7 +38,7 @@
  * server's disk and its jump to the place lands in the running encode.
  *
  * The decisions are pure functions (`handOverLead`, `canHandOver`,
- * `primePlan`, `readyingVerdict`), tested without mpv in
+ * `primePlan`, `standbyTarget`, `readyingVerdict`), tested without mpv in
  * tests/unit/handover.test.ts; playback.ts `moveQuality` runs them.
  */
 import { invoke } from "@tauri-apps/api/core";
@@ -98,6 +101,27 @@ export function handOverLead(runway: number, lastLineUp: number | null): number 
   );
   if (!(runway > 0)) return expected;
   return Math.min(expected, Math.max(runway - 2, HAND_OVER_LEAD_FLOOR));
+}
+
+/** How far ahead of the picture the second player is opened: at the nearest,
+ *  at the furthest, and before any has been timed. */
+export const STANDBY_LEAD_FLOOR = 3;
+export const STANDBY_LEAD = 10;
+export const STANDBY_LEAD_UNTIMED = 5;
+/** And how far past where the encode runs from, at the least. */
+export const STANDBY_CLEAR = 0.5;
+
+/**
+ * Where the second player is opened on a readied stream: far enough ahead
+ * that it is ready by the time the picture gets there (what the last one
+ * took, in seconds, and a little), and never before the encode's start.
+ */
+export function standbyTarget(position: number, from: number, lastStandbyLineUp: number | null): number {
+  const lead =
+    lastStandbyLineUp == null
+      ? STANDBY_LEAD_UNTIMED
+      : Math.min(Math.max(lastStandbyLineUp + 2, STANDBY_LEAD_FLOOR), STANDBY_LEAD);
+  return Math.max(from + STANDBY_CLEAR, position + lead);
 }
 
 /** The picture as a status tick describes it. Times are seconds. */
@@ -259,7 +283,10 @@ export async function primeEncode(url: string, place: number, alive: () => boole
 export type Verdict =
   /** Nothing yet. */
   | "wait"
-  /** The new stream is ready and the picture is at its place: load it. */
+  /** The new stream is ready: have a second player line up on it. */
+  | "lineUp"
+  /** The new stream is ready, there is no second player for it, and the
+   *  picture is at its place: load it. */
   | "load"
   /** A step down that can wait no longer: load what there is now, as a cut. */
   | "cut"
@@ -277,6 +304,9 @@ export interface ReadyingLook {
   ready: boolean;
   /** Where its encode runs from, once ready (`primePlan`). */
   from: number | null;
+  /** The second player: not asked for yet, lining up behind the picture, or
+   *  not to be had for this move, which is then made by a reload. */
+  standby: "none" | "liningUp" | "failed";
   /** How long the readying has run, in milliseconds. */
   forMs: number;
   /** The position at the look before this one, and how long ago that was. */
@@ -291,24 +321,30 @@ export interface ReadyingLook {
  *   would stop an encode left waiting.
  * - The old stream stalled or ran out of read-ahead, or the limit passed: a
  *   step down cuts over now (it can only do better than the stream that ran
- *   out), a climb is given up (the line it was made on is gone).
- * - Ready: loaded once the picture has reached where the encode runs from.
- *   Before that mpv would ask for a segment from before the encode, which
- *   starts it over.
+ *   out), a climb is given up (the line it was made on is gone). But a step
+ *   down that runs dry with a second player lining up waits: the backend
+ *   holds the old picture on its last frame and swaps the moment the new
+ *   stream can play, or says within seconds that it can't.
+ * - Ready: a second player is lined up on it. Without one it is loaded, once
+ *   the picture has reached where the encode runs from. Before that mpv would
+ *   ask for a segment from before the encode, which starts it over.
  */
 export function readyingVerdict(look: ReadyingLook, st: Picture): Verdict {
   if (!st.active || st.paused) return "drop";
   const moved = st.position - look.lastPosition;
   if (moved - look.sinceLastMs / 1000 > SEEK_JUMP || moved < -1) return "drop";
   const late = look.forMs >= (look.climb ? CLIMB_LIMIT : HAND_OVER_RUNWAY * 1000);
-  if (st.buffering || st.runway < RUN_DRY || late) return look.climb ? "giveUp" : "cut";
-  if (look.ready && (look.from == null || st.position >= look.from)) return "load";
+  const dry = st.buffering || st.runway < RUN_DRY;
+  if (late || (dry && (look.climb || look.standby !== "liningUp"))) return look.climb ? "giveUp" : "cut";
+  if (!look.ready) return "wait";
+  if (look.standby === "none") return "lineUp";
+  if (look.standby === "failed" && (look.from == null || st.position >= look.from)) return "load";
   return "wait";
 }
 
 /** How a move asked of the player ended (playback.ts `moveQuality`). */
 export type MoveOutcome =
-  /** Handed over: readied behind the picture, then loaded. */
+  /** Handed over: readied behind the picture, then swapped to or loaded. */
   | "made"
   /** Cut over, as every move used to be. */
   | "cut"

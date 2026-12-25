@@ -9,8 +9,9 @@
  * it announced arrived unannounced (the Apple app's 2026-12-09 fix). The
  * notice goes up as the move is decided, here, rather than three seconds
  * before the swap as on Apple: a move handed over (handover.ts) is then
- * announced some seconds before the picture reloads, and one that comes to
- * nothing has its notice replaced by a flashed "Staying at …" (adaptive.ts).
+ * announced some seconds before the picture changes, by a swap between two
+ * players or by a reload, and one that comes to nothing has its notice
+ * replaced by a flashed "Staying at …" (adaptive.ts).
  */
 
 /** How long a flashed note stays. */

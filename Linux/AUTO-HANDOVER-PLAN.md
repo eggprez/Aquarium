@@ -483,6 +483,26 @@ Today a readying has two states: asked for, and `ready`. It gains a third:
    title, a hand pick and Auto turned off during a line-up each cancel it;
    `auto_two_players: false` never calls `player_hand_over`.
 
+**As built (2026-12-24).** Where it differs from the above:
+
+- `made` is acted on at the `player-handover` event, not at the command's
+  answer, which comes after the old core has gone. Until then the page would
+  count the new stream's empty read-ahead against a climb and give it up.
+- A readying that ends while lining up is settled, and its encode stopped,
+  only when the backend answers (`Readying.ending`): the swap may already have
+  been made, and then it stands (`made`, and the page follows the new stream).
+  Something started in its place is told `overtaken` at once, as before.
+- A step down out of its 40 s cancels and loads after the answer.
+- `gone`, `nothing-playing`, `another-title`, and a `cancelled` nobody here
+  asked for, drop the move: a reload would start a stopped title again.
+- The bar's Pause does not send the cancel: the backend sees the pause, and a
+  cancel racing it could let a held picture go on playing.
+- A second move waits for the first one's core to go rather than be told
+  `busy`.
+- Backend fix found on the first real streams: mpv opens Jellyfin's HLS at the
+  keyframe after the place, 2–7 s on, and the swap skipped that much of the
+  film. The swap now waits for where the stream really is (`landed_past`).
+
 ## 7. Phase 4 (optional): X11 and no-viewporter machines (`Backend::Gl`)
 
 The same on the GtkGLArea path: `Video` in `surface.rs` gains a standby

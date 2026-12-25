@@ -669,6 +669,17 @@ fn test_resize_window(app: AppHandle, width: f64, height: f64) -> Result<(), Str
     win.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())
 }
 
+/// Have Auto take one step up or down now, as it would by itself: what the
+/// end-to-end run uses, since a good line gives it no cause to. Refused
+/// unless the app was started with AQUARIUM_TEST_AUTO.
+#[tauri::command]
+fn test_auto_move(app: AppHandle, up: bool) -> Result<(), String> {
+    if std::env::var_os("AQUARIUM_TEST_AUTO").is_none() {
+        return Err("test quality moves are off".into());
+    }
+    app.emit("test-auto-move", json!({ "up": up })).map_err(|e| e.to_string())
+}
+
 /// Move the running video into a small always-on-top window of its own, or
 /// bring it back. Reparents the existing surface, so mpv keeps decoding the
 /// same stream at the same position — nothing restarts and nothing buffers.
@@ -1541,6 +1552,7 @@ pub fn run() {
             player_set_card_hole,
             test_pointer_click,
             test_resize_window,
+            test_auto_move,
             take_launch_action,
             search_index_write,
             player_set_pip,
