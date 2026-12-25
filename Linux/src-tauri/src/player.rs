@@ -2,10 +2,11 @@ use crate::surface::{self, Surface, SurfaceShared};
 use crate::{jellyfin, mpv, progress};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 
 const TICKS_PER_SECOND: f64 = 10_000_000.0;
 
@@ -134,6 +135,30 @@ struct SessionHandle {
     /// Signalled by the supervisor once mpv has fully shut down.
     exited: Arc<tokio::sync::Notify>,
     exited_flag: Arc<AtomicBool>,
+    /// Set when another core has taken this one's picture over: its supervisor
+    /// then ends without touching what the new one now owns.
+    #[allow(dead_code)]
+    handed_over: Arc<AtomicBool>,
+}
+
+/// What a session's supervisor needs (`Player::spawn_supervisor`).
+struct SupervisorParts {
+    session: Arc<mpv::Session>,
+    rx: mpsc::UnboundedReceiver<Value>,
+    /// Events read off `rx` before the supervisor started, applied first.
+    backlog: Vec<Value>,
+    ctx: Option<PlayContext>,
+    my_epoch: u64,
+    surface: Arc<Surface>,
+    surface_session: u64,
+    /// The length is the server's, not mpv's to change.
+    lock_duration: bool,
+    /// Subtitle files to add once the file has loaded.
+    local_subs: Vec<Value>,
+    stop: Arc<AtomicBool>,
+    exited: Arc<tokio::sync::Notify>,
+    exited_flag: Arc<AtomicBool>,
+    handed_over: Arc<AtomicBool>,
 }
 
 pub struct Player {
@@ -465,7 +490,7 @@ impl Player {
             prefs: crate::prefs::Prefs::load().args(),
         };
 
-        let (session, mut rx) = match mpv::Session::start(opts) {
+        let (session, rx) = match mpv::Session::start(opts) {
             Ok(s) => s,
             Err(e) => {
                 surface_arc.hide_if(surface_session);
@@ -496,48 +521,7 @@ impl Player {
             return Err(format!("Video surface failed: {e}"));
         }
 
-        for (id, prop) in [
-            (1, "time-pos"),
-            (2, "pause"),
-            (3, "duration"),
-            (4, "track-list"),
-            // Diagnostic: false while audio plays means the video output never
-            // came up — the "sound but black screen" class of bug.
-            (5, "vo-configured"),
-            // Mouse motion over the video: mpv owns the pointer there, so the
-            // frontend needs this to reveal its auto-hiding fullscreen bar.
-            (6, "mouse-pos"),
-            // Audio and subtitle-timing state. Observed rather than assumed:
-            // mpv's own bindings and the uosc overlay change these too, and the
-            // player bar has to keep showing the truth.
-            (7, "volume"),
-            (8, "mute"),
-            (9, "speed"),
-            (10, "sub-delay"),
-            // How far ahead the stream has been read, and where the chapters
-            // are: the two things the scrubber needs to stop being a bare line.
-            (11, "demuxer-cache-time"),
-            (12, "chapter-list"),
-            // The two ways a stream turns out to be more than what's carrying
-            // it: the cache running dry (network), and frames being thrown
-            // away to keep up (machine). Both feed the adaptive-quality policy.
-            (13, "paused-for-cache"),
-            (14, "decoder-frame-drop-count"),
-            (15, "frame-drop-count"),
-            // Which decoder mpv settled on, so Settings can report the truth
-            // rather than repeating what was asked for.
-            (16, "hwdec-current"),
-            // mpv's own accounting of frames shown late or at the wrong
-            // time; logged under AQUARIUM_SURFACE_TEST next to the video
-            // thread's frame gaps, to tell a late frame from a held one.
-            (17, "vo-delayed-frame-count"),
-            (18, "mistimed-frame-count"),
-            (19, "audio-delay"),
-        ] {
-            if let Err(e) = session.command(json!(["observe_property", id, prop])) {
-                crate::debug_log_line(&format!("player: observe {} failed: {}", prop, e));
-            }
-        }
+        observe_all(&session);
 
         // A downloaded file brings the subtitles saved beside it (see
         // download_extras.rs), added once the file has loaded: `sub-add` is
@@ -546,7 +530,7 @@ impl Player {
         let local = req.ctx.as_ref().is_some_and(|c| c.is_local);
         // A stream brings the server's own subtitle files the same way, but
         // only from the signed-in server: mpv sends them its Authorization header.
-        let mut local_subs = if local {
+        let local_subs = if local {
             crate::download_extras::subtitles_for(&req.url)
         } else {
             crate::download_extras::stream_subtitles(&req.subtitles, crate::server::is_session_origin)
@@ -602,11 +586,13 @@ impl Player {
         let exited = Arc::new(tokio::sync::Notify::new());
         let exited_flag = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
+        let handed_over = Arc::new(AtomicBool::new(false));
         *self.session.lock().await = Some(SessionHandle {
             session: session.clone(),
             stop: stop.clone(),
             exited: exited.clone(),
             exited_flag: exited_flag.clone(),
+            handed_over: handed_over.clone(),
         });
 
         crate::debug_log_line(&format!(
@@ -615,13 +601,50 @@ impl Player {
             req.url.chars().take(90).collect::<String>()
         ));
 
-        // Supervisor task: reads events, keeps status fresh, reports to Jellyfin.
+        self.spawn_supervisor(
+            &app,
+            SupervisorParts {
+                session,
+                rx,
+                backlog: Vec::new(),
+                ctx: req.ctx.clone(),
+                my_epoch,
+                surface: surface_arc,
+                surface_session,
+                lock_duration: req.known_duration_seconds.is_some(),
+                local_subs,
+                stop,
+                exited,
+                exited_flag,
+                handed_over,
+            },
+        );
+
+        Ok(())
+    }
+
+    /// The task that follows one session: reads its events, keeps the status
+    /// fresh and reports to Jellyfin, until its core has shut down.
+    fn spawn_supervisor(&self, app: &AppHandle, parts: SupervisorParts) {
+        let SupervisorParts {
+            session,
+            mut rx,
+            backlog,
+            ctx,
+            my_epoch,
+            surface,
+            surface_session,
+            lock_duration,
+            mut local_subs,
+            stop,
+            exited,
+            exited_flag,
+            handed_over,
+        } = parts;
+        let mut backlog = VecDeque::from(backlog);
+        let app = app.clone();
         let status = self.status.clone();
-        let lock_duration = req.known_duration_seconds.is_some();
-        let ctx = req.ctx.clone();
-        let surface_task = surface_arc.clone();
         let epoch = self.epoch.clone();
-        let session_task = session.clone();
         tokio::spawn(async move {
             report_start(&ctx, &status).await;
             let mut own_final = { status.lock().unwrap().clone() };
@@ -646,7 +669,7 @@ impl Player {
             loop {
                 let superseded = epoch.load(Ordering::SeqCst) != my_epoch;
                 tokio::select! {
-                    msg = rx.recv() => {
+                    msg = next_event(&mut backlog, &mut rx) => {
                         match msg {
                             Some(msg) => {
                                 // libmpv's idle mode means the core outlives
@@ -656,14 +679,14 @@ impl Player {
                                 if msg.get("event").and_then(|v| v.as_str()) == Some("file-loaded")
                                     && !local_subs.is_empty()
                                 {
-                                    let embedded_on = session_task
+                                    let embedded_on = session
                                         .handle()
                                         .get_property::<String>("sid")
                                         .is_ok_and(|s| s != "no");
                                     let slang = crate::config::load()["sub_lang"].as_str().unwrap_or("").to_string();
                                     // Never from this loop: see `add_subtitles`.
                                     add_subtitles(
-                                        session_task.clone(),
+                                        session.clone(),
                                         crate::download_extras::sub_add_commands(
                                             &std::mem::take(&mut local_subs),
                                             &slang,
@@ -676,7 +699,7 @@ impl Player {
                                     subs_cancelled.store(true, Ordering::SeqCst);
                                     end_reason = msg.get("reason").and_then(|v| v.as_str()).map(str::to_string);
                                     end_error = msg.get("file_error").and_then(|v| v.as_str()).map(str::to_string);
-                                    let _ = session_task.command(json!(["quit"]));
+                                    let _ = session.command(json!(["quit"]));
                                 }
                                 if superseded {
                                     // Only remember our final position.
@@ -696,7 +719,7 @@ impl Player {
                                     continue;
                                 }
                                 let pause_changed = apply_event(&msg, &status, &app, lock_duration);
-                                wake_ui_for(&msg, &session_task, &app);
+                                wake_ui_for(&msg, &session, &app);
                                 own_final = status.lock().unwrap().clone();
                                 if pause_changed {
                                     // Release the screen-wake inhibitor while
@@ -739,7 +762,7 @@ impl Player {
                         // A stream the server is encoding fills at the
                         // encoder's pace once it is ahead; a file does not.
                         let is_file = ctx.as_ref().and_then(|c| c.play_method.as_deref()) != Some("Transcode");
-                        sample_link(&session_task, &status, is_file);
+                        sample_link(&session, &status, is_file);
                         let payload = status_payload(&status.lock().unwrap());
                         let unchanged = payload.get("paused") == Some(&Value::Bool(true))
                             && last_tick.as_ref() == Some(&payload);
@@ -774,8 +797,13 @@ impl Player {
                 end_reason,
                 end_error,
             ));
+            if handed_over.load(Ordering::SeqCst) {
+                // The picture went over to another core and plays on there:
+                // the surface, the status and the report are its business.
+                return;
+            }
             let current = epoch.load(Ordering::SeqCst) == my_epoch;
-            surface_task.hide_if(surface_session);
+            surface.hide_if(surface_session);
             if current {
                 // Clear `active` *before* dropping the inhibitor: a pause
                 // toggle racing the exit has a `sync_idle_inhibit` task in
@@ -822,8 +850,64 @@ impl Player {
                 let _ = app.emit("progress-queue-changed", ());
             }
         });
+    }
+}
 
-        Ok(())
+/// Ask for every property the supervisor follows (`apply_event`).
+fn observe_all(session: &mpv::Session) {
+    for (id, prop) in [
+        (1, "time-pos"),
+        (2, "pause"),
+        (3, "duration"),
+        (4, "track-list"),
+        // Diagnostic: false while audio plays means the video output never
+        // came up — the "sound but black screen" class of bug.
+        (5, "vo-configured"),
+        // Mouse motion over the video: mpv owns the pointer there, so the
+        // frontend needs this to reveal its auto-hiding fullscreen bar.
+        (6, "mouse-pos"),
+        // Audio and subtitle-timing state. Observed rather than assumed:
+        // mpv's own bindings and the uosc overlay change these too, and the
+        // player bar has to keep showing the truth.
+        (7, "volume"),
+        (8, "mute"),
+        (9, "speed"),
+        (10, "sub-delay"),
+        // How far ahead the stream has been read, and where the chapters
+        // are: the two things the scrubber needs to stop being a bare line.
+        (11, "demuxer-cache-time"),
+        (12, "chapter-list"),
+        // The two ways a stream turns out to be more than what's carrying
+        // it: the cache running dry (network), and frames being thrown
+        // away to keep up (machine). Both feed the adaptive-quality policy.
+        (13, "paused-for-cache"),
+        (14, "decoder-frame-drop-count"),
+        (15, "frame-drop-count"),
+        // Which decoder mpv settled on, so Settings can report the truth
+        // rather than repeating what was asked for.
+        (16, "hwdec-current"),
+        // mpv's own accounting of frames shown late or at the wrong
+        // time; logged under AQUARIUM_SURFACE_TEST next to the video
+        // thread's frame gaps, to tell a late frame from a held one.
+        (17, "vo-delayed-frame-count"),
+        (18, "mistimed-frame-count"),
+        (19, "audio-delay"),
+    ] {
+        if let Err(e) = session.command(json!(["observe_property", id, prop])) {
+            crate::debug_log_line(&format!("player: observe {} failed: {}", prop, e));
+        }
+    }
+}
+
+/// The next event of a session: what was read before its supervisor started,
+/// in order, then what the core sends. `None` once the core has shut down.
+async fn next_event(
+    backlog: &mut VecDeque<Value>,
+    rx: &mut mpsc::UnboundedReceiver<Value>,
+) -> Option<Value> {
+    match backlog.pop_front() {
+        Some(msg) => Some(msg),
+        None => rx.recv().await,
     }
 }
 
