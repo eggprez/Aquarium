@@ -222,7 +222,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 |---|---|---|
 | config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 271 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 172 | CI only |
+| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 193 (2026-12-24) | CI, or any Linux desktop |
 
 `server.rs` has three more for `stream_get` (2026-12-23), written without a Rust toolchain and not
 yet compiled or run; the count above does not include them. The same goes for the download work of
@@ -2311,6 +2311,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | wheel_steps | src-tauri/src/surface.rs:1875 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | tap_side | src-tauri/src/surface.rs:1898 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | pinch_gesture | src-tauri/src/surface.rs:1909 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
+| claim_session, release_session | src-tauri/src/surface.rs:623 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| standby_thread (attach_standby on the GLArea backend is an error) | src-tauri/src/surface.rs:636 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| Surface::attach_standby | src-tauri/src/surface.rs:956 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
+| Surface::promote_standby | src-tauri/src/surface.rs:981 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
+| Surface::retire_old | src-tauri/src/surface.rs:999 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
+| Surface::drop_standby | src-tauri/src/surface.rs:1009 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
+| Surface::adopt_session | src-tauri/src/surface.rs:1021 | — | needs real Linux | tested via claim_session and release_session |
 | Handle::spawn | src-tauri/src/video_thread.rs:106 | — | needs real Linux | untested: needs Wayland globals and EGL |
 | Handle::send | src-tauri/src/video_thread.rs:129 | — | needs real Linux | untested: needs a running video thread |
 | buffer_dims_of | src-tauri/src/video_thread.rs:193 | src-tauri/src/video_thread.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -2329,6 +2336,19 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | State::hide | src-tauri/src/video_thread.rs:521 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface; manual checklist |
 | State::clip | src-tauri/src/video_thread.rs:391 | src-tauri/src/video_thread.rs (mod tests) | needs real Linux | tested via clipped (State half needs EGL) |
 | run | src-tauri/src/video_thread.rs:533 | — | needs real Linux | untested: the video thread's loop; manual checklist |
+| Slots (new_id, role_of, standby_allowed, promote, clear_hidden, clear, is_empty) | src-tauri/src/video_thread.rs:213 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| Gaps::swapped, Gaps::interrupted | src-tauri/src/video_thread.rs:291 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| gaps_around | src-tauri/src/video_thread.rs:328 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| State::new_slot | src-tauri/src/video_thread.rs:552 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| State::make_current | src-tauri/src/video_thread.rs:567 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| State::standby | src-tauri/src/video_thread.rs:583 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (refusals tested via Slots::standby_allowed) |
+| State::promote | src-tauri/src/video_thread.rs:611 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (bookkeeping tested via Slots::promote) |
+| State::retire | src-tauri/src/video_thread.rs:631 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| State::drop_standby | src-tauri/src/video_thread.rs:642 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| State::standby_gone | src-tauri/src/video_thread.rs:653 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| State::hand_over_log | src-tauri/src/video_thread.rs:663 | — | needs real Linux | untested: writes to debug.log and stderr |
+| State::update | src-tauri/src/video_thread.rs:672 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (routing tested via Slots::role_of) |
+| State::warm_due, State::warm_up | src-tauri/src/video_thread.rs:714 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
 | get_proc_address | src-tauri/src/render.rs:20 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | update_thunk | src-tauri/src/render.rs:27 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | RenderCtx::new | src-tauri/src/render.rs:59 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |

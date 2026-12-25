@@ -139,22 +139,24 @@ pub fn geometry(
 
 /// An offscreen colour buffer sized to the *unclipped* surface, so mpv's fit,
 /// letterboxing and zoom never depend on how much of it we choose to show.
-/// GLArea backend only; the subsurface backend crops with `wp_viewport`.
+/// The GLArea backend draws every clipped frame through one; the subsurface
+/// backend crops with `wp_viewport`, and uses one only to warm a standby
+/// core's render context up out of sight.
 ///
 /// This is what replaces the X11 SHAPE trick. Shrinking the surface makes mpv
 /// re-fit the picture, so the whole frame jumps the moment the fullscreen
 /// controls arrive; rendering full-size and blitting all but the bottom strip
 /// leaves the picture pinned to the pixel and simply stops the strip from
 /// being drawn, revealing the player bar underneath.
-struct Offscreen {
-    fbo: u32,
+pub(crate) struct Offscreen {
+    pub(crate) fbo: u32,
     tex: u32,
     w: i32,
     h: i32,
 }
 
 impl Offscreen {
-    fn ensure<'a>(slot: &'a mut Option<Offscreen>, g: &gl::Api, w: i32, h: i32) -> &'a mut Offscreen {
+    pub(crate) fn ensure<'a>(slot: &'a mut Option<Offscreen>, g: &gl::Api, w: i32, h: i32) -> &'a mut Offscreen {
         if slot.as_ref().map(|o| (o.w, o.h)) != Some((w, h)) {
             if let Some(old) = slot.take() {
                 old.destroy(g);
@@ -191,7 +193,7 @@ impl Offscreen {
         slot.as_mut().unwrap()
     }
 
-    fn destroy(self, g: &gl::Api) {
+    pub(crate) fn destroy(self, g: &gl::Api) {
         unsafe {
             (g.del_framebuffers)(1, &self.fbo);
             (g.del_textures)(1, &self.tex);
@@ -616,6 +618,26 @@ fn choose_backend() -> Result<Arc<wl::Globals>, String> {
     Ok(Arc::new(globals))
 }
 
+/// Give the surface to a new playback session: every later
+/// [`release_session`] by an older one is refused.
+fn claim_session(next: &AtomicU64, owner: &AtomicU64) -> u64 {
+    let id = next.fetch_add(1, Ordering::SeqCst) + 1;
+    owner.store(id, Ordering::SeqCst);
+    id
+}
+
+/// Give the surface up, if `id` is still the session that has it.
+fn release_session(owner: &AtomicU64, id: u64) -> bool {
+    owner.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// The video thread, which only the subsurface backend (`Some`) has, and
+/// which a second core needs.
+fn standby_thread(wl: Option<&Wl>) -> Result<&video_thread::Handle, String> {
+    wl.map(|w| &w.thread)
+        .ok_or_else(|| "hand-over needs the subsurface backend".into())
+}
+
 impl Surface {
     /// Build the widget tree. Must run on the main thread, after Tauri has
     /// created the window — i.e. from `setup()`.
@@ -922,6 +944,84 @@ impl Surface {
         });
     }
 
+    // ---------- Handing over to a second core ----------
+
+    /// Give a second core a render context behind the playing one, so it can
+    /// load a file (which it must not do before this returns `Ok`, as with
+    /// [`Surface::attach`]) and be swapped in by
+    /// [`Surface::promote_standby`]. The playing picture is not touched.
+    ///
+    /// Must not be called from the GTK main thread.
+    #[allow(dead_code)]
+    pub fn attach_standby(&self, mpv: Arc<Mpv>) -> Result<(), String> {
+        let (reply, rx) = std::sync::mpsc::channel();
+        with_ui(&self.app, move |ui| match standby_thread(ui.wl()) {
+            Ok(thread) => thread.send(Cmd::Standby { mpv, reply }),
+            Err(e) => {
+                let _ = reply.send(Err(e));
+            }
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_else(|_| {
+            // It may still come up; nobody would be there to use it.
+            self.drop_standby();
+            Err("standby render context did not come up".into())
+        })
+    }
+
+    /// Show the standby's picture from this frame on, and send the keyboard
+    /// and pointer to `mpv`, its core. The old core's render context is kept
+    /// until [`Surface::retire_old`].
+    ///
+    /// `false` means there was no standby, or no answer within 500 ms. In the
+    /// second case the swap may still happen, so give the whole hand-over up
+    /// with a fresh [`Surface::attach`], which clears every context.
+    ///
+    /// Must not be called from the GTK main thread.
+    #[allow(dead_code)]
+    pub fn promote_standby(&self, mpv: Arc<Mpv>) -> bool {
+        let (reply, rx) = std::sync::mpsc::channel();
+        with_ui(&self.app, move |ui| {
+            if let Some(w) = ui.wl() {
+                w.thread.send(Cmd::Promote { reply });
+            }
+        });
+        let swapped = rx.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or(false);
+        if swapped {
+            with_ui(&self.app, move |ui| ui.video.borrow_mut().mpv = Some(mpv));
+        }
+        swapped
+    }
+
+    /// Free the render context a promote replaced. Only once its core has
+    /// been sent `stop` and reports `idle-active`: freeing it while that core
+    /// still plays holds the picture up for a quarter of a second.
+    #[allow(dead_code)]
+    pub fn retire_old(&self) {
+        with_ui(&self.app, |ui| {
+            if let Some(w) = ui.wl() {
+                w.thread.send(Cmd::Retire);
+            }
+        });
+    }
+
+    /// Free the standby's render context: the move was given up.
+    #[allow(dead_code)]
+    pub fn drop_standby(&self) {
+        with_ui(&self.app, |ui| {
+            if let Some(w) = ui.wl() {
+                w.thread.send(Cmd::DropStandby);
+            }
+        });
+    }
+
+    /// Take the surface over for a new session exactly as it is, so the old
+    /// session's [`Surface::hide_if`] does nothing. Not [`Surface::show`],
+    /// which starts from a windowed picture with no fullscreen bar.
+    #[allow(dead_code)]
+    pub fn adopt_session(&self) -> u64 {
+        claim_session(&self.next_session, &self.session)
+    }
+
     /// Reveal the surface at the given geometry and take ownership of it for a
     /// new playback session. The returned id is what [`Surface::hide_if`]
     /// checks, so a session that ends after a newer one started cannot tear
@@ -1013,11 +1113,7 @@ impl Surface {
 
     /// Hide only if `id` is still the current session.
     pub fn hide_if(&self, id: u64) {
-        if self
-            .session
-            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
+        if release_session(&self.session, id) {
             self.hide_now();
         }
     }
@@ -2170,6 +2266,30 @@ mod tests {
         assert_eq!(geometry(size(1280, 800), 1.0, false), (0, 0, 1280, 800));
         // A window smaller than the bar still gets a 1px surface, not zero.
         assert_eq!(geometry(size(0, 50), 1.0, true), (0, 0, 1, 1));
+    }
+
+    /// X11 draws on the GTK thread and has no second slot (`Ui::wl` is `None`
+    /// there), so `attach_standby` is refused rather than left to time out.
+    #[test]
+    fn a_standby_on_the_glarea_backend_is_an_error() {
+        assert_eq!(
+            standby_thread(None).err().as_deref(),
+            Some("hand-over needs the subsurface backend")
+        );
+    }
+
+    /// After a hand-over the old core's supervisor ends like any other, and
+    /// must not take the new core's picture down.
+    #[test]
+    fn an_adopted_surface_is_not_hidden_by_the_session_before() {
+        let (next, owner) = (AtomicU64::new(0), AtomicU64::new(0));
+        let old = claim_session(&next, &owner);
+        let new = claim_session(&next, &owner);
+        assert_ne!(old, new);
+        assert!(!release_session(&owner, old));
+        assert_eq!(owner.load(Ordering::SeqCst), new);
+        assert!(release_session(&owner, new));
+        assert_eq!(owner.load(Ordering::SeqCst), 0);
     }
 
     /// Size comes from the overlay, never from the widget's own (possibly
