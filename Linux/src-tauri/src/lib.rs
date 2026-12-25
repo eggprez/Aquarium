@@ -6,6 +6,7 @@ mod download_extras;
 mod downloads;
 mod egl;
 mod gl;
+mod hole;
 mod render;
 mod surface;
 mod idle;
@@ -249,6 +250,13 @@ async fn player_warm(url: String) -> Result<(), String> {
     server::warm(&url).await
 }
 
+/// One request to a stream on the signed-in server, for making a quality
+/// move's new stream ready before the player is given it (src/handover.ts).
+#[tauri::command]
+async fn jf_stream_get(url: String, range: Option<String>, user_agent: Option<String>) -> Result<Value, String> {
+    server::stream_get(&url, range, user_agent).await
+}
+
 #[tauri::command(async)]
 fn accounts_list() -> Value {
     server::accounts()
@@ -286,6 +294,11 @@ async fn jf_ping() -> Result<bool, String> {
 #[tauri::command]
 async fn jf_bitrate_test(size: u32) -> Result<f64, String> {
     server::bitrate_test(size).await
+}
+
+#[tauri::command]
+async fn jf_server_addresses() -> Result<Vec<String>, String> {
+    server::server_addresses().await
 }
 
 // ---------- Seerr, from this side of the IPC boundary ----------
@@ -594,14 +607,14 @@ fn player_set_viewport(
     Ok(())
 }
 
-/// Cut `px` more CSS pixels off the bottom of the video, above the player
-/// bar, without moving the picture: the band a player card is drawn in. The
-/// page can draw nowhere the video covers, so a card that rises above the bar
-/// needs the video taken off that strip first. Zero puts the picture back.
+/// Leave the picture out of `hole` (CSS px on the page), where a player card
+/// is drawn: the page can draw nowhere the video covers, so the video has to
+/// come off exactly the card's shape. None fills the picture in again.
 #[tauri::command]
-fn player_set_card_band(app: AppHandle, player: State<'_, player::Player>, px: u32) -> Result<(), String> {
-    player.card_band.store(px.min(2000), Ordering::SeqCst);
-    resize_video_surface(&app);
+fn player_set_card_hole(app: AppHandle, hole: Option<hole::Hole>) -> Result<(), String> {
+    if let Some(e) = app.try_state::<surface::SurfaceShared>().and_then(|s| s.0.clone()) {
+        e.set_hole(hole);
+    }
     Ok(())
 }
 
@@ -680,7 +693,6 @@ fn resize_video_surface(app: &AppHandle) {
     let player = app.state::<player::Player>();
     let full = player.viewport_full.load(Ordering::SeqCst);
     let reveal = player.bar_reveal.load(Ordering::SeqCst);
-    let band = player.card_band.load(Ordering::SeqCst) as f64;
     let size = win.inner_size().unwrap_or(tauri::PhysicalSize {
         width: 1280,
         height: 800,
@@ -689,15 +701,10 @@ fn resize_video_surface(app: &AppHandle) {
     let ((x, y, w, h), bar) = video_layout(size, scale, full, reveal);
     if full {
         e.resize(x, y, w, h);
-        // A card is only ever open with the bar up, so its band sits on
-        // top of the bar's strip.
-        let bar = if reveal { bar + (band * scale).ceil() as u32 } else { 0 };
         e.set_bottom_clip(w, h, bar);
     } else {
-        // The bar's own strip is reserved by the size; the card's band is
-        // clipped, never more than leaves a sliver of picture.
-        let clip = ((band * scale).ceil() as u32).min((h as u32).saturating_sub(1));
-        e.set_bottom_clip(w, h, clip);
+        // The bar's own strip is reserved by the size.
+        e.set_bottom_clip(w, h, 0);
         e.resize(x, y, w, h);
     }
 }
@@ -977,13 +984,7 @@ fn network_metered() -> bool {
 
 #[tauri::command]
 async fn download_fetch_subtitles(item_id: String) {
-    let original = downloads::item_dir(&item_id)
-        .ok()
-        .and_then(|d| std::fs::read_to_string(d.join("meta.json")).ok())
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .and_then(|m| m["request"]["url"].as_str().map(downloads::is_original_url))
-        .unwrap_or(false);
-    download_extras::fetch_subtitles(&item_id, original).await;
+    download_extras::fetch_missing(&item_id).await;
 }
 
 /// The audio sync clip for a frame rate (Settings › Audio › Test audio sync).
@@ -1052,8 +1053,15 @@ async fn downloads_reveal(item_ids: Vec<String>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn download_delete(item_id: String) -> Result<(), String> {
-    downloads::delete(&item_id)
+fn download_delete(mgr: State<'_, downloads::DlManager>, item_id: String) -> Result<(), String> {
+    mgr.delete(&item_id)
+}
+
+/// Throw away an unfinished download and keep a finished copy of the same
+/// title. See `DlManager::discard`.
+#[tauri::command]
+fn download_discard(mgr: State<'_, downloads::DlManager>, item_id: String) -> Result<(), String> {
+    mgr.discard(&item_id)
 }
 
 #[tauri::command]
@@ -1098,7 +1106,7 @@ async fn progress_sync() -> Result<Value, String> {
 /// meta.json *and* queues the change for the next server sync.
 #[tauri::command]
 fn progress_store_local(item_id: String, position_ticks: u64, played: bool) {
-    progress::store_local(&item_id, position_ticks, played)
+    progress::mark_local(&item_id, position_ticks, played)
 }
 
 #[tauri::command]
@@ -1253,9 +1261,11 @@ pub fn run() {
                 mpv::remove_logs();
             }
 
-            // Pick up downloads that were mid-transfer when the app last
-            // closed (meta.json still says "downloading" but nothing runs).
-            downloads::resume_interrupted(app.handle());
+            // Finish or clear up what the last run left half done in the
+            // downloads folder. Interrupted transfers are the frontend queue's
+            // to restart (`restoreDownloadQueue`): it knows whose they are and
+            // is listening when they end.
+            downloads::sweep();
 
             // A previous sign-out may have failed to reach the server, leaving
             // a token that is still live over there. Keep trying.
@@ -1454,11 +1464,13 @@ pub fn run() {
             account_switch,
             player_get_properties,
             player_warm,
+            jf_stream_get,
             account_forget,
             jf_request,
             jf_image,
             jf_ping,
             jf_bitrate_test,
+            jf_server_addresses,
             seerr_status,
             seerr_probe,
             seerr_connect,
@@ -1477,7 +1489,7 @@ pub fn run() {
             player_set_next_available,
             audio_devices,
             player_set_viewport,
-            player_set_card_band,
+            player_set_card_hole,
             test_pointer_click,
             test_resize_window,
             take_launch_action,
@@ -1503,6 +1515,7 @@ pub fn run() {
             download_update_details,
             downloads_reveal,
             download_delete,
+            download_discard,
             downloads_list,
             disk_free,
             download_set_watch_state,
@@ -1859,7 +1872,8 @@ mod tests {
         let _s = sandbox();
         let app = mock();
         assert!(downloads_list(app.state()).is_empty());
-        assert!(download_delete("../escape".into()).is_err(), "ids are checked before use as paths");
+        assert!(download_delete(app.state(), "../escape".into()).is_err(), "ids are checked before use as paths");
+        assert!(download_discard(app.state(), "../escape".into()).is_err());
         assert_eq!(progress_pending(), 0);
         assert!(progress_pending_ids().is_empty());
         assert!(!network_metered());

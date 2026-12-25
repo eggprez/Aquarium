@@ -459,6 +459,91 @@ final class DownloadFailureTests: DownloadTestCase {
         }
     }
 
+    // The size to go by is the one the server stated with the file. The
+    // estimate made when the download was asked for is a guess (a bitrate
+    // times a running time, or the size of another version), and judged by
+    // it a file that arrived whole was called incomplete and one cut short
+    // could pass.
+
+    private func arriveStated(
+        _ body: Data, for id: String, type: String, fileName: String,
+        _ configure: (inout DownloadRecord) -> Void = { _ in }
+    ) async {
+        seed(id, .downloading, type: type, name: "Title") {
+            $0.fileName = fileName
+            configure(&$0)
+        }
+        StubURLProtocol.stub("/files/\(id)", .init(
+            headers: ["Content-Type": "application/octet-stream", "Content-Length": "\(body.count)"], body: body
+        ))
+        run(for: id, path: "/files/\(id)")
+        await waitUntil("the arrival of \(id) is checked") {
+            guard let rec = self.manager.record(for: id) else { return false }
+            return rec.status != .downloading && !(rec.status == .error && rec.errorMessage == nil)
+        }
+    }
+
+    func testAFileIsWholeByTheSizeTheServerStatedNotTheEstimate() async throws {
+        // Every byte the server said it was sending, and an estimate that
+        // was out: the server's file is the damaged one.
+        let id = newId()
+        await arriveStated(Self.junk, for: id, type: "Audio", fileName: "song.flac") {
+            $0.verifyFailures = 1
+            $0.estimatedBytes = Int64(Self.junk.count) * 3
+        }
+        let rec = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(rec.status, .error)
+        XCTAssertEqual(rec.errorMessage, "The file on the server is damaged and won't play")
+    }
+
+    func testAWholeFileByTheStatedSizeIsKeptForMPVWhateverTheEstimate() async throws {
+        let id = newId()
+        await arriveStated(Self.junk, for: id, type: "Movie", fileName: "Film.mp4") {
+            $0.estimatedBytes = 123
+        }
+        let rec = try XCTUnwrap(manager.record(for: id))
+        if PlayerModel.mpvAvailable {
+            XCTAssertEqual(rec.status, .complete, "nothing was lost on the way: it is the player that can't open it")
+            XCTAssertEqual(rec.needsMPV, true)
+        } else {
+            XCTAssertEqual(rec.status, .queued)
+        }
+    }
+
+    func testAnEstimateThatHappensToMatchDoesNotMakeAShortFileWhole() async throws {
+        // Cut off at exactly the size once guessed: still half of what the
+        // server said it was sending.
+        let id = newId()
+        seed(id, .downloading, type: "Movie", name: "Title") {
+            $0.fileName = "Film.mp4"
+            $0.estimatedBytes = Int64(Self.junk.count)
+        }
+        StubURLProtocol.stub("/files/\(id)", .init(headers: ["Content-Length": "\(Self.junk.count * 2)"], body: Self.junk))
+        run(for: id, path: "/files/\(id)")
+        await waitUntil("it is checked") { self.manager.record(for: id)?.verifyFailures == 1 }
+        let rec = try XCTUnwrap(manager.record(for: id))
+        XCTAssertEqual(rec.status, .queued, "fetched again, not kept for the other player")
+        XCTAssertNil(rec.needsMPV)
+        XCTAssertEqual(rec.errorMessage, "The first copy arrived incomplete")
+    }
+
+    // MARK: What a Retry will do about it
+
+    func testARefusalOrGoesUsedUpMarksTheAddressToBeAskedAfresh() async throws {
+        let refused = newId(), spent = newId(), dropped = newId(), unwell = newId()
+        await answer(400, for: refused)
+        XCTAssertEqual(manager.record(for: refused)?.askAfresh, true, "the server turned the address down")
+        await fail(spent, with: URLError(.timedOut)) { $0.autoRetries = 5 }
+        XCTAssertEqual(manager.record(for: spent)?.status, .error)
+        XCTAssertEqual(manager.record(for: spent)?.askAfresh, true, "five goes at one address is enough of it")
+        await fail(dropped, with: URLError(.networkConnectionLost))
+        XCTAssertNil(manager.record(for: dropped)?.askAfresh, "a retry by itself carries on from what it had")
+        await answer(503, for: unwell)
+        XCTAssertNil(manager.record(for: unwell)?.askAfresh)
+        XCTAssertNil(recordOnDisk(dropped)?.askAfresh)
+        XCTAssertEqual(recordOnDisk(refused)?.askAfresh, true, "kept for the next launch")
+    }
+
     func testASongIsNeverKeptForMPV() async throws {
         let id = newId()
         await arrive(Self.junk, for: id, type: "Audio", fileName: "song.flac") {

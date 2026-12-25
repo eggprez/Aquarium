@@ -165,7 +165,7 @@ struct WatchSettingsView: View {
         if Preferences.shared.watchKeepsBooks { parts.append("Books") }
         let lists = playlists.playlists.filter { link.keepsOnWatch($0.Id) }.count
         if lists > 0 { parts.append("\(lists) playlist\(lists == 1 ? "" : "s")") }
-        if !link.wants.isEmpty { parts.append("\(link.wants.count) sent") }
+        if !link.currentWants.isEmpty { parts.append("\(link.currentWants.count) sent") }
         return parts.isEmpty ? "Nothing" : parts.joined(separator: " · ")
     }
 
@@ -185,11 +185,19 @@ private struct WatchKeptPage: View {
     @State private var link = WatchLink.shared
     @State private var playlists = PlaylistStore.shared
 
+    /// The server won't let this account download, and what is kept on the
+    /// watch is downloaded: nothing more can be switched on. What is on can
+    /// still be switched off.
+    private var refused: Bool { !TranscodeAccess.shared.rights.downloads }
+
     var body: some View {
         Form {
-            if !link.wants.isEmpty {
+            if refused {
+                Section { DownloadUnavailableCaption(id: TestID.WatchSettings.keptRefused) }
+            }
+            if !link.currentWants.isEmpty {
                 Section {
-                    ForEach(link.wants) { want in
+                    ForEach(link.currentWants) { want in
                         let status = want.status(link.wantStates[want.id])
                         HStack(spacing: 12) {
                             Image(systemName: want.request.kind.symbol)
@@ -242,6 +250,7 @@ private struct WatchKeptPage: View {
                 )) {
                     Text("Send audiobooks in progress")
                 }
+                .disabled(refused && !prefs.watchKeepsBooks)
                 .accessibilityIdentifier(TestID.WatchSettings.keepsBooks)
             } footer: {
                 Text("Up to the 12 most recent. Turning this off leaves those already sent.")
@@ -262,6 +271,7 @@ private struct WatchKeptPage: View {
                             }
                         }
                     }
+                    .disabled(refused && !link.keepsOnWatch(list.Id))
                     .accessibilityIdentifier(TestID.WatchSettings.playlist(list.Id))
                 }
             } header: {

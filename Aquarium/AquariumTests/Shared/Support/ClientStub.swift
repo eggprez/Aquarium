@@ -33,6 +33,12 @@ enum ClientStub {
         let prefs = client.prefs
         _ = Keychain.store(token: token, server: server, userId: userId)
         prefs.session = SavedSession(server: server, userId: userId, userName: "stub", deviceId: prefs.deviceId, serverId: nil)
+        #if !os(tvOS)
+        // What the manager does a turn after any sign-in, done now: the
+        // downloads' watch state is this account's before a test seeds
+        // anything, rather than part-way through it.
+        DownloadManager.shared.sessionChanged()
+        #endif
     }
 
     static func remove() {

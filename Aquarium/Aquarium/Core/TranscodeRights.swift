@@ -32,14 +32,40 @@ struct TranscodeRights: Equatable, Sendable, Codable {
     /// The words every greyed-out choice carries.
     static let unavailable = "Transcode Not Available"
 
+    /// The words a download carries while the account may not download.
+    static let downloadUnavailable = "Download Not Available"
+
+    /// The sentence behind those words: whose switch it is.
+    /// (Kept in Shared: the watch is told it too.)
+    static let downloadRefusedNote = WatchFileTransfer.mayNotDownload
+
     /// Jellyfin's own page on transcoding, for the person who runs the server.
     static let help = URL(string: "https://jellyfin.org/docs/general/post-install/transcoding/")!
 
     /// Auto quality, and any streaming quality below the original, can work.
     var streamingQualityChoices: Bool { video }
 
-    /// A download at anything but Original quality can work.
+    /// A download of the file as the server holds it can work. That is
+    /// `/Items/{id}/Download`, which a server answers 403 to for an account
+    /// whose "allow media downloads" is off (checked against Jellyfin 12.2
+    /// on 2026-12-23). Songs come down the same way.
+    var originalDownloads: Bool { downloads }
+
+    /// A download at anything but Original quality can work. It needs both
+    /// switches. The server itself would still hand a converted stream to an
+    /// account that may not download (it is the address playback uses, and
+    /// 12.2 answers it), but the person who runs the server has said this
+    /// account downloads nothing, and the app does not go round that.
     var convertedDownloads: Bool { downloads && video }
+
+    /// The words for a download choice the account may not use, or nil when
+    /// it may: no downloads at all, or (for anything but the original) no
+    /// converting.
+    func downloadRefusal(original: Bool) -> String? {
+        if !downloads { return Self.downloadUnavailable }
+        if !original, !video { return Self.unavailable }
+        return nil
+    }
 
     /// A new stream of the same picture with another sound track in it: the
     /// server refuses that only when it may neither convert nor repackage
@@ -109,7 +135,7 @@ struct TranscodeRights: Equatable, Sendable, Codable {
     }
 
     var downloadNote: String? {
-        if !downloads { return "This server doesn't let your account download. Whoever runs the server can change that." }
+        if !downloads { return Self.downloadRefusedNote }
         if !video { return "Your account can't use transcoding on this server, so downloads are saved at their original quality. Whoever runs the server can turn it on." }
         return nil
     }
@@ -204,6 +230,11 @@ final class TranscodeAccess {
         guard client.session?.accountKey == key else { return }
         lastAsked = (key, Date())
         guard answers[key] != rights else { return }
+        #if os(iOS)
+        // The watch goes by the phone's word on this when it fetches for
+        // itself (`PhoneContext.mayDownload`).
+        if (answers[key]?.downloads ?? true) != rights.downloads { WatchLink.shared.sendContext() }
+        #endif
         var next = answers
         next[key] = rights
         // Only for accounts still on this device.
@@ -275,16 +306,25 @@ final class TranscodeAccess {
 /// any account on the QA server, which every other test shares.
 ///
 /// `-AquariumTestNoTranscoding YES` starts the launch with video conversion
-/// refused. After that a Darwin notification (`TestLaunch.transcodingOffNote`,
+/// refused, `-AquariumTestNoDownloads YES` with downloading refused. After that a Darwin notification (`TestLaunch.transcodingOffNote`,
 /// `TestLaunch.transcodingOnNote`), posted by the test, changes what "the
 /// server" says. It changes only that: the app still has to ask to find out,
 /// by its own timing, which is what the tests are there to see.
 enum TranscodeTestHook {
     /// What the server is made to answer, or nil to ask the real one.
     @MainActor static var staged: TranscodeRights? = {
-        guard TestRuntime.isUITest, TestLaunch.bool(TestLaunch.noTranscoding) == true else { return nil }
+        guard TestRuntime.isUITest else { return nil }
+        if TestLaunch.bool(TestLaunch.noDownloads) == true { return withoutDownloads }
+        guard TestLaunch.bool(TestLaunch.noTranscoding) == true else { return nil }
         return withoutVideo
     }()
+
+    /// `-AquariumTestNoDownloads YES`: the account may not download.
+    static var withoutDownloads: TranscodeRights {
+        var none = TranscodeRights()
+        none.downloads = false
+        return none
+    }
 
     static var withoutVideo: TranscodeRights {
         var none = TranscodeRights()

@@ -8,6 +8,7 @@
 // holds no HTTP permission and the CSP forbids it.
 import { invoke } from "@tauri-apps/api/core";
 import * as libraryCopy from "./libraryCopy";
+import { versionsOf } from "./downloadVersions";
 
 export interface Session {
   server: string;
@@ -1101,17 +1102,18 @@ export interface TrickplayInfo {
  * `Trickplay` is only populated when it's asked for by name, so this is its own
  * request rather than a field on the item every list already fetches.
  */
-export async function getTrickplay(itemId: string): Promise<TrickplayInfo | null> {
+export async function getTrickplay(itemId: string, versionId?: string): Promise<TrickplayInfo | null> {
   const s = session;
   if (!s) return null;
   // `Trickplay` is keyed by media source, and an item with several versions
   // has tiles for each. MediaSources has to be asked for as well, or there is
   // no way to tell which entry is the version being played — playback takes
-  // the first source the server offers, so that is the one to match.
+  // the first source the server offers, so that is the one to match, unless a
+  // download of another version (`versionId`) is what plays.
   const item = await api(`/Items/${itemId}?userId=${s.userId}&Fields=Trickplay,MediaSources`).catch(() => null);
-  const playedSource: string | undefined = item?.MediaSources?.[0]?.Id;
+  const playedSource: string | undefined = versionId ?? item?.MediaSources?.[0]?.Id;
   const sources: [string, any][] = Object.entries(item?.Trickplay ?? {});
-  const entry = sources.find(([id]) => id === playedSource) ?? sources[0];
+  const entry = sources.find(([id]) => id === playedSource) ?? (versionId ? undefined : sources[0]);
   const sourceId: string | undefined = entry?.[0];
   const byWidth: any = entry?.[1];
   if (!byWidth || typeof byWidth !== "object") return null;
@@ -1163,8 +1165,8 @@ export interface MediaSegment {
  * everything else answers 404 or an empty list, and the skip button never
  * appears.
  */
-export async function getMediaSegments(itemId: string): Promise<MediaSegment[]> {
-  const fetched = await fetchMediaSegments(itemId);
+export async function getMediaSegments(itemId: string, versionId?: string): Promise<MediaSegment[]> {
+  const fetched = await fetchMediaSegments(versionId ?? itemId);
   if (fetched.length) {
     // A download's kept copy follows the server: a plugin may have analysed
     // the episode since the file was saved.
@@ -1228,10 +1230,10 @@ function writeStoredSegments(itemId: string, list: MediaSegment[]): void {
 /**
  * Ask the server for a download's markers and keep what it says. A failure
  * reads as an empty list, so an empty answer never replaces markers already
- * kept.
+ * kept. A version of a title with several (`versionId`) has its own.
  */
-export async function keepMediaSegments(itemId: string): Promise<void> {
-  const fetched = await fetchMediaSegments(itemId).catch(() => [] as MediaSegment[]);
+export async function keepMediaSegments(itemId: string, versionId?: string): Promise<void> {
+  const fetched = await fetchMediaSegments(versionId ?? itemId).catch(() => [] as MediaSegment[]);
   if (fetched.length) writeStoredSegments(itemId, fetched);
 }
 
@@ -1466,6 +1468,23 @@ export function seasonPosterUrl(item: any, width = 400): string | null {
 
 // ---------- Bandwidth ----------
 
+/** How long the backend reads a test download for on a line that isn't slow
+ *  (server.rs `SHORT_READ`), in seconds. */
+export const PROBE_SHORT_READ = 1.5;
+/** The bigger download asked for when the first one came in whole before that
+ *  read was up. Read for the same second and a half, it can show 267 Mbps,
+ *  which covers the heaviest top Auto may climb to (a 120 Mbps copy, with its
+ *  headroom and climb share); Jellyfin serves up to 100 MB. */
+export const PROBE_LONGER_BYTES = 50_000_000;
+
+/** Whether a first reading of `bps` from a download of `size` bytes is at the
+ *  cap of what that download can show: all of it arrived before the short
+ *  read was up, so the figure is one burst on a line that may carry far more.
+ *  8 MB shows 42.7 Mbps at most, and Auto's top can need more than that. */
+export function probeAtCap(bps: number, size: number): boolean {
+  return bps >= (size * 8) / PROBE_SHORT_READ;
+}
+
 /**
  * Time a download of `size` bytes from the server's own bandwidth-test
  * endpoint, for a starting-bitrate estimate before a stream begins. Runs
@@ -1474,15 +1493,86 @@ export function seasonPosterUrl(item: any, width = 400): string | null {
  * IPC boundary so a slow link's round trip isn't inflated by carrying the
  * bytes across it twice.
  *
+ * A line fast enough to bring the whole download in early (`probeAtCap`) is
+ * read once more with `PROBE_LONGER_BYTES`, and that figure is the answer:
+ * the first read took under a second and a half and the second takes no more,
+ * so the whole check stays at about three seconds. A slow or ordinary line is
+ * read once, as before. A longer read that fails leaves the first figure.
+ *
  * Returns null on any failure — offline, a server too old to have the
  * endpoint, the probe's own timeout — which the caller treats as "couldn't
  * measure it" rather than an error worth surfacing.
  */
 export async function probeBandwidth(size = 1_000_000): Promise<number | null> {
+  let first: number;
   try {
-    return await invoke<number>("jf_bitrate_test", { size });
+    first = await invoke<number>("jf_bitrate_test", { size });
   } catch {
     return null;
+  }
+  if (typeof first !== "number" || !probeAtCap(first, size) || size >= PROBE_LONGER_BYTES) return first;
+  try {
+    const longer = await invoke<number>("jf_bitrate_test", { size: PROBE_LONGER_BYTES });
+    return typeof longer === "number" && longer > 0 ? longer : first;
+  } catch {
+    return first;
+  }
+}
+
+/**
+ * Whether a server at `host` is on the home network: a private, loopback or
+ * link-local address, or a `.local` name. The carrier-grade range (100.64/10)
+ * is left out on purpose — it is where Tailscale puts a server that is far
+ * from home. The Apple app's `SpeedCheck.isHomeAddress`.
+ */
+export function isHomeAddress(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "").replace(/%.*$/, "");
+  if (h === "localhost" || h.endsWith(".local")) return true;
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (v4.slice(1).some((part) => Number(part) > 255)) return false;
+    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31);
+  }
+  if (!h.includes(":") || !/^[0-9a-f:.]+$/.test(h)) return false;
+  if (h === "::1") return true;
+  // The first sixteen bits say which range an IPv6 address is in.
+  const first = h.startsWith("::") ? 0 : parseInt(h.split(":")[0], 16);
+  if (!Number.isFinite(first)) return false;
+  return (first & 0xffc0) === 0xfe80 || (first & 0xfe00) === 0xfc00; // fe80::/10, fc00::/7
+}
+
+/** Whether `host` is an address written out rather than a name to look up. */
+function isAddressLiteral(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, "");
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || (h.includes(":") && /^[0-9a-fA-F:.%a-z]+$/.test(h));
+}
+
+/**
+ * Whether the signed-in server is reached on the home network right now, for
+ * skipping the opening speed check (the Apple app's `SpeedCheck.serverIsHome`).
+ * A name is looked up (`jf_server_addresses`), and counts as home only when
+ * every address it gives is one; a name that can't be looked up is not home,
+ * so the check runs. `speed_check_at_home: true` in config.json (no control
+ * for it; for testing against a server on this machine or network) makes
+ * every server count as away.
+ */
+export async function serverIsHome(): Promise<boolean> {
+  if (appConfig?.speed_check_at_home === true) return false;
+  let host = "";
+  try {
+    host = new URL(session?.server ?? "").hostname;
+  } catch {
+    return false;
+  }
+  if (!host) return false;
+  if (isHomeAddress(host)) return true;
+  if (isAddressLiteral(host)) return false;
+  try {
+    const addresses = await invoke<string[]>("jf_server_addresses");
+    return Array.isArray(addresses) && addresses.length > 0 && addresses.every((a) => typeof a === "string" && isHomeAddress(a));
+  } catch {
+    return false;
   }
 }
 
@@ -1524,7 +1614,18 @@ function externalSubtitles(server: string, ms: any): StreamSubtitle[] | undefine
   return subs.length ? subs : undefined;
 }
 
-function deviceProfile(forceTranscode: boolean, maxBitrate?: number): any {
+function deviceProfile(forceTranscode: boolean, maxBitrate?: number, sizeCap?: { width: number; height: number } | null): any {
+  // The picture size that goes with the rung, as conditions on the codec the
+  // server encodes to: the only way to ask Jellyfin for a resolution, since
+  // `MaxStreamingBitrate` caps bits alone. Not required: they are a wish
+  // about scale, not a statement about what mpv can decode. The Apple app's
+  // `DeviceProfile.buildMPV` asks the same way.
+  const sizeConditions = sizeCap
+    ? [
+        { Condition: "LessThanEqual", Property: "Width", Value: String(sizeCap.width), IsRequired: false },
+        { Condition: "LessThanEqual", Property: "Height", Value: String(sizeCap.height), IsRequired: false },
+      ]
+    : [];
   return {
     Name: "Aquarium mpv",
     MaxStreamingBitrate: maxBitrate ?? 200_000_000,
@@ -1552,7 +1653,7 @@ function deviceProfile(forceTranscode: boolean, maxBitrate?: number): any {
       },
       { Container: "mp3", Type: "Audio", Protocol: "http", AudioCodec: "mp3", Context: "Streaming" },
     ],
-    CodecProfiles: [],
+    CodecProfiles: sizeConditions.length ? [{ Type: "Video", Codec: "h264", Conditions: sizeConditions }] : [],
     // Text formats can also come as a file of their own, which the player adds
     // beside the stream (`subtitles` below). Without that the server burns the
     // default track into every transcode, where it can be neither turned off
@@ -1643,6 +1744,9 @@ export async function resolvePlayback(
     /** Auto's top: the ceiling is raised to carry the file's own picture, and
      *  a picture with no stated bitrate is copied rather than re-encoded. */
     copiesUpTo?: number;
+    /** The picture size that goes with the rung asked for (playback.ts
+     *  `sizeCapFor`); none for Direct Play. */
+    sizeCap?: { width: number; height: number } | null;
     live?: boolean;
     startTicks?: number;
     /** The audio track a transcode carries (it holds only the one). */
@@ -1657,7 +1761,7 @@ export async function resolvePlayback(
     StartTimeTicks: opts.startTicks ?? 0,
     IsPlayback: true,
     AutoOpenLiveStream: true,
-    DeviceProfile: deviceProfile(force, ceiling),
+    DeviceProfile: deviceProfile(force, ceiling, ceiling ? opts.sizeCap : null),
     EnableDirectPlay: !force,
     EnableDirectStream: !force,
     EnableTranscoding: true,
@@ -1717,6 +1821,20 @@ export async function resolvePlayback(
     mediaSource: ms,
     subtitles,
   };
+}
+
+/**
+ * Stop the server's encode for a play session nobody is going to play: a
+ * stream readied for a quality move that was then dropped (playback.ts
+ * `moveQuality`). Jellyfin stops an unread encode on its own after about a
+ * minute; this is so one isn't left running beside the stream playing for
+ * that minute. Never fails: there may be no encode to stop.
+ */
+export async function stopEncode(playSessionId: string): Promise<void> {
+  const s = session;
+  if (!s || !playSessionId) return;
+  const p = new URLSearchParams({ deviceId: s.deviceId, playSessionId });
+  await api(`/Videos/ActiveEncodings?${p}`, { method: "DELETE" }).catch(() => {});
 }
 
 // ---------- Download URL builders ----------
@@ -1956,6 +2074,9 @@ export function effectiveDownloadQuality(item: any, q: DownloadQuality): Downloa
 export function buildDownload(item: any, q: DownloadQuality): { url: string; fileName: string } {
   const s = session!;
   const safe = (item.Name ?? item.Id).replace(/[^\w\s.\-()\[\]']/g, "_").slice(0, 120);
+  /** The version's id, where the title has several. */
+  const version: string | undefined =
+    item.DownloadVersion || versionsOf(item).length ? item.MediaSources?.[0]?.Id : undefined;
   if (q.original) {
     // Server text that becomes part of a file name. Jellyfin can report a list
     // ("mov,mp4,m4a"); the first entry is the extension.
@@ -1964,8 +2085,11 @@ export function buildDownload(item: any, q: DownloadQuality): { url: string; fil
       .trim()
       .toLowerCase();
     const container = /^[a-z0-9]{1,8}$/.test(reported) ? reported : "mkv";
+    // `Download` sends the file of the id in its path, which for the title's
+    // own id is always the first version. Each version is an item too, under
+    // its source's id.
     return {
-      url: `${s.server}/Items/${item.Id}/Download`,
+      url: `${s.server}/Items/${version ?? item.Id}/Download`,
       fileName: `${safe}.${container}`,
     };
   }
@@ -1981,6 +2105,7 @@ export function buildDownload(item: any, q: DownloadQuality): { url: string; fil
   });
   const audio = downloadAudioIndex(item);
   if (audio != null) p.set("AudioStreamIndex", String(audio));
+  if (version) p.set("mediaSourceId", version);
   return {
     url: `${s.server}/Videos/${item.Id}/stream.mkv?${p}`,
     fileName: `${safe} (${q.name ?? `${q.maxWidth}w`}).mkv`,

@@ -259,11 +259,16 @@ final class JellyfinClient {
     /// against the next attempt.
     static let patientTimeout: TimeInterval = 75
 
-    private static func makeURLSession(timeout: TimeInterval) -> URLSession {
+    /// Not private: NetworkPrivacyTests reads what a session is made with.
+    static func makeURLSession(timeout: TimeInterval) -> URLSession {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = timeout
         cfg.waitsForConnectivity = false
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // That policy only stops the cache being read. Without this the
+        // system still wrote every request and answer to disk, the sign-in
+        // and its password among them. See Core/NetworkPrivacy.swift.
+        NetworkPrivacy.keepNothing(cfg)
         #if DEBUG
         if let stubs = testProtocolClasses { cfg.protocolClasses = stubs + (cfg.protocolClasses ?? []) }
         #endif
@@ -773,31 +778,42 @@ final class JellyfinClient {
     /// connection has got going, not one average from the first byte, which
     /// read a far line low. A line that reads under 5 Mbps is given up to
     /// three seconds, since a slow start weighs most there.
+    ///
+    /// A fast line brings the whole 8 MB in before the second and a half is
+    /// up, and the figure is then the size over a moment (`SpeedCheck.
+    /// wantsLongerRead`): one longer download follows, and its figure is the
+    /// answer. If that one fails the first figure stands.
     func measureThroughput() async -> Double? {
-        guard identityProblem == nil, let base = prefs.session?.server,
-              let url = URL(string: base + "/Playback/BitrateTest?size=8000000") else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 5
-        req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
-        let counter = ThroughputCounter()
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-        cfg.waitsForConnectivity = false
-        let session = URLSession(configuration: cfg, delegate: counter, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        session.dataTask(with: req).resume()
-        let clock = ContinuousClock()
-        let started = clock.now
-        while clock.now - started < .seconds(5) {
-            try? await Task.sleep(for: .milliseconds(100))
+        guard identityProblem == nil, let base = prefs.session?.server else { return nil }
+        var answer: Double?
+        for size in [SpeedCheck.firstBytes, SpeedCheck.longerBytes] {
+            guard let url = URL(string: base + "/Playback/BitrateTest?size=\(size)") else { return answer }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 5
+            req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
+            let counter = ThroughputCounter()
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+            cfg.waitsForConnectivity = false
+            let session = URLSession(configuration: cfg, delegate: counter, delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            session.dataTask(with: req).resume()
+            let clock = ContinuousClock()
+            let started = clock.now
+            while clock.now - started < .seconds(5) {
+                try? await Task.sleep(for: .milliseconds(100))
+                let reading = counter.reading
+                if reading.done || reading.seconds >= SpeedCheck.longRead { break }
+                if reading.seconds >= SpeedCheck.shortRead,
+                   let rate = SpeedCheck.rate(of: counter.chunks), rate >= SpeedCheck.slowLine { break }
+            }
             let reading = counter.reading
-            if reading.done || reading.seconds >= SpeedCheck.longRead { break }
-            if reading.seconds >= SpeedCheck.shortRead,
-               let rate = SpeedCheck.rate(of: counter.chunks), rate >= SpeedCheck.slowLine { break }
+            guard reading.bytes >= 65_536, reading.seconds > 0 else { return answer }
+            answer = SpeedCheck.rate(of: counter.chunks) ?? Double(reading.bytes) * 8 / reading.seconds
+            guard SpeedCheck.wantsLongerRead(done: reading.done, seconds: reading.seconds,
+                                             bytes: reading.bytes, asked: size) else { break }
         }
-        let reading = counter.reading
-        guard reading.bytes >= 65_536, reading.seconds > 0 else { return nil }
-        return SpeedCheck.rate(of: counter.chunks) ?? Double(reading.bytes) * 8 / reading.seconds
+        return answer
     }
 
     private func perform(_ req: URLRequest, patient: Bool) async throws -> (Data, URLResponse) {
@@ -881,7 +897,10 @@ final class JellyfinClient {
                 return false
             }
             // First successful contact after sign-in records the identity.
-            if s.serverId == nil, let actual = info?.Id, !actual.isEmpty {
+            // Only while that sign-in is still the one here: written back
+            // after a sign-out, or a switch, during the probe, it undid it.
+            if s.serverId == nil, let actual = info?.Id, !actual.isEmpty,
+               prefs.session?.accountKey == s.accountKey {
                 var updated = s
                 updated.serverId = actual
                 prefs.session = updated
@@ -1790,6 +1809,17 @@ final class JellyfinClient {
         }
     }
 
+    /// The item as the server has it now, or why it could not be had: never
+    /// the library's copy. For whoever must tell the server's own answer
+    /// from the lack of one (see `DownloadSidecars`). A failure here is one
+    /// request's, and says nothing of the whole app being offline.
+    func itemFromServer(_ itemId: String) async throws -> BaseItem {
+        guard let s = prefs.session else { throw APIError.notConfigured }
+        return try await get(
+            BaseItem.self, "/Items/\(Self.pathId(itemId))?userId=\(s.userId)&Fields=\(Self.detailFields)",
+            countsForOffline: false)
+    }
+
     /// Everything in the library a person had a part in, newest first. Films
     /// and shows only: an actor in a long-running series is otherwise three
     /// hundred episode tiles with the films lost somewhere among them.
@@ -1840,9 +1870,9 @@ final class JellyfinClient {
         ).items
     }
 
-    func seasons(seriesId: String) async throws -> [BaseItem] {
+    func seasons(seriesId: String, fromServer: Bool = false) async throws -> [BaseItem] {
         guard let s = prefs.session else { throw APIError.notConfigured }
-        if let local = LibraryIndex.shared.seasons(seriesId: seriesId) { return local }
+        if !fromServer, let local = LibraryIndex.shared.seasons(seriesId: seriesId) { return local }
         return try await get(
             ItemsResponse.self,
             "/Shows/\(Self.pathId(seriesId))/Seasons?userId=\(s.userId)&Fields=\(Self.listFields)"
@@ -2051,14 +2081,22 @@ final class JellyfinClient {
         guard let widest = widths.first, let info = byWidth[String(widest)],
               let w = info.Width, let interval = info.Interval, interval > 0
         else { return nil }
+        // The server's numbers are divided by and multiplied together when a
+        // thumbnail is cut from its sheet: a sheet zero tiles wide stopped
+        // the app on the first scrub. Sizes no sheet has mean no thumbnails.
+        let h = info.Height ?? Int(Double(min(max(w, 0), TrickplayInfo.largestThumbnail)) * 0.5625)
+        let across = info.TileWidth ?? 1, down = info.TileHeight ?? 1
+        guard TrickplayInfo.thumbnailSizes.contains(w), TrickplayInfo.thumbnailSizes.contains(h),
+              TrickplayInfo.tileCounts.contains(across), TrickplayInfo.tileCounts.contains(down)
+        else { return nil }
         return TrickplayInfo(
             itemId: itemId,
             width: w,
-            height: info.Height ?? Int(Double(w) * 0.5625),
-            tileWidth: info.TileWidth ?? 1,
-            tileHeight: info.TileHeight ?? 1,
+            height: h,
+            tileWidth: across,
+            tileHeight: down,
             interval: interval,
-            thumbnailCount: info.ThumbnailCount ?? 0
+            thumbnailCount: max(0, info.ThumbnailCount ?? 0)
         )
     }
 
@@ -2074,12 +2112,20 @@ final class JellyfinClient {
     /// items some plugin has analysed; everything else answers 404 or an empty
     /// list, and the skip button never appears.
     func mediaSegments(itemId: String) async throws -> [MediaSegment] {
-        guard let r = try? await get(
+        (try? await mediaSegmentsFromServer(itemId: itemId)) ?? []
+    }
+
+    /// The same, throwing when the server gave no list: an empty answer here
+    /// is the server saying there are none, which `mediaSegments` cannot
+    /// tell from a request that failed.
+    func mediaSegmentsFromServer(itemId: String, countsForOffline: Bool = true) async throws -> [MediaSegment] {
+        let r = try await get(
             MediaSegmentsResponse.self,
             // One parameter per type: the server reads a comma-joined list as
             // its first entry alone, and the credits never came back.
-            "/MediaSegments/\(Self.pathId(itemId))?includeSegmentTypes=Intro&includeSegmentTypes=Outro"
-        ) else { return [] }
+            "/MediaSegments/\(Self.pathId(itemId))?includeSegmentTypes=Intro&includeSegmentTypes=Outro",
+            countsForOffline: countsForOffline
+        )
         return (r.Items ?? []).map {
             MediaSegment(
                 type: $0.type ?? "",
@@ -2592,6 +2638,38 @@ final class JellyfinClient {
         _ = try? await request("/Videos/ActiveEncodings?\(Self.encode(q))", method: "DELETE")
     }
 
+    /// The same for a download's conversion, which nothing else would stop:
+    /// a download reports nothing, so the server went on converting a title
+    /// that had been cancelled, paused or deleted until its own time-out for
+    /// an encode nobody pings.
+    ///
+    /// Made up now, under the sign-in there is now, and sent when it can be:
+    /// the download may be stopping because the account is on its way out,
+    /// and by the time a task of its own ran the token would be the next
+    /// account's, or nobody's. Best-effort, and nothing waits for it unless
+    /// it chooses to; a server that doesn't answer is not called offline for
+    /// it. Nil when there is nothing to send.
+    ///
+    /// Never with an empty session: the server reads that as every encode
+    /// this device has, the player's among them. With one, it stops the
+    /// encode filed under that play session and no other.
+    func stopDownloadTranscode(playSessionId: String) -> Task<Void, Never>? {
+        // Nor to an address that has answered as some other server.
+        guard !playSessionId.isEmpty, identityProblem == nil, let s = prefs.session, let sent = token, !sent.isEmpty
+        else { return nil }
+        let q = [
+            URLQueryItem(name: "deviceId", value: s.deviceId),
+            URLQueryItem(name: "playSessionId", value: playSessionId),
+        ]
+        let path = "/Videos/ActiveEncodings?\(Self.encode(q))"
+        let server = s.server
+        return Task {
+            _ = try? await self.request(
+                path, method: "DELETE", server: server, token: sent, countsForOffline: false, timeout: 10
+            )
+        }
+    }
+
     // MARK: - Download URLs
 
     /// Download URLs carry no `api_key` either — the transfer authenticates with
@@ -2664,7 +2742,11 @@ final class JellyfinClient {
         // come rewrapped as a stream instead.
         if quality.original, !asStream, DeviceProfile.canPlayAsFile(source) {
             let container = DeviceProfile.fileExtension(forContainer: source?.Container ?? item.Container, audio: false)
-            guard let url = URL(string: "\(s.server)/Items/\(Self.pathId(item.Id))/Download") else { return nil }
+            // `Download` sends the file of the id in its path and takes no
+            // MediaSourceId: under the title's id that is always its first
+            // version. Each version is an item too, under its source's id.
+            let fileId = item.downloadVersions.isEmpty ? item.Id : source?.Id ?? item.Id
+            guard let url = URL(string: "\(s.server)/Items/\(Self.pathId(fileId))/Download") else { return nil }
             return (url, "\(safe).\(container)", .file)
         }
 

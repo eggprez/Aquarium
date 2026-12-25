@@ -98,6 +98,75 @@ final class PlayTrickplayStoreTests: XCTestCase {
         XCTAssertEqual(asked.count, 2, "each sheet is fetched once")
     }
 
+    /// A sheet said to be zero thumbnails wide was divided by: the app
+    /// stopped on the first scrub after the sheet arrived (found 2026-12-23).
+    func testASheetNoThumbnailsWideIsNoThumbnail() async throws {
+        StubURLProtocol.stub("/Videos/film/Trickplay/4/0.jpg", .init(headers: ["Content-Type": "image/png"], body: try png(Self.sheet0)))
+        for (across, down) in [(0, 2), (2, 0), (-1, 2), (101, 2), (Int.max, Int.max)] {
+            var odd = info
+            odd.tileWidth = across
+            odd.tileHeight = down
+            let store = TrickplayStore()
+            store.reset(odd)
+            for _ in 0..<5 {
+                XCTAssertNil(store.thumbnail(at: 25), "\(across) × \(down)")
+                try await Task.sleep(for: .milliseconds(60))
+            }
+        }
+        XCTAssertEqual(sheetsAsked(), [], "and no sheet is asked for")
+        var huge = info
+        huge.width = Int.max
+        let store = TrickplayStore()
+        store.reset(huge)
+        XCTAssertNil(store.thumbnail(at: 25))
+    }
+
+    /// A place that is not a place in any film: the last thumbnail, or none.
+    func testAPlaceNoFilmHasDoesNotStopTheApp() async throws {
+        StubURLProtocol.stub("/Videos/film/Trickplay/4/1.jpg", .init(headers: ["Content-Type": "image/png"], body: try png(Self.sheet1)))
+        let store = TrickplayStore()
+        store.reset(info)
+        let last = try await thumbnail(store, at: 1e30)
+        XCTAssertEqual(colour(try XCTUnwrap(last)), Self.sheet1[1], "the last one there is")
+        // Not a number reads as the start; neither end of forever stops it.
+        _ = store.thumbnail(at: .nan)
+        _ = store.thumbnail(at: .infinity)
+        _ = store.thumbnail(at: -.infinity)
+    }
+
+    /// What the server says of its sheets, read: sizes no sheet has mean
+    /// there are no thumbnails, not numbers to do sums with.
+    func testTheServersDescriptionIsCheckedWhenItIsRead() {
+        func read(_ tile: TrickplayTileInfo) -> TrickplayInfo? {
+            var item = BaseItem()
+            item.Id = "film"
+            item.Trickplay = ["source": ["320": tile]]
+            return JellyfinClient.trickplayInfo(for: item)
+        }
+        let good = TrickplayTileInfo(Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, Interval: 10_000, ThumbnailCount: 90)
+        XCTAssertEqual(read(good), TrickplayInfo(itemId: "film", width: 320, height: 180, tileWidth: 10, tileHeight: 10,
+                                                 interval: 10_000, thumbnailCount: 90))
+        var bare = TrickplayTileInfo(Width: 320, Interval: 10_000)
+        XCTAssertEqual(read(bare), TrickplayInfo(itemId: "film", width: 320, height: 180, tileWidth: 1, tileHeight: 1,
+                                                 interval: 10_000, thumbnailCount: 0), "what is left out is one to a sheet")
+        bare.ThumbnailCount = -4
+        XCTAssertEqual(read(bare)?.thumbnailCount, 0)
+        for change in [\TrickplayTileInfo.TileWidth, \.TileHeight, \.Width, \.Height] as [WritableKeyPath<TrickplayTileInfo, Int?>] {
+            for value in [0, -1, Int.max, Int.min] {
+                var odd = good
+                odd[keyPath: change] = value
+                XCTAssertNil(read(odd), "\(value)")
+            }
+        }
+        var wide = good
+        wide.Width = Int.max
+        wide.Height = nil
+        XCTAssertNil(read(wide), "a height worked out from a width like that")
+        var noGap = good
+        noGap.Interval = 0
+        XCTAssertNil(read(noGap))
+    }
+
     func testNoDescriptionOrNoSpacingIsNoThumbnail() {
         let store = TrickplayStore()
         XCTAssertNil(store.thumbnail(at: 10), "no trickplay for this title")

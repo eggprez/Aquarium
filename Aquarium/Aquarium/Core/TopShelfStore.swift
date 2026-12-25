@@ -202,7 +202,7 @@ private actor Writer {
     private static func fetch(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await NetworkPrivacy.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               !data.isEmpty
         else { return nil }

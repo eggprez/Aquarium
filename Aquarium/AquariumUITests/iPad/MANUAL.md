@@ -203,7 +203,7 @@ yet run").
 | Open a second Aquarium window (drag a card to the screen's edge, or the app's "+" in Stage Manager) | The new window closes at once and the first keeps its section and stack: the app runs one window (`SceneDelegate.scene(_:willConnectTo:)` destroys a second window scene). Record if a blank window flashes | The test simulator shows apps full screen and cannot make a second scene |
 | Settings › General › Sidebar on an iPad | Look at the small words at each row's trailing end: they read "Tab bar" / "More", the iPhone's placements, though the footer says the order is the sidebar's. Record whether that reads wrongly (TabBarSettingsView draws them on every device) | Wording to judge, not a state; `PadSidebarOrderTests` covers the order itself |
 | Now Playing: Instant Mix, a station's "What's leading" sheet, the volume slider | A mix replaces Up Next ("From …" changes); the sheet lists artists and genres by points; the slider moves the system volume | What a mix or station holds depends on the server's library and the station engine (tested in AquariumTests/Shared); the slider is the system's |
-| Downloads with the network cut part-way (Wi-Fi off mid-transfer), and the offline shell | Failed section with Retry / Retry All / Delete; Paused section; offline, the sidebar is Downloads alone and the Music and Audiobooks doors open what is on the iPad | `run-tests.sh ipad` has no switch proxy (the iPhone's `PhoneProxyTestCase`), so a transfer cannot be cut on cue |
+| Downloads with the network cut part-way (Wi-Fi off mid-transfer), and the offline shell | Failed section with Retry / Retry All / Delete; Paused section; offline, the sidebar is Downloads alone and the Music and Audiobooks doors open what is on the iPad | A cut and a slow line are covered by `PadDownloadLineTests` through the switch proxy; real Wi-Fi going, the Failed section and the offline shell are not |
 
 ## Delete from Server (added 2026-11-26)
 
@@ -304,8 +304,7 @@ made together. Not automatable:
 
 ## Downloading again (added 2026-12-05)
 Driven on the iPhone through the slowed proxy (PhoneDownloadQueueTests); the
-iPad needs a download that stays in flight, which its suite has no slow line
-for.
+iPad's suite has the same proxy since 2026-12-23, but no test of these menus.
 
 - [ ] A film still downloading: its Download button's menu has a red Stop
       Downloading first, then "Choosing a quality stops the current download
@@ -658,3 +657,239 @@ As the iPhone's list (iPhone/MANUAL.md, "Transcode Not Available"), on an
 iPad against a real server: the words and the greyed-out choices in Settings,
 a title's Download and Quality menus and the player's Quality card, and their
 return within a minute of the administrator allowing transcoding again.
+
+## Network cache (2026-12-23)
+
+The system's network cache held the sign-in password and the token in plain
+text (`Library/Caches/<bundle id>/Cache.db`). The app now keeps nothing there
+and deletes the file at launch (`Core/NetworkPrivacy.swift`); pictures have a
+cache of their own in `Library/Caches/PictureCache`. The simulator run of
+2026-12-23 showed no file after signing in. On real hardware, updating over a
+build from before the change:
+
+- [ ] Open the app: posters and backdrops are fetched again once (a moment of
+      placeholders on Home), then appear at once on the next launch.
+- [ ] Sign out and in again, browse, play something. Then in Xcode, Devices
+      and Simulators, download the app's container: there is no
+      `Library/Caches/<bundle id>/Cache.db`, and
+      `Library/Caches/PictureCache/Cache.db` is there.
+- [ ] Offline (Airplane Mode), posters already seen still draw.
+
+## Downloads and a change of account (2026-12-23)
+
+Switching account, signing out, or a sign-in the server stopped honouring
+used to throw away the queue and every unfinished download, and a title being
+downloaded again lost the copy that played. They are kept now, as the leaving
+account's, and each account's place in a shared download is its own. The
+simulator and the unit tests cover the logic; what they cannot show is the
+system carrying real transfers across the change. With two accounts on one
+server, and a season queued at a converted quality on an iPad:
+
+- [ ] Switch to the other account (Settings › Accounts) while an episode is
+      arriving: Downloads lists every episode under Up next, each saying
+      "Waiting for <the first account>, who asked for it", and nothing is
+      downloading. The server's dashboard shows the first account's encode
+      stopping within a minute.
+- [ ] Switch back: the episode that was arriving carries on from where it had
+      got to (its bar does not start from nothing), and the rest follow.
+- [ ] Under the other account, tap Start on one: it downloads from the
+      beginning as that account. Remove takes one away.
+- [ ] Sign out with episodes waiting, sign in again as the same account: they
+      are still listed and start again by themselves (from the beginning;
+      what was fetched with the old sign-in can't be carried on).
+- [ ] With a finished download that says it is being downloaded again, switch
+      account in the middle: the title still plays for both accounts.
+- [ ] Watch ten minutes of a download as one account with the server out of
+      reach, switch, and open the same download as the other: it starts from
+      the beginning, not ten minutes in. Back on the server, each account's
+      Continue Watching shows only its own place.
+
+## Transfers: Wi-Fi only, stopping conversions, lookups and Retry (2026-12-23)
+
+Six things about a transfer changed together: Wi-Fi only turned on now stops
+what is already running and starts it again under the rule; a conversion that
+is cancelled, paused or deleted tells the server to stop converting; a lookup
+the server couldn't answer is asked again by itself; Retry asks the server
+afresh instead of replaying a refused address; a file is judged whole by the
+size the server stated; and an add is written at once. The unit tests
+(`DownloadWiFiOnlyTests`, `DownloadStopEncodeTests`, `DownloadLookupTests`,
+`DownloadFailureTests`, `DownloadQueueTests`) cover the logic with transfers
+spoken for by hand. Only a real iPad with a cellular line on a real cellular line shows the
+system obeying it. Resume data rewritten to keep off cellular was carried on
+from against Jellyfin on a Mac only; the first step below is its test on iOS.
+
+- [ ] Wi-Fi off, Wi-Fi only off, on cellular: start a large film at Original
+      quality and let it reach a few percent. Turn on Settings › Downloads ›
+      Wi-Fi only. Within a few seconds the row stops moving and says "Waiting
+      for Wi-Fi"; the cellular data counter for Aquarium (Settings › Mobile
+      Service) stops rising. Turn Wi-Fi on: it carries on from the percentage
+      it had, not from nothing.
+- [ ] The same with a film at a converted quality: it waits, and on Wi-Fi
+      carries on from where it was. While it waits the server's dashboard
+      shows its encode stopped.
+- [ ] On Wi-Fi with Wi-Fi only off, start a large Original-quality film; turn
+      Wi-Fi only on (the row pauses for a moment and carries on with its
+      percentage kept), then turn Wi-Fi off: the download stops and waits
+      rather than moving to cellular. Wi-Fi back on: it carries on.
+- [ ] Queue a season, lock the phone so the system holds the batch, and from
+      another device turn Wi-Fi only on (it syncs through iCloud). Leave
+      Wi-Fi. Open the app a minute later: nothing has advanced over cellular,
+      and the episodes say they are waiting for Wi-Fi.
+- [ ] Start a film at a converted quality, and a minute in cancel it (and,
+      separately, pause it; delete it). The server's dashboard (Active
+      Devices, or its log's FFmpeg lines) shows that download's encode stop
+      within a few seconds, not after the minute or more its own time-out
+      takes. With a film playing on the same device at the same time, the
+      film goes on playing.
+- [ ] Queue a season at a converted quality and stop Jellyfin for twenty
+      seconds as one episode finishes and the next is about to start. No
+      episode ends under Failed: the one being looked up says "Couldn't reach
+      the server" or "waiting for a connection" and starts by itself once the
+      server is back.
+- [ ] With a failed download on the page (stop the server long enough for
+      five goes, or delete and re-add the title's file on the server so its
+      source changes), bring the server back and tap Retry: it downloads,
+      where before it failed the same way at every tap.
+
+## Subtitles and skip markers for a download that finished behind (2026-12-23)
+
+A download's subtitles, skip markers and Info page are fetched when it
+finishes, and that used to be in a task the app did not wait for: a season
+that finished with the app in the background mostly never got them, three
+goes on a bad line marked the subtitles done for ever, and nothing tried
+again until the download was played with the server in reach. They are now
+fetched inside the background time the finish holds, and caught up whenever
+the app comes forward or the server answers again. The unit tests
+(`DownloadSidecarCatchUpTests`) cover the logic; only a real iPad shows
+whether the system gives a finish in the background the time. With a season
+that has text subtitles and intro markers on the server:
+
+- [ ] Queue the season, lock the iPad, and leave it until the server's dashboard
+      shows the last episode done. Turn on Airplane Mode *before* opening the app, then
+      open it and play a late episode from Downloads: the Subtitles card
+      lists the text subtitles, Skip Intro appears, and the Info page has the
+      overview. (Any episode without them finished too late for its
+      background time; the next step is what puts it right.)
+- [ ] With the server back in reach, bring the app forward and wait a minute
+      without playing anything. Take the server away again: every episode of
+      the season now has its subtitles and Skip Intro offline.
+- [ ] Start a season downloading and take the server away as an episode
+      finishes (stop Jellyfin, or leave the Wi-Fi it is on). Bring the server
+      back ten minutes later with the app in front, wait a minute, go
+      offline: that episode has its subtitles and markers too.
+
+## Mending downloads with no server, no room, or music playing (2026-12-23)
+
+The mending of a finished stream download now does what needs no server
+whenever the files can be read, keeps the fault of a download whose second
+copy never landed, and keeps off a download the music player has loaded.
+The unit tests (`DownloadRepairResilienceTests`) cover the logic with made
+packages and a named free space; these need a real iPad, a real server and
+real files.
+
+- [ ] A season finished behind, then opened offline: queue a converted
+      season, lock the iPad and leave it until the server's dashboard shows the last episode done,
+      take the network away *before* opening the app, open it and wait a
+      minute on Downloads. Save the diagnostic log (Settings > About): each
+      episode has a "checked N of N segments" line, written offline, and any
+      "stretches there twice, cut out" line is from this launch. An episode
+      that needs parts from the server shows "waiting for the server" and is
+      fixed within a minute of the network coming back.
+- [ ] A second copy with no room for it: with a download the log says is
+      "to be downloaded again", fill the device until less than the
+      download's size is free. The log says "not made again yet — no room on
+      the device for a second copy", the download still plays, and its row
+      stays under Downloading as waiting. Free the space and bring the app
+      forward: the new copy begins by itself.
+- [ ] A disk that fills part-way: as above, but fill the device while the
+      new copy is coming down. The first copy is back and plays, the log
+      says "the new copy didn't come (go 1 of 3); to be begun again", and
+      with room made it is begun again. (Before, it was put down as done
+      and never made again.)
+- [ ] A song packaged as a stream, playing: download an album at a
+      converted quality, start it playing from Downloads straight after it
+      finishes, and leave it playing through the next song. The log has no
+      "cut out" or "mended" line for a song while it is the one playing or
+      the next up, and playback never stops or skips; the lines come once
+      the queue has moved past it or the player is closed.
+- [ ] The server at a new address: with a converted download made at home
+      over the house address, sign in to the same server by its outside
+      address (same account). A download with parts still to fetch is mended;
+      the log says "its parts were fetched from another address of this
+      server; asked for at the one it has now".
+
+
+## Download menus, the right to download, and deleting what plays (2026-12-23)
+
+As on the iPhone (its MANUAL, same heading), on a real iPad with a real
+restricted account:
+
+- [ ] With "Allow media downloads" off for the account: a title's Download
+      menu, Whole Series, a card's context menu, music menus, Download All
+      Music and Settings › Storage say "Download Not Available", greyed out.
+- [ ] With Downloads open beside a playing downloaded film (the player's
+      window and the page), delete the film: the player closes and the
+      server has where it was left.
+- [ ] A show's Download menu after a new episode arrives on the server,
+      without relaunching: it offers the new episode.
+
+## Auto quality on the iPad (2026-12-23)
+
+The iPad has no Auto code of its own: every rule is the iPhone's. These are
+what a simulator could not show, on a real iPad with Quality on Auto and a
+long 1080p title:
+
+- [ ] On a line that falls while it plays (walk away from the router, or
+      shape the line to about 4 Mbps): the quality steps down by itself,
+      the picture stops for no more than a few seconds, and it does not
+      stop again at the smaller quality.
+- [ ] A second fall just after the first step down (to about 2 Mbps): the
+      picture stops, and Auto steps down again within about ten seconds.
+      Before this date the stall after a step down was never counted.
+- [ ] The title opened on the slow line with Speed check off, and again at
+      home on weak Wi-Fi (where the speed check is skipped): a picture
+      inside about fifteen seconds, at a quality the line carries.
+- [ ] The same fall with the player in Split View, in Slide Over, in a
+      Stage Manager window being resized, and on an external display.
+      (Simulator, 2026-12-24, 40 to 4 Mbps: half-screen, Slide Over and a
+      resized window all step down to 480p, but the picture stopped for
+      about 11 s in more than half the runs, full screen included. Mended
+      the same day: then no stop in fourteen runs, full screen, half
+      screen, Slide Over and a small window. Two
+      apps tiled side by side crash the simulator's own `backboardd`, and
+      its second screen stayed black, so those two still need an iPad.)
+- [ ] The same fall with the picture in Picture in Picture, and over
+      AirPlay: the step down is made (in place there, so with a short
+      pause), and the pill reads the new quality on return.
+      (Simulator, 2026-12-24: the picture stood still for 95 s in Picture
+      in Picture, twice out of twice. Mended the same day: 17 and 16 s, see
+      "Tried on the iPad simulator" in AUTO-QUALITY-AUDIT.md. A later run
+      took 33 s on a busy Mac; after a mend, 16 s four times and 29 s
+      once; mended again, then 16 to 17 s in all twelve. Look for a picture that
+      starts and then stands again, and try it a few times; the log says
+      "sought under the hold" and why if it happens. AirPlay not tried.)
+- [ ] Wi-Fi turned off for 20 seconds and on again, twice in two minutes:
+      the title comes back each time, the second time a quality lower.
+- [ ] After any of these that went wrong: Settings › About › Save Full
+      Diagnostic Log. Its `player` lines now say `auto: on, at …` for each
+      stream, `stall at …` with the grace that held it off, `stall not
+      counted: …`, and `auto move: down to … sized by …`.
+
+## Which version to download (2026-12-24)
+
+FX Versions (three files) is a film and under a minute long; the QA server
+has no show whose episodes have several versions. These need a real library.
+
+- [ ] A film with a 4K HDR and a 1080p file: Download lists both by the names
+      Play Version uses, and each opens its own qualities with its own sizes.
+      Pick the second, original quality: what plays offline is that file (its
+      picture size in the player's details), with its own subtitles and
+      soundtracks, and Downloads says "1080p · Original quality".
+- [ ] The same version converted (720p): the picture and the sound are that
+      version's.
+- [ ] A show some of whose episodes have two versions: Whole Series and the
+      season's menu list the version names once. After choosing one, the
+      episodes that have it come down in it and the others in their first.
+- [ ] Remove the chosen version's file from the server while its download
+      waits, then let it start: "The … version is no longer on the server",
+      and no other version comes down.

@@ -24,6 +24,22 @@ final class XMLTVEpisodeNumberTests: XCTestCase {
         XCTAssertNil(parse("EP24A1234", "dd_progid"))
     }
 
+    /// A guide is a file from anywhere, read at every launch. The largest
+    /// integer there is, plus the one `xmltv_ns` adds, stopped the app each
+    /// time it opened (found 2026-12-23).
+    func testNumbersNoEpisodeHasAreNotRead() {
+        XCTAssertNil(parse("0.\(Int.max).", "xmltv_ns"), "this one stopped the app")
+        XCTAssertNil(parse("0.100001.", "xmltv_ns"))
+        XCTAssertNil(parse("0.-3.", "xmltv_ns"))
+        XCTAssertTrue(parse("\(Int.max).4.", "xmltv_ns")! == (nil, 5), "a season like that is no season; the episode stands")
+        XCTAssertTrue(parse("-1.4.", "xmltv_ns")! == (nil, 5))
+        XCTAssertTrue(parse("99999.100000.", "xmltv_ns")! == (100_000, 100_001), "the largest believed")
+        XCTAssertNil(parse("S1E99999999999", "onscreen"))
+        XCTAssertNil(parse("5x100001", "onscreen"))
+        XCTAssertNil(parse("Ep. 9223372036854775807", "onscreen"))
+        XCTAssertNil(parse("S1E99999999999999999999999999", "onscreen"), "too long to be a number at all")
+    }
+
     func testLineUnderTheTitle() {
         var item = BaseItem()
         XCTAssertNil(item.programmeEpisodeLine)

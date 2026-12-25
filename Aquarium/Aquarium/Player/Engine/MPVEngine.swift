@@ -1345,6 +1345,11 @@ final class MPVEngine: @unchecked Sendable {
     /// idle cache reads nothing; neither is the line's speed. On a transcode
     /// the server's encoder can be the slower of the two, which reads low —
     /// a lower bound, which is the safe side for every use of it.
+    ///
+    /// Also the reading for a stream with no picture yet
+    /// (`takeOpeningReading`): it answers from when mpv has the stream open
+    /// and bytes are coming in. While mpv is still opening a playlist there
+    /// is no cache to ask, and no reading.
     func takeLinkReading() -> Double? {
         guard isFetching, let speed = getInt("cache-speed"), speed > 0 else { return nil }
         let ahead = getDouble("demuxer-cache-duration")

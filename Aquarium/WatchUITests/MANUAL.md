@@ -289,3 +289,99 @@ The watch's id moved from its defaults to a this-device-only keychain item
 (`DeviceIdentity`, compiled into the watch app); updating takes one fresh id,
 once. On a real watch: note the Apple Watch entry in Dashboard › Devices,
 install an update, and check no further entry appears.
+
+## Network cache (2026-12-23)
+
+The watch's client wrote every request, token header included, to the
+system's network cache (`Library/Caches/<bundle id>/Cache.db`). Its sessions
+now have no cache and the file is deleted at launch (`Core/NetworkPrivacy.swift`,
+compiled into the watch app; `WatchClientTests`). On a real watch after
+updating: the library, covers and a download all still load over the watch's
+own connection, and covers already kept (`WatchArt`) still draw offline.
+
+A download that arrives with a length the system cannot measure no longer
+stops the app as it writes the "arrived short" message (`Format.whole`). Not
+reproducible on demand: no file is known that measures as not-a-number.
+
+## Download repairs (2026-12-23)
+
+Faults found by reading the code and fixed with unit tests
+(`WatchTests/WatchDownloadRepairsTests.swift`,
+`AquariumTests/Shared/WatchRelayRepairsTests.swift`). None has been seen
+working on a real pair yet; these are the checks only one can make.
+
+1. **A book taken off stays off.** With a book in progress on the phone and
+   Books kept on the watch, remove the book on the watch (swipe, or Remove
+   Everything). Tap Sync Now, and leave the pair a day: it must not come
+   back. Then tap its Download on the watch, or Download to Apple Watch on
+   the phone: it comes back and stays.
+2. **A failure is tried again.** Start a book's download with the server
+   switched off so that it fails ("The server stopped sending it" or the
+   like), switch the server on and leave the pair alone. Within about ten
+   minutes of the watch app next running it is asked for again without
+   Retry being tapped; the log says `queued again, try 1 of 5`. (The waits
+   are 10, 20, 40, 80 and 160 minutes, counted when the app runs — the
+   watch does not wake itself for them.)
+3. **A file left unfiled.** Hard to stage: the watch app has to be ended
+   between the file arriving and being measured. After any long batch, the
+   log at the next launch should show either nothing or `was left unfiled:
+   taking it up now` / `isn't wanted: removed`; Settings › Storage on the
+   watch should not show more used than the downloads add up to.
+4. **Launch.** With fifty or more songs downloaded, force-quit the watch app
+   mid-batch and open it again: nothing already on the watch is asked of the
+   phone again (the phone's Watch page shows no row for a song that was
+   already there), and the count on the watch does not drop.
+5. **Two accounts.** Sign the phone in as A, download a book to the watch,
+   listen to minute 20 with the phone out of reach, then switch the phone to
+   account B (same server). On the watch the book opens at the start for B;
+   B's Continue Listening on the server is not moved to minute 20; A's is,
+   once A's listening has been forwarded (it goes through the phone, which
+   holds it for A). Switch back to A: the book is at minute 20 again.
+   A download asked for under A and not yet arrived waits while B is signed
+   in, on both sides (the phone's Watch page shows it waiting), and moves
+   again under A. A book playing on the watch as the account changes stops,
+   and its place is A's. Kept playlists are not per account: they are one
+   list for the device, as before.
+6. **A download that won't play.** Not stageable without damaging a file on
+   the watch. If it happens: the item plays from the server when the watch
+   can reach it, otherwise the player says "This download wouldn't play. It
+   has been removed and is being downloaded again.", and the item is back in
+   the queue. Three times running it becomes a failure, "This won't play on
+   the watch", with Retry.
+7. **The phone woken while fetching.** Start a long book to the watch, swipe
+   the phone app away while the phone is still fetching it, and bring the
+   watch into reach so that it wakes the phone app. The server's dashboard
+   must show one download of the book, not two.
+8. **Background wakes.** No direct check. A wake left unanswered shows as the
+   system ending the app in the background; `log collect` after a long
+   overnight sync should show none for the watch app or the phone's relay
+   session.
+9. **Restart the phone and leave it locked.** With the watch signed in,
+   restart the iPhone and do not unlock it. Open the watch app: it must stay
+   signed in (it used to be signed out, and its downloads stopped, until the
+   phone was unlocked). The phone's log says `context not sent: the sign-in
+   can't be read just now`.
+10. **A full watch.** Fill the watch until a long book's last piece cannot be
+    joined (the log says `couldn't add piece`), free some room, and open the
+    app: within a minute the log says `the pieces parked for room are joined`
+    and the book lands without the phone sending anything again. A download
+    of the watch's own that fails for room says "The watch couldn't keep it:
+    not enough space" rather than waiting on "the network".
+11. **A runtime the server has wrong.** Needs a file whose real length is
+    more than 3% under what the server says (a book whose runtime came from
+    metadata). It used to fail three times and stop; now the second fetch
+    that measures the same is kept, and the record takes the file's length.
+12. **Download Not Available.** On a real pair, with the account's "allow
+    media downloads" switched off on the server: Download to Apple Watch in
+    a song's, album's, playlist's or book's menu is greyed out under
+    "Download Not Available", and nothing the watch asks for is fetched by
+    the phone (the watch's row fails with the server's reason, and the watch
+    does not fetch it itself). In Settings › Apple Watch › Kept on the watch
+    nothing more can be switched on. The menu and that page are covered on
+    the simulator by `PhoneWatchMenuTests` and `PhoneWatchKeptTests`, with
+    the watch stood in for (`-AquariumTestWatchPaired YES`). Then, with
+    something asked for on the watch, turn the phone off for more than
+    twenty minutes: the watch, which was told by the phone, still does not
+    fetch for itself. Switch downloads back on and open the app on the
+    phone: what was refused is tried again. (The rule is covered by
+    `WatchDownloadRepairsTests`, section 12.)

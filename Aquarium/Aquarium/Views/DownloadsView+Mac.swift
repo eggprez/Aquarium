@@ -25,6 +25,10 @@ struct MacDownloadsView: View {
     @State private var isSyncing = false
     @State private var pendingDeletion: DownloadDeletion?
     @State private var confirmingClearQueue = false
+    /// Download All Music, in its two steps, as on iPhone and iPad: the
+    /// library being read, and then what was found, to be confirmed.
+    @State private var musicSweep: (found: Int, total: Int)?
+    @State private var allMusicPlan: AllMusicPlan?
 
     /// The queue's rows — transfers, what is waiting, what failed — by item
     /// id. The list's own selection.
@@ -90,6 +94,23 @@ struct MacDownloadsView: View {
             let n = downloads.queue.count
             Text("\(n.formatted()) waiting download\(n == 1 ? "" : "s") will be removed. Nothing already on this Mac is affected.")
         }
+        .alert(
+            allMusicPlan?.title ?? "",
+            isPresented: Binding(get: { allMusicPlan != nil }, set: { if !$0 { allMusicPlan = nil } }),
+            presenting: allMusicPlan
+        ) { plan in
+            if plan.fits {
+                Button("Download \(plan.fresh.count.formatted()) Song\(plan.fresh.count == 1 ? "" : "s")") {
+                    Task { await MusicDownloads.download(plan.fresh) }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: { plan in
+            Text(plan.message)
+        }
         .task {
             await OfflineProgress.refreshFromServer()
         }
@@ -108,6 +129,11 @@ struct MacDownloadsView: View {
         if downloads.totalBytesOnDisk > 0 { parts.append(Format.bytes(downloads.totalBytesOnDisk)) }
         if let freeSpace { parts.append("\(Format.bytes(freeSpace)) free") }
         if downloads.isPaused { parts.append("Paused") }
+        if let sweep = musicSweep {
+            parts.append(sweep.total > 0
+                ? "Reading your music library… \(sweep.found.formatted()) of \(sweep.total.formatted())"
+                : "Reading your music library…")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -157,7 +183,10 @@ struct MacDownloadsView: View {
                 // of rows costs what is on screen, and no "and 900 more".
                 Section("Up Next · \(downloads.queue.count.formatted())") {
                     ForEach(downloads.queue) { entry in
-                        MacQueueRow(entry: entry) { downloads.cancelQueued(entry.itemId) }
+                        MacQueueRow(
+                            entry: entry, heldNote: downloads.heldNote(for: entry),
+                            onStart: { downloads.startHeld(entry.itemId) }
+                        ) { downloads.cancelQueued(entry.itemId) }
                     }
                 }
             }
@@ -274,7 +303,7 @@ struct MacDownloadsView: View {
     private func filmTile(_ film: DownloadRecord) -> some View {
         DownloadPosterCard(
             title: film.title,
-            subtitle: film.quality,
+            subtitle: film.qualityText,
             posterURL: film.artURL ?? film.seriesArtURL,
             width: nil,
             progress: film.watchedFraction,
@@ -419,7 +448,7 @@ struct MacDownloadsView: View {
             let film = films[0]
             pendingDeletion = DownloadDeletion(
                 title: "Delete “\(film.title)”?",
-                message: "\(film.quality) · \(Format.bytes(max(film.receivedBytes, film.totalBytes)))",
+                message: "\(film.qualityText) · \(Format.bytes(max(film.receivedBytes, film.totalBytes)))",
                 confirmLabel: "Delete",
                 ids: [film.itemId]
             )
@@ -561,6 +590,17 @@ struct MacDownloadsView: View {
         // Films and episodes only — see `DownloadManager.Tally.watched`.
         let watched = downloads.tally.watched
         return Menu {
+            // The same sweep the iPhone's and iPad's Downloads page has: it
+            // was missing here, though songs download on a Mac the same way.
+            if app.hasMusic, !client.showsOffline {
+                Button(downloads.mayDownload
+                       ? "Download All Music…" : "Download All Music — \(TranscodeRights.downloadUnavailable)") {
+                    Task { await planAllMusic() }
+                }
+                .disabled(musicSweep != nil || !downloads.mayDownload)
+                .accessibilityIdentifier(TestID.Downloads.manageDownloadAllMusic)
+                Divider()
+            }
             Button("Retry All Failed") { downloads.retryAllFailed() }
                 .disabled(failed.isEmpty)
                 .accessibilityIdentifier(TestID.Downloads.manageRetryAllFailed)
@@ -621,6 +661,16 @@ struct MacDownloadsView: View {
     private func bytes(of records: [DownloadRecord]) -> Int64 {
         records.reduce(0) { $0 + max($1.receivedBytes, $1.totalBytes) }
     }
+
+    private func planAllMusic() async {
+        musicSweep = (0, 0)
+        defer { musicSweep = nil }
+        switch await AllMusicPlan.make(onProgress: { musicSweep = ($0, $1) }) {
+        case .plan(let plan): allMusicPlan = plan
+        case .say(let text, let tone): app.toast(text, tone: tone)
+        case .nothing: break
+        }
+    }
 }
 
 // MARK: - Queue rows
@@ -661,7 +711,7 @@ struct MacTransferRow: View {
                 .controlSize(.small)
                 .accessibilityIdentifier(TestID.Downloads.transferProgress(record.itemId))
                 HStack {
-                    Text(record.quality)
+                    Text(record.qualityText)
                     Spacer()
                     Text(record.progressText)
                         .monospacedDigit()
@@ -680,6 +730,14 @@ struct MacTransferRow: View {
                     Label(note, systemImage: "arrow.clockwise")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
+                } else if let waiting = TransferWaitNote.text(
+                    for: record, waitingItsTurn: DownloadManager.shared.isWaitingItsTurn(record.itemId)) {
+                    // The lines the iPhone's row has: a transcode at nothing
+                    // is waiting on the server, or on its turn, not stuck.
+                    Label(waiting, systemImage: "hourglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier(TestID.Downloads.transferNote(record.itemId))
                 }
             }
@@ -701,6 +759,9 @@ struct MacTransferRow: View {
 /// Something waiting its turn.
 struct MacQueueRow: View {
     let entry: QueuedDownload
+    /// Why it waits for another account, when it is one of theirs.
+    var heldNote: String?
+    var onStart: () -> Void = {}
     var onRemove: () -> Void
 
     var body: some View {
@@ -711,11 +772,15 @@ struct MacQueueRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).lineLimit(1)
                 HStack(spacing: 6) {
-                    Text(entry.quality)
+                    Text(entry.qualityText)
                     // Why the app put it back here itself — a dropped
                     // connection, a stall — and how long it is waiting before
                     // asking again.
-                    if let reason = entry.reason {
+                    if let heldNote {
+                        Text("·")
+                        Text(heldNote).foregroundStyle(.orange)
+                            .accessibilityIdentifier(TestID.Downloads.queuedHeldNote(entry.itemId))
+                    } else if let reason = entry.reason {
                         Text("·")
                         Text(reason).foregroundStyle(.orange)
                     }
@@ -724,6 +789,13 @@ struct MacQueueRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            if heldNote != nil {
+                Button("Start", action: onStart)
+                    .buttonStyle(.borderless)
+                    .help("Download it as the account signed in now")
+                    .accessibilityLabel("Start \(entry.title) now")
+                    .accessibilityIdentifier(TestID.Downloads.queuedStart(entry.itemId))
+            }
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")
             }
@@ -794,7 +866,7 @@ struct MacFinishingRow: View {
             Text(record.title).lineLimit(1)
             CandyCaneBar(label: status)
             HStack {
-                Text(record.quality)
+                Text(record.qualityText)
                 Spacer()
                 Text(status)
                     .foregroundStyle(phase == nil ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
@@ -1032,13 +1104,22 @@ extension DownloadManager {
     @MainActor
     func reveal(itemIds: [String]) {
         let fm = FileManager.default
-        let urls = itemIds.compactMap { id -> URL? in
-            if let record = record(for: id), let media = mediaURL(for: record) { return media }
-            let folder = Self.folder(for: id)
-            return fm.fileExists(atPath: folder.path) ? folder : nil
-        }
+        let urls = revealTargets(itemIds: itemIds)
         guard !urls.isEmpty else { return Self.revealInFinder() }
         NSWorkspace.shared.activateFileViewerSelecting(urls)
+    }
+
+    /// What `reveal` selects. Asked by path alone: `folder(for:)` makes the
+    /// folder it names, so asking with it made an empty folder for anything
+    /// not on disk, showed that in Finder, and left it behind, where every
+    /// folder under the root is read as a download at the next launch.
+    func revealTargets(itemIds: [String]) -> [URL] {
+        let fm = FileManager.default
+        return itemIds.compactMap { id -> URL? in
+            if let record = record(for: id), let media = mediaURL(for: record) { return media }
+            let folder = Self.folderPath(for: id)
+            return fm.fileExists(atPath: folder.path) ? folder : nil
+        }
     }
 }
 

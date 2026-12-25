@@ -650,6 +650,15 @@ describe("a session that ended", () => {
     expect(toasts()).toContain("Your session expired — please sign in again");
   });
 
+  it("the account going sets its running download aside until it is back", async () => {
+    await bootShell({ invokes: { downloads_list: () => [{ item_id: "d1", status: "downloading", title: "Running" }], download_pause: null } });
+    await settle();
+    document.dispatchEvent(new CustomEvent("aquarium-auth-expired"));
+    await settle();
+    expect(invokeCalls("download_pause").map((c) => c.args)).toEqual([{ itemId: "d1" }]);
+    expect(JSON.parse(localStorage.getItem("aquarium-dl-queue")!)).toMatchObject([{ id: "d1", owner: "user-1" }]);
+  });
+
   it("stops at the sign-in screen when the server answers as a different one, once", async () => {
     await bootShell();
     document.dispatchEvent(new CustomEvent("aquarium-server-identity", { detail: { message: "This is not Reef" } }));

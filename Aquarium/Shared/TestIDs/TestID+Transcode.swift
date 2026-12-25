@@ -11,6 +11,21 @@ extension TestID {
         /// The words under a control nobody named a place for.
         static let caption = "transcode.unavailable.caption"
 
+        // "Download Not Available": an account the server won't let download
+        /// The words in a menu nobody named a place for.
+        static let downloadMenuLine = "download.unavailable.menu"
+        /// In the Download menu of a film, an episode, a season or a series.
+        static let detailDownloadRefused = "download.unavailable.detail"
+        /// In a card's press-and-hold Download menu.
+        static let itemMenuDownloadRefused = "download.unavailable.item"
+        /// In a song's, an album's or a playlist's menu.
+        static let musicMenuDownloadRefused = "download.unavailable.music"
+        /// "Download to Apple Watch" in a song's, an album's, a playlist's
+        /// or a book's menu, on a phone with a watch.
+        static let musicMenuWatchRefused = "download.unavailable.music.watch"
+        /// Under Download quality in Settings.
+        static let settingsDownloadRefused = "download.unavailable.settings"
+
         // Settings
         /// Under Streaming quality (iPhone, iPad, Apple TV).
         static let settingsStreaming = "transcode.unavailable.settings.streaming"

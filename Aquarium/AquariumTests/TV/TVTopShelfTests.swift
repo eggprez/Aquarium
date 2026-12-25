@@ -4,8 +4,9 @@
 //  own process and only turns the snapshot into cells; on a real home screen
 //  it is a manual check (MANUAL.md).
 //
-//  Poster downloads go through `URLSession.shared`, so `StubURLProtocol` is
-//  registered globally for these tests, and the session is the stub account
+//  Poster downloads go through the session for single requests
+//  (`NetworkPrivacy.session`, which keeps nothing), so `StubURLProtocol` is
+//  put in front of that for these tests, and the session is the stub account
 //  (`ClientStub`), whose server is `http://stub.invalid`.
 
 #if os(tvOS)
@@ -25,7 +26,7 @@ final class TVTopShelfTests: TVUnitTestCase {
         directory = dir
         manifest = man
         images = img
-        URLProtocol.registerClass(StubURLProtocol.self)
+        NetworkPrivacy.testAnswer(through: [StubURLProtocol.self])
         if !Self.signedIn {
             // Signing the stub account in reloads the host app's Home, which
             // publishes its own Next Up — an empty one, against the stub
@@ -73,7 +74,7 @@ final class TVTopShelfTests: TVUnitTestCase {
     }
 
     override func tearDown() async throws {
-        URLProtocol.unregisterClass(StubURLProtocol.self)
+        NetworkPrivacy.testAnswer(through: nil)
         if let directory { try? FileManager.default.removeItem(at: directory) }
     }
 

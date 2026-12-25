@@ -82,7 +82,10 @@ final class WatchPlaybackTests: WatchUITestCase {
         app.button(TestID.Watch.nowPlayingNext).tapWhenReady()
         let second = waitForText(TestID.Watch.nowPlayingTitle) { $0 == album.tracks[1].name }
         XCTAssertEqual(second, album.tracks[1].name)
-        _ = waitForElapsed { $0 >= 4 }
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertEqual(elapsed() ?? -1, 0, accuracy: 0.5, "skipped while paused: the next song waits for Play")
+        app.button(TestID.Watch.nowPlayingPlayPause).tapWhenReady()
+        XCTAssertGreaterThanOrEqual(waitForElapsed { $0 >= 4 } ?? 0, 4, "Play starts it")
         // Paused, so the clock doesn't run on between the two Previous taps.
         app.button(TestID.Watch.nowPlayingPlayPause).tapWhenReady()
         app.button(TestID.Watch.nowPlayingPrevious).tapWhenReady()

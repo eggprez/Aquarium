@@ -125,10 +125,20 @@ final class JellyfinClient {
     /// How many times the connections have been thrown away and made again.
     @ObservationIgnored private(set) var connectionResets = 0
 
-    private static func makeSession(protocols: [AnyClass]? = nil) -> URLSession {
+    /// Not private: WatchClientTests reads what a session is made with.
+    static func makeSession(protocols: [AnyClass]? = nil) -> URLSession {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.waitsForConnectivity = false
+        // Nothing asked of the server is written to the system's cache: it
+        // kept the token in plain text. See Core/NetworkPrivacy.swift.
+        //
+        // Not for a session a unit test answers (`protocols`, debug builds
+        // only): on the watchOS 27 simulator a session with no cache sends
+        // every request past its protocol classes to the network. That
+        // session keeps the configuration's cache, which is the shared one,
+        // and the shared one is given no room at launch.
+        if protocols == nil { NetworkPrivacy.keepNothing(config) }
         if let protocols { config.protocolClasses = protocols + (config.protocolClasses ?? []) }
         return URLSession(configuration: config)
     }

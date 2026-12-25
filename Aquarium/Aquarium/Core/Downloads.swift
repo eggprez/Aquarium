@@ -72,6 +72,11 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// it had got the last time: one that gets no further is given up.
     var remakeTries: Int?
     var remadeFraction: Double?
+    /// How many new copies have been begun and come to nothing: the disk
+    /// filled, the server kept putting it off, what landed was no better.
+    /// The fault stays on the record and another is begun when it can be,
+    /// up to `DownloadManager.mostRemakeRounds` of them.
+    var remakeRounds: Int?
     /// How far an HLS download has got, as a share of its duration. Segments
     /// arrive as time rather than as a share of a size nobody knows.
     var loadedFraction: Double?
@@ -108,6 +113,11 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// account's, and goes to no one else's: with nothing to say whose it
     /// was, signing in as someone else sent it to them.
     var ownerUserId: String?
+    /// Whose watch state the fields above hold, when it isn't the account
+    /// that downloaded this. The file is everyone's on the device; where it
+    /// was left is each account's own, and the others' wait on a shelf until
+    /// they are signed in again. See `DownloadManager.adoptWatchState`.
+    var watchedBy: String?
     /// How many times this has arrived as a file that wouldn't open. See
     /// `verifyAndComplete` — one such arrival is worth another try, two is a
     /// fault worth reporting.
@@ -118,12 +128,22 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// with mpv, which reads what AVFoundation won't. See `verifyAndComplete`
     /// and `PlayerModel.chooseEngine(forLocal:)`. Nil on older records.
     var needsMPV: Bool?
+    /// Which of the title's files this is: the server's id for the version,
+    /// and its name when there were several to choose from. Nil on records
+    /// from before this was kept, which are the first version. See
+    /// `DownloadVersions`.
+    var mediaSourceId: String?
+    var version: String?
     /// What is wrong with a finished stream that only downloading it again
     /// would cure, in words for the Downloads page. See `DownloadRepair`.
     var fault: String?
     /// Downloaded again for a fault. If the new copy has one too, it is how
     /// the server makes it, and nobody is asked to try a third time.
     var fetchedAgain: Bool?
+    /// Not to be made again though no second copy is here: the person
+    /// stopped the new one, or every go at it came to nothing. Kept apart
+    /// from `fetchedAgain`, which is only said of a copy that landed.
+    var keptAsIs: Bool?
     /// How many times in a row this has been put back in the queue by the app
     /// itself rather than by a tap — after a dropped connection, a stall, a
     /// server that went away mid-transfer. Reset whenever an attempt actually
@@ -131,6 +151,13 @@ struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     /// goes as it needs, and one that fails the same way every time stops
     /// after a few. See `scheduleAutomaticRetry`.
     var autoRetries: Int = 0
+    /// The address above is not to be asked for again as it stands: the
+    /// server refused it, or every automatic go at it was used up, or there
+    /// is nothing fetched that it would be needed to carry on. The next
+    /// start asks the server about the item afresh and builds a new one —
+    /// replayed, an item id, a source or a session gone stale on the server
+    /// failed the same way at every Retry. See `DownloadManager.retry`.
+    var askAfresh: Bool?
     /// This item's own artwork: an episode's still, a film's poster. Never
     /// borrowed from a parent — the two below are what a parent's artwork is
     /// for, and a row that quietly substituted one for the other is why every
@@ -280,6 +307,7 @@ extension DownloadRecord {
         remadeFor = try c.decodeIfPresent(String.self, forKey: .remadeFor)
         remakeTries = try c.decodeIfPresent(Int.self, forKey: .remakeTries)
         remadeFraction = try c.decodeIfPresent(Double.self, forKey: .remadeFraction)
+        remakeRounds = try c.decodeIfPresent(Int.self, forKey: .remakeRounds)
         loadedFraction = try c.decodeIfPresent(Double.self, forKey: .loadedFraction)
         projectedBytes = try c.decodeIfPresent(Int64.self, forKey: .projectedBytes)
         sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL) ?? ""
@@ -295,11 +323,16 @@ extension DownloadRecord {
         progressRevision = try c.decodeIfPresent(Int.self, forKey: .progressRevision) ?? 0
         progressChangedAt = try c.decodeIfPresent(Date.self, forKey: .progressChangedAt)
         ownerUserId = try c.decodeIfPresent(String.self, forKey: .ownerUserId)
+        watchedBy = try c.decodeIfPresent(String.self, forKey: .watchedBy)
         verifyFailures = try c.decodeIfPresent(Int.self, forKey: .verifyFailures) ?? 0
         autoRetries = try c.decodeIfPresent(Int.self, forKey: .autoRetries) ?? 0
+        askAfresh = try c.decodeIfPresent(Bool.self, forKey: .askAfresh)
         needsMPV = try c.decodeIfPresent(Bool.self, forKey: .needsMPV)
+        mediaSourceId = try c.decodeIfPresent(String.self, forKey: .mediaSourceId)
+        version = try c.decodeIfPresent(String.self, forKey: .version)
         fault = try c.decodeIfPresent(String.self, forKey: .fault)
         fetchedAgain = try c.decodeIfPresent(Bool.self, forKey: .fetchedAgain)
+        keptAsIs = try c.decodeIfPresent(Bool.self, forKey: .keptAsIs)
         imageURL = try c.decodeIfPresent(String.self, forKey: .imageURL)
         seasonImageURL = try c.decodeIfPresent(String.self, forKey: .seasonImageURL)
         seriesImageURL = try c.decodeIfPresent(String.self, forKey: .seriesImageURL)
@@ -314,6 +347,10 @@ extension DownloadRecord {
     /// A second download made to put the first right: a short plain file, or
     /// a stream with parts missing. Drawn with the fixing's striped bar.
     var isFixing: Bool { verifyFailures > 0 || fetchedAgain == true }
+
+    /// Nothing more is to be tried for a fault in this download: the copy
+    /// here is the second, or the one kept when a second was not to be had.
+    var isNotMadeAgain: Bool { fetchedAgain == true || keptAsIs == true }
 
     /// Why the same title is downloading a second time. Without it the
     /// transfer restarts from nothing for no stated reason, which reads as a
@@ -439,6 +476,14 @@ struct QueuedDownload: Codable, Hashable, Sendable, Identifiable {
     /// file was tried and wouldn't open. See `verifyAndComplete`. Nil on
     /// entries queued before this was kept.
     var asStream: Bool?
+    /// The account that asked for this. It is that account's to fetch: under
+    /// another it waits (see `DownloadManager.isHeld`). Nil on entries queued
+    /// before this was kept, which go by their record's owner.
+    var ownerUserId: String?
+    /// The version asked for, as `DownloadRecord` keeps it. Nil on entries
+    /// queued before this was kept, which go by their record's.
+    var mediaSourceId: String?
+    var version: String?
     var id: String { itemId }
 
     /// Whether the pump may start this yet.
@@ -512,6 +557,11 @@ final class DownloadManager: NSObject {
     /// from inside view bodies — once per song row, per render — and from
     /// loops over whole seasons, and it was a scan of every download each time.
     @ObservationIgnored private var recordIndex: [String: Int] = [:]
+    /// See `status(matching:)`.
+    @ObservationIgnored private var aliases: Aliases?
+    /// The server's last-played date behind the watch state each record was
+    /// last given from the server, this launch. See `resumeSeconds(of:asShownBy:)`.
+    @ObservationIgnored private var serverPlayedAt: [String: Date] = [:]
 
     /// What a running transfer has fetched so far, twice a second.
     ///
@@ -813,8 +863,12 @@ final class DownloadManager: NSObject {
 
     @ObservationIgnored
     private lazy var wifiAssetSession: AVAssetDownloadURLSession = makeAssetSession(
-        identifier: "\(Self.sessionPrefix).streamdownloads.wifi", allowsCellular: false
+        identifier: Self.wifiStreamSession, allowsCellular: false
     )
+
+    /// The name of the stream session that is kept off cellular: a stream in
+    /// any other may use it.
+    nonisolated static var wifiStreamSession: String { "\(sessionPrefix).streamdownloads.wifi" }
 
     private var assetSessions: [AVAssetDownloadURLSession] { [assetSession, wifiAssetSession] }
 
@@ -914,6 +968,7 @@ final class DownloadManager: NSObject {
         completedTasks.remove(key)
         retiredTasks.remove(key)
         abandonedTasks.remove(key)
+        wifiOnlyTasks.remove(key)
         tasks[key] = itemId
         #if canImport(UIKit)
         // Started with the app behind — see `restartDemotedTransfers`.
@@ -936,6 +991,7 @@ final class DownloadManager: NSObject {
         tasks[key] = nil
         retiredTasks.remove(key)
         abandonedTasks.remove(key)
+        wifiOnlyTasks.remove(key)
         // A music library is thousands of tasks in one run; the set is only
         // guarding against a listing made in the same instant, so it needn't
         // remember them all.
@@ -979,11 +1035,26 @@ final class DownloadManager: NSObject {
         await work()
         finishing.remove(itemId)
         emptyResumes[itemId] = nil
+        // What makes a finished film or episode whole offline — subtitles,
+        // skip markers, the Info page — asked for while the app is still
+        // held awake for the finish, and before the system is told it may
+        // suspend it. In a task of its own that nobody waited for, a season
+        // that finished in the background mostly never got them.
+        if let rec = record(for: itemId), rec.status == .complete, !rec.isAudio {
+            fetchingSidecars += 1
+            await DownloadSidecars.fetchAfterFinish(itemId)
+            fetchingSidecars -= 1
+        }
         #if canImport(UIKit)
         hold.end()
         #endif
-        if finishing.isEmpty { releaseBackgroundEvents() }
+        if finishing.isEmpty, fetchingSidecars == 0 { releaseBackgroundEvents() }
     }
+
+    /// Finished downloads whose small files are being fetched under the
+    /// finish's own hold; the sessions' "that's all" waits for these too.
+    @ObservationIgnored
+    private var fetchingSidecars = 0
 
     /// Everything the app was woken for is done: the records and the queue go
     /// to disk now, before the system is told it may suspend the app. Left to
@@ -1024,6 +1095,8 @@ final class DownloadManager: NSObject {
             Task { await self.watchForStalls() }
         }
         watchConcurrency()
+        adoptWatchState()
+        watchSession()
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let satisfied = path.status == .satisfied
             let cellularOnly = path.usesInterfaceType(.cellular)
@@ -1127,43 +1200,185 @@ final class DownloadManager: NSObject {
         return url
     }
 
-    /// What a sign-out owes the downloads: every task the sessions are still
-    /// running carries the old token in its request, and the resume data of a
-    /// stopped file download has the same request archived inside it. Both
-    /// are stopped and dropped; finished downloads stay, since they are the
-    /// user's files and carry no credentials.
-    func endSession() {
+    /// What a change of account owes the downloads: every task the sessions
+    /// are still running carries the leaving account's token in its request,
+    /// so every one of them stops. Nothing that was asked for is lost by it.
+    /// What was waiting or arriving stays in the queue, in its order, as the
+    /// leaving account's (see `isHeld`): it carries on when that account is
+    /// signed in again, and waits on the Downloads page under any other. It
+    /// used to be thrown away — the queue, the half-fetched files and all —
+    /// by a switch that is one tap and says nothing of it.
+    ///
+    /// `tokenEnds` when the token is finished with: a sign-out, a sign-in
+    /// the server stopped honouring. What a transfer had fetched can't be
+    /// carried on then — a stream's package asks for its segments with the
+    /// old token, and a file's resume data has the old request archived in
+    /// it — so both go, and the download starts over when its account is
+    /// back. A switch between accounts that both stay signed in keeps them.
+    ///
+    /// Finished downloads stay either way: they are the device's files and
+    /// carry no credentials.
+    func endSession(tokenEnds: Bool = true) {
+        isEndingSession = true
+        defer { isEndingSession = false }
+        // The account the downloads were last made over to: the session
+        // itself may be gone already (an expiry) or be the next one's (a
+        // sign-in over another).
+        let leaving = watchUser ?? JellyfinClient.shared.session?.userId
+        // A copy being made again gives way to the one it was to replace,
+        // which plays: put off, not given up, so it isn't called fetched
+        // again and is asked for again by whoever it belongs to. Deleted
+        // with the rest, a title that played fine was gone.
+        for rec in records where rec.keptPath != nil && rec.status != .complete {
+            putBackKept(rec.itemId, forGood: false, countsAsTry: false)
+            guard tokenEnds, var back = record(for: rec.itemId), let begun = back.remadePath else { continue }
+            if begun != back.hlsPath { Self.discard(Self.hlsURL(forRelativePath: begun)) }
+            back.remadePath = nil
+            back.remadeFraction = nil
+            save(back)
+        }
+        wantingRoom.removeAll()
+        // The transfers. A switch keeps what they had (the file session is
+        // asked for resume data); their last words find the item already
+        // back in the queue and change nothing.
+        // The server is told to stop converting for each, under the leaving
+        // account's sign-in while there still is one: with the app no
+        // longer asking, it would otherwise convert to the end of its
+        // time-out for nobody.
         for itemId in Set(tasks.values) {
-            cancelTasks(for: itemId, keepingProgress: false)
+            stopEncode(of: itemId)
+            cancelTasks(for: itemId, keepingProgress: !tokenEnds)
             forgetProgressThrottle(itemId)
         }
+        // Lookups still in flight put their entry back when they are
+        // answered (`resolveThenStart`): the account they were for has gone.
         active.removeAll()
         retryingAfterCancel.removeAll()
-        isPaused = false
-        // The queue was built against the old server, and a retry replays the
-        // URL it was first started with — under the next account's token.
-        queue.removeAll()
-        pendingItems.removeAll()
-        persistQueue()
-        persistPendingItems()
         retryWake?.cancel()
         retryWake = nil
-        // Lookups still in flight are called off too: finishing after the
-        // sign-out, one wrote an error record for the old server, or started
-        // the download under the next account.
-        cancelledResolves.formUnion(resolving)
-        // Settled here rather than by the cancels coming back, which are
-        // ignored (see `retiredTasks`); left as running, the stall sweep would
-        // put them straight back in the queue. Removed rather than marked
-        // cancelled, which left them listed nowhere with their partial files
-        // on disk.
-        for rec in records where rec.status == .downloading || rec.status == .queued {
-            delete(rec.itemId)
+        // Whose it all is, said on anything from before that was kept.
+        if let leaving {
+            for i in queue.indices where owner(of: queue[i]) == nil { queue[i].ownerUserId = leaving }
         }
+        // Settled here rather than by the cancels coming back: what was
+        // arriving is waiting again, ahead of what had not started, in the
+        // order it was asked for.
+        let unfinished = records
+            .filter { ($0.status == .downloading || $0.status == .queued) && !finishing.contains($0.itemId) }
+            .sorted { $0.createdAt < $1.createdAt }
+        for var rec in unfinished {
+            if rec.ownerUserId == nil { rec.ownerUserId = leaving }
+            rec.status = .queued
+            rec.errorMessage = nil
+            save(rec)
+            if tokenEnds { discardPartialPackage(rec.itemId) }
+            guard !queue.contains(where: { $0.itemId == rec.itemId }) else { continue }
+            queue.insert(QueuedDownload(
+                itemId: rec.itemId, title: rec.title, series: rec.series,
+                season: rec.season, episode: rec.episode,
+                quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+                mediaSourceId: rec.mediaSourceId, version: rec.version
+            ), at: requeueIndex(for: rec))
+        }
+        persistQueue()
+        persistPendingItems()
+        guard tokenEnds else { return }
         let fm = FileManager.default
         if let folders = try? fm.contentsOfDirectory(at: Self.rootPath, includingPropertiesForKeys: nil) {
             for folder in folders {
                 try? fm.removeItem(at: folder.appendingPathComponent("resume.data"))
+            }
+        }
+    }
+
+    /// Set while `endSession` runs, so that nothing it stops makes room for
+    /// the next in the queue to start under the account being left.
+    @ObservationIgnored
+    private var isEndingSession = false
+
+    // MARK: - Whose a waiting download is
+
+    /// The account a queue entry belongs to: the one that asked for it, or
+    /// failing that the one its record says downloaded it. Nil for what was
+    /// queued before either was kept, which is anyone's.
+    private func owner(of entry: QueuedDownload) -> String? {
+        entry.ownerUserId ?? record(for: entry.itemId)?.ownerUserId
+    }
+
+    /// Whether a queue entry is another account's, and so waits: started
+    /// here, it would be fetched under the wrong name, or by the address the
+    /// other account was given. It carries on by itself when its account is
+    /// signed in again; this one can take it over (`startHeld`) or remove it.
+    func isHeld(_ entry: QueuedDownload) -> Bool {
+        guard let owner = owner(of: entry) else { return false }
+        return owner != JellyfinClient.shared.session?.userId
+    }
+
+    /// What a held entry's row says about why it is waiting. Nil for one
+    /// that isn't held.
+    func heldNote(for entry: QueuedDownload) -> String? {
+        guard isHeld(entry), let owner = owner(of: entry) else { return nil }
+        if let name = JellyfinClient.shared.accounts.first(where: { $0.userId == owner })?.userName, !name.isEmpty {
+            return "Waiting for \(name), who asked for it"
+        }
+        return "Waiting for the account that asked for it"
+    }
+
+    /// Start another account's waiting download as the account signed in
+    /// now. The server is asked about the item afresh, under this account,
+    /// and builds its own address for it: nothing the other account was
+    /// given is replayed, and what it had fetched is not carried on.
+    func startHeld(_ itemId: String) {
+        guard let i = queue.firstIndex(where: { $0.itemId == itemId }), isHeld(queue[i]),
+              let me = JellyfinClient.shared.session?.userId else { return }
+        takeOver(itemId)
+        // The item as the other account was shown it is not this one's to
+        // build from; `start` asks the server again.
+        pendingItems[itemId] = nil
+        persistPendingItems()
+        queue[i].ownerUserId = me
+        queue[i].isRetry = false
+        queue[i].retryAt = nil
+        queue[i].reason = nil
+        persistQueue()
+        pump()
+    }
+
+    /// Make an unfinished download of another account's this account's to
+    /// fetch, from nothing: its package and resume data, which ask with the
+    /// other account's token, and the address it was given all go.
+    private func takeOver(_ itemId: String) {
+        guard let rec = record(for: itemId), rec.status != .complete, !belongsToCurrentAccount(rec) else { return }
+        // The item as the other account was shown it, too.
+        pendingItems[itemId] = nil
+        persistPendingItems()
+        discardPartialPackage(itemId)
+        _ = Self.takeResumeData(for: itemId)
+        guard var mine = record(for: itemId) else { return }
+        mine.ownerUserId = JellyfinClient.shared.session?.userId
+        mine.watchedBy = nil
+        mine.sourceURL = ""
+        mine.autoRetries = 0
+        save(mine)
+    }
+
+    /// The account changed, or was found out at launch: the watch state on
+    /// the downloads becomes this account's, and what it had waiting in the
+    /// queue carries on.
+    func sessionChanged() {
+        serverPlayedAt = [:]
+        adoptWatchState()
+        pump()
+    }
+
+    private func watchSession() {
+        withObservationTracking {
+            _ = prefs.session?.userId
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.sessionChanged()
+                self.watchSession()
             }
         }
     }
@@ -1592,6 +1807,60 @@ final class DownloadManager: NSObject {
     /// How a download stands, for a menu: see `statuses`. Nil with no record.
     func status(of itemId: String) -> DownloadRecord.Status? { statuses[itemId] }
 
+    /// `status(of:)` for a menu that has the server's item in hand: a film
+    /// or an episode the server has since given a new id is still on the
+    /// device under its old one (`completeRecord(matching:)`), and the menu
+    /// offered "Download" for it all the same, because it asked by id alone.
+    ///
+    /// Reads `statuses` and nothing else that is observed, as `status(of:)`
+    /// does, so an open menu is rebuilt only when a download's state changes
+    /// (which is also the only time this answer can).
+    func status(matching item: BaseItem) -> DownloadRecord.Status? {
+        if let known = statuses[item.Id] { return known }
+        return aliasId(for: item) == nil ? nil : .complete
+    }
+
+    /// The id the finished download of `item` is kept under: its own, or the
+    /// one it had when it was downloaded. Nil when it isn't downloaded.
+    func downloadedId(matching item: BaseItem) -> String? {
+        if let known = statuses[item.Id] { return known == .complete ? item.Id : nil }
+        return aliasId(for: item)
+    }
+
+    /// Finished downloads by what they are, for `status(matching:)`: built
+    /// once per change to the records, since a series' menu asks about every
+    /// episode each time it is drawn.
+    private struct Aliases {
+        var revision: Int
+        var user: String?
+        var episodes: [String: String] = [:]
+        var films: [String: [(ticks: Int64, id: String)]] = [:]
+    }
+
+    private func aliasId(for item: BaseItem) -> String? {
+        let user = JellyfinClient.shared.session?.userId
+        if aliases?.revision != recordsRevision || aliases?.user != user {
+            var built = Aliases(revision: recordsRevision, user: user)
+            // The stored list, not `records`: reading that would have every
+            // menu redrawn each time a download's progress is saved.
+            for rec in _records where rec.status == .complete && belongsToCurrentAccount(rec) {
+                if rec.isEpisode, let series = rec.seriesId, let season = rec.season, let episode = rec.episode {
+                    built.episodes["\(series)|\(season)|\(episode)"] = rec.itemId
+                } else if rec.type == "Movie" {
+                    built.films[rec.name, default: []].append((rec.runTimeTicks, rec.itemId))
+                }
+            }
+            aliases = built
+        }
+        if item.isEpisode {
+            guard let series = item.SeriesId, let season = item.ParentIndexNumber,
+                  let episode = item.IndexNumber else { return nil }
+            return aliases?.episodes["\(series)|\(season)|\(episode)"]
+        }
+        guard item.kind == "Movie", let runtime = item.RunTimeTicks, runtime > 0 else { return nil }
+        return aliases?.films[item.title]?.first { abs($0.ticks - runtime) < 5 * 10_000_000 }?.id
+    }
+
     /// The finished download of this film or episode: by its id, or failing
     /// that, by what it is. Deleted from the server and added back, an item
     /// comes back under a new id, and its download — still on the device,
@@ -1662,7 +1931,13 @@ final class DownloadManager: NSObject {
         DownloadArtwork.forget(itemId: oldId)
         records.removeAll { $0.itemId == oldId }
         rebuildRecordIndex()
+        if let states = shelvedProgress[oldId] {
+            shelvedProgress[oldId] = nil
+            shelvedProgress[newId] = states
+        }
         rec.itemId = newId
+        // Its files have new ids too; the name still says which it was.
+        rec.mediaSourceId = nil
         rec.progressSynced = false
         rec.progressRevision += 1
         save(rec)
@@ -1698,12 +1973,40 @@ final class DownloadManager: NSObject {
         return n
     }
 
+    /// Wait until one of these has a transfer in the system's hands (or is
+    /// already here), for a caller that runs with the app behind and may be
+    /// put to sleep when it returns: a shortcut. False when none got that
+    /// far in time, or none can for now (paused, waiting for Wi-Fi).
+    func waitUntilHandedOver(_ ids: [String], atMost seconds: TimeInterval = 8) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            let started = Set(tasks.values)
+            if ids.contains(where: { started.contains($0) || record(for: $0)?.status == .complete }) { return true }
+            if isPaused || heldForWiFi || !ids.contains(where: { isQueuedOrRunning($0) }) { return false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
+    }
+
+    /// Whether the signed-in account may download at all: the server's
+    /// "allow media downloads" for it (`TranscodeRights.downloads`). Every
+    /// menu that offers a download shows it greyed out as "Download Not
+    /// Available" while this is false; this is what stands behind them, so
+    /// that no route queues what the server would answer 403 to. What is
+    /// already on the device, and what was queued before the server said
+    /// no, is left alone.
+    var mayDownload: Bool { TranscodeAccess.shared.rights.downloads }
+
+    /// What to say when something asks for a download the account may not have.
+    static let refusedNote = TranscodeRights.downloadRefusedNote
+
     /// Queue one item. The disk-space check is the caller's — the views run it
     /// so they can offer the smaller rungs in a dialog.
     /// False when it was already here or on its way, so the caller doesn't
     /// say it was queued.
     @discardableResult
     func enqueue(item: BaseItem, quality: DownloadQuality) -> Bool {
+        guard mayDownload else { return false }
         guard completeRecord(matching: item) == nil, !isQueuedOrRunning(item.Id) else { return false }
         append(item, quality: quality)
         return true
@@ -1717,7 +2020,7 @@ final class DownloadManager: NSObject {
     /// way to replace, so the caller doesn't say it was.
     @discardableResult
     func restart(item: BaseItem, quality: DownloadQuality) -> Bool {
-        guard isQueuedOrRunning(item.Id) else { return false }
+        guard mayDownload, isQueuedOrRunning(item.Id) else { return false }
         cancel(item.Id)
         guard !isQueuedOrRunning(item.Id), completeRecord(matching: item) == nil else { return false }
         append(item, quality: quality)
@@ -1729,6 +2032,7 @@ final class DownloadManager: NSObject {
     /// downloaded ones are left alone. All go in the order given.
     @discardableResult
     func restart(items: [BaseItem], quality: DownloadQuality) -> (restarted: Int, queued: Int) {
+        guard mayDownload else { return (0, 0) }
         let arriving = items.filter { isQueuedOrRunning($0.Id) }
         stop(items: arriving)
         let result = enqueue(items: items, quality: quality)
@@ -1757,6 +2061,7 @@ final class DownloadManager: NSObject {
         let quality = TranscodeAccess.shared.downloadQuality(quality)
         pendingItems[item.Id] = Self.trimmed(item)
         persistPendingItems()
+        let version = DownloadVersions.noted(item)
         queue.append(QueuedDownload(
             itemId: item.Id,
             title: Self.displayTitle(item),
@@ -1764,16 +2069,42 @@ final class DownloadManager: NSObject {
             season: item.ParentIndexNumber,
             episode: item.IndexNumber,
             quality: quality.label,
-            type: item.type
+            type: item.type,
+            ownerUserId: JellyfinClient.shared.session?.userId,
+            mediaSourceId: version.id,
+            version: version.name
         ))
         persistQueue()
         pump()
+        if !isBatching { persistAdd() }
     }
+
+    /// What was just asked for goes to disk now, not a second from now.
+    ///
+    /// Everything else about the queue is written on a delay
+    /// (`schedulePersist`), and what that can lose to a crash is put right
+    /// from the records at the next launch. An item just added has no
+    /// record: until the write there was nothing anywhere to say it had been
+    /// asked for, and a crash or a kill in that second, five with a long
+    /// queue, lost it without a word.
+    ///
+    /// Once per add, and once for a whole batch (a season is one write, as
+    /// it was). Written before this returns while the queue is short; a long
+    /// one, a music library, is encoded off the main actor as its delayed
+    /// writes are, started now.
+    private func persistAdd() {
+        queueNeedsWrite = true
+        pendingItemsNeedWrite = true
+        flushPersisted(inline: queue.count <= Self.addWrittenInline)
+    }
+
+    private static let addWrittenInline = 50
 
     /// Queue a batch, skipping anything already downloaded or already waiting.
     /// Returns how many were newly queued and how many were skipped.
     @discardableResult
     func enqueue(items: [BaseItem], quality: DownloadQuality) -> (queued: Int, skipped: Int) {
+        guard mayDownload else { return (0, 0) }
         var queued = 0, skipped = 0
         isBatching = true
         // What is already waiting, worked out once. `isQueuedOrRunning`
@@ -1793,6 +2124,7 @@ final class DownloadManager: NSObject {
         persistQueue()
         persistPendingItems()
         pump()
+        if queued > 0 { persistAdd() }
         return (queued, skipped)
     }
 
@@ -1800,19 +2132,47 @@ final class DownloadManager: NSObject {
     /// of the queue — it is something the user already asked for and watched
     /// fail — but they still wait their turn, because firing a dozen stalled
     /// transfers at once is generally what stalled them.
-    func retry(_ itemId: String) {
-        guard var rec = record(for: itemId), !isQueuedOrRunning(itemId) else { return }
+    ///
+    /// This is the person's Retry. It asks the server about the item again
+    /// and builds a new address (`askAfresh`) whenever the stored one has
+    /// been refused or has used up its automatic goes, and whenever nothing
+    /// fetched would be lost by it. The stored address was replayed every
+    /// time before: an item the server had since given a new id, a source
+    /// it no longer had, a session it had forgotten, failed the same way at
+    /// each press. Only a failure with part of the download still here, and
+    /// no refusal behind it, carries on from the address it had, because
+    /// what was fetched belongs to that address.
+    func retry(_ itemId: String) { requeue(itemId, byPerson: true) }
+
+    /// Whether there is anything on the device a new go could carry on
+    /// from: a stream's package, a file's resume data.
+    private func hasPartToCarryOn(_ rec: DownloadRecord) -> Bool {
+        if rec.transport == .hls { return Self.partialPackage(of: rec) != nil }
+        return FileManager.default.fileExists(atPath: Self.resumeDataFile(for: rec.itemId).path)
+    }
+
+    /// Put a failed download at the front of the queue: by the person
+    /// (`retry`), or by the app for a copy it is fetching a second time,
+    /// which replays what it has.
+    private func requeue(_ itemId: String, byPerson: Bool) {
+        guard record(for: itemId) != nil, !isQueuedOrRunning(itemId) else { return }
+        // Another account's failure, asked for again by this one: this
+        // account's to fetch now, from nothing (see `takeOver`).
+        if JellyfinClient.shared.isSignedIn { takeOver(itemId) }
+        guard var rec = record(for: itemId) else { return }
         rec.status = .queued
         rec.errorMessage = nil
         // A tap is a fresh start for the counter: the person has looked at
         // the failure and asked again, and gets the full run of automatic
         // goes behind that.
         rec.autoRetries = 0
+        if byPerson, !hasPartToCarryOn(rec) { rec.askAfresh = true }
         save(rec)
         queue.insert(QueuedDownload(
             itemId: itemId, title: rec.title, series: rec.series,
             season: rec.season, episode: rec.episode,
-            quality: rec.quality, isRetry: true, type: rec.type
+            quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+            mediaSourceId: rec.mediaSourceId, version: rec.version
         ), at: 0)
         persistQueue()
         pump()
@@ -1903,9 +2263,17 @@ final class DownloadManager: NSObject {
     func downloadAgain(_ itemId: String) -> Bool {
         guard var rec = record(for: itemId), rec.status == .complete, rec.transport == .hls,
               !JellyfinClient.shared.isOffline, belongsToCurrentAccount(rec), !isQueuedOrRunning(itemId),
-              !isPaused, !heldForWiFi,
-              PlayerActions.active != .video, let source = URL(string: rec.sourceURL)
+              !isPaused, !heldForWiFi, !rec.isNotMadeAgain,
+              PlayerActions.active != .video, !MusicPlayer.shared.hasOpen(downloaded: itemId),
+              let source = URL(string: rec.sourceURL)
         else { return false }
+        // Nor into a disk that would fill part-way: the old copy stays until
+        // the new one is in, so there has to be room for both. Left with its
+        // fault, and begun by a later sweep once there is room.
+        guard hasDiskRoom(toRemake: rec) else {
+            Self.log.notice("\(itemId, privacy: .public): not made again yet — no room on the device for a second copy")
+            return false
+        }
         // Only when it can start at once. Waiting its turn in the queue it
         // was neither the old copy nor the new, and could not be watched
         // until whatever was ahead of it had finished. Asked for again when
@@ -1942,7 +2310,7 @@ final class DownloadManager: NSObject {
         if begun == nil { rec.sourceURL = JellyfinClient.withNewPlaySession(source).absoluteString }
         rec.status = .error
         save(rec)
-        retry(itemId)
+        requeue(itemId, byPerson: false)
         // Not started after all: back to the copy there was.
         guard active.contains(itemId) else {
             putBackKept(itemId, forGood: false, countsAsTry: false)
@@ -1956,6 +2324,30 @@ final class DownloadManager: NSObject {
     @ObservationIgnored
     private var wantingRoom: Set<String> = []
 
+    /// Free bytes on the downloads' volume as everything here measures it
+    /// (`freeSpace`): what the system would clear for the asking counts.
+    var freeBytes: Int64? {
+        #if DEBUG
+        if let freeBytesForTests { return freeBytesForTests }
+        #endif
+        return Self.freeSpace()
+    }
+
+    #if DEBUG
+    /// What the device is said to have free, for a test of a full one.
+    @ObservationIgnored var freeBytesForTests: Int64?
+    #endif
+
+    /// Kept free beyond what a transfer is expected to take.
+    static let spareRoom: Int64 = 200_000_000
+
+    /// Whether a second copy of a finished stream would fit beside the first.
+    /// True where the free space can't be told.
+    private func hasDiskRoom(toRemake rec: DownloadRecord) -> Bool {
+        guard let free = freeBytes else { return true }
+        return free > max(rec.receivedBytes, rec.totalBytes) + Self.spareRoom
+    }
+
     /// Whether a download put at the front of the queue now would start now.
     private func hasRoomNow(for rec: DownloadRecord, reaping: Bool = true) -> Bool {
         if reaping { reapGhosts() }
@@ -1965,8 +2357,14 @@ final class DownloadManager: NSObject {
     }
 
     /// The most times a new copy is put off by the server without getting
-    /// any further before the old one is kept for good.
+    /// any further before that go at it is given up.
     static let mostRemakes = 5
+
+    /// The most new copies begun for one download that came to nothing —
+    /// the disk filled, the server put it off `mostRemakes` times, what
+    /// landed was worse — before the copy there is is kept for good. Each
+    /// is an encode of the whole title on the server.
+    static let mostRemakeRounds = 3
 
     /// Throw away what a new copy had fetched, and that one was wanted.
     private func forgetRemake(_ rec: inout DownloadRecord) {
@@ -2009,15 +2407,23 @@ final class DownloadManager: NSObject {
     private static let replacedCopyQuiet: TimeInterval = 10
 
     /// The new copy isn't coming: the one it was to replace is the download
-    /// again. `forGood` when the new one was had a go at. Otherwise it is
+    /// again. `forGood` when this go at a new one is over. Otherwise it is
     /// only put off — the server went, downloads were paused, it lost its
     /// turn — and what it had fetched stays (`remadePath`) for the next go
     /// to carry on from: started over each time, a film on a line that came
     /// and went was never done. `countsAsTry` when it was the server that put
     /// it off; a few of those with nothing more fetched and it is for good.
+    ///
+    /// For good is not the same as done. A second copy that never landed
+    /// was once put down as fetched (`fetchedAgain`), so the copy that would
+    /// not open looked as good as it would get and was never made again.
+    /// Now only `byPerson` — they stopped it — keeps the old copy as it is.
+    /// A go that failed leaves the fault on the record, to be begun again by
+    /// a later sweep when what stopped it has passed, `mostRemakeRounds`
+    /// times at most.
     /// False when there is no older copy to go back to.
     @discardableResult
-    func putBackKept(_ itemId: String, forGood: Bool, countsAsTry: Bool = true) -> Bool {
+    func putBackKept(_ itemId: String, forGood: Bool, countsAsTry: Bool = true, byPerson: Bool = false) -> Bool {
         guard let kept = record(for: itemId)?.keptPath, record(for: itemId)?.status != .complete else { return false }
         guard FileManager.default.fileExists(atPath: Self.hlsURL(forRelativePath: kept).path) else {
             if var rec = record(for: itemId) {
@@ -2060,9 +2466,19 @@ final class DownloadManager: NSObject {
         rec.autoRetries = 0
         rec.errorMessage = nil
         if forGood {
+            let why = rec.remadeFor
+            let rounds = (rec.remakeRounds ?? 0) + 1
             forgetRemake(&rec)
-            rec.fault = nil
-            rec.fetchedAgain = true
+            // No second copy came of it.
+            rec.fetchedAgain = nil
+            if byPerson || why == nil || rounds >= Self.mostRemakeRounds {
+                rec.fault = nil
+                rec.keptAsIs = true
+                rec.remakeRounds = nil
+            } else {
+                rec.fault = why
+                rec.remakeRounds = rounds
+            }
             awaitingPackage.remove(itemId)
         } else {
             rec.remadePath = begun
@@ -2078,7 +2494,9 @@ final class DownloadManager: NSObject {
         }
         rec.status = .complete
         save(rec)
-        Self.log.notice("\(itemId, privacy: .public): the new copy \(forGood ? "didn't come" : "is put off", privacy: .public); back to the one there was")
+        let after = forGood ? (rec.keptAsIs == true ? "didn't come, and the one there was is kept" : "didn't come (go \(rec.remakeRounds ?? 0) of \(Self.mostRemakeRounds)); to be begun again")
+            : "is put off"
+        Self.log.notice("\(itemId, privacy: .public): the new copy \(after, privacy: .public); back to the one there was")
         return true
     }
 
@@ -2136,8 +2554,13 @@ final class DownloadManager: NSObject {
     /// evidence that the download is broken, and counting it would exhaust
     /// the retries on a long train journey. Those wait for the path to come
     /// back rather than for a timer.
+    ///
+    /// `carrying` is the entry being put back, when there was one and it
+    /// says something the record doesn't (a lookup that failed before any
+    /// record was made: that the file is to come as a stream).
     private func scheduleAutomaticRetry(
-        _ itemId: String, reason: String, countsAsAttempt: Bool, after uncountedDelay: TimeInterval = 2
+        _ itemId: String, reason: String, countsAsAttempt: Bool, after uncountedDelay: TimeInterval = 2,
+        carrying entry: QueuedDownload? = nil
     ) {
         // Never a download that has finished: whatever thought it stuck was
         // looking at it from before it landed.
@@ -2150,8 +2573,9 @@ final class DownloadManager: NSObject {
         // held for Wi-Fi, set aside for another or failing, the old copy is
         // the download until the new one can go on (`DownloadRepair.sweep`).
         // Not for the app's own stop and start, which is back in a moment.
-        if rec.keptPath != nil, reason != Self.reconnectReason, !(reason == Self.pausedReason && !isPaused) {
-            let own = [Self.pausedReason, Self.yieldedReason].contains(reason) || !hasDownloadRoute
+        if rec.keptPath != nil, reason != Self.reconnectReason, !(reason == Self.pausedReason && !isPaused),
+           !(reason == Self.wifiOnlyReason && !heldForWiFi) {
+            let own = [Self.pausedReason, Self.yieldedReason, Self.wifiOnlyReason].contains(reason) || !hasDownloadRoute
             if putBackKept(itemId, forGood: false, countsAsTry: countsAsAttempt && !own) {
                 if !own { lookAgainAtRemakes() }
                 pump()
@@ -2164,6 +2588,10 @@ final class DownloadManager: NSObject {
         guard rec.autoRetries <= Self.maxAutomaticRetries else {
             rec.status = .error
             rec.errorMessage = "\(reason) — stopped after \(Self.maxAutomaticRetries) attempts"
+            // Every go at this address has failed: a Retry asks the server
+            // about the item again instead of for the same thing a seventh
+            // time.
+            rec.askAfresh = true
             save(rec)
             pump()
             return
@@ -2177,6 +2605,12 @@ final class DownloadManager: NSObject {
             // two seconds while something behind it took its place.
             delay = 0
             words = nil
+        } else if reason == Self.wifiOnlyReason {
+            // Stopped to be started again under Wi-Fi only (`keepOffCellular`).
+            // On Wi-Fi that is at once; off it, the queue itself holds
+            // until Wi-Fi is back (`pump`), and the row says why.
+            delay = 0
+            words = heldForWiFi ? reason : nil
         } else if waitingForNetwork {
             delay = Self.networkWaitFallback
             words = "\(reason) — waiting for a connection"
@@ -2192,8 +2626,13 @@ final class DownloadManager: NSObject {
         queue.insert(QueuedDownload(
             itemId: itemId, title: rec.title, series: rec.series,
             season: rec.season, episode: rec.episode,
-            quality: rec.quality, isRetry: true,
-            retryAt: Date().addingTimeInterval(delay), reason: words, type: rec.type
+            quality: rec.quality, isRetry: entry?.isRetry ?? true,
+            retryAt: Date().addingTimeInterval(delay), reason: words, type: rec.type ?? entry?.type,
+            asStream: entry?.asStream, ownerUserId: rec.ownerUserId ?? entry?.ownerUserId,
+            // What was asked for last, which a record left by an earlier
+            // go may not be.
+            mediaSourceId: entry?.mediaSourceId ?? rec.mediaSourceId,
+            version: entry?.mediaSourceId == nil ? rec.version : entry?.version
         ), at: requeueIndex(for: rec))
         persistQueue()
         Self.log.notice("Requeued \(itemId, privacy: .public): \(words ?? reason, privacy: .public)")
@@ -2237,6 +2676,7 @@ final class DownloadManager: NSObject {
         let now = Date()
         for id in active { activityAt[id] = now }
         for i in queue.indices where queue[i].retryAt != nil { queue[i].retryAt = nil }
+        for i in queue.indices where queue[i].reason == Self.wifiOnlyReason { queue[i].reason = nil }
         persistQueue()
         pump()
         // And whatever was being fixed.
@@ -2271,7 +2711,7 @@ final class DownloadManager: NSObject {
     /// shown nowhere and the partial file sat on disk for good.
     func cancelQueued(_ itemId: String) {
         removeFromQueue(itemId)
-        if putBackKept(itemId, forGood: true) { return }
+        if putBackKept(itemId, forGood: true, byPerson: true) { return }
         if let rec = record(for: itemId), rec.status != .complete { delete(itemId) }
     }
 
@@ -2318,6 +2758,7 @@ final class DownloadManager: NSObject {
         if paused {
             putOffRemakes()
             for itemId in active where tasks.values.contains(itemId) && retryingAfterCancel[itemId] == nil {
+                stopEncode(of: itemId, puttingOff: true)
                 retryingAfterCancel[itemId] = Self.pausedReason
                 cancelTasks(for: itemId, keepingProgress: true)
             }
@@ -2395,7 +2836,7 @@ final class DownloadManager: NSObject {
         // copied picture costs the server little.
         while started.count < Self.handOffLimit,
               let i = queue.firstIndex(where: {
-                  $0.isDue(at: now) && !isRemake($0)
+                  $0.isDue(at: now) && !isRemake($0) && !isHeld($0) && !waitsForEncodeStop($0)
               }) {
             let next = queue.remove(at: i)
             start(next)
@@ -2423,9 +2864,12 @@ final class DownloadManager: NSObject {
     /// from Settings, and the switch that holds transcodes to one.
     @ObservationIgnored
     private var wasHeldForWiFi = false
+    @ObservationIgnored
+    private var wasWiFiOnly = false
 
     private func watchConcurrency() {
         wasHeldForWiFi = heldForWiFi
+        wasWiFiOnly = prefs.downloadsWiFiOnly
         withObservationTracking {
             _ = prefs.downloadConcurrency
             _ = prefs.transcodeConcurrency
@@ -2437,11 +2881,141 @@ final class DownloadManager: NSObject {
                 // back, and nothing else would have started the queue again.
                 if self.wasHeldForWiFi, !self.heldForWiFi { self.routeCameBack() }
                 if self.heldForWiFi { self.putOffRemakes() }
+                // Wi-Fi only turned on, here or on another device (the
+                // setting syncs): what is running was started when cellular
+                // was allowed, and still is.
+                if self.prefs.downloadsWiFiOnly, !self.wasWiFiOnly { self.keepOffCellular() }
                 self.applyConcurrencyLimit()
                 self.pump()
                 self.watchConcurrency()
             }
         }
+    }
+
+    // MARK: Wi-Fi only, for what is already running
+
+    /// Wi-Fi only is on: every transfer that may still use cellular is
+    /// stopped, keeping what it has fetched, and started again under the
+    /// rule. On Wi-Fi that is at once; off it, it waits with the rest of
+    /// the queue until Wi-Fi is back (`heldForWiFi`).
+    ///
+    /// The setting was read only as a transfer started: a file's request
+    /// says whether it may use cellular, a stream runs in one of two
+    /// sessions that differ in nothing else, and neither can be changed
+    /// once the task exists. So turning it on did nothing for a film
+    /// already coming down, nor for the rest of a season the system had
+    /// been handed, which carried on over cellular for as long as they
+    /// took.
+    ///
+    /// What the map knows of is stopped now; what the system is carrying
+    /// that this run hasn't heard from yet (handed over before a relaunch)
+    /// is asked after and stopped when the answer comes.
+    private func keepOffCellular() {
+        guard prefs.downloadsWiFiOnly else { return }
+        stopIfAllowedCellular(Set(tasks.keys))
+        Task {
+            var found: Set<DownloadTaskKey> = []
+            for (session, task) in await liveTasks() {
+                let key = DownloadTaskKey(session, task)
+                let isStream = task is AVAssetDownloadTask
+                guard itemId(
+                    forTask: key, description: task.taskDescription,
+                    // Never asked of a stream: see `didCompleteWithError`.
+                    url: isStream ? nil : task.originalRequest?.url?.absoluteString
+                ) != nil else { continue }
+                if !isStream, task.currentRequest?.allowsCellularAccess == false { wifiOnlyTasks.insert(key) }
+                found.insert(key)
+            }
+            guard prefs.downloadsWiFiOnly else { return }
+            stopIfAllowedCellular(found)
+        }
+    }
+
+    /// Of these tasks, stop the ones cellular is open to, to be started
+    /// again: a stream in the session that allows it, a file whose request
+    /// isn't known to forbid it.
+    private func stopIfAllowedCellular(_ keys: Set<DownloadTaskKey>) {
+        var open: Set<String> = []
+        for key in keys where key.session != Self.wifiStreamSession && !wifiOnlyTasks.contains(key) {
+            if let itemId = tasks[key] { open.insert(itemId) }
+        }
+        for itemId in open where retryingAfterCancel[itemId] == nil && !finishing.contains(itemId) {
+            guard let rec = record(for: itemId), rec.status != .complete else { continue }
+            Self.log.notice("\(itemId, privacy: .public) may use cellular and Wi-Fi only is on; starting it again without")
+            // Waiting for Wi-Fi, which may be a while: the server needn't
+            // go on converting meanwhile. On Wi-Fi it carries straight on.
+            if heldForWiFi { stopEncode(of: itemId, puttingOff: true) }
+            retryingAfterCancel[itemId] = Self.wifiOnlyReason
+            cancelTasks(for: itemId, keepingProgress: true)
+        }
+    }
+
+    /// File transfers whose request keeps them off cellular. A stream says
+    /// so by the session it is in.
+    @ObservationIgnored
+    private var wifiOnlyTasks: Set<DownloadTaskKey> = []
+
+    /// What a transfer stopped for Wi-Fi only says while it waits for Wi-Fi,
+    /// and how its cancel is told from a failure when it comes back round.
+    private static let wifiOnlyReason = "Waiting for Wi-Fi"
+
+    /// What a file's resume data is to its next go, once it has been made
+    /// to say whether cellular is allowed.
+    enum FittedResumeData: Equatable {
+        /// It already says what is wanted.
+        case asIs
+        /// Rewritten to say it.
+        case changed(Data)
+        /// Not in a form this can read.
+        case unreadable
+    }
+
+    /// A file's resume data with the request inside it allowed cellular, or
+    /// not.
+    ///
+    /// Resume data is the request the transfer was made with, archived, and
+    /// a task made from it runs under that request whatever the setting has
+    /// become since: a film stopped for Wi-Fi only and carried on from its
+    /// resume data was allowed cellular again. There is no way to say
+    /// otherwise as the task is made, so the archive is opened, the two
+    /// requests in it changed, and it is closed again: a keyed archive of a
+    /// dictionary holding each request as a keyed archive of its own.
+    /// (Carried on from, with the change, against Jellyfin on macOS 27,
+    /// 2026-12-23.) Apple documents none of this, so anything unexpected is
+    /// `unreadable`, and data that already says what is wanted is handed
+    /// back untouched.
+    nonisolated static func resumeData(_ data: Data, allowingCellular: Bool) -> FittedResumeData {
+        let rootKey = "NSKeyedArchiveRootObjectKey"
+        guard let outer = try? NSKeyedUnarchiver(forReadingFrom: data) else { return .unreadable }
+        outer.requiresSecureCoding = false
+        outer.decodingFailurePolicy = .setErrorAndReturn
+        let top = outer.decodeObject(forKey: rootKey) as? NSDictionary
+        outer.finishDecoding()
+        guard outer.error == nil, let dict = top?.mutableCopy() as? NSMutableDictionary else { return .unreadable }
+        var seen = false, changed = false
+        for key in ["NSURLSessionResumeCurrentRequest", "NSURLSessionResumeOriginalRequest"] {
+            guard let blob = dict[key] as? Data else { continue }
+            guard let inner = try? NSKeyedUnarchiver(forReadingFrom: blob) else { return .unreadable }
+            inner.decodingFailurePolicy = .setErrorAndReturn
+            let decoded = inner.decodeObject(of: [NSURLRequest.self, NSMutableURLRequest.self], forKey: rootKey)
+            inner.finishDecoding()
+            guard inner.error == nil, let request = decoded as? NSURLRequest else { return .unreadable }
+            seen = true
+            guard request.allowsCellularAccess != allowingCellular else { continue }
+            guard let edited = request.mutableCopy() as? NSMutableURLRequest else { return .unreadable }
+            edited.allowsCellularAccess = allowingCellular
+            let archiver = NSKeyedArchiver(requiringSecureCoding: true)
+            archiver.encode(edited, forKey: rootKey)
+            archiver.finishEncoding()
+            dict[key] = archiver.encodedData
+            changed = true
+        }
+        guard seen else { return .unreadable }
+        guard changed else { return .asIs }
+        let archiver = NSKeyedArchiver(requiringSecureCoding: false)
+        archiver.encode(dict, forKey: rootKey)
+        archiver.finishEncoding()
+        return .changed(archiver.encodedData)
     }
 
     /// Brings the running transfers down to the limit when it's lowered.
@@ -2468,6 +3042,7 @@ final class DownloadManager: NSObject {
         }
         func setAside(_ itemId: String, because why: String) {
             Self.log.notice("Setting \(itemId, privacy: .public) aside: \(why, privacy: .public)")
+            stopEncode(of: itemId, puttingOff: true)
             retryingAfterCancel[itemId] = Self.yieldedReason
             cancelTasks(for: itemId, keepingProgress: true)
         }
@@ -2506,6 +3081,7 @@ final class DownloadManager: NSObject {
                 continue
             }
             Self.log.notice("Setting \(itemId, privacy: .public) aside: not begun, and back to the transcodes at a time")
+            stopEncode(of: itemId, puttingOff: true)
             retryingAfterCancel[itemId] = Self.yieldedReason
             cancelTasks(for: itemId, keepingProgress: true)
         }
@@ -2555,7 +3131,7 @@ final class DownloadManager: NSObject {
         let started = queue.map(\.itemId).filter { record(for: $0).map { $0.status != .complete } ?? false }
         queue.removeAll()
         pendingItems.removeAll()
-        for itemId in started where !putBackKept(itemId, forGood: true) { delete(itemId) }
+        for itemId in started where !putBackKept(itemId, forGood: true, byPerson: true) { delete(itemId) }
         // Nothing left to hold back; what is queued next starts as usual.
         isPaused = false
         persistQueue()
@@ -2569,13 +3145,14 @@ final class DownloadManager: NSObject {
     /// reached, and made Shortcuts call the item downloaded.
     func cancel(_ itemId: String) {
         if let rec = record(for: itemId) {
-            if rec.status != .complete, !putBackKept(itemId, forGood: true) { delete(itemId) }
+            if rec.status != .complete, !putBackKept(itemId, forGood: true, byPerson: true) { delete(itemId) }
             return
         }
         stopTransfers(itemId)
     }
 
     private func stopTransfers(_ itemId: String, keepingPackage: Bool = false) {
+        stopEncode(of: itemId, puttingOff: keepingPackage)
         removeFromQueue(itemId)
         // Abandoned, the package it was writing goes as its transfer ends.
         if !keepingPackage { abandonedTasks.formUnion(tasks.filter { $0.value == itemId }.keys) }
@@ -2590,6 +3167,66 @@ final class DownloadManager: NSObject {
             save(rec)
         }
         pump()
+    }
+
+    // MARK: Telling the server to stop converting
+
+    /// Tell the server to stop converting for a stream download that is
+    /// stopping here: cancelled, deleted, paused, set aside to wait for a
+    /// slot, put off, or stopped because its account is leaving.
+    ///
+    /// Nothing did. `JellyfinClient.stopTranscode` was there and the manager
+    /// never called it, so a film cancelled a minute in went on being
+    /// converted until the server's own time-out for an encode nobody pings,
+    /// and a season cancelled together was a server at full load for nothing.
+    ///
+    /// Only this download's own: the play session its address carries, which
+    /// the player never shares (it is given its own by the server). A record
+    /// from before downloads carried one has none, and nothing is sent: with
+    /// no session the server stops every encode the device has.
+    ///
+    /// Not for a stop the app makes only to start again at once on the same
+    /// session (a stall, a reconnect): the stop could arrive after the new
+    /// request and take the encode it had just started. For the stops above
+    /// that can be followed quickly by a start, a pause lifted straight
+    /// away, the start waits for the stop to have gone (`waitsForEncodeStop`).
+    ///
+    /// `ended` when the transfer has already stopped and the record no
+    /// longer says it is arriving.
+    ///
+    /// `puttingOff` for a stop that only sets the download aside. A copy
+    /// being made again is then left converting: it gives way to the copy
+    /// it replaces and carries on under the same session as soon as it
+    /// may, and would wait on the stop and be put off again for not
+    /// starting. Unasked, the server stops it itself.
+    private func stopEncode(of itemId: String, ended: Bool = false, puttingOff: Bool = false) {
+        guard let rec = record(for: itemId), rec.transport == .hls, !(puttingOff && rec.keptPath != nil),
+              ended || rec.status == .downloading || tasks.values.contains(itemId),
+              belongsToCurrentAccount(rec), let url = URL(string: rec.sourceURL),
+              JellyfinClient.shared.isSessionOrigin(url),
+              let playSession = JellyfinClient.playSessionId(of: rec.sourceURL), !playSession.isEmpty,
+              !encodeStops.contains(playSession),
+              let sent = JellyfinClient.shared.stopDownloadTranscode(playSessionId: playSession)
+        else { return }
+        encodeStops.insert(playSession)
+        Self.log.notice("\(itemId, privacy: .public): telling the server to stop converting")
+        Task {
+            await sent.value
+            self.encodeStops.remove(playSession)
+            self.pump()
+        }
+    }
+
+    /// Play sessions the server is being told to stop converting for.
+    @ObservationIgnored
+    private var encodeStops: Set<String> = []
+
+    /// Whether `entry` would carry on under a play session whose stop is
+    /// still on its way to the server. It waits the moment that takes.
+    private func waitsForEncodeStop(_ entry: QueuedDownload) -> Bool {
+        guard !encodeStops.isEmpty, let rec = record(for: entry.itemId),
+              let playSession = JellyfinClient.playSessionId(of: rec.sourceURL) else { return false }
+        return encodeStops.contains(playSession)
     }
 
     /// Stop whatever the sessions are doing for one item.
@@ -2625,12 +3262,15 @@ final class DownloadManager: NSObject {
         // Read before cancelling: cancelling rewrites the record, and the path
         // of a downloaded stream is the only way back to bytes that live
         // outside this item's own folder.
+        closePlayback(of: itemId)
         let existing = record(for: itemId)
         let streamPaths = Set([existing?.hlsPath, existing?.partialPath, existing?.keptPath, existing?.remadePath].compactMap { $0 })
         if let existing { keepOwedProgress(of: existing) }
         emptyResumes[itemId] = nil
         stopTransfers(itemId)
         for path in streamPaths {
+            // And what was read of its joins, kept in Caches by its name.
+            StreamSeams.forget(package: Self.hlsURL(forRelativePath: path))
             Self.discard(Self.hlsURL(forRelativePath: path))
         }
         // On the queue meta.json is written on, and waited for: a write still
@@ -2640,11 +3280,45 @@ final class DownloadManager: NSObject {
         let folder = Self.folder(for: itemId)
         Self.metaWriter.sync { Self.discard(folder) }
         DownloadArtwork.forget(itemId: itemId)
+        DownloadSidecars.forget(itemId)
         records.removeAll { $0.itemId == itemId }
         recordsRevision &+= 1
         videoRevision &+= 1
         rebuildRecordIndex()
         liveProgress[itemId] = nil
+    }
+
+    /// A download about to be deleted is the one playing: its playback ends
+    /// first, properly. It used to be left on a file that was gone: the
+    /// picture froze or an error card came up with nothing to try again
+    /// from, where it had got to was lost with the record, and a sitting the
+    /// server had heard start was never said to have stopped.
+    ///
+    /// The film or episode is stopped: where it got to goes on the record
+    /// now, so that `keepOwedProgress` carries it to the server when the
+    /// record is gone, and the sitting's own stopped report is sent with it.
+    /// A song or a book carries on from the server where there is one (the
+    /// music player's own answer to a copy it can't open), and moves on to
+    /// the next track where there isn't.
+    private func closePlayback(of itemId: String) {
+        let player = PlayerModel.shared
+        if player.isActive, player.isLocal, player.localRecordId == itemId {
+            let position = player.position
+            noteProgress(itemId: itemId, positionSeconds: position)
+            let session = player.localSession
+            player.localSession = nil
+            let last = record(for: itemId)
+            Self.log.notice("\(itemId, privacy: .public): deleted while playing; stopped at \(position, format: .fixed(precision: 1))")
+            player.stop(reason: "download deleted")
+            // A sitting the server heard start is closed by its own stopped
+            // report, which says where it got to: nothing is left owing
+            // unless that report fails (`OfflineProgress.end(_:deleted:)`).
+            if let session, session.started, let last, !JellyfinClient.shared.isOffline {
+                if !last.played, !last.unplayedPending { markSynced(itemId) }
+                Task { await OfflineProgress.end(session, deleted: last) }
+            }
+        }
+        MusicPlayer.shared.downloadWillBeDeleted(itemId)
     }
 
     /// Delete a set of downloads — a season, a series, everything. Returns how
@@ -2663,6 +3337,14 @@ final class DownloadManager: NSObject {
     @discardableResult
     func deleteEverything() -> Int {
         clearQueue()
+        // And what is being looked up with no record yet: out of the queue,
+        // so the clearing above passed it over, and not a record, so the
+        // deleting below would. Left, it started a moment after everything
+        // had been deleted, or, with the account gone meanwhile, was put
+        // back in the queue to wait for it (`resolveThenStart`).
+        for itemId in resolving.subtracting(cancelledResolves) where record(for: itemId) == nil {
+            stopTransfers(itemId)
+        }
         return delete(records.map(\.itemId))
     }
 
@@ -2688,7 +3370,8 @@ final class DownloadManager: NSObject {
         defer { armRetryWake() }
         // Download URLs are built against the live session; offline they would
         // all error out one after another and drain the queue.
-        guard !JellyfinClient.shared.isOffline, JellyfinClient.shared.isSignedIn, !isPaused else { return }
+        guard !JellyfinClient.shared.isOffline, JellyfinClient.shared.isSignedIn, !isPaused, !isEndingSession
+        else { return }
         // Wi-Fi only, on cellular: nothing starts until Wi-Fi is back (see
         // `pathChanged`). Started anyway, a file download resumed from
         // resume data carried on over cellular — the request archived in it
@@ -2700,11 +3383,14 @@ final class DownloadManager: NSObject {
         let now = Date()
         // The first entry that is *due*, not the first entry: a retry waiting
         // out its delay at the front of the queue must not hold up everything
-        // behind it, and must not be started early either.
+        // behind it, and must not be started early either. Another account's
+        // entry is passed over too: it waits for its account (`isHeld`).
         // A transcode over the number allowed at a time is passed over in
         // the same way, so a song or an original behind it still starts.
         while active.count < max(1, prefs.downloadConcurrency),
-              let i = queue.firstIndex(where: { $0.isDue(at: now) && !waitsForTranscode($0) }) {
+              let i = queue.firstIndex(where: {
+                  $0.isDue(at: now) && !waitsForTranscode($0) && !isHeld($0) && !waitsForEncodeStop($0)
+              }) {
             let next = queue.remove(at: i)
             persistQueue()
             start(next)
@@ -2772,6 +3458,12 @@ final class DownloadManager: NSObject {
     private static let interruptedReason = "Interrupted — picking it back up"
 
     private func start(_ entry: QueuedDownload) {
+        // Whoever it is started for is who it belongs to from here: the
+        // lookup below can outlast the account (`resolveThenStart`).
+        var entry = entry
+        if entry.ownerUserId == nil {
+            entry.ownerUserId = owner(of: entry) ?? JellyfinClient.shared.session?.userId
+        }
         // A stale entry: the item is already running (adopted from the
         // system after a relaunch the saved queue didn't keep up with) or has
         // already landed. Started anyway, it ran as two transfers, the second
@@ -2811,8 +3503,9 @@ final class DownloadManager: NSObject {
         var record: DownloadRecord
         var url: URL
 
-        if entry.isRetry, let existing = self.record(for: entry.itemId), let u = URL(string: existing.sourceURL),
-           JellyfinClient.shared.isSessionOrigin(u) {
+        if entry.isRetry, let existing = self.record(for: entry.itemId), existing.askAfresh != true,
+           let u = URL(string: existing.sourceURL),
+           JellyfinClient.shared.isSessionOrigin(u), belongsToCurrentAccount(existing) {
             // A replay rebuilds nothing: the stored request is the only thing
             // that still knows the original URL and quality.
             //
@@ -2821,6 +3514,14 @@ final class DownloadManager: NSObject {
             // somewhere else its URL would take the new server's token back to
             // the old one. Such a record falls through instead, and is rebuilt
             // from the item as this server knows it — or fails, if it doesn't.
+            //
+            // And only for the account it was made for. The address was the
+            // server's answer to that account, and the package or resume
+            // data beside it asks with that account's token; another
+            // account's go is built afresh from what the server tells *it*.
+            //
+            // And not an address the server has refused or that has used up
+            // its goes (`askAfresh`): that one is asked about again too.
             record = existing
             url = u
         } else if let item = pendingItems[entry.itemId],
@@ -2864,6 +3565,11 @@ final class DownloadManager: NSObject {
             // download would.
             record.describe(item)
             record.ownerUserId = JellyfinClient.shared.session?.userId
+            // The name it was chosen by, kept though the server may have
+            // only that one version left.
+            let version = DownloadVersions.noted(item)
+            record.mediaSourceId = version.id
+            record.version = version.name ?? entry.version
             // Built afresh while being made again — the stored request was
             // for another server's session — the copy it replaces is still
             // this record's: dropped here, it stayed on the device with
@@ -2875,10 +3581,12 @@ final class DownloadManager: NSObject {
                 record.remadeFor = stale.remadeFor
                 record.remakeTries = stale.remakeTries
                 record.remadeFraction = stale.remadeFraction
+                record.remakeRounds = stale.remakeRounds
             }
             // Downloaded again: what an earlier copy still owed the server is
             // older than anything this one will say, and sent after it, it won.
-            settleOwed(item.Id)
+            let me = record.ownerUserId
+            owedProgress.removeAll { $0.itemId == item.Id && ($0.ownerUserId == nil || $0.ownerUserId == me) }
         } else {
             // Nothing to build a URL from. The slot stays claimed while the
             // item is fetched back, because releasing it here sends the pump
@@ -2915,12 +3623,30 @@ final class DownloadManager: NSObject {
         // over when a transfer fails or is cancelled for it. Without this a
         // dropped connection at 90% meant fetching the 90% again.
         let task: URLSessionDownloadTask
-        if entry.isRetry, let resumeData = Self.takeResumeData(for: entry.itemId) {
+        let wifiOnly = prefs.downloadsWiFiOnly
+        var resumeData = entry.isRetry ? Self.takeResumeData(for: entry.itemId) : nil
+        // The request archived in resume data is the one the next task runs
+        // under, cellular allowed or not as it was when the transfer began:
+        // made to say what the setting says now. Where it can't be, and
+        // Wi-Fi only is on, the file starts over rather than carry on over
+        // cellular.
+        if let kept = resumeData {
+            switch Self.resumeData(kept, allowingCellular: !wifiOnly) {
+            case .asIs: break
+            case .changed(let fitted): resumeData = fitted
+            case .unreadable:
+                if wifiOnly {
+                    Self.log.notice("\(entry.itemId, privacy: .public): resume data can't be kept off cellular; starting the file over")
+                    resumeData = nil
+                }
+            }
+        }
+        if let resumeData {
             task = session.downloadTask(withResumeData: resumeData)
         } else {
             var request = URLRequest(url: url)
             for (k, v) in JellyfinClient.shared.authHeaders(for: url) { request.setValue(v, forHTTPHeaderField: k) }
-            request.allowsCellularAccess = !prefs.downloadsWiFiOnly
+            request.allowsCellularAccess = !wifiOnly
             task = session.downloadTask(with: request)
         }
         // On the task as well as in the map. The map is memory, and memory does
@@ -2928,6 +3654,7 @@ final class DownloadManager: NSObject {
         // the transfer — which is the ordinary way a large download finishes.
         // What the task carries comes back with it.
         register(task, in: session, for: entry.itemId)
+        if wifiOnly { wifiOnlyTasks.insert(DownloadTaskKey(session, task)) }
         task.resume()
     }
 
@@ -3031,6 +3758,8 @@ final class DownloadManager: NSObject {
     /// for the same encode the last one had given up on.
     private func startOverClean(_ itemId: String) {
         emptyResumes[itemId] = nil
+        // The session being left: nothing will ask it for anything again.
+        stopEncode(of: itemId, ended: true)
         discardPartialPackage(itemId)
         guard var rec = record(for: itemId), let url = URL(string: rec.sourceURL) else { return }
         rec.sourceURL = JellyfinClient.withNewPlaySession(url).absoluteString
@@ -3097,7 +3826,7 @@ final class DownloadManager: NSObject {
             // from the one it started in its place — and a copy made in one
             // go doesn't have that seam.
             if broken.verifyFailures <= 1 {
-                retry(itemId)
+                requeue(itemId, byPerson: false)
                 if var queued = record(for: itemId) {
                     queued.errorMessage = "The first copy wouldn't open"
                     save(queued)
@@ -3119,7 +3848,32 @@ final class DownloadManager: NSObject {
         let size = await Task.detached(priority: .utility) { Self.sizeOnDisk(of: url) }.value
         // Read again: the checks above suspended, and the record may have been
         // deleted or changed in the meantime.
-        guard let current = record(for: itemId), current.hlsPath == path else { return }
+        guard var current = record(for: itemId), current.hlsPath == path else { return }
+        // A copy made to replace another has more to answer than one with
+        // nothing before it. "It opens" is asked of a folder with something
+        // in it, and the copy it replaces opened too: that one is only
+        // thrown away for a copy read through and found no worse.
+        if let kept = current.keptPath, kept != path {
+            let old = Self.hlsURL(forRelativePath: kept), wontOpen = current.remadeFor == DownloadRepair.wontOpen
+            let verdict = await Task.detached(priority: .utility) {
+                StreamSeams.verdict(onNewCopy: url, replacing: old, whichWontOpen: wontOpen)
+            }.value
+            guard let again = record(for: itemId), again.hlsPath == path else { return }
+            current = again
+            if let worse = verdict {
+                Self.log.error("\(itemId, privacy: .public): the new copy is not taken — \(worse, privacy: .public); the one there was is kept")
+                Self.discard(url)
+                current.hlsPath = nil
+                current.loadedFraction = nil
+                current.receivedBytes = 0
+                current.status = .error
+                current.errorMessage = "The new copy was no better"
+                // Failed with the older copy still here: put back, with its
+                // fault, a turn from now (`save`).
+                save(current)
+                return
+            }
+        }
         rec = current
         if let partial = rec.partialPath, partial != path {
             Self.discard(Self.hlsURL(forRelativePath: partial))
@@ -3134,6 +3888,7 @@ final class DownloadManager: NSObject {
         rec.remadeFor = nil
         rec.remakeTries = nil
         rec.remadeFraction = nil
+        rec.remakeRounds = nil
         rec.partialPath = nil
         rec.projectedBytes = nil
         measuredStreamBytes[itemId] = nil
@@ -3145,15 +3900,10 @@ final class DownloadManager: NSObject {
         rec.verifyFailures = 0
         save(rec)
         Self.keepFromPurge(url)
-        // After the transfer rather than beside it, so the subtitle requests
-        // don't compete with the encode. See `DownloadSubtitles`.
-        if !rec.isAudio {
-            Task {
-                await DownloadSubtitles.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                await DownloadSegments.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                await DownloadItemInfo.fetch(itemId: itemId, into: Self.folder(for: itemId))
-            }
-        }
+        // The subtitles, markers and description are fetched by `settle`
+        // once this returns: after the transfer rather than beside it, so the
+        // subtitle requests don't compete with the encode, and inside the
+        // time the finish holds. See `DownloadSidecars`.
         // Whatever the server cut short on the way down is fetched again
         // now, while it is certainly in reach — in sight, under Downloading,
         // as the last step of the download. See `DownloadRepair`.
@@ -3200,7 +3950,13 @@ final class DownloadManager: NSObject {
         // `resolving` was marked by `start`, before this task was even
         // scheduled, so the slot it holds is accounted for from the first
         // instant — see `reapGhosts`.
-        let item = try? await JellyfinClient.shared.item(entry.itemId)
+        var item: BaseItem?
+        var failure: (any Error)?
+        do {
+            item = try await JellyfinClient.shared.item(entry.itemId)
+        } catch {
+            failure = error
+        }
         resolving.remove(entry.itemId)
         let held = heldWhenResolved.remove(entry.itemId) != nil
         guard cancelledResolves.remove(entry.itemId) == nil else {
@@ -3209,6 +3965,27 @@ final class DownloadManager: NSObject {
             active.remove(entry.itemId)
             return
         }
+        // The account it was being looked up for has gone meanwhile — signed
+        // out, or switched for another. It goes back where it was to wait
+        // for that account, and the answer, which may be the next account's
+        // view of the item, is not kept.
+        if isHeld(entry) {
+            active.remove(entry.itemId)
+            if !queue.contains(where: { $0.itemId == entry.itemId }) {
+                queue.insert(entry, at: record(for: entry.itemId).map { requeueIndex(for: $0) } ?? 0)
+                persistQueue()
+            }
+            pump()
+            return
+        }
+        // The version it was asked for in, or that an earlier go was of. One
+        // the server no longer has is said, not swapped for another.
+        let noted = record(for: entry.itemId)
+        let wanted = entry.mediaSourceId == nil
+            ? (id: noted?.mediaSourceId, name: noted?.version) : (id: entry.mediaSourceId, name: entry.version)
+        let found = item
+        item = found?.withVersion(id: wanted.id, name: wanted.name)
+        let versionGone = found != nil && item == nil
         if let item {
             pendingItems[entry.itemId] = Self.trimmed(item)
             persistPendingItems()
@@ -3237,15 +4014,77 @@ final class DownloadManager: NSObject {
             itemId: entry.itemId,
             title: entry.title,
             name: entry.title,
+            type: entry.type,
             series: entry.series,
             season: entry.season,
             episode: entry.episode,
-            quality: entry.quality
+            quality: entry.quality,
+            ownerUserId: entry.ownerUserId,
+            mediaSourceId: entry.mediaSourceId,
+            version: entry.version
         )
+        // The server wasn't reached, or isn't well: not an answer about the
+        // item. Asked again by itself, with the waits a transfer that lost
+        // its connection gets, and after the server is next heard from.
+        // Every such moment used to end here as a failure with a Retry on
+        // it, one for each episode of a season being looked up at the time.
+        if !versionGone, let again = Self.lookupRetry(after: failure) {
+            if record(for: entry.itemId) == nil {
+                rec.status = .queued
+                save(rec)
+            }
+            // Not counted against it once the server is known to be away:
+            // nothing more is asked until it answers (`pump`), and then
+            // everything waiting goes (`connectivityChanged`).
+            scheduleAutomaticRetry(
+                entry.itemId, reason: again.reason,
+                countsAsAttempt: again.counts && !JellyfinClient.shared.isOffline, carrying: entry
+            )
+            return
+        }
+        // The copy it was to replace is still of that version, and stays.
+        if versionGone, putBackKept(entry.itemId, forGood: true) {
+            pump()
+            return
+        }
         rec.status = .error
-        rec.errorMessage = "Couldn't ask the server about this item"
+        rec.errorMessage = versionGone
+            ? DownloadVersions.gone(wanted.name ?? "chosen") : "Couldn't ask the server about this item"
+        rec.mediaSourceId = wanted.id
+        rec.version = wanted.name
+        rec.askAfresh = true
         save(rec)
         pump()
+    }
+
+    /// Whether a lookup that failed is worth asking again without anyone
+    /// pressing anything, and in what words: the server not reached, a
+    /// time-out, a server that is up and unwell. Nil for its real answer,
+    /// "no" (the item is gone, or isn't this account's to see), and for an
+    /// answer that can't be read, which are failures to show.
+    static func lookupRetry(after error: (any Error)?) -> (reason: String, counts: Bool)? {
+        switch error {
+        case is CancellationError:
+            // The connections were reset under it: nothing about the server.
+            return (interruptedReason, false)
+        case let api as APIError:
+            switch api {
+            case .offline:
+                return ("Couldn\u{2019}t reach the server", true)
+            case .server(let status, _) where status >= 500 || status == 408 || status == 429:
+                return ("Server answered \(status)", true)
+            case .notConfigured, .auth:
+                // Signed out under it. It waits for its account, as
+                // `resolveThenStart` leaves it to (`isHeld`).
+                return (interruptedReason, false)
+            default:
+                return nil
+            }
+        case let url as URLError where url.code != .cancelled:
+            return ("Couldn\u{2019}t reach the server", true)
+        default:
+            return nil
+        }
     }
 
     /// Which download a delegate callback belongs to.
@@ -3316,6 +4155,35 @@ final class DownloadManager: NSObject {
             // forward — and one that is moving is left alone there.
             startedBehind.insert(itemId)
         }
+        // Carried on by the system for an account that is no longer the one
+        // signed in — it was switched away from, or signed out of, while the
+        // app wasn't there to stop them. Stopped now and put back to wait
+        // for that account, keeping what they have, as `endSession` would
+        // have done.
+        for itemId in live {
+            guard var rec = record(for: itemId), rec.ownerUserId != nil, !belongsToCurrentAccount(rec),
+                  rec.status != .complete, !finishing.contains(itemId) else { continue }
+            Self.log.notice("\(itemId, privacy: .public) was running for an account that isn't signed in; held")
+            // Settled here, as `endSession` does, rather than by the cancel
+            // coming back: that finds the item waiting and changes nothing.
+            active.remove(itemId)
+            startedAsTranscode.remove(itemId)
+            startedBehind.remove(itemId)
+            cancelTasks(for: itemId, keepingProgress: true)
+            forgetProgressThrottle(itemId)
+            rec.status = .queued
+            rec.errorMessage = nil
+            save(rec)
+            if !queue.contains(where: { $0.itemId == itemId }) {
+                queue.insert(QueuedDownload(
+                    itemId: itemId, title: rec.title, series: rec.series,
+                    season: rec.season, episode: rec.episode,
+                    quality: rec.quality, isRetry: true, type: rec.type, ownerUserId: rec.ownerUserId,
+                    mediaSourceId: rec.mediaSourceId, version: rec.version
+                ), at: requeueIndex(for: rec))
+                persistQueue()
+            }
+        }
         // Cancelled downloads left by earlier builds, which kept them as
         // records no list shows, with their partial files still on disk.
         // After the adoption above, so nothing still running is mistaken
@@ -3328,6 +4196,9 @@ final class DownloadManager: NSObject {
         for rec in records where rec.keptPath != nil && rec.status != .complete && !live.contains(rec.itemId) {
             putBackKept(rec.itemId, forGood: false, countsAsTry: false)
         }
+        // Wi-Fi only turned on while the app wasn't there to be told (the
+        // setting syncs): what the system carried on with is looked at now.
+        keepOffCellular()
         for (oldId, newId) in pendingRekeys { rekey(oldId, to: newId) }
         pendingRekeys = [:]
         // Streams finished by earlier builds, which never marked them to keep.
@@ -3411,6 +4282,11 @@ final class DownloadManager: NSObject {
         // far inside the three minutes the sweep allows.
         activityAt[itemId] = now
         guard var rec = record(for: itemId), rec.status != .complete else { return }
+        // The last word of a transfer already stopped and put back to wait
+        // (an account change stops them all at once): taken as progress, it
+        // showed the download as arriving again, with nothing arriving and
+        // its entry still in the queue.
+        if rec.status == .queued, !active.contains(itemId), queue.contains(where: { $0.itemId == itemId }) { return }
         rec.receivedBytes = received
         if expected > 0 { rec.totalBytes = expected }
         publish(&rec, received: received, at: now)
@@ -3478,13 +4354,7 @@ final class DownloadManager: NSObject {
             rec.errorMessage = nil
             rec.verifyFailures = 0
             save(rec)
-            if !isAudio {
-                Task {
-                    await DownloadSubtitles.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                    await DownloadSegments.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                    await DownloadItemInfo.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                }
-            }
+            // Its subtitles, markers and description: `settle`, next.
             return
         }
 
@@ -3498,7 +4368,15 @@ final class DownloadManager: NSObject {
         // H.264, say, which it has never decoded, in an MP4 the server calls
         // playable. A season came down this way, twice over, and was thrown
         // away as "incomplete" each time. mpv plays it; the record says so.
-        if !isShort, !isAudio, size > 0, size == rec.estimatedBytes, PlayerModel.mpvAvailable {
+        //
+        // By what the server said this transfer would be, when it said. The
+        // estimate made before the download began is the item's size as the
+        // library had it, which is not always the file's: judged by that, a
+        // file that came down whole was called incomplete, fetched whole a
+        // second time and then rewrapped. The estimate only when the server
+        // gave no length.
+        let whole = !isShort && size > 0 && size == (stated ?? rec.estimatedBytes)
+        if whole, !isAudio, PlayerModel.mpvAvailable {
             Self.log.notice("\(itemId, privacy: .public) is whole at \(size) bytes; kept for mpv")
             var noBackup = URLResourceValues()
             noBackup.isExcludedFromBackup = true
@@ -3511,11 +4389,6 @@ final class DownloadManager: NSObject {
             rec.verifyFailures = 0
             rec.needsMPV = true
             save(rec)
-            Task {
-                await DownloadSubtitles.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                await DownloadSegments.fetch(itemId: itemId, into: Self.folder(for: itemId))
-                await DownloadItemInfo.fetch(itemId: itemId, into: Self.folder(for: itemId))
-            }
             return
         }
         try? FileManager.default.removeItem(at: url)
@@ -3539,7 +4412,8 @@ final class DownloadManager: NSObject {
             queue.insert(QueuedDownload(
                 itemId: itemId, title: rec.title, series: rec.series,
                 season: rec.season, episode: rec.episode,
-                quality: rec.quality, type: rec.type, asStream: true
+                quality: rec.quality, type: rec.type, asStream: true, ownerUserId: rec.ownerUserId,
+                mediaSourceId: rec.mediaSourceId, version: rec.version
             ), at: 0)
             persistQueue()
             pump()
@@ -3551,7 +4425,7 @@ final class DownloadManager: NSObject {
             // pressed and wrong for one nobody asked for: this is the only
             // explanation there will be for the same episode downloading a
             // second time, and it has to survive into the row that shows it.
-            retry(itemId)
+            requeue(itemId, byPerson: false)
             if var queued = record(for: itemId) {
                 queued.errorMessage = "The first copy arrived incomplete"
                 save(queued)
@@ -3562,7 +4436,6 @@ final class DownloadManager: NSObject {
             // their connection. The file on the server is the broken one — a
             // damaged FLAC left in a library folder came down whole twice and
             // was reported as cut short.
-            let whole = !isShort && size > 0 && size == rec.estimatedBytes
             rec.errorMessage = isShort ? "The file arrived incomplete twice" : whole
                 ? "The file on the server is damaged and won't play"
                 : "The file arrived incomplete twice and wouldn't open"
@@ -3901,6 +4774,9 @@ final class DownloadManager: NSObject {
         if !startedBehind.isEmpty || !active.isDisjoint(with: startedAsTranscode) {
             Task { await settleAfterComingForward() }
         }
+        // Finished while the app was away, with too little time to fetch
+        // what goes beside it. See `DownloadSidecars`.
+        DownloadSidecars.sweep()
     }
 
     /// Whether the app has been in the background since it was last in front,
@@ -4218,16 +5094,23 @@ final class DownloadManager: NSObject {
             // Being made again when the server went: the copy there was is
             // the one to have while it is away.
             for rec in records where rec.keptPath != nil { putBackKept(rec.itemId, forGood: false) }
+            // What needs no server is still done: a season that finished
+            // with the phone locked, opened on a plane, is put in order here.
+            DownloadRepair.sweep()
             return
         }
         // The server answered, which settles anything that was waiting on the
         // network more surely than the path monitor can.
         for i in queue.indices where queue[i].retryAt != nil { queue[i].retryAt = nil }
         persistQueue()
+        adoptWatchState()
         pump()
         Task { await refreshDescriptions() }
         // And the downloads made before holes were looked for.
         DownloadRepair.sweep()
+        // And the ones that finished with no server to give them their
+        // subtitles, markers and description.
+        DownloadSidecars.sweep(serverIsBack: true)
     }
 
     // MARK: - Keeping up with the server
@@ -4323,7 +5206,7 @@ final class DownloadManager: NSObject {
     /// Record where a downloaded file was left. Written locally and flagged for
     /// sync; OfflineProgress pushes it back when the server is reachable.
     func noteProgress(itemId: String, positionSeconds: Double, played: Bool? = nil) {
-        guard var rec = record(for: itemId) else { return }
+        guard var rec = currentAccountsRecord(for: itemId) else { return }
         rec.positionTicks = Int64(max(0, positionSeconds) * 10_000_000)
         let finished = rec.type == "AudioBook"
             ? BookProgress.isFinished(positionTicks: rec.positionTicks, runTimeTicks: rec.runTimeTicks)
@@ -4352,7 +5235,7 @@ final class DownloadManager: NSObject {
     /// the record has moved on since — playback carried on during the await —
     /// it stays unsynced so the newer state goes next time.
     func markSynced(_ itemId: String, revision: Int? = nil) {
-        guard var rec = record(for: itemId) else { return }
+        guard var rec = record(for: itemId), holdsCurrentAccountsWatchState(rec) else { return }
         if let revision, rec.progressRevision != revision { return }
         rec.progressSynced = true
         rec.unplayedPending = false
@@ -4376,7 +5259,125 @@ final class DownloadManager: NSObject {
     }
 
     var unsyncedRecords: [DownloadRecord] {
-        records.filter { !$0.progressSynced && belongsToCurrentAccount($0) }
+        records.filter { !$0.progressSynced && holdsCurrentAccountsWatchState($0) }
+    }
+
+    // MARK: Whose watch state a record holds
+
+    /// Whether the watch state on a record is the signed-in account's: its
+    /// to see, to send and to have overwritten by the server. The account
+    /// that downloaded it, until another has watched it here (`watchedBy`);
+    /// records from before either was kept count as anyone's.
+    func holdsCurrentAccountsWatchState(_ rec: DownloadRecord) -> Bool {
+        guard let holder = rec.watchedBy ?? rec.ownerUserId else { return true }
+        return holder == JellyfinClient.shared.session?.userId
+    }
+
+    /// Where one account left a download, kept while another account's
+    /// state is on the record.
+    struct ShelvedProgress: Codable, Hashable, Sendable {
+        var positionTicks: Int64
+        var played: Bool
+        var progressSynced: Bool
+        var unplayedPending: Bool
+        var changedAt: Date?
+    }
+
+    private static let watchUserKey = "downloads.watchUser"
+
+    /// The account the records' watch state was last made over to: who to
+    /// compare with at the next sign-in, and whose the queue is when a
+    /// session has gone before anyone could ask it.
+    @ObservationIgnored
+    private var watchUser: String? = UserDefaults.standard.string(forKey: DownloadManager.watchUserKey) {
+        didSet { UserDefaults.standard.set(watchUser, forKey: Self.watchUserKey) }
+    }
+
+    private nonisolated static var shelfFile: URL {
+        rootPath.appendingPathComponent("watch-shelf.json")
+    }
+
+    /// Item id → account → where that account left it. Only for accounts
+    /// other than the one whose state the record holds.
+    @ObservationIgnored
+    private(set) var shelvedProgress: [String: [String: ShelvedProgress]] = {
+        guard let data = try? Data(contentsOf: DownloadManager.shelfFile) else { return [:] }
+        return (try? JSONDecoder().decode([String: [String: ShelvedProgress]].self, from: data)) ?? [:]
+    }() {
+        didSet {
+            guard shelvedProgress != oldValue else { return }
+            _ = Self.root
+            if shelvedProgress.isEmpty {
+                try? FileManager.default.removeItem(at: Self.shelfFile)
+            } else if let data = try? JSONEncoder().encode(shelvedProgress) {
+                try? data.write(to: Self.shelfFile, options: .atomic)
+            }
+        }
+    }
+
+    /// Make the watch state on the downloads the signed-in account's.
+    ///
+    /// The files are shared by everyone on the device; where each was left
+    /// is not. One set of fields on the record served every account, so the
+    /// second person to watch a download picked it up where the first had
+    /// stopped, wrote their own place over it, and the first account's next
+    /// sync sent that to the server under the first account's name. Now a
+    /// record holds one account's state at a time. When another account
+    /// arrives, what is there is put on a shelf under the account it belongs
+    /// to — unsent changes and all, to be sent when that account is back —
+    /// and the record takes what the arriving account left there before, or
+    /// nothing, which the next refresh from the server fills in.
+    ///
+    /// Asked at launch and whenever the session changes; one pass over the
+    /// records when the account really is a different one, nothing otherwise.
+    func adoptWatchState() {
+        guard let user = JellyfinClient.shared.session?.userId, user != watchUser else { return }
+        var shelf = shelvedProgress
+        for rec in records where !holdsCurrentAccountsWatchState(rec) {
+            save(Self.madeOver(rec, to: user, shelf: &shelf))
+        }
+        shelvedProgress = shelf
+        watchUser = user
+    }
+
+    /// `rec` with its watch state swapped for `user`'s. See `adoptWatchState`.
+    private static func madeOver(
+        _ rec: DownloadRecord, to user: String, shelf: inout [String: [String: ShelvedProgress]]
+    ) -> DownloadRecord {
+        var mine = rec
+        var states = shelf[rec.itemId] ?? [:]
+        if let holder = rec.watchedBy ?? rec.ownerUserId {
+            let worthKeeping = rec.positionTicks > 0 || rec.played || !rec.progressSynced || rec.unplayedPending
+            states[holder] = worthKeeping ? ShelvedProgress(
+                positionTicks: rec.positionTicks, played: rec.played, progressSynced: rec.progressSynced,
+                unplayedPending: rec.unplayedPending, changedAt: rec.progressChangedAt
+            ) : nil
+        }
+        let left = states.removeValue(forKey: user)
+        shelf[rec.itemId] = states.isEmpty ? nil : states
+        mine.positionTicks = left?.positionTicks ?? 0
+        mine.played = left?.played ?? false
+        mine.progressSynced = left?.progressSynced ?? true
+        mine.unplayedPending = left?.unplayedPending ?? false
+        mine.progressChangedAt = left?.changedAt
+        // A sync of the other account's state still on its way marks nothing.
+        mine.progressRevision += 1
+        mine.watchedBy = user == rec.ownerUserId ? nil : user
+        return mine
+    }
+
+    /// The record, holding the signed-in account's watch state: made over
+    /// first if it holds someone else's, so that what is about to be noted
+    /// is filed under the account that did it.
+    private func currentAccountsRecord(for itemId: String) -> DownloadRecord? {
+        adoptWatchState()
+        guard let rec = record(for: itemId) else { return nil }
+        guard let user = JellyfinClient.shared.session?.userId, !holdsCurrentAccountsWatchState(rec) else { return rec }
+        var shelf = shelvedProgress
+        let mine = Self.madeOver(rec, to: user, shelf: &shelf)
+        shelvedProgress = shelf
+        save(mine)
+        return mine
     }
 
     /// Watch state the server was still owed when its download was deleted.
@@ -4405,25 +5406,90 @@ final class DownloadManager: NSObject {
         owedProgress.removeAll { $0.itemId == itemId }
     }
 
+    /// One entry, sent: an item can be owed by more than one account, and
+    /// the others' stay until they are signed in.
+    func settleOwed(_ entry: OwedProgress) {
+        owedProgress.removeAll { $0.itemId == entry.itemId && $0.ownerUserId == entry.ownerUserId }
+    }
+
+    /// What goes with a record being deleted: its own unsent state, under
+    /// the account whose it is, and the same for every account with unsent
+    /// state on the shelf.
+    /// `keepOwedProgress`, for a record already deleted whose closing report
+    /// did not reach the server after all.
+    func owe(_ rec: DownloadRecord) {
+        guard record(for: rec.itemId) == nil else { return }
+        keepOwedProgress(of: rec)
+    }
+
     private func keepOwedProgress(of rec: DownloadRecord) {
-        guard !rec.progressSynced else { return }
-        owedProgress.removeAll { $0.itemId == rec.itemId }
-        owedProgress.append(OwedProgress(
-            itemId: rec.itemId, positionTicks: rec.positionTicks, played: rec.played,
-            unplayedPending: rec.unplayedPending, ownerUserId: rec.ownerUserId,
-            changedAt: rec.progressChangedAt
-        ))
+        var owing: [OwedProgress] = []
+        if !rec.progressSynced {
+            owing.append(OwedProgress(
+                itemId: rec.itemId, positionTicks: rec.positionTicks, played: rec.played,
+                unplayedPending: rec.unplayedPending, ownerUserId: rec.watchedBy ?? rec.ownerUserId,
+                changedAt: rec.progressChangedAt
+            ))
+        }
+        if let states = shelvedProgress[rec.itemId] {
+            for (user, state) in states where !state.progressSynced {
+                owing.append(OwedProgress(
+                    itemId: rec.itemId, positionTicks: state.positionTicks, played: state.played,
+                    unplayedPending: state.unplayedPending, ownerUserId: user, changedAt: state.changedAt
+                ))
+            }
+            shelvedProgress[rec.itemId] = nil
+        }
+        for entry in owing {
+            settleOwed(entry)
+            owedProgress.append(entry)
+        }
     }
 
     /// Overwrite local watch state with the server's, without marking it dirty —
     /// this is the server telling us, not us telling the server. Records with
     /// unsynced local changes are left alone: those are newer.
-    func applyServerState(itemId: String, positionTicks: Int64, played: Bool) {
-        guard var rec = record(for: itemId), rec.progressSynced, belongsToCurrentAccount(rec) else { return }
+    func applyServerState(itemId: String, positionTicks: Int64, played: Bool, playedAt: Date? = nil) {
+        guard var rec = record(for: itemId), rec.progressSynced, holdsCurrentAccountsWatchState(rec) else { return }
+        if let playedAt { serverPlayedAt[itemId] = playedAt }
         guard rec.positionTicks != positionTicks || rec.played != played else { return }
         rec.positionTicks = positionTicks
         rec.played = played
         save(rec)
+    }
+
+    /// Where a download started from a page resumes: where the record says,
+    /// unless the page's item shows the title was played somewhere else
+    /// since, and then where that left it.
+    ///
+    /// The record is brought up to date from the server at launch, on coming
+    /// back to the app and when the Downloads page opens. Between those, an
+    /// episode watched on to forty minutes on the television still opened
+    /// here at the ten the record held, though the page it was started from
+    /// had just drawn the forty.
+    ///
+    /// By the server's last-played date, since the item in hand may itself
+    /// be the library copy, hours old: it wins only when that date is later
+    /// than anything the record already knows, the last change made here
+    /// and the last state taken from the server.
+    func resumeSeconds(of record: DownloadRecord, asShownBy item: BaseItem) -> Double {
+        guard !JellyfinClient.shared.isOffline, holdsCurrentAccountsWatchState(record),
+              var rec = self.record(for: record.itemId),
+              let played = Format.parseDate(item.userData.LastPlayedDate) else { return record.resumeSeconds }
+        let known = max(rec.progressChangedAt ?? .distantPast, serverPlayedAt[rec.itemId] ?? .distantPast)
+        guard played.timeIntervalSince(known) > BookProgress.clockSlack else { return rec.resumeSeconds }
+        serverPlayedAt[rec.itemId] = played
+        let data = item.userData
+        guard rec.positionTicks != data.positionTicks || rec.played != data.played || !rec.progressSynced else {
+            return rec.resumeSeconds
+        }
+        rec.positionTicks = data.positionTicks
+        rec.played = data.played
+        rec.unplayedPending = false
+        rec.progressSynced = true
+        rec.progressRevision += 1
+        save(rec)
+        return rec.resumeSeconds
     }
 
     /// The server's state taken over unsent local state, because the server's
@@ -4438,7 +5504,7 @@ final class DownloadManager: NSObject {
     }
 
     func setPlayed(_ itemId: String, played: Bool) {
-        guard var rec = record(for: itemId) else { return }
+        guard var rec = currentAccountsRecord(for: itemId) else { return }
         // Un-watching is something the server has to be told in so many
         // words; see `OfflineProgress.sync`.
         rec.unplayedPending = !played
@@ -4455,8 +5521,21 @@ final class DownloadManager: NSObject {
 
     /// Transfers still to finish: those running and those waiting. The
     /// waiting ones have no record until they start, so a count of records
-    /// said 2 for a season of twelve.
-    var transfersToFinish: Int { tally.running.count + queue.count }
+    /// said 2 for a season of twelve. Another account's (`isHeld`) are
+    /// counted, as the Downloads page counts them under Up Next.
+    var transfersToFinish: Int { tally.running.count + queue.count + betweenQueueAndTransfer }
+
+    /// Items being looked up: out of the queue, with no transfer yet, so
+    /// neither of the other two counts has them and the total dipped by one
+    /// each time a download began. Not one that was called off meanwhile,
+    /// nor one put back in the queue to wait (a change of account), which is
+    /// counted there.
+    private var betweenQueueAndTransfer: Int {
+        guard !resolving.isEmpty else { return 0 }
+        return resolving.subtracting(cancelledResolves).filter { itemId in
+            record(for: itemId)?.status != .downloading && !queue.contains { $0.itemId == itemId }
+        }.count
+    }
 
     var totalBytesOnDisk: Int64 { tally.completeBytes + tally.partialBytes }
 
@@ -4544,8 +5623,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
         guard Self.progressHopDue(id) else { return }
         let described = downloadTask.taskDescription
         let source = downloadTask.originalRequest?.url?.absoluteString
+        let offCellular = downloadTask.currentRequest?.allowsCellularAccess == false
         Task { @MainActor in
             guard let itemId = self.itemId(forTask: id, description: described, url: source) else { return }
+            // What a task from before this run says of itself (`keepOffCellular`).
+            if offCellular { self.wifiOnlyTasks.insert(id) }
             // Adopting a transfer this run of the app didn't start also means
             // claiming its slot, so the pump doesn't run a second one alongside
             // it and blow past the concurrency the user asked for.
@@ -4569,6 +5651,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         let http = downloadTask.response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
         let stated = http.flatMap(Self.statedSize)
+        let signedAs = downloadTask.originalRequest?.value(forHTTPHeaderField: "Authorization")
         // The temporary file is gone as soon as this returns, so it has to be
         // moved here rather than after a hop onto the main actor.
         let staged = FileManager.default.temporaryDirectory
@@ -4607,6 +5690,19 @@ extension DownloadManager: URLSessionDownloadDelegate {
                     self.scheduleAutomaticRetry(itemId, reason: "Server answered \(status)", countsAsAttempt: true)
                     return
                 }
+                // Carried on from resume data under a sign-in that has been
+                // replaced since (the account signed in again). Its request
+                // is the old one; started over under the present sign-in, at
+                // once and in its own place, and not a try: counted, the
+                // wait let what was behind it take its slot. What starts
+                // next carries the present sign-in, so this can't go round.
+                if status == 401, let signedAs, let url = source.flatMap(URL.init(string:)),
+                   let present = JellyfinClient.shared.authHeaders(for: url)["Authorization"], present != signedAs {
+                    _ = Self.takeResumeData(for: itemId)
+                    self.scheduleAutomaticRetry(
+                        itemId, reason: "Server answered \(status)", countsAsAttempt: false, after: 0)
+                    return
+                }
                 // Not found, timed out, too many at once: on a first go these
                 // are as often the server catching up as a real refusal, and
                 // the retry by hand that fixed them costs nothing to make here.
@@ -4623,6 +5719,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 }
                 rec.status = .error
                 rec.errorMessage = "Server answered \(status)"
+                // Refused: a Retry asks about the item again.
+                rec.askAfresh = true
                 self.save(rec)
                 return
             }
@@ -4761,7 +5859,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                         if self.emptyResumes[itemId, default: 0] >= 2 { self.startOverClean(itemId) }
                     }
                 }
-                self.scheduleAutomaticRetry(itemId, reason: reason, countsAsAttempt: ![Self.pausedReason, Self.yieldedReason, Self.reconnectReason].contains(reason))
+                self.scheduleAutomaticRetry(itemId, reason: reason, countsAsAttempt: ![Self.pausedReason, Self.yieldedReason, Self.reconnectReason, Self.wifiOnlyReason].contains(reason))
                 return
             }
 
@@ -4806,6 +5904,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 var broken = rec
                 broken.status = .error
                 broken.errorMessage = failure.summary
+                if failure.refused { broken.askAfresh = true }
                 self.save(broken)
             case .transient:
                 // A resumed stream that fetched nothing at all before it
@@ -4854,6 +5953,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
         var notFound: Bool = false
         /// Stopped from the system's Live Activity rather than from the app.
         var fromSystemControls: Bool = false
+        /// The server turned the address down, as against this device
+        /// having nowhere to put the file: asked again as it stands it is
+        /// turned down again, so a Retry asks about the item afresh.
+        var refused: Bool = false
     }
 
     /// Sort an error into "someone stopped it", "worth another go" and
@@ -4902,9 +6005,11 @@ extension DownloadManager: URLSessionDownloadDelegate {
             .cannotCreateFile, .cannotWriteToFile, .noPermissionsToReadFile, .cannotOpenFile,
         ]
         if urlErrors.contains(where: permanent.contains) {
+            let server: Set<URLError.Code> = [.userAuthenticationRequired, .badURL, .unsupportedURL, .fileDoesNotExist]
             return Failure(
                 kind: .permanent, isConnectivity: false, summary: error.localizedDescription, detail: detail,
-                notFound: urlErrors.contains(.fileDoesNotExist)
+                notFound: urlErrors.contains(.fileDoesNotExist),
+                refused: urlErrors.contains(where: server.contains)
             )
         }
         // AVFoundation says it in its own words for a stream, which read as a
@@ -4926,7 +6031,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         let identifier = session.configuration.identifier ?? ""
         Task { @MainActor in
             self.eventsWaitingOnFinish.append(identifier)
-            if self.finishing.isEmpty { self.releaseBackgroundEvents() }
+            if self.finishing.isEmpty, self.fetchingSidecars == 0 { self.releaseBackgroundEvents() }
         }
     }
 }
@@ -5068,7 +6173,7 @@ enum DownloadArtwork {
                 presence.withLock { $0["\(record.itemId)/\(kind.rawValue)"] = nil }
                 continue
             }
-            guard let (data, response) = try? await URLSession.shared.data(
+            guard let (data, response) = try? await NetworkPrivacy.session.data(
                 for: ImageLoader.imageRequest(url)
             ) else { return false }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
@@ -5242,13 +6347,25 @@ extension DownloadManager: AVAssetDownloadDelegate {
 extension DownloadManager {
     /// A record put in the way a transfer's start puts one in.
     func seedForTests(_ record: DownloadRecord) { save(record) }
+    /// Nothing on the shelf, and no account the records were made over to
+    /// but the one signed in (nobody, signed out).
+    func forgetWatchStateForTests() {
+        shelvedProgress = [:]
+        watchUser = JellyfinClient.shared.session?.userId
+    }
     /// What the path monitor would say.
     func setRouteForTests(satisfied: Bool, cellularOnly: Bool) {
         pathChanged(satisfied: satisfied, cellularOnly: cellularOnly)
     }
     /// The once-a-minute stall sweep, now.
     func sweepForTests() async { await sweepStalledTransfers() }
+    /// A progress callback arriving, as the session's delegate hands it on.
+    func noteTransferForTests(_ itemId: String, received: Int64, expected: Int64) {
+        noteTransfer(itemId: itemId, received: received, expected: expected)
+    }
     func markTranscodeForTests(_ itemId: String) { startedAsTranscode.insert(itemId) }
+    /// A stream the system says has finished, as its delegate hands it on.
+    func finishStreamForTests(_ itemId: String) async { await finishStream(itemId) }
     #if os(iOS)
     var hasStreamBegunForTests: Bool { hasStreamBegun }
     #endif
@@ -5272,6 +6389,11 @@ extension DownloadManager {
     /// A requeued entry's wait run out and its transfer taken up again,
     /// with nobody signed in to start it.
     func takeUpRetryForTests(_ itemId: String) { removeFromQueue(itemId) }
+    /// The queue and the items kept beside it, read from disk the way the
+    /// next launch reads them.
+    static func savedForTests() -> (queue: [QueuedDownload], items: [String: BaseItem]) {
+        (loadQueue(), loadPendingItems())
+    }
 }
 #endif
 

@@ -72,7 +72,16 @@ struct SavedPlaylist: Codable, Hashable, Sendable, Identifiable {
 }
 
 /// The facts for every downloaded song, and the account's playlists, on disk
-/// as one file.
+/// as one file per account.
+///
+/// Per account, because most of it is one account's: its stars, its play
+/// counts, its playlists, and which of those it downloads whole. The files
+/// are the device's, but kept in one index for everybody, the second
+/// account to sign in saw the first one's stars, sent a star the first had
+/// given offline to the server as its own, and lost the first one's
+/// followed playlists the moment the server said it had never heard of
+/// them. The index in memory is the signed-in account's, swapped when the
+/// account changes (`syncAccount`).
 @MainActor
 @Observable
 final class OfflineMusicIndex {
@@ -92,16 +101,56 @@ final class OfflineMusicIndex {
     /// When everything was last read back in full. Kept across launches: a
     /// full read is a request per fifty songs, and a launch is not a reason.
     @ObservationIgnored private var lastRefresh: Date? {
-        get { UserDefaults.standard.object(forKey: "music_index_refreshed") as? Date }
-        set { UserDefaults.standard.set(newValue, forKey: "music_index_refreshed") }
+        get { UserDefaults.standard.object(forKey: refreshedKey) as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: refreshedKey) }
     }
 
-    private nonisolated static var file: URL {
+    private var refreshedKey: String {
+        account.map { "music_index_refreshed|\($0)" } ?? "music_index_refreshed"
+    }
+
+    /// The account (`SavedSession.accountKey`) what is in memory belongs to.
+    @ObservationIgnored private var account: String?
+    /// Something changed since the file was last written.
+    @ObservationIgnored private var unsaved = false
+
+    private nonisolated static var folder: URL {
         let dir = AppDirectory.url(.applicationSupportDirectory)
             // the pre-Aquarium name, kept so what is already on disk is found
             .appendingPathComponent("FellyJin", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("MusicIndex.json")
+        return dir
+    }
+
+    /// The one file there was before the index was kept per account. It is
+    /// taken over by the first account to open the index after that, and it
+    /// is where the index is kept while nobody is signed in.
+    private nonisolated static var sharedFile: URL { folder.appendingPathComponent("MusicIndex.json") }
+
+    /// An account's own file: named for the account without spelling its
+    /// server's address out in a file name.
+    nonisolated static func file(for account: String?) -> URL {
+        guard let account else { return sharedFile }
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in account.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        return folder.appendingPathComponent("MusicIndex-\(String(hash, radix: 16)).json")
+    }
+
+    /// Read an account's index off the main actor. An account with no file
+    /// of its own yet takes over the one from before there were any.
+    private nonisolated static func read(for account: String?) -> Task<Saved?, Never> {
+        Task.detached(priority: .userInitiated) {
+            // Behind any write still on its way: an account switched away
+            // from and straight back reads what it had just before.
+            writer.sync {}
+            let mine = file(for: account)
+            if account != nil, !FileManager.default.fileExists(atPath: mine.path),
+               FileManager.default.fileExists(atPath: sharedFile.path) {
+                try? FileManager.default.moveItem(at: sharedFile, to: mine)
+            }
+            guard let data = try? Data(contentsOf: mine) else { return nil }
+            return try? JSONDecoder().decode(Saved.self, from: data)
+        }
     }
 
     private struct Saved: Codable, Sendable {
@@ -121,20 +170,73 @@ final class OfflineMusicIndex {
     @ObservationIgnored private var waitingChanges: [@MainActor () -> Void] = []
 
     private init() {
-        let file = Self.file
-        loading = Task.detached(priority: .userInitiated) {
-            guard let data = try? Data(contentsOf: file) else { return nil }
-            return try? JSONDecoder().decode(Saved.self, from: data)
-        }
+        account = Preferences.shared.session?.accountKey
+        loading = Self.read(for: account)
+        watchAccount()
         Task { await self.ensureLoaded() }
     }
 
+    /// Told when the signed-in account changes, so a page showing the index
+    /// is redrawn with the new account's and not left on the old one's.
+    private func watchAccount() {
+        withObservationTracking {
+            _ = Preferences.shared.session?.accountKey
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.syncAccount()
+                self.watchAccount()
+                await self.ensureLoaded()
+            }
+        }
+    }
+
+    /// Make what is in memory the signed-in account's. What the leaving
+    /// account had not yet saved is written to its own file first; then the
+    /// index is emptied and the arriving account's file is read. Called
+    /// before anything is written or refreshed, as well as when the change
+    /// is seen, so nothing of one account's is ever noted under another's.
+    private func syncAccount() {
+        let now = Preferences.shared.session?.accountKey
+        guard now != account else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        if unsaved, loading == nil { write(to: account) }
+        refreshTask?.cancel()
+        refreshTask = nil
+        account = now
+        facts = [:]
+        playlists = []
+        followed = [:]
+        // Asked for under the account that has gone.
+        waitingChanges = []
+        loading = Self.read(for: now)
+        revision += 1
+    }
+
+    private func write(to account: String?) {
+        unsaved = false
+        let snapshot = Saved(facts: facts, playlists: playlists, followed: followed)
+        let file = Self.file(for: account)
+        Self.writer.async {
+            if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
+        }
+    }
+
+    /// One queue for every write, so two of the same file land in order.
+    private nonisolated static let writer = DispatchQueue(label: "Aquarium.musicIndex", qos: .utility)
+
     /// Waits for the file, and applies it and anything that queued behind it.
     func ensureLoaded() async {
+        syncAccount()
         guard let loading else { return }
         let saved = await loading.value
-        // Another caller got here first.
-        guard self.loading != nil else { return }
+        // Another caller got here first, or the account changed meanwhile
+        // and this was the last one's file.
+        guard self.loading == loading else {
+            if self.loading != nil { await ensureLoaded() }
+            return
+        }
         self.loading = nil
         if let saved {
             facts = saved.facts ?? [:]
@@ -149,6 +251,7 @@ final class OfflineMusicIndex {
 
     /// Runs `change` now, or once the file is in.
     private func whenLoaded(_ change: @escaping @MainActor () -> Void) {
+        syncAccount()
         if loading == nil {
             change()
         } else {
@@ -229,15 +332,14 @@ final class OfflineMusicIndex {
 
     private func touch() {
         revision += 1
+        unsaved = true
         saveTask?.cancel()
+        let mine = account
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled, let self else { return }
-            let snapshot = Saved(facts: self.facts, playlists: self.playlists, followed: self.followed)
-            let file = Self.file
-            await Task.detached(priority: .utility) {
-                if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: file, options: .atomic) }
-            }.value
+            // A change of account has already written this (`syncAccount`).
+            guard !Task.isCancelled, let self, self.account == mine, self.unsaved else { return }
+            self.write(to: mine)
         }
     }
 
@@ -269,16 +371,25 @@ final class OfflineMusicIndex {
         let task = Task { await runRefresh(force: force) }
         refreshTask = task
         await task.value
-        refreshTask = nil
+        // Not the one a change of account started meanwhile.
+        if refreshTask == task { refreshTask = nil }
     }
 
     private func runRefresh(force: Bool) async {
         let client = JellyfinClient.shared
         guard client.isSignedIn, !client.isOffline else { return }
+        // Everything below is asked as one account and kept as that
+        // account's: an answer that comes back after the account has
+        // changed is dropped, not written into the next one's index.
+        let mine = account
+        func still() -> Bool { mine == account && mine == client.session?.accountKey && !Task.isCancelled }
+        guard still() else { return }
 
         for (id, f) in facts {
             guard let wanted = f.pendingFavorite else { continue }
-            if (try? await client.setFavorite(id, favorite: wanted)) != nil {
+            let sent = (try? await client.setFavorite(id, favorite: wanted)) != nil
+            guard still() else { return }
+            if sent {
                 facts[id]?.pendingFavorite = nil
                 touch()
             }
@@ -300,9 +411,10 @@ final class OfflineMusicIndex {
         // corrected on the server reaches the copy here.
         let books = downloadedBookIds
         for id in books where due || !OfflineBooks.isKept(id) {
-            guard !Task.isCancelled, !client.isOffline else { break }
+            guard still(), !client.isOffline else { break }
             if let full = try? await client.musicItem(id) { OfflineBooks.keep(full) }
         }
+        guard still() else { return }
 
         // Through the download manager rather than straight to the server:
         // the same answer refreshes each download's own description — its
@@ -316,10 +428,11 @@ final class OfflineMusicIndex {
         // failed keeps no fresh stamp and is asked about again next time.
         let wanted = due ? ids + books : ids.filter { facts[$0]?.refreshedAt == nil }
         for start in stride(from: 0, to: wanted.count, by: 50) {
-            guard !Task.isCancelled, !client.isOffline else { break }
+            guard still(), !client.isOffline else { break }
             let chunk = Array(wanted[start..<min(start + 50, wanted.count)])
-            if let items = try? await DownloadManager.shared.describe(ids: chunk) { note(items) }
+            if let items = try? await DownloadManager.shared.describe(ids: chunk), still() { note(items) }
         }
+        guard still() else { return }
 
         if due {
             lastRefresh = Date()
@@ -327,10 +440,12 @@ final class OfflineMusicIndex {
             // something downloaded in them are any use offline, but which
             // those are changes with every download, so all are kept.
             if let lists = try? await client.audioPlaylists() {
+                guard still() else { return }
                 var saved: [SavedPlaylist] = []
                 var added: [String: [BaseItem]] = [:]
                 for list in lists {
                     guard let entries = try? await client.playlistItems(playlistId: list.Id) else { continue }
+                    guard still() else { return }
                     saved.append(SavedPlaylist(id: list.Id, name: list.title, itemIds: entries.map(\.Id)))
                     if let before = followed[list.Id].map({ Set($0) }) {
                         // Every song of it gone from the device: the person
@@ -357,13 +472,14 @@ final class OfflineMusicIndex {
                     touch()
                 }
                 await fetchAdded(added, in: saved)
+                guard still() else { return }
             }
         }
 
         // The words, for downloaded songs that have them and haven't had them
         // kept yet. One request each, once.
         for id in ids where facts[id]?.hasLyrics == true && !OfflineLyrics.isKept(id) {
-            guard !Task.isCancelled, !client.isOffline else { break }
+            guard still(), !client.isOffline else { break }
             if let found = try? await client.lyrics(itemId: id) { OfflineLyrics.keep(found, for: id) }
         }
     }
@@ -377,16 +493,27 @@ extension OfflineMusicIndex {
     /// forgotten. A playlist whose new songs don't fit on the device is left
     /// as it was, to be tried again too.
     fileprivate func fetchAdded(_ added: [String: [BaseItem]], in saved: [SavedPlaylist]) async {
+        // An account the server won't let download any more: its playlists
+        // are left as they were, their new songs to be fetched once it may.
+        guard DownloadManager.shared.mayDownload else { return }
+        let mine = account
         for (id, songs) in added {
-            guard !Task.isCancelled, !JellyfinClient.shared.isOffline else { return }
-            guard let now = saved.first(where: { $0.id == id })?.itemIds else { continue }
+            guard !Task.isCancelled, !JellyfinClient.shared.isOffline, mine == account else { return }
+            guard let list = saved.first(where: { $0.id == id }) else { continue }
+            let now = list.itemIds
             let fresh = songs.filter { DownloadManager.shared.record(for: $0.Id) == nil }
             var missed = Set<String>()
             if !fresh.isEmpty {
                 let (full, _) = await MusicFiles.withSources(fresh)
+                guard mine == account else { return }
                 let got = Set(full.map(\.Id))
                 missed = Set(fresh.map(\.Id)).subtracting(got)
                 if let verdict = DownloadManager.checkSpace(for: full, quality: MusicFiles.quality), !verdict.fits {
+                    // Said, once for each playlist each time it is looked at
+                    // (a few times a day): left unsaid, a playlist kept on
+                    // the device simply stopped keeping up, with nothing to
+                    // show why.
+                    AppModel.shared.toast(Self.noRoomNote(playlist: list.name, songs: full.count, verdict: verdict), tone: .error)
                     continue
                 }
                 note(full)
@@ -398,6 +525,15 @@ extension OfflineMusicIndex {
                 touch()
             }
         }
+    }
+}
+
+extension OfflineMusicIndex {
+    /// What is said when a followed playlist's new songs don't fit.
+    nonisolated static func noRoomNote(playlist: String, songs: Int, verdict: DownloadManager.SpaceVerdict) -> String {
+        let what = songs == 1 ? "1 new song in \(playlist) wasn't downloaded"
+            : "\(songs) new songs in \(playlist) weren't downloaded"
+        return "\(what): \(songs == 1 ? "it needs" : "they need") about \(Format.bytes(verdict.needed)) and there is \(Format.bytes(verdict.free)) free."
     }
 }
 

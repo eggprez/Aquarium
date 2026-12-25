@@ -359,13 +359,32 @@ final class SyncPlayCoordinator: GroupTransport {
         owesReady = true
         readyTask?.cancel()
         readyTask = Task { [weak self] in
-            for _ in 0..<150 {
-                try? await Task.sleep(for: .milliseconds(100))
-                guard let self, !Task.isCancelled, self.owesReady else { return }
-                if self.isSettled { break }
+            await Self.waitToBeReady { [weak self] in
+                guard let self, !Task.isCancelled, self.owesReady else { return .over }
+                if self.isSettled { return .over }
+                return self.player.isGettingAStream ? .opening : .waiting
             }
             guard let self, !Task.isCancelled, self.owesReady else { return }
             self.sayReady()
+        }
+    }
+
+    /// What a look at the player finds while "ready" is owed.
+    enum ReadyLook { case over, opening, waiting }
+
+    /// Fifteen seconds for a jump to land. A stream still being opened gets
+    /// longer, a minute in all: the speed check that chooses its quality and
+    /// a slow line can take more than fifteen between them, and "ready" said
+    /// before its first frame starts everyone without this device.
+    static func waitToBeReady(tick: Duration = .milliseconds(100), _ look: @MainActor () -> ReadyLook) async {
+        var waited = 0
+        for _ in 0..<600 where waited < 150 {
+            try? await Task.sleep(for: tick)
+            switch look() {
+            case .over: return
+            case .opening: break
+            case .waiting: waited += 1
+            }
         }
     }
 

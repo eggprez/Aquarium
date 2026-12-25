@@ -25,7 +25,39 @@ final class DownloadSizes {
     private var members: [String: [String]] = [:]
     @ObservationIgnored private var warming: Set<String> = []
 
-    private init() {}
+    /// The account everything here was handed over under.
+    @ObservationIgnored private var account: String?
+
+    private init() {
+        account = Preferences.shared.session?.accountKey
+        watchAccount()
+    }
+
+    /// What a series or a playlist is made of is one account's view of one
+    /// server: forgotten when the account changes, so the next one's menus
+    /// don't count the last one's episodes.
+    private func watchAccount() {
+        withObservationTracking {
+            _ = Preferences.shared.session?.accountKey
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let now = Preferences.shared.session?.accountKey
+                if now != self.account {
+                    self.account = now
+                    self.forget()
+                }
+                self.watchAccount()
+            }
+        }
+    }
+
+    /// Drop everything handed over.
+    func forget() {
+        sized = [:]
+        warming = []
+        if !members.isEmpty { members = [:] }
+    }
 
     // MARK: Handing over
 
@@ -42,14 +74,29 @@ final class DownloadSizes {
         members[id] = items.map(\.Id)
     }
 
-    /// Fetch what `id` is made of, once, for a menu that will want it.
-    func warm(_ id: String, load: () async -> [BaseItem]) async {
-        guard members[id] == nil, !warming.contains(id) else { return }
+    /// Fetch what `id` is made of, for a menu that will want it.
+    ///
+    /// Once, unless `again`: the page has loaded its members anew (it was
+    /// opened, come back to, refreshed, or something on it changed), and
+    /// what was kept may be short of an episode the server has since been
+    /// given. Kept for good, a series' menu went on saying "All 8 episodes
+    /// are downloaded" with a ninth on the server, until the app was next
+    /// launched. An answer that came back empty changes nothing: a request
+    /// that failed reads the same as a season with nothing in it.
+    func warm(_ id: String, again: Bool = false, load: () async -> [BaseItem]) async {
+        guard again || members[id] == nil, !warming.contains(id) else { return }
         warming.insert(id)
         defer { warming.remove(id) }
+        let asked = account
         let items = await load()
-        guard !items.isEmpty else { return }
-        note(items, as: id)
+        // Answered for the account that asked, and it has gone.
+        guard !items.isEmpty, asked == account else { return }
+        // Only when it is a different list: an open menu is rebuilt by this.
+        if items.map(\.Id) == members[id] {
+            note(items)
+        } else {
+            note(items, as: id)
+        }
     }
 
     // MARK: Reading

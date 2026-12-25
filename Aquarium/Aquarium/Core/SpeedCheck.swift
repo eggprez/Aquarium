@@ -18,6 +18,13 @@ enum SpeedCheck {
     /// How long a measured speed is believed for the next episode.
     static let memoryLifetime: TimeInterval = 4 * 3600
 
+    /// How long it is believed for sizing a step down mid-stream. Shorter
+    /// by far: the next episode opens on it and is then watched, but a step
+    /// sized by it is taken at once, and 3 Mbps remembered from the first
+    /// minutes sent a stall an hour later, on a line by then carrying 40,
+    /// from 1080p straight to 480p.
+    static let stepMemory: TimeInterval = 10 * 60
+
     /// How long the test download is read for: `shortRead`, or `longRead` on
     /// a line that reads under `slowLine` by then.
     static let shortRead: Double = 1.5
@@ -27,6 +34,26 @@ enum SpeedCheck {
     /// than the line, and the slices the rest is cut into.
     static let warmUp: Double = 0.3
     static let slice: Double = 0.25
+
+    /// What the test download asks the server for, and what it asks for when
+    /// that was not enough to tell. 8 MB read for `shortRead` can show 42.7
+    /// Mbps at most: a line faster than that brings all of it in early, the
+    /// figure is the size over a fraction of a second, mostly the connection
+    /// getting going, and a 43 Mbps line and a gigabit one read much the
+    /// same. So a download that finished early is followed by one longer
+    /// one, read for the same `shortRead`, and that figure is the answer.
+    /// Jellyfin gives up to 100 MB. A slow or ordinary line never finishes
+    /// the first early and is read exactly as before.
+    static let firstBytes = 8_000_000
+    static let longerBytes = 50_000_000
+
+    /// Whether a test download of `asked` bytes said too little and a longer
+    /// one should follow: it was the first, it ended by itself before
+    /// `shortRead`, and it ended because it was all in (a download cut short
+    /// by an error ends early too, with little of it counted).
+    static func wantsLongerRead(done: Bool, seconds: Double, bytes: Int, asked: Int) -> Bool {
+        asked < longerBytes && done && seconds < shortRead && bytes * 2 >= asked
+    }
 
     /// A piece of the test download: when it came, in seconds after the
     /// first, and how big it was.
@@ -150,6 +177,12 @@ struct SpeedMemory: Sendable {
         self.bitsPerSecond = bitsPerSecond
         self.interface = interface
         self.at = at
+    }
+
+    /// The remembered figure for sizing a step down at `date`, where it is
+    /// still young enough for that (`SpeedCheck.stepMemory`).
+    func forStepDown(at date: Date = Date()) -> Double? {
+        date.timeIntervalSince(at) < SpeedCheck.stepMemory ? bitsPerSecond : nil
     }
 
     /// The same memory, now about `item` — autoplay carrying it forward.

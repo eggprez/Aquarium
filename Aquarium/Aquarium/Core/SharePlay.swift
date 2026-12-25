@@ -100,6 +100,16 @@ struct SharedProgress: Codable, Sendable, Equatable {
     /// starts at the beginning, as everywhere else in the app).
     var seconds: Double
 
+    /// The longest spot believed: thirty days in.
+    static let longestSpot: Double = 30 * 24 * 3600
+
+    /// Whether this is a spot in a title at all. A report comes from
+    /// someone else's device, which may not be running this app: one of
+    /// 1e30 seconds stopped everyone else's the moment it was written out.
+    var isBelievable: Bool {
+        seconds.isFinite && seconds >= 0 && seconds <= Self.longestSpot
+    }
+
     /// This account's spot from what the server says of the title.
     static func saved(itemId: String, name: String, positionTicks: Int64, runTimeTicks: Int64?) -> SharedProgress {
         let total = runTimeTicks ?? 0
@@ -126,7 +136,7 @@ struct ProgressChoice: Identifiable, Equatable, Sendable {
         var seen = Set<String>()
         let mine = me?.lowercased()
         let people = reports
-            .filter { $0.itemId == itemId && $0.seconds >= minimumSpot }
+            .filter { $0.itemId == itemId && $0.isBelievable && $0.seconds >= minimumSpot }
             .sorted { a, b in
                 let am = a.name.lowercased() == mine, bm = b.name.lowercased() == mine
                 if am != bm { return am }
@@ -392,7 +402,7 @@ final class SharePlayCoordinator: NSObject {
         guard let url = Artwork.url(item, type: "Primary", width: 300) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await NetworkPrivacy.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }
@@ -629,6 +639,10 @@ final class SharePlayCoordinator: NSObject {
     }
 
     private func heard(_ report: SharedProgress, from participant: UUID) {
+        guard report.isBelievable else {
+            Self.log.error("dropped a progress report that is not a spot in a title")
+            return
+        }
         reports[participant] = report
         guard putItOn, let session, report.itemId == session.activity.itemId,
               participant != session.localParticipant.id,

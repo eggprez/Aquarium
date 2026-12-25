@@ -653,6 +653,36 @@ describe("next, previous and jump", () => {
     expect(commands()).toEqual([["seek", 0, "absolute"]]);
   });
 
+  it("a skip while paused stays paused, both ways, and plays on when playing", async () => {
+    await load();
+    await audio.wireAudio(() => {});
+    await audio.play(songs("abc"));
+    expect(last("audio_play").req.paused).toBe(false);
+    emitEvent("audio-status", { paused: true });
+    await audio.next();
+    expect(audio.current().Id).toBe("b");
+    expect(last("audio_play").req.paused).toBe(true);
+    expect(audio.getStatus().paused).toBe(true);
+    await audio.next();
+    expect(audio.current().Id).toBe("c");
+    expect(last("audio_play").req.paused).toBe(true);
+    await audio.previous();
+    expect(audio.current().Id).toBe("b");
+    expect(last("audio_play").req.paused).toBe(true);
+    emitEvent("audio-status", { paused: false });
+    await audio.next();
+    expect(last("audio_play").req.paused).toBe(false);
+  });
+
+  it("a song picked from the queue plays even when paused", async () => {
+    await load();
+    await audio.wireAudio(() => {});
+    await audio.play(songs("abc"));
+    emitEvent("audio-status", { paused: true });
+    await audio.jump(2);
+    expect(last("audio_play").req.paused).toBe(false);
+  });
+
   it("jump plays the entry picked, and ignores one that isn't there", async () => {
     await load();
     await audio.play(songs("abc"));

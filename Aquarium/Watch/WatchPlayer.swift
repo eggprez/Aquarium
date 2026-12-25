@@ -92,6 +92,12 @@ final class WatchPlayer: NSObject {
     private var artworkFor: URL?
     private var snapshotTask: Task<Void, Never>?
     private var userPaused = false
+    /// Whether a skip should leave the next item paused: the listener paused
+    /// this one, or the system did. One still opening, or one that failed, is
+    /// not paused.
+    private var staysPausedOnSkip: Bool {
+        userPaused || (player.currentItem != nil && !isPlaying && !isBuffering && errorMessage == nil)
+    }
     private var startedReport = false
     /// The item this play has already been counted as heard for — see `note`.
     private var countedPlay: String?
@@ -201,6 +207,8 @@ final class WatchPlayer: NSObject {
             player.playImmediately(atRate: Float(speed))
             isPlaying = true
             updateNowPlaying()
+            // Skipped to while paused: the server hears it start now.
+            if positionKnown, !startedReport { await reportLive(started: true) }
         }
     }
 
@@ -220,9 +228,10 @@ final class WatchPlayer: NSObject {
             stop()
             return
         }
+        let paused = staysPausedOnSkip
         closeCurrent(finished: false)
         currentIndex = i + 1
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     func skipPrevious() {
@@ -231,9 +240,10 @@ final class WatchPlayer: NSObject {
             seek(to: 0)
             return
         }
+        let paused = staysPausedOnSkip
         closeCurrent(finished: false)
         currentIndex = i - 1
-        startCurrent()
+        startCurrent(paused: paused)
     }
 
     func skipChapter(_ direction: Int) {
@@ -286,8 +296,10 @@ final class WatchPlayer: NSObject {
 
     // MARK: - Opening
 
-    private func startCurrent(startAt: Double? = nil, recovering: Bool = false) {
+    /// `paused` brings the item up ready but silent, until Play is pressed.
+    private func startCurrent(startAt: Double? = nil, recovering: Bool = false, paused: Bool = false) {
         guard let entry = currentEntry else { return stop() }
+        userPaused = paused
         generation &+= 1
         let mine = generation
         recoveryTask?.cancel()
@@ -324,7 +336,11 @@ final class WatchPlayer: NSObject {
         if let old, old.isTranscode { Task { await client.stopTranscode(playSessionId: old.playSessionId) } }
 
         Task {
-            guard await activateSession() else {
+            // Paused, nothing is about to sound: `resume` activates, and asks
+            // for a route if there is none, when Play is pressed.
+            var activated = paused
+            if !paused { activated = await activateSession() }
+            guard activated else {
                 guard generation == mine else { return }
                 errorMessage = "Choose where to play, then try again"
                 isBuffering = false
@@ -398,8 +414,8 @@ final class WatchPlayer: NSObject {
         player.replaceCurrentItem(with: avItem)
         installItemObservers(on: avItem)
         position = max(0, startAt)
-        isPlaying = true
-        userPaused = false
+        // Paused before it opened, or while it was opening.
+        isPlaying = !userPaused
         updateNowPlaying()
         let mine = generation
         guard startAt > 0.5 else { return begin(mine) }
@@ -418,12 +434,16 @@ final class WatchPlayer: NSObject {
     private func begin(_ mine: Int) {
         guard generation == mine else { return }
         positionKnown = true
-        guard !userPaused else { return }
+        guard !userPaused else {
+            isBuffering = false
+            return
+        }
         player.playImmediately(atRate: Float(speed))
         Task { await reportLive(started: true) }
     }
 
     private func failedToOpen(_ error: Error) {
+        if fileWontPlay(error) { return }
         if recoverStream(after: error) { return }
         isBuffering = false
         isPlaying = false
@@ -437,6 +457,40 @@ final class WatchPlayer: NSObject {
         }
         WatchLog.error("player", "open failed: \(self.errorMessage ?? "")")
         updateNowPlaying()
+    }
+
+    // MARK: - A download that won't play
+
+    /// The file on the watch wouldn't open, or stopped part-way: a
+    /// download that came down wrong, or was damaged since. It goes, and is
+    /// fetched again (`WatchDownloads.wontPlay`); meanwhile this plays from
+    /// the server when the watch can reach it, and otherwise says what is
+    /// happening, in place of AVFoundation's "Cannot Open". True when this
+    /// was a file on the watch and has been dealt with.
+    private func fileWontPlay(_ error: Error) -> Bool {
+        guard isLocal, let item = current, currentIsOnWatch else { return false }
+        let again = downloads.wontPlay(item.Id, why: error.localizedDescription)
+        isLocal = false
+        if client.isSignedIn, !client.isOffline, isActive, !userPaused {
+            // No longer on the watch, so this opens it from the server.
+            WatchLog.note("player", "\(item.Id) wouldn't play from the watch: playing it from the server")
+            startCurrent(startAt: positionKnown ? position : openingAt)
+            return true
+        }
+        isBuffering = false
+        isPlaying = false
+        errorMessage = Self.wontPlayMessage(fetchingAgain: again)
+        WatchLog.error("player", "open failed: \(self.errorMessage ?? "")")
+        updateNowPlaying()
+        return true
+    }
+
+    /// What is said when a download wouldn't play and the server can't be
+    /// reached to play it from.
+    nonisolated static func wontPlayMessage(fetchingAgain: Bool) -> String {
+        fetchingAgain
+            ? "This download wouldn't play. It has been removed and is being downloaded again."
+            : "This won't play from the watch. It has been removed; try downloading it again later."
     }
 
     // MARK: - Holding on to a stream
@@ -918,12 +972,20 @@ final class WatchPlayer: NSObject {
         lastReportAt = .distantPast
     }
 
+    /// Unit tests only: the file being played from the watch failed, as
+    /// the player item would report it.
+    func testFailLocalFile(_ error: Error = APIError.message("Cannot Open")) {
+        isLocal = true
+        failedToOpen(error)
+    }
+
     /// Unit tests only: as if nothing had ever played. Silent: nothing is
     /// noted or reported.
     func testReset() {
         generation &+= 1
         positionKnown = false
         isActive = false
+        isLocal = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         queue = []

@@ -274,6 +274,31 @@ final class DownloadQueueTests: DownloadTestCase {
         XCTAssertEqual(after.map(\.itemId), [b])
     }
 
+    func testAnAddIsOnDiskBeforeItReturns() throws {
+        // It was written a second later (five for a long queue): a crash or
+        // a kill in between, and what had just been asked for was gone at
+        // the next launch with nothing to say so.
+        let one = newId(), a = newId(), b = newId()
+        XCTAssertTrue(manager.enqueue(item: film(one), quality: original))
+        var saved = DownloadManager.savedForTests()
+        XCTAssertEqual(saved.queue.map(\.itemId), [one], "what the next launch would read, with no wait and no flush")
+        XCTAssertEqual(saved.queue, manager.queue)
+        XCTAssertEqual(Set(saved.items.keys), [one], "and the item its address is built from")
+
+        // A season is one write, after the last of it.
+        manager.enqueue(items: [episodeItem(a, number: 1), episodeItem(b, number: 2), film(one)], quality: p720)
+        saved = DownloadManager.savedForTests()
+        XCTAssertEqual(saved.queue.map(\.itemId), [one, a, b])
+        XCTAssertEqual(Set(saved.items.keys), [one, a, b])
+
+        // Nothing added, nothing written for it.
+        manager.cancelQueued(a)
+        manager.enqueue(items: [film(one)], quality: original)
+        XCTAssertEqual(DownloadManager.savedForTests().queue.map(\.itemId), [one, a, b], "a removal still waits its second")
+        manager.flushPersisted()
+        XCTAssertEqual(DownloadManager.savedForTests().queue.map(\.itemId), [one, b])
+    }
+
     func testWaitingItemsAreKeptBesideTheQueueTrimmed() throws {
         // The address a waiting download is fetched from is built from the
         // item, so the item is kept too — without what only a title page reads.

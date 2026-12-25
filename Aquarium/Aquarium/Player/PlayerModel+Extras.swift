@@ -520,9 +520,20 @@ extension PlayerModel {
     func prefetchNext(_ next: BaseItem) async {
         guard prefetched == nil, let current = item else { return }
         let mine = generation
+        // A next title that came from a list without its media sources
+        // learns them first, as `play` will: the rung and the copy ceiling
+        // worked out here have to be the ones asked for then.
+        var next = next
+        if needsSources(next, options: options) {
+            if let learnt = await learnSources(of: next) { next = learnt }
+            guard generation == mine, item?.Id == current.Id, prefetched == nil, isActive else { return }
+        }
         var opts = options
         opts.startSeconds = nil
         opts.resume = true
+        // The rung `play` will ask for when this title follows, or the
+        // stream fetched here is thrown away for not matching it.
+        opts.maxBitrate = carriedBitrate(to: next, options: opts)
         #if !os(tvOS)
         if DownloadManager.shared.record(for: next.Id).map({ !$0.isAudio && DownloadManager.shared.mediaURL(for: $0) != nil }) == true,
            !(opts.maxBitrate != nil || opts.bitrateIsChosen || opts.forceTranscode || opts.forceFullEncode) {

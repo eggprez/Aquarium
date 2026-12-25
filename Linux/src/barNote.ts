@@ -6,9 +6,11 @@
  * instead: it goes up as the move starts and stays until the new stream's
  * picture is moving, and for at least three seconds. Flashed like the others,
  * it was gone long before the reopened stream showed anything, and the change
- * it announced arrived unannounced (the Apple app's 2026-12-09 fix; Linux
- * cuts over rather than handing over, so the notice goes up at once rather
- * than three seconds before a swap).
+ * it announced arrived unannounced (the Apple app's 2026-12-09 fix). The
+ * notice goes up as the move is decided, here, rather than three seconds
+ * before the swap as on Apple: a move handed over (handover.ts) is then
+ * announced some seconds before the picture reloads, and one that comes to
+ * nothing has its notice replaced by a flashed "Staying at …" (adaptive.ts).
  */
 
 /** How long a flashed note stays. */

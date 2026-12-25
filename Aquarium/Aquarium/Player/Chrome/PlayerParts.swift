@@ -83,9 +83,14 @@ final class TrickplayStore {
     /// sheet if it hasn't, and for the one after it, which is where a scrub is
     /// usually heading.
     func thumbnail(at seconds: Double) -> CGImage? {
-        guard let info, info.interval > 0, info.width > 0, info.height > 0 else { return nil }
-        let perSheet = max(1, info.tileWidth * info.tileHeight)
-        var index = Int(max(0, seconds) * 1000) / info.interval
+        // Checked here as well as where the server's answer is read: these
+        // are divided by and multiplied below.
+        guard let info, info.interval > 0,
+              TrickplayInfo.thumbnailSizes.contains(info.width), TrickplayInfo.thumbnailSizes.contains(info.height),
+              TrickplayInfo.tileCounts.contains(info.tileWidth), TrickplayInfo.tileCounts.contains(info.tileHeight)
+        else { return nil }
+        let perSheet = info.tileWidth * info.tileHeight
+        var index = Format.whole(max(0, seconds) * 1000) / info.interval
         if info.thumbnailCount > 0 { index = min(index, info.thumbnailCount - 1) }
         let sheet = index / perSheet
         let cell = index % perSheet
@@ -99,8 +104,9 @@ final class TrickplayStore {
 
     private func load(_ sheet: Int) {
         guard let info, sheets[sheet] == nil, !loading.contains(sheet) else { return }
+        guard TrickplayInfo.tileCounts.contains(info.tileWidth), TrickplayInfo.tileCounts.contains(info.tileHeight) else { return }
         if info.thumbnailCount > 0 {
-            let perSheet = max(1, info.tileWidth * info.tileHeight)
+            let perSheet = info.tileWidth * info.tileHeight
             guard sheet * perSheet < info.thumbnailCount else { return }
         }
         loading.insert(sheet)

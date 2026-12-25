@@ -46,6 +46,26 @@ final class SharePlayProgressTests: XCTestCase {
         XCTAssertEqual(never.seconds, 0)
     }
 
+    /// A report comes from someone else's device, which may not be running
+    /// this app. One of 1e30 seconds is finite, so it passed the only check
+    /// there was, and stopped everyone else's app when the row was written.
+    func testASpotThatIsNoSpotIsDropped() throws {
+        XCTAssertTrue(report("Alex", 600).isBelievable)
+        XCTAssertTrue(report("Alex", 0).isBelievable)
+        XCTAssertTrue(report("Alex", SharedProgress.longestSpot).isBelievable)
+        for seconds in [1e30, .infinity, -.infinity, .nan, -1, SharedProgress.longestSpot + 1] {
+            XCTAssertFalse(report("Mallory", seconds).isBelievable, "\(seconds)")
+        }
+        let rows = ProgressChoice.options([report("Mallory", 1e30), report("Alex", 600), report("Nan", .nan)],
+                                          itemId: "film", me: "Scott")
+        XCTAssertEqual(rows.map(\.id), ["alex", "beginning"])
+        XCTAssertEqual(ProgressChoice.options([report("Mallory", 1e30)], itemId: "film", me: "Scott"), [],
+                       "nobody with a spot: nothing to ask")
+        // As it arrives: JSON has no way to write infinity, and does 1e30.
+        let sent = Data(#"{"itemId":"film","name":"Mallory","seconds":1e30}"#.utf8)
+        XCTAssertFalse(try JSONDecoder().decode(SharedProgress.self, from: sent).isBelievable)
+    }
+
     func testTheReportRoundTrips() throws {
         let sent = report("Alex", 600.5)
         let back = try JSONDecoder().decode(SharedProgress.self, from: JSONEncoder().encode(sent))

@@ -1,0 +1,128 @@
+#!/bin/zsh
+# Names on the phone hold characters a plain locale loses.
+export LC_ALL=en_US.UTF-8
+# Drives the Aquarium already installed on a real phone. See README.md.
+#   ./phone build                 build the helper for the phone (or simulator)
+#   ./phone start                 start it and wait until it answers
+#   ./phone do "pos; shot now"    run commands, print the answers, fetch pictures
+#   ./phone stop                  let it finish
+#   ./phone snapshot [days]       list downloads, copy lately changed records (reads only)
+#   ./phone checked               every converted download and how its check went (a minute)
+#   ./phone package <item id>     copy one downloaded title's files (cable)
+#   ./phone log [30m]             collect the phone's log (cable; asks for your password)
+# PHONE=<udid> picks another phone or a simulator; phone.udid in the output
+# folder names the usual one.
+set -u
+HERE="${0:A:h}"
+APP=scottai.FellyJin
+RUNNER=scottai.phonehelper.xctrunner
+DD=~/Library/Developer/Xcode/DerivedData/PhoneHelper
+# Outside the repo, which iCloud Drive syncs: a copied download runs to
+# gigabytes, and its record and playlists hold the server's key.
+OUT=~/Library/Application\ Support/AquariumQA/phone-helper
+DOWNLOADS="Library/Application Support/FellyJin/Downloads"
+mkdir -p "$OUT"
+# Whose phone it is stays out of the repo, which is public.
+PHONE=${PHONE:-$(cat "$OUT/phone.udid" 2>/dev/null)}
+[[ -n $PHONE ]] || { echo "which phone? put its udid (xcrun devicectl list devices) in $OUT/phone.udid"; exit 1 }
+LOG="$OUT/current.log"
+[[ $PHONE == *-*-*-*-* ]] && SIM=1 || SIM=0
+
+running() { pgrep -f "xcodebuild test-without-building.*PhoneHelper_.*id=$PHONE" >/dev/null }
+box() { xcrun simctl get_app_container "$PHONE" $RUNNER data }
+send() {   # local file -> the helper's Documents
+  if (( SIM )); then cp "$1" "$(box)/Documents/.part" && mv "$(box)/Documents/.part" "$(box)/Documents/${1:t}"
+  else xcrun devicectl -q -t 20 device copy to --device $PHONE --domain-type appDataContainer --domain-identifier $RUNNER --source "$1" --destination "Documents/${1:t}" >/dev/null 2>&1; fi
+}
+fetch() {  # name in Documents -> local file
+  if (( SIM )); then cp "$(box)/Documents/$1" "$2" 2>/dev/null
+  else xcrun devicectl -q -t 20 device copy from --device $PHONE --domain-type appDataContainer --domain-identifier $RUNNER --source "Documents/$1" --destination "$2" >/dev/null 2>&1; fi
+}
+pull() {   # path in Aquarium's container -> local
+  xcrun devicectl -q -t ${3:-60} device copy from --device $PHONE --domain-type appDataContainer --domain-identifier $APP --source "$1" --destination "$2"
+}
+
+case ${1:-} in
+build)
+  (cd "$HERE" && xcodegen -q) || exit 1
+  (( SIM )) && dest="platform=iOS Simulator,id=$PHONE" || dest="generic/platform=iOS"
+  xcodebuild build-for-testing -quiet -project "$HERE/PhoneHelper.xcodeproj" -scheme PhoneHelper -destination "$dest" -derivedDataPath $DD ;;
+start)
+  (( SIM )) && kind=iphonesimulator || kind=iphoneos
+  run=($DD/Build/Products/PhoneHelper_*${kind}*.xctestrun(N.om[1]))
+  [[ -n ${run:-} ]] || { echo "build it first: ./phone build"; exit 1 }
+  running && { echo "already running: ./phone stop first"; exit 1 }
+  rm -f "$OUT/ready.txt"
+  # A log and a result of its own for each run: one that was cut short goes
+  # on writing for a while.
+  run_name=run-$(date +%Y%m%d-%H%M%S); LOG="$OUT/$run_name.log"
+  ln -sfh $run_name.log "$OUT/current.log"
+  nohup xcodebuild test-without-building -xctestrun $run -destination "id=$PHONE" -resultBundlePath "$OUT/$run_name.xcresult" -retry-tests-on-failure -test-iterations 30 -collect-test-diagnostics never >"$LOG" 2>&1 &!
+  # The helper clears its folder first, so an old ready.txt can only be seen
+  # in the seconds before it is up: the test's own start line comes first.
+  for i in {1..90}; do
+    grep -q "testDrive\]' started" "$LOG" && fetch ready.txt "$OUT/ready.txt" && { echo ready; exit 0 }
+    grep -qE "TEST EXECUTE (FAILED|INTERRUPTED)" "$LOG" && break
+    sleep 1
+  done
+  echo "it did not start:"; tail -15 "$LOG"; exit 1 ;;
+do)
+  n=$(date +%H%M%S)-$RANDOM
+  print -r -- "${(F)${(s:;:)2}## #}" > "$OUT/cmd-$n.txt"; print END >> "$OUT/cmd-$n.txt"
+  send "$OUT/cmd-$n.txt" || { echo "could not reach the helper"; exit 1 }
+  limit=$(( SECONDS + ${WAIT:-90} ))
+  until fetch out-$n.txt "$OUT/out-$n.txt" && [[ $(tail -1 "$OUT/out-$n.txt") == END ]]; do
+    (( SECONDS > limit )) && { echo "no answer yet; ask later: ./phone answer $n"; exit 2 }
+    sleep 0.5
+  done
+  "$0" answer $n ;;
+answer)
+  fetch out-$2.txt "$OUT/out-$2.txt" || { echo "not yet"; exit 2 }
+  grep -v '^END$' "$OUT/out-$2.txt"
+  for p in $(sed -n 's/^.*  picture \(.*\.jpg\)$/\1/p' "$OUT/out-$2.txt"); do fetch $p "$OUT/$2-$p" && echo "-> $OUT/$2-$p"; done ;;
+stop)
+  print "quit\nEND" > "$OUT/cmd-zz.txt"; send "$OUT/cmd-zz.txt"
+  for i in {1..40}; do running || { echo stopped; exit 0 }; sleep 1; done
+  echo "still running"; exit 1 ;;
+snapshot)
+  # Preferences hold the server address and the queue; kept out of git by .gitignore.
+  to="$OUT/snapshot-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$to"
+  pull Library/Preferences/$APP.plist "$to/preferences.plist" >/dev/null || exit 1
+  xcrun devicectl -q -t 40 -j "$to/files.json" device info files --device $PHONE --domain-type appDataContainer --domain-identifier $APP --subdirectory "$DOWNLOADS" --no-recurse >/dev/null || exit 1
+  python3 -I "$HERE/records.py" recent "$to/files.json" ${2:-3} 40 > "$to/recent.txt"
+  # Four at a time: a phone can hold thousands of songs, each with its record.
+  while read -r id; do
+    mkdir -p "$to/$id"
+    pull "$DOWNLOADS/$id/meta.json" "$to/$id/meta.json" >/dev/null 2>&1 &
+    while (( ${#jobstates} >= 4 )); do sleep 0.1; done
+  done < "$to/recent.txt"
+  wait
+  echo "$(grep -c lastModDate <(python3 -m json.tool "$to/files.json")) downloads in all; changed in the last ${2:-3} days:"
+  python3 -I "$HERE/records.py" show "$to" ;;
+checked)
+  to="$OUT/checked-$(date +%Y%m%d-%H%M%S)"; mkdir -p "$to"
+  xcrun devicectl -q -t 170 -j "$to/files.json" device info files --device $PHONE --domain-type appDataContainer --domain-identifier $APP --subdirectory "$DOWNLOADS" --search repair.json >/dev/null || exit 1
+  python3 -I "$HERE/records.py" checked "$to/files.json" > "$to/ids.txt"
+  while read -r id; do
+    mkdir -p "$to/$id"
+    { pull "$DOWNLOADS/$id/meta.json" "$to/$id/meta.json"; pull "$DOWNLOADS/$id/repair.json" "$to/$id/repair.json" } >/dev/null 2>&1 &
+    while (( ${#jobstates} >= 8 )); do sleep 0.1; done
+  done < "$to/ids.txt"
+  wait
+  python3 -I "$HERE/records.py" show "$to" | tee "$to/list.txt" ;;
+package)
+  to="$OUT/package-$2"; mkdir -p "$to"
+  pull "$DOWNLOADS/$2/meta.json" "$to/meta.json" >/dev/null || { echo "no such download: $2"; exit 1 }
+  # A converted one is a package iOS keeps in a folder of its own.
+  where=$(python3 -I "$HERE/records.py" where "$to/meta.json")
+  if [[ -n $where ]]; then pull "$where" "$to/${where:t}" ${WAIT:-600} >/dev/null
+  else pull "$DOWNLOADS/$2" "$to/files" ${WAIT:-600} >/dev/null; fi || { echo "could not copy it (over Wi-Fi it tends to fail: use the cable)"; exit 1 }
+  du -sh "$to" ;;
+log)
+  to="$OUT/phone-$(date +%Y%m%d-%H%M%S).logarchive"
+  sudo /usr/bin/log collect --device-udid $PHONE --last ${2:-30m} --output "$to" || exit 1
+  sudo chown -R $USER "$to"
+  /usr/bin/log show "$to" --info --predicate 'subsystem BEGINSWITH "scottai"' --style compact > "${to%.logarchive}.txt"
+  echo "-> ${to%.logarchive}.txt" ;;
+*) sed -n 2,13p "$0" ;;
+esac

@@ -59,13 +59,34 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertTrue(isWaiting(b))
         XCTAssertTrue(isWaiting(c))
         XCTAssertEqual(queued, [b, c], "the one that started has left the queue")
-        XCTExpectFailure("bug: transfersToFinish (the Downloads count and the Mac's Dock badge) leaves out an item whose lookup is in flight: it has left the queue and its record still says queued, so neither half counts it, Aquarium/Core/Downloads.swift:3668") {
-            XCTAssertEqual(manager.transfersToFinish, 3)
-        }
+        XCTAssertEqual(manager.transfersToFinish, 3, "the one being looked up is counted, and once")
 
         await allAnswered([a, b, c])
+        XCTAssertEqual(manager.transfersToFinish, 0, "failed, so not to finish")
         XCTAssertEqual(lookups, [a, b, c], "each started as the one before it ended, in the order they waited")
         XCTAssertTrue(queued.isEmpty)
+    }
+
+    func testOneCalledOffWhileBeingLookedUpIsNotCounted() async {
+        let a = newId(), b = newId()
+        queueHeld([a, b])
+        manager.setPaused(false)
+        XCTAssertTrue(isDownloading(a))
+        XCTAssertEqual(manager.transfersToFinish, 2)
+        manager.cancel(a)
+        XCTAssertTrue(isDownloading(b), "its slot goes to the next")
+        XCTAssertEqual(manager.transfersToFinish, 1, "the one called off is not still to finish")
+        await allAnswered([b])
+    }
+
+    func testOnePutBackByAChangeOfAccountWhileBeingLookedUpIsCountedOnce() {
+        let a = newId(), b = newId()
+        queueHeld([a, b])
+        manager.setPaused(false)
+        XCTAssertTrue(isDownloading(a))
+        manager.endSession(tokenEnds: false)
+        XCTAssertEqual(Set(queued), [a, b], "back in the queue, with its lookup not yet answered")
+        XCTAssertEqual(manager.transfersToFinish, 2, "in the queue and being looked up: one download")
     }
 
     func testAsManyAtOnceAsParallelDownloadsAllows() async {
@@ -257,37 +278,8 @@ final class DownloadPumpTests: DownloadTestCase {
         XCTAssertTrue(queued.isEmpty)
     }
 
-    func testSigningOutCallsOffTheQueueAndWhatIsInFlight() async throws {
-        let looking = newId(), waiting = newId(), fresh = newId(), finished = newId(), failed = newId()
-        seed(finished, .complete)
-        seed(failed, .error)
-        queueHeld([looking, waiting])
-        manager.enqueue(item: film(fresh), quality: original)
-        let resume = DownloadManager.folder(for: failed).appendingPathComponent("resume.data")
-        try Data("old request, old token".utf8).write(to: resume)
-        manager.setPaused(false)
-        XCTAssertTrue(isDownloading(looking))
-
-        manager.endSession()
-        XCTAssertTrue(queued.isEmpty, "the queue was built against the old server")
-        XCTAssertFalse(manager.isPaused)
-        XCTAssertNil(manager.record(for: looking), "unfinished downloads go, files and all")
-        XCTAssertNil(manager.record(for: waiting))
-        assertFolderGone(looking)
-        XCTAssertEqual(manager.record(for: finished)?.status, .complete, "finished downloads are the person's files")
-        XCTAssertEqual(manager.record(for: failed)?.status, .error)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: resume.path), "resume data carries the old token")
-        XCTAssertNil(manager.transferState(of: fresh))
-
-        await waitUntil("the lookup is answered") { self.lookups == [looking] }
-        await letCallbacksLand()
-        XCTAssertNil(manager.record(for: looking), "the answer, arriving after the sign-out, writes nothing")
-        XCTAssertNil(manager.transferState(of: looking))
-        manager.flushPersisted()
-        let saved = UserDefaults.standard.data(forKey: "download_queue")
-            .flatMap { try? JSONDecoder().decode([QueuedDownload].self, from: $0) }
-        XCTAssertEqual(saved?.count, 0)
-    }
+    // What a sign-out or a switch of account does to the queue and to what
+    // is in flight: DownloadAccountChangeTests.
 
     // MARK: Wi-Fi only
 
@@ -478,6 +470,55 @@ final class DownloadPumpTests: DownloadTestCase {
         manager.handOffBeforeBackground()
         XCTAssertEqual(queued, [waiting], "not due, so not started early")
         await allAnswered([song])
+    }
+
+    /// A transfer the server turns away with a 401, asked for under
+    /// `authorization`, with resume data behind it and `next` waiting.
+    private func turnAway(_ id: String, askedAs authorization: String, next: String) async throws -> URL {
+        queueHeld([next])
+        // Asked for before the one that waits, as one already running was.
+        seed(id, .downloading) {
+            $0.fileName = "Film.mp4"
+            $0.createdAt = $0.createdAt.addingTimeInterval(-60)
+        }
+        let resume = DownloadManager.folder(for: id).appendingPathComponent("resume.data")
+        try Data("old request".utf8).write(to: resume)
+        StubURLProtocol.stub("/files/\(id)", status: 401, json: "{}")
+        var request = URLRequest(url: URL(string: Self.host + "/files/\(id)")!)
+        request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        let task = Self.session.downloadTask(with: request)
+        task.taskDescription = id
+        task.resume()
+        await waitUntil("the 401 is dealt with") { self.queued.contains(id) }
+        return resume
+    }
+
+    /// The account signed in again since the transfer began: its resume data
+    /// asks under the sign-in that was replaced. Started over at once, ahead
+    /// of what waits, and no try used up.
+    func testATransferAskedForUnderAReplacedSignInStartsOverAtOnceInItsPlace() async throws {
+        let id = newId(), next = newId()
+        let resume = try await turnAway(id, askedAs: "MediaBrowser Token=\"replaced\"", next: next)
+        XCTAssertEqual(queued, [id, next])
+        XCTAssertEqual(manager.record(for: id)?.autoRetries, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: resume.path), "the old request would be made again")
+
+        manager.setPaused(false)
+        XCTAssertTrue(isDownloading(id), "it kept its place")
+        XCTAssertTrue(isWaiting(next))
+        await allAnswered([id, next])
+    }
+
+    func testATransferTurnedAwayUnderThePresentSignInIsATry() async throws {
+        let id = newId(), next = newId()
+        let present = try XCTUnwrap(JellyfinClient.shared.authHeaders()["Authorization"])
+        _ = try await turnAway(id, askedAs: present, next: next)
+        XCTAssertEqual(manager.record(for: id)?.autoRetries, 1)
+        XCTAssertEqual(manager.record(for: id)?.errorMessage, "Server answered 401 — trying again")
+
+        manager.setPaused(false)
+        XCTAssertTrue(isDownloading(next), "the one turned away waits first")
+        await allAnswered([next])
     }
 
     func testHandOffWithNothingWaitingDoesNothing() async {

@@ -12,6 +12,7 @@ Every path here is relative to `Linux/`. Four layers:
 | End-to-end smoke | `.github/workflows/linux-tests.yml` job `smoke` | ubuntu CI under Xvfb | CI only |
 | End-to-end playback | `tests/e2e/playback.py` | a real desktop session, the release binary, ffmpeg | `python3 -I tests/e2e/playback.py` |
 | End-to-end against the QA server | `tests/e2e/server.py` | a real desktop session, the release binary, the QA Jellyfin server | `python3 -I tests/e2e/server.py` |
+| End-to-end downloads (not yet run, see below) | `tests/e2e/downloads.py` | the same, and `../Aquarium/Tools/qa-switch-proxy.py` | `python3 -I tests/e2e/downloads.py` |
 | Manual | the checklist below | a real GNOME/Wayland desktop | by hand |
 
 `npm test` runs all three TypeScript layers; `npm run coverage` adds a v8 coverage report in
@@ -132,7 +133,27 @@ history is shared with the public.
 
 Build first (`npx tauri build --no-bundle` or `./build-deb.sh`) and start the server
 (`~/.local/share/AquariumQA/build/qa-server.sh start`, which also starts the Live TV feed). Not yet
-covered: downloads, Up Next and segments in the player, Seerr requests, and how anything looks.
+covered: Up Next and segments in the player, Seerr requests, and how anything looks.
+
+## End-to-end downloads
+
+`tests/e2e/downloads.py` takes one film (FX Long Direct Play, 148 MB, original quality) through the
+real app in two launches sharing a throwaway home:
+
+- first launch: asked for from its page's Download menu; its row on Downloads moving; Pause all
+  leaving it paused; Resume all carrying on from the same share; the app then ended with the
+  transfer under way, and a part of the film left on the disk;
+- second launch: still signed in, the transfer going on by itself from what it had, finishing at the
+  size the server gives, and its card playing the file on this computer (mpv's `path`).
+
+It signs in through `../Aquarium/Tools/qa-switch-proxy.py`, which it starts on ports 8187/8188 and
+stops, so the transfer can be capped at 24 Mbps without slowing the QA server. The sign-in checks and
+page helpers come from `server.py`, as do the account, the throwaway home and the muted mpv. The
+report is `tests/e2e/latest-downloads-report.md` (not committed).
+
+**Not yet run.** It was written on a Mac (2026-12-23), where only its syntax could be checked
+(`py_compile`, and `node --check` on both page scripts). Expect to have to adjust it the first time it
+is run on the Linux machine.
 
 ## Expected failures (known bugs)
 
@@ -203,9 +224,99 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
 | mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 172 | CI only |
 
+`server.rs` has three more for `stream_get` (2026-12-23), written without a Rust toolchain and not
+yet compiled or run; the count above does not include them. The same goes for the download work of
+that day: 22 new tests in `downloads.rs`, `progress.rs`, `config.rs`, `jellyfin.rs` and
+`download_extras.rs` (two old ones about resuming at launch went), and one each in `player.rs` and
+`audio.rs`.
+
 Rust line coverage is not measured yet. The GTK/libmpv modules' pure logic was extracted into small
 functions (geometry, argument building, status mapping, test-hook parsing) that the tests drive; the
 rest needs a compositor, a GPU or a session bus and is on the manual checklist.
+
+## Auto quality: where Linux and Apple differ
+
+`src/adaptive.ts`, `src/throughput.ts` and the ladder in `src/playback.ts` are a hand port of
+the Apple app's `AdaptiveQuality`, `ThroughputEstimator`, `SpeedCheck` and `Quality`. The Apple
+app is the reference. The numbers the two share are pinned by one table, word for word the same
+in `tests/unit/auto-shared-numbers.test.ts` here and `AutoSharedNumbersTests` there; the probe's
+read times (`server.rs`) are pinned by a Rust test. What is different on purpose, or not ported:
+
+- **"Test connection speed before playing"** is on by default here. On Apple it is on in basic
+  mode and always on Apple TV, and off by default in advanced mode.
+- **A move is readied behind the picture, then reloaded** (`src/handover.ts`, playback.ts
+  `moveQuality`, since 2026-12-23; every move was a cut before). There is one mpv here, so the
+  swap itself is still a reload of the player, where Apple swaps between two players (AVPlayer)
+  or two mpv handles (Apple TV) with no stop. What is taken out of the reload is the wait for
+  the server: the new stream is asked for 4–12 s ahead of the picture (Apple's
+  `handoverLead`), its encode is started from this side while the old stream plays on, and mpv
+  is given it once its segments are answered. Differences from Apple inside that:
+  - The priming asks for the playlist's **first two segments and then the place** (one
+    segment early), because mpv's HLS reader fetches the first two whatever the place; Apple's
+    `EncodePrimer` asks only for the place, two segments early, and only for AVPlayer.
+  - The stream is loaded **where the picture is when it is ready**, not at the place asked
+    for: a reload repeats or skips nothing that way. It waits for the picture to reach where
+    the encode runs from, if it is ready sooner.
+  - A climb is taken as soon as it is ready; Apple wants to see 8 s of it held first
+    (`handoverClimbAhead`), which one mpv has no way to see.
+  - A step down's limit is the 40 s the policy made it with (`HAND_OVER_RUNWAY`, one figure
+    for the policy and the player; Apple's mpv figure, 20 s on AVPlayer), where Apple gives
+    45 s; a climb's is Apple's 30 s. Out of read-ahead (under 2 s, or stalled) a step down
+    cuts over at once and a climb is given up; Apple holds the old picture paused instead.
+  - The old stream is not throttled while a step down is readied (Apple squeezes its cache so
+    the line is the new stream's): the priming is a few bytes, and the old stream reading on
+    is what keeps the picture going.
+  - Pausing or jumping drops the move (Apple keeps a paused hand-over waiting): Jellyfin stops
+    an encode nobody reads, and the place asked for is no longer where the picture is going.
+  - **A rung picked by hand is still a cut**, from the Quality card and from mpv's menu: the
+    person asked, and a spinner at once says so. Apple hands those over too.
+  - `"auto_hand_over": false` in `config.json` (no control in Settings) turns the hand-over
+    off: every move is then the cut it used to be. There is no Apple counterpart.
+  - The hand-over's own figures (lead 12 / 4 / 10 s, a climb's 30 s) are Apple's but are not in
+    the shared table: `tests/unit/handover.test.ts` pins them here.
+- **The check while paused** (Apple's `wantsPausedCheck`, here since 2026-12-23:
+  `wantsPausedCheck`, `maybeCheckPaused`, `climbMayBeMade` in adaptive.ts). The line is timed
+  while paused under Apple's conditions (speed check on, the stream open 75 s, 75 s since any
+  stall, somewhere to climb), waiting for mpv to stop filling its cache as the playing check
+  does. What differs is the move: Apple lines the new stream up under the pause, keeps its
+  encode alive with pings and swaps to it just after Play. Here nothing is loaded or asked of
+  the server while paused: a stream loaded into the one mpv would start playing (`player_play`
+  has no way to load paused, and adding one is Rust), and a readied encode would have to be
+  kept alive until Play. The climb the check finds room for is **kept, and made 3 s after
+  Play** once the read-ahead is healthy, as an ordinary hand-over; without the check it waited
+  75 clean seconds and then for a check. Play pressed more than 5 minutes after the check
+  drops the climb (the line was timed too long ago) and the stream climbs the usual way. One
+  check that finds room is the only one made in a pause. Any climb wanted when the picture is
+  paused is kept the same way (a playing check that answers just after a pause used to cut
+  over under it). Off with `"auto_hand_over": false`. The two figures (3 s, 5 min) are this
+  app's own and are pinned in `tests/unit/adaptive.test.ts` ("a check while paused").
+- **Opening looks.** An opening is judged on three readings a second apart here (the status
+  tick), two readings two seconds apart on Apple.
+- **A judged opening's first seconds of picture** (2026-12-23, both apps: a stall inside the
+  15 s start-up grace of an opening Auto chose is judged on what is arriving once the picture
+  has been frozen 4 s, and counts as a long stall at 8 s). Here the grace is counted from
+  when the stream was loaded, on Apple from its first picture, so the rule covers less of the
+  picture's first seconds here: a stream that took 10 s to show has 5 s of it left. The looks
+  are three status ticks here, two looks two seconds apart on Apple.
+- **mpv's own Quality menu** has an "Adapt to the connection" switch above the rungs, so a rung
+  picked there with Auto on stays under Auto (the pick is the ceiling for that title). The
+  Quality card turns Auto off on a pick, as every Apple menu does.
+- **The home network.** Apple never counts a server as home while on a cellular connection;
+  there is no cellular case here, and only the server's address is looked at.
+  `speed_check_at_home` in `config.json` is a testing switch with no Apple counterpart.
+- **mpv's readings** are gated at 30 s held (three quarters of 40 s, the mark mpv refills at
+  here). Apple gates at three quarters of its own read-ahead setting, 20 s plugged in or 60 s
+  handheld.
+- **Power and heat.** Apple caps the rung on low power, a hot device or a small battery
+  (`powerCap`); there is nothing here to read those from, and no rule.
+- **The downloaded copy.** A step down here goes to a downloaded copy of the title before any
+  lower rung. Apple's policy has no such step.
+- **The transcode's codec.** This app asks for h264 only; Apple for hevc, then h264. The
+  picture-size conditions are on h264 alone here.
+- **"Try a Smaller Stream"** on the error card goes from the original to the 20 Mbps rung
+  here; Apple's goes to 720p.
+- **What a rung needs** (`neededBitrate`) is the smaller of the rung and the file's bitrate
+  here; Apple uses the rate the playlist declares when its engine gives one.
 
 ## Manual checklist (real desktop only)
 
@@ -222,12 +333,199 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   "Connection slowing — switching to …" or "Buffering — switching to 2.5 Mbps · 480p" in one step
   (sized by the line), not one rung at a time. Lift the line: about a minute and a half later
   `debug.log` shows `adaptive: speed check mid-stream` and the stream climbs as far as the line
-  carries. Make the climbed rung stall within 90 s: it is not tried again for 5 minutes, then 10.
+  carries. Make the climbed rung stall within 90 s: it is not tried again for 10 minutes, then 20 (the Apple app's hold times since 2026-12-23).
   Skip forward past the buffer on a transcode several times: quality stays. Each move's note
   ("Buffering — switching to …", "Connection looks steady — back to …") stays in the bar's
   badge until the new stream's picture is moving, not just for a moment as the move starts. Switch Wi-Fi network
   mid-film with "Test connection speed before playing" on: `adaptive: network changed mid-stream`
   and a check follow.
+- [ ] (2026-12-23) Auto quality, three fixes that unit tests cover but nobody has watched on a
+  shaped line. (1) "Test connection speed before playing" on, the link shaped to about 3 Mbps as a
+  film opens under Auto (it opens at 480p), then the shaping lifted: about a minute and a half
+  later `adaptive: speed check mid-stream` and the stream climbs; it used to stay at 480p for the
+  whole film. The same with the speed check off: one rung up after five clean minutes. A rung
+  picked from mpv's own Quality menu with Auto on still holds as the ceiling for that title.
+  (2) A 1080p episode followed by a 4K one (autoplay, the episode list, the Up Next queue) on a
+  fast line: the 4K one opens at its own top, `playItem … maxBitrate=36000000` in `debug.log`;
+  with the first one stepped down beforehand, the next opens at that rung and climbs past the
+  first one's top once the line allows. (3) Cut the link to a trickle a few seconds after a
+  "Buffering — switching to …" step: the next step comes about 15 s after the new stream
+  started (8 s of frozen picture once it is 15 s old), not 45 s after.
+- [ ] (2026-12-23) Auto quality, four more that unit tests cover but nobody has watched on a
+  shaped line. (1) Speed check on, a film at its top, the link shaped to 1 Mbps for a minute
+  and then lifted: after the step down, two `adaptive: speed check mid-stream` lines about two
+  minutes apart, the first "staying" and the second "moving", and the picture is back at the
+  top within about five minutes; it used to wait out up to fifteen. (2) An hour into a film
+  that opened on a slow line since lifted, shape the link briefly so it stalls twice: the step
+  is one rung, or as far as mpv's own reading of the line says, not down to what the opening
+  check read. (3) Speed check off, the link shaped to a steady 3 Mbps at 480p: no climb to
+  720p after five minutes and no `adaptive: climb` line, for as long as the shaping stays;
+  lifted, the climb follows within a minute or two. Watch a slow server too (software
+  encoding near real time): mpv's reading there is the encoder's pace, and it holds the blind
+  climb off the same way. (4) A 1080p episode at its top followed by a 4K one: with a speed
+  check or a climb behind it on a line that carries 4K, `playItem … maxBitrate=36000000`; on
+  a line that carries less, the best rung that fits and never under the 1080p rung; with the
+  speed check off and nothing learnt, the 1080p rung, then one rung up every five minutes.
+- [ ] (2026-12-23) Auto's first opening, judged. Speed check off, nothing played since launch,
+  the link shaped to 3 Mbps before pressing Play on a 1080p film: within about ten seconds
+  `adaptive: opening judged too big: … Mbps arriving` and `stall: … -> 480p` in `debug.log`,
+  and the picture follows at 480p; it used to take half a minute to show at 1080p and stall
+  from there. If neither line appears, note whether `link_bps` is in the status ticks before
+  the first frame (mpv reads nothing while it is still opening the playlist, and may show its
+  first frame before the reading says anything): then the step should come at 25 s
+  (`stall: … ->` one rung), or after the first stalls as before. On a fast line with a server
+  slow to start its encoder (software encoding of a 4K file): no `opening judged` line and
+  the stream opens at its top. With the speed check on: no `opening judged` line either way.
+- [ ] (2026-12-23) Auto quality, three more that unit tests cover but nobody has watched.
+  (1) An early frame, then a stall. Speed check off, nothing played since launch, the link
+  shaped to 3–6 Mbps, a 1080p film under Auto: if mpv shows its first picture within a few
+  seconds and then freezes, `adaptive: picture stopped just after an opening Auto chose: … Mbps arriving`
+  and a `stall: … ->` line follow about 4 s into the freeze, sized by what is arriving; with
+  no `link_bps` in the ticks, one rung down 8 s into the freeze. It used to wait out the 15 s
+  grace and two stalls. A seek in those first seconds, a rung picked by hand and a stream the
+  speed check fitted are left their grace. (2) The check while paused. Speed check on, a film
+  stepped down by a minute of shaping, the shaping lifted, then paused after a minute of
+  play: `adaptive: speed check mid-stream: … moving` while paused, nothing reloads and mpv
+  stays paused; about 3 s after Play, `hand-over: climb to …` and the picture goes up without
+  a long stop. Paused for more than five minutes after the check: `the climb found while
+  paused was found too long ago; dropped`, and the usual check comes after 75 s of play.
+  (3) A swinging line (the link scripted between 5 and 40 Mbps every minute or two): count
+  the climbs followed by a step down within two minutes. The model says a little over a
+  quarter; more than half means two agreeing checks are still believed too easily.
+- [ ] (2026-12-23) Auto quality brought to the Apple app's rules. Unit tests cover the rules;
+  none of this has been watched on a real server, and the Rust half was written on a machine
+  with no Rust toolchain, so **run `cargo test` in `src-tauri/` first** (`link_reading`,
+  `server_addresses` and the probe-figures test in `server.rs` are new or changed).
+  (1) The ladder is 36 · 20 · 16 · 10 · 5 · 2.5 Mbps with a picture size each. Pick
+  "2.5 Mbps · 480p" on a 1080p film: the info card and `ffmpeg` on the server show a picture
+  854 wide or less, not 1920 wide at 2.5 Mbps. Pick each 1080p rung on a 4K film: 1920 wide.
+  A `default_bitrate` of 35000000 or 18000000 left in `config.json` by an older version opens
+  at the 4K and 1440p rungs, not at the original. (2) A 1080p file of 8 Mbps under Auto on a
+  fast line opens at "16 Mbps · 1080p" (its top is the best rung of its own size) and the
+  server copies or encodes it at 1080p; it never goes to the 1440p or 4K rung. (3) A server on
+  this network (a 192.168, 10, 172.16–31, 169.254 or fe80 address, `localhost`, a `.local`
+  name, or a name that resolves only to those): with "Test connection speed before playing"
+  on, `debug.log` says `speed check: server is on the home network, skipped` and there is no
+  `/Playback/BitrateTest` request as the film opens. A server reached by a public name or a
+  100.64–100.127 (Tailscale) address: the check runs. To test the opening check against a
+  server at home, add `"speed_check_at_home": true` to `config.json`. (4) On a line faster
+  than about 43 Mbps the opening check asks twice, `?Size=8000000` and then `?Size=50000000`,
+  and the whole of it still takes under about three seconds; on a slower line, once. (5) mpv's
+  readings: with a transcode well ahead (more than 30 s buffered, the server encoding slower
+  than the line), `link_bps` in the status ticks is absent; it comes back while under 30 s is
+  held. A Direct Play file gives readings until the cache is near 150 MiB. Before, a small
+  transcode gave the encoder's pace as the line's speed the whole time. (6) Speed check off, no
+  readings (cache full), then the link cut to a trickle: `adaptive:` shows a "drain" step once
+  the read-ahead is falling fast and is under 8 s, before the picture stops. A seek mpv makes
+  on its own (audio track change) that empties the cache at once causes no step. (7) With
+  readings, a line short of the stream steps down while about 40 s is still held (it was 20).
+- [ ] (2026-12-23) Auto's moves handed over (`src/handover.ts`). Unit tests cover the rules and
+  every interleaving against a mocked backend; nothing here has run against a real server or a
+  real mpv, and the Rust half (`server::stream_get`, the `jf_stream_get` command and three
+  tests in `server.rs`) was written on a machine with no Rust toolchain, so **run `cargo test`
+  in `src-tauri/` first** and fix what does not compile. Then, on a server off this machine,
+  with `tc`/`wondershaper` to shape the line, `AQUARIUM_MPV_LOG=1`, and the server's own
+  FFmpeg logs open (Dashboard › Logs, one `FFmpeg.Transcode-…` file per encoder start; the
+  line to read in each is the command's `-start_number N`):
+  1. **A step down keeps playing.** A 1080p film under Auto at its top, twenty minutes in.
+     Drop the line to about 6 Mbps. `debug.log` shows `adaptive: drain: … -> …` (or `stall:`),
+     then `hand-over: step down to …: asking at … s, … s ahead with … s read ahead`, then
+     `hand-over: ready in … s, from … s`, then `hand-over: loading the readied stream at … s`.
+     Between the first and the last of those the picture must keep moving (watch the
+     position in the bar). Then the reload: time the black or frozen picture with a phone's
+     stopwatch. Do the same with `"auto_hand_over": false` in `config.json` (restart the app)
+     and compare: the hand-over's stop should be the shorter by the encoder's start and a
+     segment, a few seconds on most servers. Five runs of each; write the times down here.
+  2. **Encodes, counted.** For one handed-over move, list the FFmpeg logs made from the
+     `asking at` line to ten seconds after `loading`: there should be two for the new play
+     session, `-start_number 0` then `-start_number N` (N the segment a little before the
+     place; with 6 s segments, about place ÷ 6 − 1), both started before `loading`, and
+     **none after it**. A third one after `loading` (a `-start_number 0` or another N) means
+     mpv was given an encode of its own: check mpv's log for the `User-Agent` it sent (it
+     must be `libmpv`, the same as the priming's requests in the server's access log) and
+     whether it asked for a segment the priming did not (then `READER_FIRST_SEGMENTS` or
+     `PRIME_LEAD_SEGMENTS` in `handover.ts` is wrong for this mpv). Repeat over five moves, up
+     and down, at places near the start (under 20 s in: one encode, `-start_number 0`, is
+     right), in the middle and in the last five minutes (a cut: `quality-switch` and no
+     `hand-over:` lines). With the hand-over off, a cut makes the same two encodes after the
+     old stream has stopped; that is the comparison.
+  3. **mpv's first requests.** In mpv's log for one handed-over load, the order asked should
+     be the master playlist, `main.m3u8`, `-1.mp4`, `0.mp4`, perhaps `1.mp4`, then the segment
+     at the place. If it asks for more than two leading segments, or none, say so here: the
+     priming is built on two.
+  4. **The server keeps finished segments** when an encode is started over elsewhere (what
+     the first-two-then-place order relies on): after a hand-over, the transcode folder on
+     the server holds `…0.mp4` and `…1.mp4` beside the segments from N on. On a server with
+     "Delete segments" and throttling on, check again.
+  5. **A climb that can't be readied is not made.** With the line shaped to carry the stream
+     playing but the server made slow (another transcode running, or `tc` on the server's
+     side added as the climb is asked for), a climb logs `hand-over: givenUp after 30 s` (or
+     sooner, on a stall), the picture never stops, the bar flashes "Staying at …", and
+     `adaptive:` shows no climb to that rung for ten minutes. The server's log shows the new
+     session's encode stopped (a `DELETE /Videos/ActiveEncodings`) and one FFmpeg process left.
+  6. **A step down that runs out cuts over.** Drop the line to a trickle so the read-ahead is
+     gone before the new stream is ready: `hand-over: cutting over to it at …`, and the
+     stream that opens is the one that was being readied (one PlaybackInfo for the move in the
+     server log, not two).
+  7. **Interleavings, each during the seconds between `asking at` and `loading`** (make the
+     server slow so there is time): pause; skip forward five minutes; skip back; press Stop;
+     pick a rung in the Quality card; pick one in mpv's menu; change the soundtrack; play the
+     next episode; switch to the downloaded copy; let the title end. After each: `hand-over:
+     dropped` or `overtaken`, the readied stream is never loaded (no `playItem` line for it),
+     and a minute later the server's Dashboard shows exactly one transcode for this device,
+     or none after Stop. Jellyfin's own log shows the `DELETE /Videos/ActiveEncodings` for the
+     dropped session.
+  8. **Reporting.** Through a handed-over move the Dashboard shows this device playing
+     without a gap until the reload, and the position after it carries on from where the
+     picture was (nothing repeated, nothing skipped: note the timecode before and after).
+     Continue Watching on another client shows the right place after stopping.
+  9. **The switch.** With `"auto_hand_over": false`: no `hand-over:` lines at all, and no
+     `jf_stream_get` requests in the server's access log (no `Range: bytes=0-0` segment
+     requests from this device).
+  10. **The next episode's early stream** (`player_warm`, not changed here) asks for the
+     playlists only, with this client's own User-Agent: on Jellyfin 10.9 and later that
+     starts no encode, and mpv's `libmpv` requests would not share one if it did. Check
+     whether an FFmpeg log appears 90 s before an episode ends; if not, the early stream is
+     doing nothing for a transcode and could prime as the hand-over does.
+- [ ] (2026-12-23) Downloads when something goes wrong. The queue's half is unit tested against a
+  mocked backend; the Rust half (`downloads.rs`, `progress.rs`, `config.rs`, `jellyfin.rs`,
+  `download_extras.rs`, `lib.rs`, `player.rs`, `audio.rs`) was written with no Rust toolchain, so
+  **run `cargo test` in `src-tauri/` first** and fix what does not compile. Then:
+  1. **Stop answers at once.** Start a 2160p conversion and press Cancel, then on another Pause
+     all, before its first byte arrives: each takes effect within a second. A slow conversion
+     whose first byte takes over a minute still starts.
+  2. **A stall.** Mid-download, drop the server's packets (`iptables … -j DROP`, not a refused
+     connection): after about 90 s the row goes to a retry instead of sitting still for ever.
+  3. **A long outage.** Queue five, stop the server for 20 minutes: all wait ("Waiting for the
+     server"), none is in Failed, and they carry on when it is back.
+  4. **Killed mid-transfer.** `kill -9` the app during an original-quality download and reopen: it
+     carries on from where it was, first in line, and the finished file plays to the end. Again with
+     the file on the server replaced by another in between: it starts over and the new one plays.
+     Again with downloads paused: it stays waiting.
+  5. **A second copy.** On a downloaded film, Download as another quality and Cancel half way: the
+     old copy is still there and plays. Let one finish: it takes the old one's place, one row.
+     While it arrives, `~/.local/share/aquarium/downloads/` (or the chosen folder) holds
+     `<id>` and `<id>.new`; afterwards only `<id>`.
+  6. **Accounts.** With one running and two waiting, sign out and in as someone else: they are
+     listed "Waiting for …, who asked for it" and don't run; Start on one downloads it as this
+     account. Back on the first account the rest run. Watch part of a download offline as one
+     account, go online as the other: that one's Continue Watching has nothing new; the first's
+     has, once it signs in.
+  7. **Damage.** Truncate a finished download's `meta.json` to nothing and reopen: the page lists it
+     by its file's name with Delete only, and Delete asks. Overwrite the start of a downloaded film
+     with zeros and play it: it plays from the server and says so; offline, the error card.
+  8. **Subtitles.** Quit in the second after a film with text subtitles finishes; reopen: they are
+     in its folder within a minute.
+  9. **Marks.** Offline, mark a watched download unwatched and reconnect: it stays unwatched on the
+     server. Offline, watch ten minutes; meanwhile watch further on another client; reconnect: the
+     further place stands.
+- [ ] (2026-12-24) Which version to download. On a film with two files on the server (FX Versions
+  has three): Download on its page and in a card's menu lists the versions, and each opens its own
+  qualities and sizes. Take the second at original quality: the file in the downloads folder has
+  that version's exact size, its row on Downloads starts with the version's name, and
+  `subtitles.json` beside it names that version's id (`fetch_subtitles` in `download_extras.rs`
+  now reads it from `meta.json`: written with no Rust toolchain, never compiled). Download a whole
+  show with several versions: asked once. From a browse window the question is in that window.
 - [ ] (2026-12-10) Tiling. With the window floating, Super+Left and Super+Right: it fills exactly
   half the screen with no part of it over the other half or off the edge, and the sidebar is a
   rail of icons with each one's name under it. Drag the title bar to a screen edge and to a corner: the
@@ -236,9 +534,14 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   plays: the picture and the 72px bar follow the new size. Shrink the window to its 480px
   minimum while it plays: no two buttons in the bar overlap (Stop, Info, Fill and picture in
   picture are gone until it is wider than 680px). Open the "…" card in a wide window, then tile it
-  to a half: the card moves with its pill and fills the width, and the picture is cut exactly at
-  its top edge. In a quarter, open Quality and Info: about half of the picture is still in view. Quit while tiled and reopen: the
+  to a half: the card moves with its pill at the same width. In a quarter, open Quality and Info: about half of the picture is still in view. Quit while tiled and reopen: the
   window comes back at a size that fits the screen.
+- [ ] (2026-12-24) A player card alone over the picture. While a film plays, open Info, Audio,
+  Subtitles, Quality and "…" in turn, windowed and fullscreen: only the rounded card appears over
+  the picture, which keeps playing beside, above and below it with no background from side to
+  side. Rows, the Close button and scrolling inside the card work; a click on the picture beside
+  it still reaches the player. Pause and open one: the same. Open one, then picture in picture:
+  the floating picture has no hole in it. Repeat once with `AQUARIUM_VIDEO_BACKEND=gl`.
 - [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
   Download audio language Japanese, Audio language English: a 720p download of an episode with
   English and Japanese tracks plays in Japanese from the file, even for a show last watched in
@@ -406,8 +709,8 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     `.` does nothing; the Stop button's tooltip says "Stop (Ctrl+.)" and the `?` sheet lists
     Ctrl+. under Playback. On a film's page the Download button reads "Download", then
     "Downloading…" as soon as a quality is picked, "Downloaded" with a tick when it finishes, and
-    "Download Failed" if the transfer gives up (pull the network mid-download and wait out the
-    retries); it changes without leaving the page. Search "star" in a library with Star Wars:
+    "Download Failed" if the transfer gives up (delete the file on the server mid-download; a
+    server that is only away is waited for); it changes without leaving the page. Search "star" in a library with Star Wars:
     the films read the title itself, then "Star …", then "… Star", then "Star…" words, with
     episodes after films in each. Type the exact name of a film and press Return: its page opens
     (also when Return comes before the results have drawn); a name two titles share, or one no
@@ -480,7 +783,7 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     Direct chosen: after about 8 s of sound a toast says the server is being asked for a
     version that plays, and it reopens as a transcode at that spot. Play an M3U radio-like
     channel with sound only: a "No picture in this stream" card sits above the bar, the
-    picture band is cut for it, sound keeps playing, Dismiss closes it. Point an M3U channel
+    card shows over the empty picture, sound keeps playing, Dismiss closes it. Point an M3U channel
     at a dead address: the "This didn't play" card (Try Again, Close) instead of a toast.
 
 41. **Parity batch 10 (2026-12-17).** Right-click Home in the sidebar: Refresh. A library or
@@ -656,8 +959,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | logoUrl | src/api.ts:1231 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
 | seriesPosterUrl | src/api.ts:1249 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
 | seasonPosterUrl | src/api.ts:1260 | tests/unit/api-media.test.ts; tests/integration/api-browse.test.ts | unit, integration (QA server) | tested |
-| probeBandwidth | src/api.ts:1280 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested (jf_bitrate_test forwarded by tests/helpers/api-qa.ts) |
-| deviceProfile | src/api.ts:1300 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested via resolvePlayback (Embed, and External for text formats) |
+| probeBandwidth | src/api.ts | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested (one longer read when the first figure is at the cap of what its size can show, none on a slower line; jf_bitrate_test forwarded by tests/helpers/api-qa.ts) |
+| deviceProfile | src/api.ts | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested via resolvePlayback (the rung's picture size as Width/Height conditions; Embed, and External for text formats) |
 | resolvePlayback | src/api.ts:1341 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts; tests/integration/api-state.test.ts | unit, integration (QA server) | tested (no access token in any address; External subtitles listed; audio track on a transcode) |
 | externalSubtitles | src/api.ts:1327 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested via resolvePlayback |
 | withoutApiKey | src/api.ts:1398 | tests/unit/api-media.test.ts; tests/integration/api-playback.test.ts | unit, integration (QA server) | tested |
@@ -737,6 +1040,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | itemTitle | src/playback.ts:607 | tests/unit/playback-prefs.test.ts | unit | tested |
 | findDownload | src/playback.ts:617 | tests/unit/playback-start.test.ts | unit | tested via playItem, switchToDownload |
 | pickStartingBitrate | src/playback.ts:647 | tests/unit/playback-start.test.ts | unit | tested |
+| carriedBitrate | src/playback.ts | tests/unit/playback-next.test.ts | unit | tested via autoplay, playQueuedEpisode, maybePrefetch (a same-sized or smaller next title at its own top; a bigger one at the best rung the known line carries, at the rung playing with none known; rung carried, never past the top; held rung and unknown size carried as they are) |
+| noteLine, lineKnown | src/playback.ts | tests/unit/playback-next.test.ts, tests/unit/adaptive.test.ts | unit | tested (set by a check and by a climb, forgotten on a network change; the four-hour limit is not separately tested) |
 | playItem | src/playback.ts:659 | tests/unit/playback-start.test.ts | unit | tested |
 | playChannelUrl | src/playback.ts:769 | tests/unit/playback-start.test.ts | unit | tested |
 | playLocal | src/playback.ts:824 | tests/unit/playback-start.test.ts | unit | tested |
@@ -799,10 +1104,24 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | downloadSeason | src/playback.ts:1764 | tests/unit/playback-downloads.test.ts | unit | tested |
 | downloadSeries | src/playback.ts:1806 | tests/unit/playback-downloads.test.ts | unit | tested |
 | restoreDownloadQueue | src/playback.ts:1828 | tests/unit/playback-downloads.test.ts | unit | tested |
+| mayBeOutage, isSignInRefused, isHeldFor, heldReason, itemForQueue | src/downloadQueue.ts | tests/unit/downloadQueue.test.ts | unit | tested |
+| holdDownloadsForAccount | src/playback.ts | tests/unit/playback-download-gaps.test.ts; tests/dom/main-shell.test.ts | unit | tested |
+| startHeldDownload | src/playback.ts | tests/unit/playback-download-gaps.test.ts; tests/dom/views-downloads.test.ts | unit | tested |
+| askedBy, recordOwner, isHeld, isInHand, addToQueue, freeSlot, clearReason | src/playback.ts | tests/unit/playback-download-gaps.test.ts | unit | tested via restoreDownloadQueue, startDownload, download-progress events |
+| waitOutOutage, recheckSignIn, putBack | src/playback.ts | tests/unit/playback-download-gaps.test.ts | unit | tested via download-progress event |
+| catchUpExtras | src/playback.ts | tests/unit/playback-download-gaps.test.ts | unit | tested via restoreDownloadQueue, aquarium-connectivity event |
+| streamInstead | src/playback.ts | tests/unit/playback-download-gaps.test.ts | unit | tested via playLocal and player-status |
+| discardUnfinished | src/playback.ts | tests/unit/playback-downloads.test.ts; tests/dom/views-downloads.test.ts | unit | tested |
 | QUALITY_CHOICES | src/playback.ts:1911 | tests/unit/playback-start.test.ts | unit | tested |
 | getQualityState | src/playback.ts:1921 | tests/unit/playback-start.test.ts | unit | tested |
 | downloadedLabel | src/playback.ts:1947 | tests/unit/playback-prefs.test.ts | unit | tested |
-| switchQuality | src/playback.ts:1956 | tests/unit/playback-start.test.ts | unit | tested |
+| switchQuality | src/playback.ts:1956 | tests/unit/playback-start.test.ts, tests/unit/playback-handover.test.ts | unit | tested (a cut; takes the place of a move being readied) |
+| moveQuality, handOverEnabled | src/playback.ts | tests/unit/playback-handover.test.ts | unit | tested (handed over: asked ahead, readied while the old stream plays, loaded where the picture is with mpv given the priming's User-Agent, one PlaybackInfo; cut over with `auto_hand_over` off, a picture stalled, paused, opening, short of read-ahead or near the end, a playlist that can't be had). What a real server and mpv make of it: manual |
+| makeReady, lookAtReadying, loadReadied, cutInstead, endReadying, overtakeReadying, takeReadied, releaseStream, notePicture | src/playback.ts | tests/unit/playback-handover.test.ts | unit | tested via moveQuality and each interleaving: a stall or an empty read-ahead (step down cut over to the readied stream, climb given up), the 30 s and 40 s limits, pause, a jump either way, Stop and the end, a second move, a hand pick, another soundtrack, another title, the downloaded copy, a channel, the sync test, Auto turned off, a server that can't be asked, a readied stream mpv can't open; the dropped stream's encode is stopped (and again when a request still out returns) and never loaded |
+| handOverLead, canHandOver, parsePlaylist, primePlan, readyingVerdict | src/handover.ts | tests/unit/handover.test.ts | unit | tested (Apple's lead; the first two segments then the place, never the init file; every verdict) |
+| primeEncode | src/handover.ts | tests/unit/handover.test.ts, tests/unit/playback-handover.test.ts | unit | tested against a mocked `jf_stream_get` (order, one request at a time, one byte, the User-Agent, a redirect, each failure, nothing asked once given up). The real requests: manual |
+| noteOutcome, noteClimbFailed, noteClimbAbandoned, noteMoveNotMade, noteMoveOvertaken | src/adaptive.ts | tests/unit/adaptive.test.ts ("a move handed over") | unit | tested (nothing decided while a stream is readied; a climb given up held 10 then 20 minutes; one dropped, not made or overtaken not held and with no probation left; probation from the stream's start; a step down not made asked again at once; one overtaken leaves no mark on the stream that started; "Staying at …" flashed) |
+| stopEncode | src/api.ts | tests/unit/playback-handover.test.ts | unit | tested via the dropped moves (DELETE `/Videos/ActiveEncodings` with the device and the play session) |
 | playingAudio | src/playback.ts:1996 | tests/unit/playback-start.test.ts | unit | tested via switchQuality |
 | switchToDownload | src/playback.ts:1984 | tests/unit/playback-start.test.ts | unit | tested |
 | isAdaptiveEnabled | src/playback.ts:2016 | tests/unit/playback-prefs.test.ts | unit | tested |
@@ -835,36 +1154,45 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | getStreamSource | src/playback.ts:2291 | tests/unit/playback-start.test.ts; tests/dom/main-panels.test.ts | unit, dom | tested |
 | getNowPlayingFull | src/playback.ts:2295 | tests/unit/playback-start.test.ts | unit | tested |
 | syncOfflineProgress | src/playback.ts:2300 | tests/unit/playback-prefs.test.ts | unit | tested |
-| rungIndex | src/adaptive.ts:193 | tests/unit/adaptive.test.ts | unit | tested (unknown bitrates snap to a rung) |
-| untouchedRung | src/adaptive.ts:209 | tests/unit/adaptive.test.ts | unit | tested via the Direct Play step-down tests |
+| rungIndex, snappedBitrate | src/playback.ts | tests/unit/playback-prefs.test.ts, tests/unit/adaptive.test.ts | unit | tested (unknown bitrates, and rungs of the old ladder, snap to a rung) |
+| untouchedRung | src/playback.ts | tests/unit/playback-prefs.test.ts, tests/unit/adaptive.test.ts | unit | tested (needs the file's bitrate and picture size; the Direct Play step-down tests) |
 | effectiveIndex | src/adaptive.ts:221 | tests/unit/adaptive.test.ts | unit | tested via stepDown, stepUp |
 | fittingIndex | src/adaptive.ts:226 | tests/unit/adaptive.test.ts | unit | tested (stall and drain sized by the line) |
 | bestAllowed | src/adaptive.ts:235 | tests/unit/adaptive.test.ts | unit | tested via the hold tests |
-| target | src/adaptive.ts:243 | tests/unit/adaptive.test.ts | unit | tested via the checked climb and network change |
-| measured | src/adaptive.ts:249 | tests/unit/adaptive.test.ts | unit | tested (stream readings, opening probe) |
+| target | src/adaptive.ts:243 | tests/unit/adaptive.test.ts | unit | tested via the checked climb (sized at 0.75 of an opening's share) and network change |
+| measured | src/adaptive.ts:249 | tests/unit/adaptive.test.ts | unit | tested (stream readings, opening probe; a remembered figure not used past ten minutes, a fresh reading believed over an older one) |
+| rememberLine | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | tested (a climb on a check or on a free reading refreshes the figure) |
 | resetStream | src/adaptive.ts:256 | tests/unit/adaptive.test.ts | unit | tested via onStarted, onStatus |
 | resetChecks | src/adaptive.ts:278 | tests/unit/adaptive.test.ts | unit | tested via onStarted, network change, end of playback |
 | currentRung | src/adaptive.ts:290 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
 | neededBitrate | src/adaptive.ts:299 | tests/unit/adaptive.test.ts | unit | tested via the early step down |
-| settling | src/adaptive.ts:307 | tests/unit/adaptive.test.ts | unit | tested (start-up, cooldown, seek, hand-picked grace) |
+| openingNeed, judgeOpening | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | tested (Auto's own opening and the next title: reopened once at 8 s on three readings too slow, sized by the middle one and remembered; nothing before 25 s with no reading; a lone low reading, a gap in the readings, a pause, a hand pick, a check-fitted opening, a download and a channel left alone; a copying top judged by the copy). What mpv really reports before its first frame is not measured: manual |
+| settling | src/adaptive.ts:307 | tests/unit/adaptive.test.ts | unit | tested (start-up, cooldown, seek, hand-picked grace; a long stall after its own step down counts past the start-up grace) |
 | isSeekRefill | src/adaptive.ts:320 | tests/unit/adaptive.test.ts | unit | tested (30 s refill limit, grace from the picture's return) |
-| holdClimb | src/adaptive.ts:324 | tests/unit/adaptive.test.ts | unit | tested (5 then 10 minutes) |
+| holdClimb | src/adaptive.ts:324 | tests/unit/adaptive.test.ts | unit | tested (10 then 20 minutes, the Apple app's) |
 | act | src/adaptive.ts:352 | tests/unit/adaptive.test.ts | unit | tested via every move |
 | stepDown | src/adaptive.ts:371 | tests/unit/adaptive.test.ts | unit | tested via onStall, onStatus |
-| stepUp | src/adaptive.ts:446 | tests/unit/adaptive.test.ts | unit | tested via onStatus, the checked climb (no check for 75 s after it: parity with Apple, not separately observable here) |
+| stepUp | src/adaptive.ts:446 | tests/unit/adaptive.test.ts | unit | tested via onStatus, the checked climb (no check for 75 s after it: parity with Apple, not separately observable here); a blind climb stopped by a fresh reading, asked again a minute on, never caused by one |
 | note | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | tested (moves held, floor flashed) |
 | wantsSpeedCheck | src/adaptive.ts:480 | tests/unit/adaptive.test.ts | unit | tested (75 s, backoff) |
-| noteCheck | src/adaptive.ts:492 | tests/unit/adaptive.test.ts | unit | tested (room, no room, free reading, network change) |
+| noteCheck | src/adaptive.ts:492 | tests/unit/adaptive.test.ts | unit | tested (room, no room, free reading, network change; a check held down by older readings asked again in two minutes) |
 | maybeCheckSpeed | src/adaptive.ts:515 | tests/unit/adaptive.test.ts | unit | tested (waits for mpv to stop fetching, or 20 s) |
 | runSpeedCheck | src/adaptive.ts:538 | tests/unit/adaptive.test.ts | unit | tested (answer, no answer) |
-| onStall | src/adaptive.ts:568 | tests/unit/adaptive.test.ts | unit | tested via player-stall event |
-| noteRunway | src/adaptive.ts:584 | tests/unit/adaptive.test.ts | unit | tested (draining, carried, stuck low; step sized by how fast it fell) |
+| onStall | src/adaptive.ts:568 | tests/unit/adaptive.test.ts | unit | tested via player-stall event (one stall reported twice inside 5 s is one) |
+| noteRunway | src/adaptive.ts:584 | tests/unit/adaptive.test.ts | unit | tested (draining, carried, stuck low; step sized by how fast it fell; with nothing read of the line a steep fall under 8 s, not a gentle one, not one well above the floor, not a read-ahead that vanished at once; acted on with 40 s held) |
 | onStatus | src/adaptive.ts:625 | tests/unit/adaptive.test.ts | unit | tested via player-status event (link_bps, fetching, slow opening) |
-| onStarted | src/adaptive.ts:728 | tests/unit/adaptive.test.ts | unit | tested via aquarium-player-started event |
+| onStarted | src/adaptive.ts:728 | tests/unit/adaptive.test.ts | unit | tested via aquarium-player-started event (a hand pick is the ceiling, Auto's own opening is not; another title's ceiling is its own top) |
 | onNetworkChanged | src/adaptive.ts:767 | tests/unit/adaptive.test.ts | unit | tested via network-changed event |
 | registerAdaptiveQuality | src/adaptive.ts:784 | tests/unit/adaptive.test.ts | unit | tested |
+| recentFall | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | tested (a fall not acted on sizes the step a stall then asks for) |
+| POLICY_NUMBERS, ESTIMATOR_NUMBERS | src/adaptive.ts, src/throughput.ts | tests/unit/auto-shared-numbers.test.ts | unit | tested (the table shared word for word with the Apple app's `AutoSharedNumbersTests`) |
+| QUALITY_CHOICES, choicesFor, pictureSize, sizeCapFor | src/playback.ts | tests/unit/playback-prefs.test.ts, tests/unit/playback-start.test.ts | unit | tested (the Apple ladder with sizes; a file is offered nothing bigger than it is; a raised ceiling takes the largest rung's size) |
+| autoTopBitrate, autoTopCeiling, autoTopNeed, autoRung | src/playback.ts | tests/unit/playback-prefs.test.ts, tests/unit/playback-start.test.ts, tests/unit/playback-next.test.ts | unit | tested (top by picture size, 4K when the size isn't known; the copy's ceiling and need) |
+| fittingBitrate, autoFitting | src/playback.ts | tests/unit/playback-prefs.test.ts, tests/unit/playback-start.test.ts | unit | tested (a file with no bitrate is still fitted to a slow reading; a top whose copy the line can't carry goes one below) |
+| isHomeAddress, serverIsHome | src/api.ts | tests/unit/api-media.test.ts, tests/unit/playback-start.test.ts | unit | tested (private, loopback, link-local, .local; not 100.64/10; a name by every address it resolves to; the opening check skipped, and `speed_check_at_home`) |
+| probeAtCap | src/api.ts | tests/unit/api-media.test.ts | unit | tested |
 | ThroughputEstimator.add | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (three readings, junk ignored) |
-| ThroughputEstimator.climbable | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (low end, sparse look-back) |
+| ThroughputEstimator.climbable | src/throughput.ts | tests/unit/throughput.test.ts, tests/unit/adaptive.test.ts | unit | tested (low end, sparse look-back over ten minutes of readings and fifteen of checks; two checks in a row that agree outvote older readings, not one alone, not with a stall between, not when they disagree or are far apart) |
 | ThroughputEstimator.addCheck | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested |
 | ThroughputEstimator.estimate | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested (fast/slow, stale after 60 s) |
 | ThroughputEstimator.isFresh | src/throughput.ts | tests/unit/throughput.test.ts | unit | tested |
@@ -1571,6 +1899,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | watchedOverlay | src/views/downloads.ts:105 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | libCard | src/views/downloads.ts:116 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | deleteDownload | src/views/downloads.ts:184 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
+| paintProgress | src/views/downloads.ts | tests/dom/views-downloads.test.ts | dom | tested via updateDownloadProgress, renderDownloads |
 | deleteMany | src/views/downloads.ts:192 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | plural | src/views/downloads.ts:201 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
 | bytesOf | src/views/downloads.ts:205 | tests/dom/views-downloads.test.ts | dom | tested via renderDownloads |
@@ -1733,7 +2062,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `download_update_details` (Tauri command: download_extras::update_details) | src-tauri/src/lib.rs:807 | none | needs real Linux | untested: lib.rs is Linux-only; update_details is tested |
 | `downloads_reveal` (Tauri command: download_extras::reveal) | src-tauri/src/lib.rs:818 | none | needs real Linux | untested: lib.rs is Linux-only |
 | `progress_sync` (Tauri command: config::load, secret::token, config::device_id, progress::sync) | src-tauri/src/lib.rs:849 | none | needs real Linux | untested: lib.rs is Linux-only; the functions it calls are tested |
-| `progress_store_local` (Tauri command: progress::store_local) | src-tauri/src/lib.rs:870 | none | needs real Linux | untested: lib.rs is Linux-only; store_local is tested |
+| `progress_store_local` (Tauri command: progress::mark_local) | src-tauri/src/lib.rs:870 | none | needs real Linux | untested: lib.rs is Linux-only; mark_local is tested |
 | `progress_pending` (Tauri command: progress::pending_count) | src-tauri/src/lib.rs:875 | none | needs real Linux | untested: lib.rs is Linux-only; pending_count is tested |
 | `progress_pending_ids` (Tauri command: progress::pending_item_ids) | src-tauri/src/lib.rs:880 | none | needs real Linux | untested: lib.rs is Linux-only; pending_item_ids is tested |
 | `run` (startup: config::migrate_legacy_dirs, config::harden_data_dir) | src-tauri/src/lib.rs:885 | none | needs real Linux | untested: lib.rs is Linux-only; both functions are tested |
@@ -1770,9 +2099,11 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `BITRATE_TEST_TIMEOUT` (const) | src-tauri/src/server.rs:381 | src-tauri/src/server.rs `tests` | unit | untested: a 4 s timeout; no test waits that long |
 | `bitrate_test` | src-tauri/src/server.rs:485 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested |
 | `speed_rate` | src-tauri/src/server.rs:424 | src-tauri/src/server.rs `tests` | unit | tested (median of slices, short downloads) |
-| `link_reading` | src-tauri/src/player.rs:1069 | src-tauri/src/player.rs `tests` | unit | tested |
+| `link_reading` | src-tauri/src/player.rs | src-tauri/src/player.rs `tests` | unit | written 2026-12-23 without a Rust toolchain: gated by seconds held (under 30 s), a plain file by bytes too; two tests, not yet run |
+| `server_addresses`, `jf_server_addresses` | src-tauri/src/server.rs, src-tauri/src/lib.rs | src-tauri/src/server.rs `tests` | unit | written 2026-12-23 without a Rust toolchain: a written-out address comes back as itself, no server is an error; a real name lookup is on the manual checklist; not yet run |
 | `sample_link` | src-tauri/src/player.rs:1083 | — | manual | needs a live mpv; manual checklist (auto quality on an unsteady line) |
 | `warm` | src-tauri/src/server.rs:438 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested |
+| `stream_get`, `jf_stream_get` | src-tauri/src/server.rs, src-tauri/src/lib.rs | src-tauri/src/server.rs `tests` | unit | written 2026-12-23 without a Rust toolchain: only the signed-in server, a playlist's text and address handed back, the given User-Agent and Range sent, a segment's body not read, a refusal's status; three tests, not yet compiled or run. Against a real Jellyfin: manual checklist (Auto's moves handed over) |
 | `ping` | src-tauri/src/server.rs:491 | src-tauri/src/server.rs `tests`, `qa_tests` | unit | tested (fast-failure retry, slow failure not repeated, no cache, identity) |
 | `login` | src-tauri/src/server.rs:527 | src-tauri/src/server.rs `tests` | unit | tested |
 | `login` (live server) | src-tauri/src/server.rs:527 | src-tauri/src/server.rs `qa_tests` | integration (QA server) | tested |
@@ -1827,7 +2158,13 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | `fetch_image` | src-tauri/src/downloads.rs:530 | src-tauri/src/downloads.rs `tests` | unit | tested via posters_already_on_disk_are_not_fetched_again_and_a_missing_one_is_no_failure |
 | `run_download` | src-tauri/src/downloads.rs:543 | src-tauri/src/downloads.rs `tests`, `qa_tests` | unit | tested via start / restart (Range resume, restart over, integrity, errors, cancel, pause, progress); the 90 s stall branch untested |
 | `restart` | src-tauri/src/downloads.rs:716 | src-tauri/src/downloads.rs `tests` | unit | tested |
-| `resume_interrupted` | src-tauri/src/downloads.rs:749 | src-tauri/src/downloads.rs `tests` | unit | tested |
+| `sweep, settle_replacement, promote, clear_leftovers` | src-tauri/src/downloads.rs | src-tauri/src/downloads.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `unreadable_record, holds_finished, main_files` | src-tauri/src/downloads.rs | src-tauri/src/downloads.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `answer, parse_content_range, validator_from, keep_part` | src-tauri/src/downloads.rs | src-tauri/src/downloads.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `DlManager::delete, DlManager::discard` | src-tauri/src/downloads.rs | src-tauri/src/downloads.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `write_atomic` | src-tauri/src/config.rs | src-tauri/src/config.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `server_is_newer, utc_seconds, mark_local, store_local_for` | src-tauri/src/progress.rs | src-tauri/src/progress.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
+| `fetch_missing` | src-tauri/src/download_extras.rs | src-tauri/src/download_extras.rs `tests` | unit | written 2026-12-23, not compiled or run yet |
 | `list` | src-tauri/src/downloads.rs:783 | src-tauri/src/downloads.rs `tests`, `qa_tests` | unit | tested |
 | `set_watch_state` | src-tauri/src/downloads.rs:823 | src-tauri/src/downloads.rs `tests` | unit | tested |
 | `delete` | src-tauri/src/downloads.rs:838 | src-tauri/src/downloads.rs `tests`, `qa_tests` | unit | tested |
@@ -2158,6 +2495,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | download_set_watch_state | src-tauri/src/lib.rs:874 | src-tauri/src/downloads.rs | unit | tested via downloads::set_watch_state (thin Tauri wrapper; that module's own tests) |
 | progress_sync | src-tauri/src/lib.rs:881 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (error branches) |
 | progress_store_local | src-tauri/src/lib.rs:902 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
+| download_discard | src-tauri/src/lib.rs | none | needs real Linux | untested: `DlManager::discard` is tested in downloads.rs |
 | progress_pending | src-tauri/src/lib.rs:907 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | progress_pending_ids | src-tauri/src/lib.rs:912 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | replay_target | src-tauri/src/lib.rs:919 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
@@ -2573,6 +2911,16 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | open_route_window, close_route_windows, window events scoped to main | src-tauri/src/lib.rs | — | Rust | manual (item 51) |
 | is_sync_clip: check_play_target lets the sync clips play (regression: batch 19's test was refused) | src-tauri/src/player.rs | cargo test (player::tests::the_sync_clips_may_play_but_nothing_else_beside_them) | Rust unit | tested |
 
+### Which version to download (added 2026-12-24)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| versionChoices, inVersion, inNotedVersion, versionUnasked, versionedQuality | src/downloadVersions.ts | tests/unit/downloadVersions.test.ts | unit | tested |
+| askVersion through startDownload, downloadSeason, redownload; kept across a relaunch and startHeldDownload; a browse window asks itself | src/playback.ts | tests/unit/playback-download-gaps.test.ts, windows.test.ts | unit | tested |
+| itemForQueue keeps the version; buildDownload, getTrickplay, media segments under its id | src/downloadQueue.ts, src/api.ts | tests/unit/downloadQueue.test.ts, api-media.test.ts, api-browse.test.ts | unit | tested |
+| versionPages, downloadAction, the season's menu, the Downloads rows | src/ui.ts, src/views/item.ts, src/views/downloads.ts | tests/dom/ui.test.ts, views-item.test.ts, views-item-series.test.ts, views-downloads.test.ts | DOM | tested |
+| fetch_subtitles for the version downloaded | src-tauri/src/download_extras.rs | — | Rust | not compiled, manual |
+
 ### End-to-end against the QA server (added 2026-12-17)
 
 | Function | Source | Test file | Kind | Status |
@@ -2587,3 +2935,4 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | tiled windows: player bar overlaps (film, episode, Skip, Up Next) and the card after a resize | src/styles.css, src/main.ts placeCard | tests/e2e/server.py ("tiled:"); tests/dom/main-panels.test.ts | e2e, dom | tested at 19 widths |
 | test_resize_window | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
 | real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |
+| startDownload, setDownloadsPaused, restoreDownloadQueue, playLocal, the Downloads page's row and card | src/playback.ts, src/views/downloads.ts, item.ts, src-tauri/src/downloads.rs | tests/e2e/downloads.py | e2e | written, not run |

@@ -155,6 +155,70 @@ final class PhoneDownloadQueueTests: PhoneProxyTestCase {
         wipeDownloads()
     }
 
+    // MARK: Another account's downloads
+
+    /// Episodes asked for by one account, and a second account then signed
+    /// in in its place on the same phone. Nothing is thrown away: the second
+    /// account finds them all waiting on Downloads, each saying whose it is.
+    /// It can remove one, or start one for itself; the rest carry on by
+    /// themselves once the first account is back.
+    func testAnotherAccountsDownloadsWaitWithANoteAndCarryOnWhenItIsBack() throws {
+        let first = try XCTUnwrap(QA.account())
+        guard let second = QA.account(named: "suite-spare1") else {
+            throw XCTSkip("no password for suite-spare1 in \(QA.folder.path)/suite-accounts.txt")
+        }
+        let show = try Fixtures.require().item("show.long")
+        let season = try XCTUnwrap(PhoneFixtures.season("show.long", 1))
+        let e = try (1...4).map { try XCTUnwrap(PhoneFixtures.episode("show.long", season: 1, number: $0)) }
+        PhoneProxy.slow(5_000_000, matching: "/Download")
+        launchThroughProxy()
+        queueSeasons(of: show, seasonIds: [season])
+        openDownloads()
+        app.element(TestID.Downloads.transfer(e[0])).waitToExist(40)
+        app.element(TestID.Downloads.queued(e[3])).waitToExist(10)
+
+        // The second account signs in in the first one's place.
+        app.terminate()
+        launch(reset: false, account: second, environment: [TestLaunch.serverEnv: PhoneProxy.server])
+        app.element(TestID.Home.root).waitToExist(90)
+        openDownloads()
+        app.element(TestID.Downloads.queueSection).waitToExist(20)
+        for id in e {
+            app.element(TestID.Downloads.queued(id)).waitToExist(20)
+            let note = any(TestID.Downloads.queuedHeldNote(id))
+            note.waitToExist(10)
+            XCTAssertEqual(note.label, "Waiting for \(first.name), who asked for it")
+            XCTAssertTrue(any(TestID.Downloads.queuedStart(id)).exists, "no Start for \(id)")
+            XCTAssertTrue(any(TestID.Downloads.queuedRemove(id)).exists, "no Remove for \(id)")
+        }
+        XCTAssertFalse(app.element(TestID.Downloads.downloadingSection).exists, "one of them is running under the second account")
+        attachScreenshot("another account's downloads, waiting")
+
+        // Removed by this account, and started by it.
+        revealAndTap(any(TestID.Downloads.queuedRemove(e[3])))
+        XCTAssertTrue(app.element(TestID.Downloads.queued(e[3])).waitToVanish(10))
+        revealAndTap(any(TestID.Downloads.queuedStart(e[2])))
+        app.element(TestID.Downloads.transfer(e[2])).waitToExist(40)
+        XCTAssertTrue(any(TestID.Downloads.queuedHeldNote(e[0])).exists, "starting one started the others")
+        XCTAssertTrue(any(TestID.Downloads.queuedHeldNote(e[1])).exists)
+
+        // The first account again: what is still its own carries on, and
+        // what the second took for itself now waits for the second.
+        app.terminate()
+        launch(reset: false, account: first, environment: [TestLaunch.serverEnv: PhoneProxy.server])
+        app.element(TestID.Home.root).waitToExist(90)
+        openDownloads()
+        app.element(TestID.Downloads.transfer(e[0])).waitToExist(60)
+        app.element(TestID.Downloads.queued(e[1])).waitToExist(10)
+        XCTAssertFalse(any(TestID.Downloads.queuedHeldNote(e[1])).exists, "its own, and still marked as waiting for someone")
+        let theirs = any(TestID.Downloads.queuedHeldNote(e[2]))
+        theirs.waitToExist(20)
+        XCTAssertEqual(theirs.label, "Waiting for \(second.name), who asked for it")
+        XCTAssertFalse(app.element(TestID.Downloads.queued(e[3])).exists, "what was removed came back")
+        attachScreenshot("the first account back")
+        wipeDownloads()
+    }
+
     /// A whole music library queued and paused: the page lists the head of
     /// the queue and counts the rest, the Music tab says songs are on their
     /// way, and Delete all (asked twice: once cancelled) empties it.

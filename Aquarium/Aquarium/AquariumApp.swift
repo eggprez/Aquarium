@@ -21,6 +21,10 @@ struct AquariumApp: App {
     /// UI test mode, when a test launched the app — see Core/TestMode.swift.
     /// First, so it runs before the properties below create the singletons.
     private let testMode: Void = TestMode.prepare()
+    /// Before anything asks the network for anything: the system's cache is
+    /// given no room and what older versions wrote to it (sign-ins, tokens)
+    /// is deleted. See Core/NetworkPrivacy.swift.
+    private let networkPrivacy: Void = NetworkPrivacy.prepare()
     /// New here, or had the app before the intro existed: decided once, from
     /// whether an account is already on the device. See `Intro.noteLaunch`.
     private let introLaunch: Void = Intro.noteLaunch(

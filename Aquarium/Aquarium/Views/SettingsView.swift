@@ -952,7 +952,9 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier(TestID.Settings.downloadsQuality)
-                if !TranscodeAccess.shared.rights.video {
+                if !TranscodeAccess.shared.rights.downloads {
+                    DownloadUnavailableCaption()
+                } else if !TranscodeAccess.shared.rights.video {
                     TranscodeUnavailableCaption(id: TestID.Transcode.settingsDownloads)
                 }
             }
@@ -2055,7 +2057,9 @@ private struct DownloadsSettingsPage: View {
                         }
                     }
                     .accessibilityIdentifier(TestID.Settings.downloadsQuality)
-                    if !TranscodeAccess.shared.rights.video {
+                    if !TranscodeAccess.shared.rights.downloads {
+                        DownloadUnavailableCaption()
+                    } else if !TranscodeAccess.shared.rights.video {
                         TranscodeUnavailableCaption(id: TestID.Transcode.settingsDownloads)
                     }
                 } header: {
@@ -2822,7 +2826,7 @@ enum SettingsCopy {
     )
     static let accounts = SettingNote(
         name: "Accounts",
-        text: "Switching needs no password. Downloads are shared between accounts."
+        text: "Switching needs no password. Downloads are shared between accounts; one still on its way waits for the account that asked for it."
     )
     static let addAccount = SettingNote(
         name: "Add account",

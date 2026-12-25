@@ -786,6 +786,7 @@ extension PlayerModel {
         opts.audioStreamIndex = audio
         opts.subtitleStreamIndex = subtitle
         opts.startSeconds = resume
+        opts.mediaSourceId = Self.versionDownloaded(id, in: streamed)
         await play(item: streamed, options: opts, meta: StartMeta(forTracks: true, leavingDownloadForTrack: true))
     }
 

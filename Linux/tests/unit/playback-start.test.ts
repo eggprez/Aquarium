@@ -67,6 +67,23 @@ describe("playItem", () => {
     expect(pb.getNowPlaying()).toEqual({ item: movie("m1"), isLocal: false });
   });
 
+  // adaptive.ts reads `auto` on the started event: a rung Auto opened at on
+  // its own is no ceiling for its climb, one somebody picked is (2026-12-23).
+  it("tells adaptive quality when the rung is Auto's own opening, and not when somebody picked it", async () => {
+    const { pb } = await boot();
+    mockServer();
+    const seen = recordEvents("aquarium-player-started");
+    await pb.playItem(movie("m1"));
+    // "Stream as" on the title page, then a rung from the player's menu.
+    await pb.playItem(movie("m2"), { maxBitrate: 5_000_000 }, { stream: true });
+    await pb.switchQuality(10_000_000);
+    expect(seen.map((e) => e.detail)).toEqual([
+      { inherited: false, continuation: false, auto: true },
+      { inherited: false, continuation: false },
+      { inherited: false, continuation: true },
+    ]);
+  });
+
   it("remembers how the server is sending it, for the stream info panel", async () => {
     const { pb } = await boot();
     mockServer();
@@ -245,26 +262,62 @@ describe("playItem", () => {
   });
 
   describe("the starting-bitrate probe", () => {
+    /** A file as the server describes it: its bitrate and its picture's size. */
+    const sized = (bitrate: number, width = 1920, height = 1080) => ({
+      Bitrate: bitrate,
+      MediaStreams: [{ Type: "Video", Width: width, Height: height }],
+    });
+
     // Auto is transcode-only (2026-12-15): where it used to open on the file
-    // it opens on the transcode at the file's own rate.
-    it("opens on the transcode at the file's own rate when the connection covers the source", async () => {
+    // it opens on the transcode at the file's own picture size.
+    it("opens on the transcode at the file's own size when the connection covers the source", async () => {
       const { pb } = await boot({ probe: 100_000_000 });
       mockServer();
-      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 8_000_000 }] }));
+      await pb.playItem(movie("m1", { MediaSources: [sized(8_000_000)] }));
       expect(invokeCalls("jf_bitrate_test")[0]!.args).toEqual({ size: 8_000_000 });
-      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 10_000_000 });
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 16_000_000 });
+      // And asks for that rung's picture size.
+      expect(playbackInfos()[0]!.body.DeviceProfile.CodecProfiles[0].Conditions.map((c: any) => c.Value)).toEqual(["1920", "1080"]);
     });
 
     it("never opens past the top transcode, however fast the line", async () => {
-      // 15 Mbps file on a 100 Mbps line: the 18 Mbps rung, not 35.
+      // 15 Mbps 1080p file on a 100 Mbps line: the 16 Mbps 1080p rung, not 4K;
+      // and the ceiling is raised so the file's own picture can be copied.
       const { pb } = await boot({ probe: 100_000_000 });
       mockServer();
-      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 15_000_000 }] }));
-      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 18_000_000 });
+      await pb.playItem(movie("m1", { MediaSources: [sized(15_000_000)] }));
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 16_500_000 });
+      expect(pb.getQualityState()?.current).toBe(16_000_000);
+    });
+
+    // 8 MB can show 42.7 Mbps at most (2026-12-23).
+    it("a line at the cap of what the first read can show is read once more, longer", async () => {
+      const { pb } = await boot({ probe: 100_000_000 });
+      mockServer();
+      await pb.playItem(movie("m1", { MediaSources: [sized(8_000_000)] }));
+      expect(invokeCalls("jf_bitrate_test").map((c) => c.args)).toEqual([{ size: 8_000_000 }, { size: 50_000_000 }]);
+    });
+
+    // The Apple app's `SpeedCheck.serverIsHome`.
+    it("a server on the home network is opened without measuring; speed_check_at_home measures it all the same", async () => {
+      const { pb } = await boot({ probe: 1_000_000 });
+      mockServer();
+      onInvoke("jf_server_addresses", () => ["192.168.1.9"]);
+      await pb.playItem(movie("m1", { MediaSources: [sized(8_000_000)] }));
+      expect(invokeCalls("jf_bitrate_test")).toHaveLength(0);
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 16_000_000 });
+
+      teardown();
+      const away = await boot({ probe: 1_000_000, config: { speed_check_at_home: true } });
+      mockServer();
+      onInvoke("jf_server_addresses", () => ["192.168.1.9"]);
+      await away.pb.playItem(movie("m1", { MediaSources: [sized(8_000_000)] }));
+      expect(invokeCalls("jf_bitrate_test")).toHaveLength(1);
+      expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(2_500_000);
     });
 
     it("plans on 70% of the measurement and takes the best rung that fits it", async () => {
-      // 20 Mbps measured -> 14 Mbps budget: under the 18 Mbps rung, over the 10.
+      // 20 Mbps measured -> 14 Mbps budget: under the 16 Mbps rung, over the 10.
       const { pb } = await boot({ probe: 20_000_000 });
       mockServer();
       await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 15_000_000 }] }));
@@ -283,15 +336,23 @@ describe("playItem", () => {
     it("opens on the top transcode when the probe fails", async () => {
       const { pb } = await boot({ probe: null });
       mockServer();
-      await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 8_000_000 }] }));
-      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 10_000_000 });
+      await pb.playItem(movie("m1", { MediaSources: [sized(8_000_000)] }));
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 16_000_000 });
     });
 
-    it("opens an item that carries no bitrate of its own on the biggest transcode", async () => {
+    it("opens an item that carries no bitrate of its own on the biggest transcode, on a line that would carry it", async () => {
       const { pb } = await boot({ probe: 1_000_000_000 });
       mockServer();
       await pb.playItem(movie("m1"));
-      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 35_000_000 });
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 36_000_000 });
+    });
+
+    // It used to ignore a slow reading and open at the top (2026-12-23).
+    it("and fits it to a slow reading all the same", async () => {
+      const { pb } = await boot({ probe: 9_000_000 });
+      mockServer();
+      await pb.playItem(movie("m1"));
+      expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 5_000_000 });
     });
 
     it("still plays the original when it is picked by hand", async () => {
@@ -334,18 +395,26 @@ describe("playItem", () => {
         expect(playbackInfos()[0]!.body.EnableDirectPlay).toBe(true);
       });
 
-      it("reads a bitrate that isn't one of the rungs as the original", async () => {
+      // It used to read as the original, so a rung saved under the old
+      // ladder (35 or 18 Mbps) silently became Direct Play (2026-12-23).
+      it("reads a bitrate that isn't one of the rungs as the rung it snaps to", async () => {
         localStorage.setItem("aquarium.adaptive", "off");
         const { pb } = await boot({ config: { default_bitrate: 1234 } });
-        expect(pb.defaultBitrate()).toBeUndefined();
+        expect(pb.defaultBitrate()).toBe(2_500_000);
+        teardown();
+        const old = await boot({ config: { default_bitrate: 35_000_000 } });
+        mockServer();
+        expect(old.pb.defaultBitrate()).toBe(36_000_000);
+        await old.pb.playItem(movie("m1"));
+        expect(playbackInfos().at(-1)!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 36_000_000 });
       });
 
       it("is ignored while Quality is Auto: the connection decides", async () => {
-        const { pb } = await boot({ probe: 100_000_000, config: { default_bitrate: 5_000_000 } });
+        const { pb } = await boot({ probe: 40_000_000, config: { default_bitrate: 5_000_000 } });
         mockServer();
         await pb.playItem(movie("m1", { MediaSources: [{ Bitrate: 20_000_000 }] }));
         expect(invokeCalls("jf_bitrate_test")).toHaveLength(1);
-        expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 35_000_000 });
+        expect(playbackInfos()[0]!.body).toMatchObject({ EnableDirectPlay: false, MaxStreamingBitrate: 36_000_000 });
       });
 
       it("leaves a bitrate the caller set, and the one a next episode inherits, alone", async () => {
@@ -382,7 +451,7 @@ describe("playItem", () => {
       await settle();
       expect(toasts()).toEqual(["Starting “Film m1”…"]);
       expect(plays()).toEqual([]);
-      answer(500_000_000);
+      answer(30_000_000);
       await p;
       expect(plays()).toHaveLength(1);
     });
@@ -468,14 +537,14 @@ describe("the player reporting a failure", () => {
     expect(lastPlay().start_seconds).toBe(40);
   });
 
-  it("from Direct Play the smaller stream is the 18 Mbps rung (it passes over the 35 Mbps transcode)", async () => {
+  it("from Direct Play the smaller stream is the 20 Mbps rung (it passes over the 36 Mbps transcode)", async () => {
     const { pb } = await boot();
     mockServer();
     await pb.playItem(movie("m1"));
     status({ active: false, ended: true, error: "x" });
     clickDialog("Try a Smaller Stream");
     await settle();
-    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(18_000_000);
+    expect(playbackInfos().at(-1)!.body.MaxStreamingBitrate).toBe(20_000_000);
   });
 
   it("at the smallest rung there is nothing smaller to offer, and Try Again is the default", async () => {
@@ -534,6 +603,8 @@ describe("the player reporting a failure", () => {
     await pb.playLocal(download("d1"));
     status({ position: 75, duration: 1000 });
     status({ active: false, ended: true, error: "read error", position: 75, duration: 1000 });
+    // The server is asked first, and has nothing (playback-download-gaps.test.ts).
+    await settle();
     expect(dialogButtons()).toEqual(["Try Again", "Close"]);
     clickDialog("Try Again");
     await settle();
@@ -763,7 +834,11 @@ describe("the soundtrack of a stream", () => {
     zooServer();
     await pb.playItem(zoo({ SeriesId: "show-z" }), { maxBitrate: 2_500_000 }, { stream: true });
     status({ position: 600, duration: 6500 });
+    const seen = recordEvents("aquarium-player-started");
     await pb.switchStreamAudio(3);
+    // Inherited: the bitrate was not picked again, so adaptive quality keeps
+    // its ceiling (a rung it stepped down to would otherwise become one).
+    expect(seen[0]!.detail).toEqual({ inherited: true, continuation: true });
     expect(playbackInfos().at(-1)!.body).toMatchObject({
       MediaSourceId: "ms-zoo",
       AudioStreamIndex: 3,
@@ -1019,16 +1094,18 @@ describe("what is on screen", () => {
       isLocal: false,
       live: false,
       sourceBitrate: undefined,
+      source: { Bitrate: 0 },
       download: undefined,
     });
   });
 
-  it("the quality ladder runs best-first, about 2x apart", async () => {
+  it("the quality ladder runs best-first, the Apple app's rungs", async () => {
     const { pb } = await boot();
     expect(pb.QUALITY_CHOICES.map((q) => q.maxBitrate)).toEqual([
       undefined,
-      35_000_000,
-      18_000_000,
+      36_000_000,
+      20_000_000,
+      16_000_000,
       10_000_000,
       5_000_000,
       2_500_000,

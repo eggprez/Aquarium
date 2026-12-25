@@ -42,6 +42,7 @@
 //! segfaults. `render` is the earliest point the context is guaranteed
 //! current.
 use crate::gl;
+use crate::hole::Hole;
 use crate::render::{NativeDisplay, RenderCtx};
 use crate::video_thread::{self, Cmd, Size};
 use crate::{egl, wl};
@@ -258,6 +259,9 @@ struct Layout {
     /// While the widget lives in the picture-in-picture window it fills it,
     /// and the overlay has nothing to say about its size.
     pip: Cell<bool>,
+    /// Where a player card shows through the video (see `hole.rs`). Always
+    /// `None` in picture-in-picture: nothing covers the page then.
+    hole: Cell<Option<Hole>>,
 }
 
 impl Layout {
@@ -577,6 +581,9 @@ pub struct Surface {
     session: AtomicU64,
     next_session: AtomicU64,
     pip: AtomicBool,
+    /// The open player card, as the page last reported it; kept through
+    /// picture-in-picture, where it isn't applied.
+    hole: Mutex<Option<Hole>>,
     on_pip_close: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
@@ -793,6 +800,7 @@ impl Surface {
             bar_css: Cell::new(0),
             requested: Cell::new(-1),
             pip: Cell::new(false),
+            hole: Cell::new(None),
         });
         {
             let widget = widget.clone();
@@ -802,7 +810,7 @@ impl Surface {
 
         match &backend {
             Backend::Gl { area } => {
-                connect_gl_backend(area, &overlay, &webview, video.clone());
+                connect_gl_backend(area, &overlay, &webview, video.clone(), &layout);
             }
             Backend::Wl(w) => {
                 connect_wl_backend(w, &layout, &overlay);
@@ -815,6 +823,7 @@ impl Surface {
             session: AtomicU64::new(0),
             next_session: AtomicU64::new(0),
             pip: AtomicBool::new(false),
+            hole: Mutex::new(None),
             on_pip_close: Mutex::new(None),
         });
 
@@ -992,6 +1001,16 @@ impl Surface {
         });
     }
 
+    /// Leave the picture out of `hole`, where the page is showing a player
+    /// card, or fill it in again. Clicks there go to the page.
+    pub fn set_hole(&self, hole: Option<Hole>) {
+        *self.hole.lock().unwrap() = hole;
+        if self.pip.load(Ordering::SeqCst) {
+            return;
+        }
+        with_ui(&self.app, move |ui| apply_hole(ui, hole));
+    }
+
     /// Hide only if `id` is still the current session.
     pub fn hide_if(&self, id: u64) {
         if self
@@ -1058,6 +1077,7 @@ impl Surface {
         let on_close = self.on_pip_close.lock().unwrap().clone();
         let app = self.app.clone();
         with_ui(&self.app, move |ui| {
+            apply_hole(ui, None);
             ui.release_gl();
             ui.overlay.remove(&ui.widget);
 
@@ -1123,9 +1143,11 @@ impl Surface {
             return;
         }
         let geom = *self.geom.lock().unwrap();
+        let hole = *self.hole.lock().unwrap();
         with_ui(&self.app, move |ui| {
             restore_from_pip(ui);
             apply_geom(ui, geom);
+            apply_hole(ui, hole);
         });
     }
 
@@ -1162,7 +1184,7 @@ fn video_covers(overlay: &gtk::Overlay, area: &gtk::GLArea) -> bool {
 /// in fullscreen: in a window GTK draws the client-side decoration in the
 /// same pass and would drop the shadow with it. Fullscreen has no decoration,
 /// and the webview and video widget between them cover every pixel.
-fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea) {
+fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea, hole: Option<Hole>) {
     let covering = video_covers(overlay, area);
     let Some(webview) = overlay.child() else { return };
     if let Some(win) = webview.window() {
@@ -1181,6 +1203,10 @@ fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea) {
                 va.width(),
                 va.height(),
             ));
+            // A player card is on the page and shows through the video.
+            if let Some((x, y, w, h)) = hole.map(|h| h.bounds()) {
+                let _ = shape.union_rectangle(&gtk::cairo::RectangleInt::new(x, y, w, h));
+            }
             win.shape_combine_region(Some(&shape), 0, 0);
         } else {
             win.shape_combine_region(None, 0, 0);
@@ -1201,8 +1227,9 @@ fn connect_gl_backend(
     overlay: &gtk::Overlay,
     webview: &gtk::Widget,
     video: Rc<RefCell<Video>>,
+    layout: &Rc<Layout>,
 ) {
-    connect_render(area, video.clone());
+    connect_render(area, video.clone(), layout.clone());
 
     // Free everything GL-shaped while the context that made it still
     // exists. `unrealize` is RUN_LAST, so this runs before GtkGLArea's own
@@ -1233,17 +1260,20 @@ fn connect_gl_backend(
     // can change.
     {
         let overlay = overlay.clone();
-        area.connect_size_allocate(move |a, _| sync_webview_clip(&overlay, a));
+        let layout = layout.clone();
+        area.connect_size_allocate(move |a, _| sync_webview_clip(&overlay, a, layout.hole.get()));
     }
     {
         let overlay = overlay.clone();
-        area.connect_unmap(move |a| sync_webview_clip(&overlay, a));
+        let layout = layout.clone();
+        area.connect_unmap(move |a| sync_webview_clip(&overlay, a, layout.hole.get()));
     }
     if let Some(top) = overlay.toplevel() {
         let overlay = overlay.clone();
         let area = area.clone();
+        let layout = layout.clone();
         top.connect_window_state_event(move |_, _| {
-            sync_webview_clip(&overlay, &area);
+            sync_webview_clip(&overlay, &area, layout.hole.get());
             glib::Propagation::Proceed
         });
     }
@@ -1260,9 +1290,11 @@ fn connect_gl_backend(
     {
         let overlay = overlay.clone();
         let area = area.clone();
+        let layout = layout.clone();
         let last_paint = Cell::new(std::time::Instant::now() - std::time::Duration::from_secs(10));
         webview.connect_draw(move |wv, cr| {
-            if !video_covers(&overlay, &area) {
+            // With a player card open the page shows through the video.
+            if layout.hole.get().is_some() || !video_covers(&overlay, &area) {
                 return glib::Propagation::Proceed;
             }
             let Ok((x1, y1, x2, y2)) = cr.clip_extents() else {
@@ -1324,11 +1356,22 @@ fn connect_wl_backend(w: &Wl, layout: &Rc<Layout>, overlay: &gtk::Overlay) {
     // The placeholder paints the app background — what shows through before
     // the first frame, and what the subsurface covers after. Nothing
     // invalidates it during playback, so this runs once per layout change.
-    w.area.connect_draw(|_, cr| {
-        cr.set_source_rgb(BG.0 as f64, BG.1 as f64, BG.2 as f64);
-        let _ = cr.paint();
-        glib::Propagation::Stop
-    });
+    // Around an open player card, that is: the page behind shows there.
+    {
+        let layout = layout.clone();
+        w.area.connect_draw(move |a, cr| {
+            cr.set_source_rgb(BG.0 as f64, BG.1 as f64, BG.2 as f64);
+            cr.rectangle(0.0, 0.0, a.allocated_width() as f64, a.allocated_height() as f64);
+            if let Some(hole) = layout.hole.get() {
+                for (x, y, w, h) in hole.rects(1) {
+                    cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+                }
+                cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
+            }
+            let _ = cr.fill();
+            glib::Propagation::Stop
+        });
+    }
 
     {
         let w2 = Wl {
@@ -1399,6 +1442,57 @@ fn apply_geom(ui: &Ui, geom: Geom) {
     set_video_cursor(&ui.widget, geom.hides_cursor());
 }
 
+/// See [`Surface::set_hole`]. The hole is where the card is on the page, and
+/// the video's top-left is the page's, so the numbers need no translating.
+fn apply_hole(ui: &Ui, hole: Option<Hole>) {
+    if ui.layout.hole.replace(hole) == hole {
+        return;
+    }
+    if debug_enabled() {
+        eprintln!("aquarium: card hole {hole:?}");
+    }
+    // The pointer goes through to the page there: past the widget's own window,
+    // and past the one GtkOverlay wraps it in, which would catch it instead.
+    ui.overlay.set_overlay_pass_through(&ui.widget, hole.is_some());
+    if let Some(win) = event_window(&ui.widget) {
+        // Bigger than any window, so a resize never outgrows it.
+        let far = i16::MAX as i32;
+        let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, far, far));
+        if let Some((x, y, w, h)) = hole.map(|h| h.bounds()) {
+            let _ = region.subtract_rectangle(&gtk::cairo::RectangleInt::new(x, y, w, h));
+        }
+        win.input_shape_combine_region(&region, 0, 0);
+    }
+    match &ui.backend {
+        Backend::Gl { area } => {
+            if area.is_realized() {
+                // Changing it frees the area's buffers.
+                area.make_current();
+            }
+            area.set_has_alpha(hole.is_some());
+            sync_webview_clip(&ui.overlay, area, hole);
+            area.queue_render();
+        }
+        Backend::Wl(w) => w.thread.send(Cmd::Hole(hole)),
+    }
+    ui.overlay.queue_draw();
+}
+
+/// The `GdkWindow` a widget gets its events on: its own, or for one that
+/// draws into its parent's (a GLArea) the input-only child it made there.
+fn event_window(widget: &gtk::Widget) -> Option<gdk::Window> {
+    let win = widget.window()?;
+    if widget.has_window() {
+        return Some(win);
+    }
+    let me = widget.as_ptr() as *mut c_void;
+    win.children().into_iter().find(|child| {
+        let mut owner: *mut c_void = std::ptr::null_mut();
+        unsafe { gdk::ffi::gdk_window_get_user_data(child.as_ptr(), &mut owner as *mut _ as *mut _) };
+        owner == me
+    })
+}
+
 /// Fullscreen with the controls hidden is the one state where the pointer has
 /// nothing to point at: it goes away until it moves, when the bar comes back
 /// and it with it. The widget's own GdkWindow is what is under the pointer
@@ -1449,10 +1543,12 @@ fn leave_pip_on_main(app: &AppHandle) {
         if let Some(s) = shared.0.clone() {
             s.pip.store(false, Ordering::SeqCst);
             let geom = *s.geom.lock().unwrap();
+            let hole = *s.hole.lock().unwrap();
             UI.with(|ui| {
                 if let Some(ui) = ui.borrow_mut().as_mut() {
                     restore_from_pip(ui);
                     apply_geom(ui, geom);
+                    apply_hole(ui, hole);
                 }
             });
         }
@@ -1463,7 +1559,7 @@ fn leave_pip_on_main(app: &AppHandle) {
 //
 // GLArea backend only.
 
-fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
+fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>, layout: Rc<Layout>) {
     area.connect_render(move |area, _ctx| {
         if let Some(e) = area.error() {
             eprintln!("aquarium: GLArea failed to realize: {e}");
@@ -1553,6 +1649,9 @@ fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
                 );
                 (g.bind_framebuffer)(gl::FRAMEBUFFER, target as u32);
             }
+        }
+        if let Some(hole) = layout.hole.get().and_then(|h| h.within(w / scale, visible / scale)) {
+            gl::punch(g, target as u32, &hole, scale, visible);
         }
         glib::Propagation::Stop
     });
@@ -2057,7 +2156,7 @@ mod tests {
     use gtk::gdk::ModifierType as M;
 
     fn layout(trim: i32, pip: bool) -> Layout {
-        Layout { trim: Cell::new(trim), bar_css: Cell::new(0), requested: Cell::new(0), pip: Cell::new(pip) }
+        Layout { trim: Cell::new(trim), bar_css: Cell::new(0), requested: Cell::new(0), pip: Cell::new(pip), hole: Cell::new(None) }
     }
 
     #[test]
