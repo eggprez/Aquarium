@@ -27,6 +27,7 @@
 //!   the teardown order mpv requires and the one that used to trip a
 //!   libepoxy assertion on quit when it ran on the GTK thread.
 use crate::egl::{EglContext, EglDisplay, EglWindowSurface};
+use crate::hole::Hole;
 use crate::render::{NativeDisplay, RenderCtx};
 use crate::wl;
 use libmpv2::Mpv;
@@ -82,6 +83,9 @@ pub enum Cmd {
     /// fullscreen paint happened after the video went full-size (2 of 3
     /// runs on 4 Sep, `WAYLAND_DEBUG` showing a 16 s wait for `done`).
     Clip { bar_css: i32 },
+    /// Leave the picture out of this shape, where a player card is showing,
+    /// or draw all of it again. Like `Clip` it doesn't wait for GTK.
+    Hole(Option<Hole>),
     Show,
     Hide,
 }
@@ -159,6 +163,9 @@ struct State {
     /// the new one.
     pending: Option<(usize, Size)>,
     visible: bool,
+    /// Where a player card shows through. The EGL surface has an alpha
+    /// channel only while there is one.
+    hole: Option<Hole>,
     pending_attach: Option<(Arc<Mpv>, AttachReply)>,
     redraw_at: Option<Instant>,
     /// The size changed since the EGL window surface was created, so the
@@ -235,7 +242,7 @@ impl State {
             return false;
         };
         let (w, h) = self.buffer_dims();
-        let win = match EglWindowSurface::new(&self.egl, sub.surface as *mut c_void, w, h) {
+        let win = match EglWindowSurface::new(&self.egl, sub.surface as *mut c_void, w, h, self.hole.is_some()) {
             Ok(w) => w,
             Err(e) => {
                 eprintln!("aquarium: video thread: {e}");
@@ -286,9 +293,7 @@ impl State {
             old.destroy();
             self.globals.flush();
         }
-        if let Some(s) = self.size {
-            sub.set_size(s.w_css, s.full_h_css, s.vis_h_css, s.scale);
-        }
+        self.apply_size();
         if self.debug() && self.size.is_none() {
             eprintln!("aquarium: video thread: waiting for the new toplevel's size before drawing");
         }
@@ -367,9 +372,7 @@ impl State {
         self.size = Some(size);
         // Surface state for the new size; applied by the next commit, which
         // is the swap of the first frame drawn at that size.
-        if let Some(sub) = self.sub.as_ref() {
-            sub.set_size(size.w_css, size.full_h_css, size.vis_h_css, size.scale);
-        }
+        self.apply_size();
         // The fullscreen bar reveal changes only the visible height, i.e. the
         // viewport crop: the buffer stays the same size, so the EGL window is
         // fine as it is and the crop lands with the next swap. Only a change
@@ -393,6 +396,35 @@ impl State {
         let size = clipped(size, bar_css);
         let parent = self.sub.as_ref().map(|s| s.parent as usize).unwrap_or(0);
         self.resize(size, parent);
+    }
+
+    /// The hole as it falls on the picture at its current size.
+    fn shown_hole(&self) -> Option<Hole> {
+        let s = self.size?;
+        self.hole?.within(s.w_css, s.vis_h_css)
+    }
+
+    /// Tell the subsurface about the current size and hole; the next swap
+    /// commits it.
+    fn apply_size(&self) {
+        if let (Some(sub), Some(s)) = (self.sub.as_ref(), self.size) {
+            sub.set_size(s.w_css, s.full_h_css, s.vis_h_css, s.scale, self.shown_hole().map(|h| h.bounds()));
+        }
+    }
+
+    /// See [`Cmd::Hole`].
+    fn set_hole(&mut self, hole: Option<Hole>) {
+        if self.hole == hole {
+            return;
+        }
+        // An alpha channel comes and goes with the hole, and is a property
+        // of the EGL surface.
+        if self.hole.is_some() != hole.is_some() {
+            self.win_stale = true;
+        }
+        self.hole = hole;
+        self.apply_size();
+        self.schedule_redraw(Duration::ZERO);
     }
 
     fn schedule_redraw(&mut self, after: Duration) {
@@ -463,6 +495,9 @@ impl State {
         let win = self.win.as_ref().unwrap();
         if let Err(e) = ctx.render(0, w, h, true) {
             eprintln!("aquarium: video thread: {e}");
+        }
+        if let (Some(hole), Some(s), Some(g)) = (self.shown_hole(), self.size, crate::gl::api()) {
+            crate::gl::punch(g, 0, &hole, s.scale, h);
         }
         // Both are surface state carried by the commit the swap makes.
         if let Some(sub) = self.sub.as_ref() {
@@ -564,6 +599,7 @@ fn run(
         size: None,
         pending: None,
         visible: false,
+        hole: None,
         pending_attach: None,
         redraw_at: None,
         win_stale: false,
@@ -599,6 +635,7 @@ fn run(
             Msg::Cmd(Cmd::Detach) => st.detach(),
             Msg::Cmd(Cmd::Resize { size, parent }) => st.resize(size, parent),
             Msg::Cmd(Cmd::Clip { bar_css }) => st.clip(bar_css),
+            Msg::Cmd(Cmd::Hole(hole)) => st.set_hole(hole),
             Msg::Cmd(Cmd::Show) => {
                 st.visible = true;
                 st.schedule_redraw(Duration::ZERO);

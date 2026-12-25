@@ -236,9 +236,14 @@ rest needs a compositor, a GPU or a session bus and is on the manual checklist.
   plays: the picture and the 72px bar follow the new size. Shrink the window to its 480px
   minimum while it plays: no two buttons in the bar overlap (Stop, Info, Fill and picture in
   picture are gone until it is wider than 680px). Open the "…" card in a wide window, then tile it
-  to a half: the card moves with its pill and fills the width, and the picture is cut exactly at
-  its top edge. In a quarter, open Quality and Info: about half of the picture is still in view. Quit while tiled and reopen: the
+  to a half: the card moves with its pill at the same width. In a quarter, open Quality and Info: about half of the picture is still in view. Quit while tiled and reopen: the
   window comes back at a size that fits the screen.
+- [ ] (2026-12-24) A player card alone over the picture. While a film plays, open Info, Audio,
+  Subtitles, Quality and "…" in turn, windowed and fullscreen: only the rounded card appears over
+  the picture, which keeps playing beside, above and below it with no background from side to
+  side. Rows, the Close button and scrolling inside the card work; a click on the picture beside
+  it still reaches the player. Pause and open one: the same. Open one, then picture in picture:
+  the floating picture has no hole in it. Repeat once with `AQUARIUM_VIDEO_BACKEND=gl`.
 - [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
   Download audio language Japanese, Audio language English: a 720p download of an episode with
   English and Japanese tracks plays in Japanese from the file, even for a show last watched in
@@ -480,7 +485,7 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     Direct chosen: after about 8 s of sound a toast says the server is being asked for a
     version that plays, and it reopens as a transcode at that spot. Play an M3U radio-like
     channel with sound only: a "No picture in this stream" card sits above the bar, the
-    picture band is cut for it, sound keeps playing, Dismiss closes it. Point an M3U channel
+    card shows over the empty picture, sound keeps playing, Dismiss closes it. Point an M3U channel
     at a dead address: the "This didn't play" card (Try Again, Close) instead of a toast.
 
 41. **Parity batch 10 (2026-12-17).** Right-click Home in the sidebar: Refresh. A library or

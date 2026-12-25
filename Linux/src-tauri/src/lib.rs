@@ -6,6 +6,7 @@ mod download_extras;
 mod downloads;
 mod egl;
 mod gl;
+mod hole;
 mod render;
 mod surface;
 mod idle;
@@ -594,14 +595,14 @@ fn player_set_viewport(
     Ok(())
 }
 
-/// Cut `px` more CSS pixels off the bottom of the video, above the player
-/// bar, without moving the picture: the band a player card is drawn in. The
-/// page can draw nowhere the video covers, so a card that rises above the bar
-/// needs the video taken off that strip first. Zero puts the picture back.
+/// Leave the picture out of `hole` (CSS px on the page), where a player card
+/// is drawn: the page can draw nowhere the video covers, so the video has to
+/// come off exactly the card's shape. None fills the picture in again.
 #[tauri::command]
-fn player_set_card_band(app: AppHandle, player: State<'_, player::Player>, px: u32) -> Result<(), String> {
-    player.card_band.store(px.min(2000), Ordering::SeqCst);
-    resize_video_surface(&app);
+fn player_set_card_hole(app: AppHandle, hole: Option<hole::Hole>) -> Result<(), String> {
+    if let Some(e) = app.try_state::<surface::SurfaceShared>().and_then(|s| s.0.clone()) {
+        e.set_hole(hole);
+    }
     Ok(())
 }
 
@@ -680,7 +681,6 @@ fn resize_video_surface(app: &AppHandle) {
     let player = app.state::<player::Player>();
     let full = player.viewport_full.load(Ordering::SeqCst);
     let reveal = player.bar_reveal.load(Ordering::SeqCst);
-    let band = player.card_band.load(Ordering::SeqCst) as f64;
     let size = win.inner_size().unwrap_or(tauri::PhysicalSize {
         width: 1280,
         height: 800,
@@ -689,15 +689,10 @@ fn resize_video_surface(app: &AppHandle) {
     let ((x, y, w, h), bar) = video_layout(size, scale, full, reveal);
     if full {
         e.resize(x, y, w, h);
-        // A card is only ever open with the bar up, so its band sits on
-        // top of the bar's strip.
-        let bar = if reveal { bar + (band * scale).ceil() as u32 } else { 0 };
         e.set_bottom_clip(w, h, bar);
     } else {
-        // The bar's own strip is reserved by the size; the card's band is
-        // clipped, never more than leaves a sliver of picture.
-        let clip = ((band * scale).ceil() as u32).min((h as u32).saturating_sub(1));
-        e.set_bottom_clip(w, h, clip);
+        // The bar's own strip is reserved by the size.
+        e.set_bottom_clip(w, h, 0);
         e.resize(x, y, w, h);
     }
 }
@@ -1477,7 +1472,7 @@ pub fn run() {
             player_set_next_available,
             audio_devices,
             player_set_viewport,
-            player_set_card_band,
+            player_set_card_hole,
             test_pointer_click,
             test_resize_window,
             take_launch_action,

@@ -513,6 +513,11 @@ CHECKS_JS = r"""
     await sleep(200);
     const r = card ? box(card) : { left: -1, right: 0, top: 0 };
     if (r.left < 0 || r.right > innerWidth) bad.push(`card ${Math.round(r.left)}-${Math.round(r.right)} in a ${innerWidth}px window`);
+    // Only the card shows: its own width, on a strip with no look of its own.
+    if (card && r.right - r.left > 342) bad.push(`card is ${Math.round(r.right - r.left)}px wide`);
+    const strip = getComputedStyle($("player-cards"));
+    if (strip.backgroundColor !== "rgba(0, 0, 0, 0)" || strip.borderTopWidth !== "0px" || strip.pointerEvents !== "none")
+      bad.push(`strip shows: ${strip.backgroundColor} border ${strip.borderTopWidth} pointer ${strip.pointerEvents}`);
     if (r.top < 120) bad.push(`card leaves ${Math.round(r.top)}px of picture`);
     await playerStopped();
     return { ok: bad.length === 0, detail: bad.slice(0, 6).join(" ; ") || `${widths.length} widths x ${Object.keys(states).length} states clear; card ${Math.round(r.left)}-${Math.round(r.right)}` };
