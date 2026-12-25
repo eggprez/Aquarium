@@ -1,483 +1,88 @@
 # Auto quality without a stop: handing over between two mpv cores
 
-Written 2026-12-24 as a plan. Paths are relative to `Linux/` unless they start
-with `../Aquarium/`. Read `CLAUDE.md` (invariants) and `TESTING.md` first.
+Rewritten 2026-12-24 against `main` at `a5c3c82` (Linux 1.5.3), after the
+Phase 0 spike. Paths are relative to `Linux/` unless they start with
+`../Aquarium/`. Read `CLAUDE.md` (invariants) and `TESTING.md` ("A move is
+readied behind the picture, then reloaded") first.
 
 ## 1. Where things stand
 
-**The policy is already the Apple app's.** `src/adaptive.ts` is a port of
-`../Aquarium/Aquarium/Player/AdaptiveQuality.swift` as of Apple 1.7 (when to
-step down, when to climb, speed checks, holds). It is not the problem.
+**The policy is the Apple app's**, and has been audited
+(`../AUTO-QUALITY-AUDIT.md`). `src/adaptive.ts` decides when to move. This
+plan does not touch when; the audit's findings are separate work.
 
-**The mechanism is not.** When Auto moves, `adaptive.ts` calls
-`switchQuality` (`src/playback.ts:2315`), which calls `playItem`, which calls
-`player_play`. `Player::play` (`src-tauri/src/player.rs:419`) quits the running
-mpv core, waits for it to shut down, creates a new core, builds a new render
-context and loads the new stream at the old position. The picture stands
-still, then buffers, for as long as the new transcode takes to start: several
-seconds on a good line, 15 s or more on the slow line that caused the move.
-`src/barNote.ts` says so in its header: "Linux cuts over rather than handing
-over".
+**Half of the hand-over already exists.** Since `407d73d`, Auto's moves go
+through `moveQuality` (`src/playback.ts`), with the rules in
+`src/handover.ts`:
 
-**What the Apple app does** (commits `0c615f5`, `be770c5`, `817ea55`):
+1. The new stream is asked of the server at a place a little ahead of the
+   picture (`handOverLead`, 4–12 s), while the old stream plays on.
+2. Its encode is started from this side and waited for (`primeEncode`: the
+   playlist's first two segments, then the one before the place; `from` is
+   where the encode then runs from).
+3. At each status tick `readyingVerdict` decides: wait, load, cut (a step
+   down out of read-ahead), give up (a climb out of time or line), or drop
+   (the viewer paused, jumped or stopped).
+4. **"Load" is still a reload.** `loadReadied` calls `playItem` →
+   `player_play`, and `Player::play` (`src-tauri/src/player.rs`) quits the
+   mpv core, waits for it, makes a new core and render context, and loads
+   the readied stream where the picture is. The encoder's start has been
+   taken out of the stop; mpv's teardown, start-up, playlist and first
+   segments have not. `handover.ts` says so: "There is one mpv here and no
+   second player … so the swap is still a reload."
 
-1. The new stream is opened in a second player *behind the picture*, paused,
-   aimed at a point a few seconds ahead of the playhead (the "target").
-   The old stream keeps playing from what it has already read.
-2. For a step down, the old stream is told to stop fetching, so the line
-   belongs to the new one.
-3. Once the second player holds a frame at the target and some seconds past
-   it, it is started just as the picture reaches the target, and the two are
-   swapped. The picture never stops.
-4. If the target is missed, the second player is moved to a little ahead of
-   the picture (only inside what it has cached) and the swap is made there. If
-   the old stream runs dry first, it is held on its last frame and the swap is
-   made where it stands.
-5. A climb that can't be lined up in time is abandoned and the stream playing
-   stays. A step down that can't be lined up falls back to the old cut.
+**What this plan adds is the second player.** Step 4 becomes: a second mpv
+core (the "standby") opens the readied stream paused at a point ahead of the
+picture, behind it; when the picture reaches that point the two are swapped
+on the frame, and the old core goes. The picture never stops. Everything in
+steps 1–3 stays, and the reload stays as the fallback.
 
-The model for Linux is the Apple TV's version, because it is also libmpv:
+The model is the Apple TV's, which is also libmpv:
 `../Aquarium/Aquarium/Player/Engine/MPVStandby.swift` and
-`MPVEngine.handOver` / `change` / `adopt`
-(`../Aquarium/Aquarium/Player/Engine/MPVEngine.swift:745-1043`), driven from
-`../Aquarium/Aquarium/Player/PlayerModel+Playback.swift:17-41` and `:254-489`.
-Read those before writing any code; this plan copies their constants.
+`MPVEngine.handOver` / `change` / `adopt` in
+`../Aquarium/Aquarium/Player/Engine/MPVEngine.swift`. Read them before
+Phase 2; its loop is a port of theirs.
 
-**Two things Linux can do better than the Apple TV.**
+**Where Linux differs from the Apple TV, by design:**
 
-- *No sound gap.* On tvOS only one mpv may hold the audio output, so the sound
-  drops out at the swap. PipeWire and PulseAudio let two outputs be open at
-  once, so the standby opens its real output muted, and the swap is a mute
-  flip on both cores in the same instant.
-- *One GL context.* The video thread already owns the EGL context and the
-  render context. A second render context for the standby lives beside it, and
-  the swap is "draw the other one from the next frame". No second surface, no
-  layer juggling, zero-copy scanout untouched.
+- *No sound gap.* Both cores hold an audio output at once (checked under
+  PipeWire in Phase 0); the standby's is muted until the swap, which is a
+  mute flip.
+- *One GL context.* The standby's render context lives on the video thread
+  beside the playing one. The swap is "draw the other one from the next
+  frame": no second surface, zero-copy scanout untouched.
+- *A pause or a jump drops the move* (already the rule in
+  `readyingVerdict`; the Apple app keeps a paused hand-over waiting).
+  Jellyfin stops an encode nobody reads. So the backend never has to hand
+  over a paused picture.
+- *A rung picked by hand is still a cut* (`switchQuality`): the person
+  asked, and a spinner at once says so. Only Auto's moves hand over.
 
 ## 2. Rules for whoever implements this
 
-- The working tree has uncommitted changes (`hole.rs` and friends). Start from
-  a commit that includes them; do not revert or rewrite them.
-- Phases run in order: each depends on the one before. One agent per phase.
-  Phase 5 may run beside phase 4 (different files).
+- Start from `main` at `a5c3c82` or later. One agent per phase, in order:
+  each depends on the one before. Phase 4 (X11) is optional and may run
+  beside Phase 5.
 - Every phase carries its tests (root `CLAUDE.md`, "Tests change with the
-  app"), updates `TESTING.md`, and ends with the suites it touched run and
-  named: `npm run build`, `npm test`, `cd src-tauri && cargo test`.
+  app"), updates `TESTING.md` (the function inventory rows and the manual
+  list), and ends with the suites it touched run and named: `npm run build`,
+  `npm test`, `cd src-tauri && cargo test`.
 - Honour the invariants in `CLAUDE.md`, above all: geometry through
-  `intended_alloc()`, nothing drawn over the video, no infinite CSS
-  animations, `set_property` mapping kept.
-- A run that shows the UI needs `./build-deb.sh` first. Sign-in runs copy the
-  throwaway-HOME setup in `tests/e2e/server.py`. Use `AQUARIUM_MPV_CONFIG`
-  with `mute=yes`. End test instances by pid.
-- Log every hand-over step through `crate::debug_log_line` with the prefix
-  `hand-over:` in the Apple app's wording (see the `Self.log` lines in
-  `MPVEngine.handOver`). The end-to-end test reads these lines.
+  `intended_alloc()`, nothing drawn over the video except through a hole,
+  no infinite CSS animations, the `set_property` mapping kept.
+- A run that shows the UI needs `./build-deb.sh` first. Sign-in runs copy
+  the throwaway-HOME setup in `tests/e2e/server.py`. Use
+  `AQUARIUM_MPV_CONFIG` with `mute=yes`. End test instances by pid.
+- Backend log lines go through `crate::debug_log_line` with the prefix
+  `hand-over:` (the frontend's `handOverLog` already uses it through
+  `ui_log`). The end-to-end checks read these lines.
+- `"auto_hand_over": false` in `config.json` must keep turning all of it
+  off (every move a cut). A second key, `"auto_two_players": false`, turns
+  off only the second player (moves are readied and reloaded, as today).
 - If a phase's "stop and report" condition is met, stop and report. Do not
   improvise a different design.
 
-## 3. Phase 0: spike, two cores on one GL context
-
-**Question to settle before anything is built:** can two libmpv cores, each
-with `vo=libmpv` and its own `mpv_render_context`, share the video thread's
-one EGL context, with VA-API hardware decoding on both?
-
-Work in `wayland-spike/` (throwaway code, not shipped). Extend the existing
-spike or write a small Rust binary that:
-
-1. Creates the EGL context and a `wl_egl_window` as `video_thread.rs` does.
-2. Starts core A, builds its render context (`render.rs` `RenderCtx::new`,
-   `advanced = true`, `NativeDisplay::Wayland`), plays a local H.264 file.
-3. After 10 s starts core B the same way on the same thread and context,
-   paused at `start=20`, `mute=yes`. For B's update callbacks: call
-   `update()`, render its first frame for real into an offscreen FBO of the
-   window's size, then `render_skip()` + `report_swap()` for every later one.
-4. When A reaches 20 s: unpause B, wait until B's `time-pos` moves, then draw
-   B to the window and stop drawing A, mute A, unmute B, drop A's render
-   context (context current), `quit` A.
-
-**Record** (in a short "Phase 0 result" section appended to this file):
-`hwdec-current` on both cores; the longest gap between swapped frames across
-the change (target: under 50 ms at 24 fps, i.e. no missed frame); whether
-B's first real frame to the window is late (shader compile); whether both
-audio outputs open under PipeWire without an error or an audible click;
-CPU while both run.
-
-**If B's first on-screen frame is late** even after the offscreen warm-up,
-try warming at the exact buffer size and with the same hole/alpha state.
-
-**Stop and report if** the second render context fails to create, hwdec
-falls to `no` on either core, or the frame gap can't be got under 100 ms.
-The fallback design is then a second `wl_subsurface` stacked above the
-first with its own EGL window (the Apple TV's layer-over-layer shape), and
-that needs a new plan.
-
-## 4. Phase 1: the video thread holds a standby (`Backend::Wl`)
-
-Files: `src-tauri/src/video_thread.rs`, `src-tauri/src/surface.rs`,
-`src-tauri/src/render.rs` (only if a helper is needed), `src-tauri/src/gl.rs`
-(offscreen FBO: move `Offscreen` out of `surface.rs` into `gl.rs` so both
-backends use it, or duplicate nothing).
-
-1. **Identify render contexts.** `Msg::Update` becomes `Msg::Update(u64)`.
-   `State` gets `next_ctx_id: u64`, `ctx: Option<Slot>`,
-   `standby: Option<Slot>` where
-   `struct Slot { id: u64, ctx: RenderCtx, dirty: Arc<AtomicBool>, warmed: bool }`.
-   Each slot has its own `dirty` flag (today's single `Handle::dirty` goes
-   into the slot); the update callback captures the slot's id and flag.
-2. **New commands.**
-   - `Cmd::Standby { mpv: Arc<Mpv>, reply: AttachReply }`: build a second
-     `RenderCtx` exactly as `try_attach` does and store it in `standby`.
-     Reply `Err` if there is no `win`, if `ctx` is `None`, or if a standby
-     already exists. Never touches `ctx`.
-   - `Cmd::Promote { reply: mpsc::Sender<bool> }`: if `standby` is some:
-     make the context current, `let old = ctx.replace(standby.take())`, drop
-     `old` (context current, as `detach` does), call `schedule_redraw(ZERO)`
-     and draw at once, reply `true`. Otherwise reply `false`.
-   - `Cmd::DropStandby`: drop `standby` with the context current.
-   - `Cmd::Detach` and `hide()` also drop `standby`.
-3. **Updates.** On `Msg::Update(id)`: if `id` is `ctx`'s, behave as today. If
-   it is `standby`'s: clear its dirty flag, call `update()`; when
-   `UPDATE_FRAME` is set, render the first frame for real into the offscreen
-   FBO at `buffer_dims()` (`warmed = true`), every later one with
-   `render_skip()`; then `report_swap()`. An id that matches neither is
-   ignored (a callback from a context already dropped).
-4. **`Surface` API** (`surface.rs`, next to `attach`/`detach`):
-   - `attach_standby(&self, mpv: Arc<Mpv>) -> Result<(), String>`: on
-     `Backend::Wl`, send `Cmd::Standby` and wait up to 2 s for the reply (not
-     on the GTK thread, like `attach`). On `Backend::Gl` return
-     `Err("hand-over needs the subsurface backend")`.
-   - `promote_standby(&self, mpv: Arc<Mpv>) -> bool`: send `Cmd::Promote`,
-     wait up to 500 ms; on `true`, `with_ui` sets
-     `ui.video.borrow_mut().mpv = Some(mpv)` so keyboard and pointer input
-     (`send_input`) go to the new core.
-   - `drop_standby(&self)`.
-   - `adopt_session(&self) -> u64`: bump `next_session` and store it in
-     `session`, nothing else. (`show()` would reset `geom.bar` and re-push
-     geometry, which breaks a revealed fullscreen bar.)
-5. Picture-in-picture (`Cmd::Surface`) and holes need no change: both slots
-   survive an EGL window rebuild because the EGL context does.
-
-Tests (in-module, `video_thread.rs`): the slot bookkeeping as pure functions,
-as `clipped`/`earliest` are tested today: an update id routes to the right
-slot, a stale id is ignored, promote with no standby is `false`, detach and
-hide clear the standby. `surface.rs`: `attach_standby` on the GL backend is an
-error.
-
-## 5. Phase 2: the player hands over
-
-Files: `src-tauri/src/player.rs`, `src-tauri/src/mpv.rs`,
-`src-tauri/src/lib.rs`.
-
-### 5.1 Refactor first, behaviour unchanged
-
-`Player::play` is one 400-line function. Split out, with no change in
-behaviour and all existing tests passing:
-
-- `fn observe_all(session: &mpv::Session)`: the `observe_property` table.
-- `fn spawn_supervisor(&self, app, parts: SupervisorParts)`: the
-  `tokio::spawn` block. `SupervisorParts` carries `session`, `rx`, `ctx`,
-  `my_epoch`, `surface_session`, `lock_duration`, `local_subs`, the exit
-  handles, and a new `backlog: Vec<Value>` of events to apply before reading
-  `rx`.
-- Add `handed_over: Arc<AtomicBool>` to `SessionHandle` and to the
-  supervisor. When set, the supervisor's exit path does only
-  `exited_flag`/`exited.notify_one()` and the log line: no `hide_if`, no
-  `active = false`, no `player-status` ended emit, no `report_stopped`.
-
-Commit this on its own.
-
-### 5.2 `mpv::Options`
-
-Add `paused: bool`, `muted: bool` and `extra: Vec<(String, String)>` (set
-last in the initializer). Write `start` with three decimals when `paused` is
-set (the standby must land on the exact frame). Extend
-`every_option_reaches_the_core`.
-
-### 5.3 `Player::hand_over`
-
-```rust
-#[derive(Deserialize)]
-pub struct HandOverRequest {
-    pub play: PlayRequest,   // url, ctx, subtitles, title, known_duration
-    pub target: f64,         // seconds: where the new stream is opened
-    pub eager: bool,         // true for a step down, false for a climb
-}
-#[derive(Serialize)] #[serde(rename_all = "lowercase")]
-pub enum HandOver { Made, Failed, Unavailable }
-// Made carries what the frontend needs: { at: f64, lined_up_ms: u64 }
-pub async fn hand_over(&self, app: AppHandle, req: HandOverRequest) -> HandOver
-```
-
-`Unavailable` (nothing was changed; the caller cuts over the old way) when:
-no session is playing, the backend is not `Backend::Wl`, the old core is
-live TV or a local file, the surface is in picture-in-picture (leave PiP for a
-later pass), or a hand-over is already running.
-
-**Locking and cancelling.** `hand_over` holds `transition` for its whole run.
-Add `handover_cancel: StdMutex<Option<Arc<AtomicBool>>>` to `Player`.
-`play()` and `stop()` set the flag (if any) *before* awaiting `transition`, so
-a Stop or a new title is never queued behind a 45 s line-up. The loop checks
-the flag every pass and returns `Failed` after cleaning up.
-
-**Steps**, mirroring `MPVEngine.handOver`:
-
-1. `mpv::Session::start` a standby with the same prefs as `play()` plus
-   `paused: true`, `muted: true`, `start: Some(target)`, the old core's
-   `volume`, and the same auth header and user agent rules
-   (`http_auth_header`). Apply the battery profile if it is on.
-2. Copy from the old core, by `get_string`/`set`: `speed`, `audio-delay`,
-   `sub-delay`, `sub-visibility`, `sub-scale`, `sub-pos`, `panscan`,
-   `video-zoom`, `video-aspect-override`, `brightness`, `contrast`,
-   `saturation`, `gamma` (the Apple list `carriedOver`, less what `prefs`
-   already sets).
-3. `surface.attach_standby(handle)` on a blocking task. Failure:
-   quit the standby, return `Unavailable`.
-4. `observe_all`, then `loadfile`.
-5. **Standby watcher.** Until promotion, a small task reads the standby's
-   `rx`: on `file-loaded` it runs `add_subtitles` (same call as the
-   supervisor) and then selects tracks (below); it counts `playback-restart`
-   events (`restarts`); it records an `end-file` (error or not) as `failed`;
-   every other event is pushed to `backlog`.
-   *Tracks:* read the old core's selected audio and subtitle from its
-   `track-list`. On the standby pick the track of the same type whose
-   `external-filename` matches, else whose `lang` and `title` match, else
-   leave mpv's choice; `sid=no` if the old core had none.
-6. **Eager only:** set the old core's `demuxer-max-bytes` to `64KiB` so it
-   stops fetching (it keeps what it holds). Restore `150MiB` on any exit that
-   is not `Made`.
-7. **The loop**, every 50 ms (finer near the swap, see below). Names follow
-   the Swift code:
-   - Fail if cancelled, if the old core's session is gone, if `failed`, or
-     past the deadline: 30 s for a climb, 45 s eager; while the viewer has
-     paused, the deadline is pushed to at least 30 s from now.
-   - `now` = old `time-pos`.
-   - *Held dry* (eager only, viewer not paused): if the old core reports
-     `paused-for-cache` or `demuxer-cache-duration < 0.4`, pause the old core
-     and set `held`. Set a `held_dry` flag the supervisor checks so this
-     pause is **not** applied to `Status` or emitted (no "paused" bar, no
-     idle-inhibitor release). On any non-`Made` exit, unpause if the viewer
-     had not paused.
-   - `settled = restarts >= settled_after`;
-     `reaches` = standby `demuxer-cache-time`;
-     `all` = standby `demuxer-cache-idle == yes`;
-     `margin` = 8.0 for a climb, 3.0 eager, 1.5 eager once missed or held;
-     `seek_end` = end of the `seekable-ranges` entry of
-     `demuxer-cache-state` that contains the standby's `time-pos` (port
-     `MPVCache.seekableEnd`), else `parked_at`.
-   - `holds(place)` = settled, and (`reaches >= place + margin` or `all` and
-     `reaches > place + 0.5`), and (`|place - parked_at| < 0.25` or
-     `place <= seek_end`).
-   - `place` = `now` if held; `now + catch_up` if `now > parked_at + 0.25`;
-     else `parked_at`. `catch_up` starts at 1.0.
-   - Not `holds(place)`: sleep, continue.
-   - First time it holds: emit `player-handover` `{ phase: "lined-up",
-     at: place or null when held }` and log the line-up time.
-   - Viewer paused and `place == parked_at`: wait (100 ms), continue. The
-     swap is made after play resumes. A hand-over never unpauses.
-   - `place` differs from `parked_at` (by more than 0.001, or 0.25 when
-     held): unless held, set `missed` and `catch_up = min(catch_up * 1.5, 4)`;
-     `parked_at = place`; `settled_after = restarts + 1`; standby
-     `seek place absolute+exact`; continue.
-   - Held: `change(standing)`; return `Made`.
-   - `left = (parked_at - now) / speed`. If `left <= start_lead`: `change`;
-     return `Made`. Otherwise sleep 50 ms while `left - start_lead > 0.3`,
-     else `clamp((left - start_lead) * 600 ms, 2 ms, 20 ms)`.
-8. **`change`** (port of `MPVEngine.change` + `adopt`):
-   1. Unless the viewer is paused: unpause the standby and poll its
-      `time-pos` every 3 ms (up to 600 ms) until it has moved.
-   2. If the viewer paused in that moment, pause the standby again.
-   3. Read both clocks; `apart = old - new`. Unless standing, learn:
-      `start_lead = clamp(start_lead + apart * 0.7, -0.15, 0.5)`. It is a
-      `static` (`AtomicI64` of microseconds), starting at 0.01. Log
-      "hand-over: changed with the old stream at … and the new at … (N ms
-      apart)".
-   4. In this order, with nothing awaited between the first three:
-      `surface.promote_standby(new_handle)`; old core `mute=yes`; new core
-      `mute` = the viewer's mute state from `Status`. If promote returns
-      `false`: pause and quit the standby, undo, return `Failed`.
-   5. Bump `epoch`; mark the old `SessionHandle` `handed_over`; store the new
-      `SessionHandle`; `surface.adopt_session()`; reset the per-stream fields
-      of `Status` (`buffered`, `chapters`, `buffering`, `drops_*`, `hwdec`,
-      `link_bps`, `fetching`, `vo_configured`) but keep `active`, `paused`,
-      `volume`, `mute`, `speed`, `title`, `item_id`, and set `position` to the
-      new clock.
-   6. `report_stopped` for the old `ctx` at the swap position (this is what
-      frees the old encode on the server), **then** `spawn_supervisor` for
-      the new session with `backlog`, which sends `report_start`. Keep that
-      order: a late "stopped" would clear the server's now-playing.
-   7. Off the hot path: old core `quit`; wait for its supervisor's `exited`.
-   8. `sync_battery_profile`, `mpris::notify()`, emit `player-handover`
-      `{ phase: "made", at }` and an immediate `emit_status`.
-9. Every exit that is not `Made`: `surface.drop_standby()`, quit the standby
-   core, restore the old core as described, clear `handover_cancel`.
-
-### 5.4 Command and test hook
-
-`lib.rs`: `#[tauri::command] async fn player_hand_over(app, player, req)`
-running `check_play_target(&req.play.url)` first; register it. Add an
-`AQUARIUM_TEST_SEQUENCE` step `handover` that hands over to the same
-`AQUARIUM_TEST_PLAY` address 8 s ahead, so the swap can be exercised with a
-local file and no server.
-
-### 5.5 Tests
-
-- Pure functions pulled out of the loop and unit-tested with the Swift tests
-  as the source of cases
-  (`../Aquarium/AquariumTests/TV/TVQualityEngineTests.swift`,
-  `../Aquarium/AquariumTests/Shared/HandoverLeadTests.swift`): `margin(eager,
-  missed, held)`, `holds(...)`, `place(...)`, `next_catch_up`, `nap(left,
-  lead)`, `learn_start_lead`, `seekable_end(cache_state_json, pos)`, track
-  matching.
-- `player.rs` mock-runtime tests: `hand_over` with nothing playing is
-  `Unavailable`; `stop()` during a line-up cancels it; a `handed_over`
-  supervisor emits no ended status and sends no stopped report (FakeServer);
-  the stopped report for the old session precedes the start report for the
-  new; a held-dry pause never reaches `Status`.
-- `tests/e2e/playback.py`: a `handover` run using the new sequence step.
-  Passes when `debug.log` has "hand-over: changed … ms apart" with
-  `|apart| < 120`, `AQUARIUM_SURFACE_TEST` logs no frame gap over 100 ms
-  within 2 s of the change, and the bar's position kept advancing.
-
-## 6. Phase 3: the frontend asks for a hand-over
-
-Files: `src/playback.ts`, `src/adaptive.ts`, `src/barNote.ts`, `src/api.ts`,
-`src/main.ts` (bar note wiring only), tests in `tests/unit/` and `tests/dom/`.
-
-1. **`api.stopTranscode(playSessionId)`**: `DELETE
-   /Videos/ActiveEncodings?deviceId=…&playSessionId=…` through `jf_request`
-   (the Apple app's `JellyfinClient.stopTranscode`). Errors are swallowed.
-2. **`handoverLead(runway, lastLineUp)`** in `playback.ts`, a direct port of
-   `PlayerModel.handoverLead` with the same constants (max 12, floor 4,
-   untimed 10) and its unit tests (`HandoverLeadTests.swift`). Keep
-   `lastHandoverLineUp` in module state, set from `lined_up_ms`.
-3. **`switchQuality`**: before the existing `playItem` call, try
-   `handOverTo(np, maxBitrate, meta)` when all hold: streaming (not local,
-   not live), the last status was active and not buffering, `pos > 1`,
-   `duration > 0`, `pos + 12 < duration - 30`, and `meta.atOnce` is not set
-   (add `atOnce?: boolean` to `StartMeta` for callers that must cut:
-   `onNoPicture`, the pause-reopen at `playback.ts:2657`). This covers Auto's
-   moves and a rung picked by hand in the Quality card alike.
-4. **`handOverTo`**:
-   - `target = pos + handoverLead(buffered - pos, lastHandoverLineUp)`.
-   - `resolvePlayback` with `startTicks` at `target`, the same `audio`,
-     `copiesUpTo` and force rules `playItem` uses. One retry after 500 ms on a
-     network error. If it still fails and the move is Auto's own
-     (`meta.inherited`): leave the stream playing, tell `adaptive`
-     (`noteMoveNotMade`), return "stayed". Otherwise fall through to the cut.
-   - Do **not** touch `nowPlaying.opts`/`source` yet. The pill and Quality
-     card stay on what is playing.
-   - `invoke("player_hand_over", { req: { play: {…same shape as player_play…},
-     target, eager: !meta.up } })`. Pass `up` in `StartMeta` from
-     `adaptive.stepUp`; a hand pick is eager.
-   - `made`: if `nowPlaying !== np` (overtaken), `stopTranscode` the new
-     session and return. Else set `np.opts.maxBitrate`, `np.source`, set
-     `tracksApplied = true` (the backend carried the tracks; the next track
-     list is only recorded), and dispatch `aquarium-player-started` with
-     `{ inherited, continuation: true, handedOver: true }`.
-   - `failed`: `stopTranscode` the new session. A climb of Auto's stays where
-     it is (`adaptive.noteClimbFailed`); anything else falls through to the
-     existing cut **at the position now**, not the one captured earlier.
-   - `unavailable`: `stopTranscode` the new session, fall through to the cut.
-5. **`adaptive.ts`**:
-   - `HAND_OVER_RUNWAY` 20 → 40 (the Apple app's figure for mpv: its HLS
-     reader takes longer to line up, so the step down is asked for sooner).
-   - `noteClimbFailed()`: `holdClimb(current index)`, clear `lastUpshiftAt`
-     and `lastSwitchWasClimb`. `noteClimbAbandoned()` (cancelled by the
-     viewer): no hold. `noteMoveNotMade(wasDown)`: re-arm so the move is
-     asked for again on the next evidence. Port the three from
-     `AdaptiveQuality.swift:778-800` with their tests.
-   - `switching` stays true for the whole hand-over, so no second move starts.
-   - `onStarted` with `handedOver`: `awaitingPicture = false` (the picture is
-     already moving), and `streamStartedAt` gets no `STARTUP_GRACE` stall
-     amnesty beyond 5 s.
-6. **The bar note** (`barNote.ts`, `main.ts:2781-2794`): with a hand-over the
-   notice goes up **3 s before the swap**, not when the move is decided (the
-   Apple app's `bitrateNoticeLead`). Add `holdForHandOver(text, showAtPosition)`:
-   hidden until a status tick's position reaches `showAtPosition`; moved when
-   `player-handover` `lined-up` reports a different `at`; released 3 s after
-   `player-handover` `made`; cleared on `failed`. The cut path keeps
-   `holdForMove`. Fix the header comment. No animation that runs forever.
-7. Tests: unit tests for `handoverLead`, the `canHandOver` conditions, each
-   `handOverTo` outcome with the bridge mocked (`tests/helpers/tauri.ts`),
-   the three new adaptive notes, and `BarNote`'s new hold. A DOM test that the
-   Quality pill keeps the old rung until `made`.
-
-## 7. Phase 4: bring the policy up to the Apple app's
-
-`adaptive.ts` matches Apple 1.7. These later Apple commits changed
-`AdaptiveQuality.swift` and have not been ported. For each, read
-`git show <hash> -- Aquarium/Aquarium/Player/AdaptiveQuality.swift
-Aquarium/AquariumTests/Shared/AdaptiveQualityTests.swift` and port the policy
-change and its tests into `src/adaptive.ts` and `tests/unit/`:
-
-| Commit | What changed |
-|---|---|
-| `be770c5` | How soon a read-ahead empties goes by its last 20 s (`longTrail`). |
-| `817ea55` | Climbs more conservative; a check while paused, the climb lined up after play; Auto's own opening gets no manual grace. |
-| `7706866` | A slow spell holds a climb back ten minutes, not longer. |
-| `349a32d` | A check short of a climb's share is "no room" and waits longer. |
-
-Skip anything that only concerns AVPlayer or the "plain file" case (`e55a994`):
-Auto on Linux is transcode-only. List what was skipped and why in the commit
-message.
-
-## 8. Phase 5: X11 and no-viewporter machines (`Backend::Gl`), optional
-
-Same idea on the GtkGLArea path: `Video` (`surface.rs:207`) gains
-`standby: Option<(Arc<Mpv>, RenderCtx)>`; the standby's update callback
-renders its first frame to `Offscreen` and skips the rest; promote swaps
-`mpv`/`render` inside the `render` signal with the area's context current.
-Until this ships, `hand_over` returns `Unavailable` there and the app cuts
-over as it does today, which is the Apple app's own staging (tvOS first).
-
-## 9. Phase 6: prove it, write it down
-
-1. **End to end against the QA server** (`tests/e2e/server.py`, new
-   "handover:" checks; QA server recipe in the memory note "Local QA
-   server"): play a film on Auto, call `switchQuality` down and then up
-   through `AQUARIUM_TEST_EVAL`, and for each assert from `debug.log` and the
-   status stream: "hand-over: changed" logged; position never stood still for
-   more than 1.5 s; no `player-status` with `ended`; the old `PlaySessionId`
-   is no longer in `GET /Sessions`' transcodes within 10 s; subtitles chosen
-   before the move are still selected after it.
-2. **On a slow line**: repeat with the server throttled to 4 Mbps (`tc` needs
-   sudo, so hand the user the command, or use a throttling proxy in front of
-   the QA server run from the test). Expect the held-dry path or the catch-up
-   path in the log, and no cut.
-3. **Measure**: 20 hand-overs each way; report the spread of "ms apart",
-   line-up time, and frame gap at the swap. Power: two cores for the line-up
-   seconds only; confirm with the method in the memory note "Power & CPU
-   numbers" that idle playback power is unchanged after the old core quits.
-4. **Docs**: `TESTING.md` (new checks, the manual list: hand-over in
-   fullscreen with the bar revealed, with a Quality card open, while paused,
-   Stop during a line-up, next episode during a line-up, PiP falls back to
-   the cut), `CLAUDE.md` (one invariant: "a quality change hands over between
-   two cores; anything that assumes one mpv core per `Player` must go through
-   `SessionHandle`"), the header of `barNote.ts`, and a "what shipped" note at
-   the top of this file.
-5. `./bump-version.sh`, `./build-deb.sh`; hand the install to the user.
-
-## 10. Known unknowns
-
-- **Opening cost.** ffmpeg's HLS reader fetches a playlist's first two
-  segments whatever the start (measured on the Apple TV, 3 s on a good line),
-  which makes Jellyfin start an encode at the top and restart it at the
-  target. The hand-over hides that cost behind the picture; it does not remove
-  it. If line-ups measured in phase 6 are over ~8 s on a good line, look at
-  priming the encode at the target segment first (the idea of
-  `../Aquarium/Aquarium/Player/Engine/EncodePrimer.swift`, same User-Agent as
-  mpv) as a follow-up.
-- **`DELETE /Videos/ActiveEncodings` on Jellyfin 12** has not been checked
-  against a 12.x server. The stopped report already frees the old encode; this
-  call only matters for a standby that was never played.
-- **Two audio outputs** are assumed fine on PipeWire and PulseAudio. If phase
-  0 hears a click at the swap, ramp both volumes over 60 ms across it instead
-  of flipping mute. On plain ALSA with an exclusive device the second output
-  can't open: detect `current-ao` empty on the standby after `file-loaded`
-  and fall back to the Apple TV's order (old core quits, then `ao-reload` on
-  the new), accepting the gap there.
-
-## Phase 0 result (2026-12-24): the design holds, with three changes
+## 3. Phase 0 result (done 2026-12-24): the design holds, with three changes
 
 Run in `wayland-spike/` (`--subsurface --twocore`, see its README), debug
 build, this laptop (Panther Lake, xe, Mesa 26, libmpv 0.41, GNOME 50), window
@@ -504,32 +109,24 @@ thread for 241 ms (263 ms frame gap, 5 dropped frames). What works: at the
 promote, set the old context aside as `retiring` and keep answering its
 update callbacks (`update()`, and `render_skip()` + `report_swap()` on a
 frame); send the old core `stop`; when it reports `idle-active`, free the
-context (10–16 ms, off the critical moment); then `quit`. So:
-
-- Phase 1 item 2: `Cmd::Promote` moves the old slot into a third slot,
-  `retiring: Option<Slot>`, instead of dropping it. Add `Cmd::Retire` (free
-  `retiring` with the context current) and serve `Msg::Update(id)` for it.
-  `Cmd::Detach`, `hide()` and a second promote drop `retiring` too.
-  `Surface` gets `retire_old()`.
-- Phase 2 order at the swap: promote → old mute, new unmute → old core
-  `stop` → wait for `idle-active` (cap 1 s) → `retire_old()` → old `quit`.
+context (10–16 ms, off the critical moment); then `quit`. Phases 1 and 2
+below are written this way.
 
 **Change 2: let B go one frame late, not early.** A paused core shows its
 next frame about 1–2 ms after `pause=no`, not a frame interval later. With
 B let go as A reached the target (lead +0.01 s), B was one frame ahead at
 the swap (apart −42 ms, both runs). Let go 0.03 s *after* A's clock passed
 the target, the two were on the same frame in all five runs (apart 0 ms).
-Phase 2's `startLead` should start at −0.03, not +0.01, and its learning
-rule keeps it there. The Apple figure does not carry over.
+Phase 2's `start_lead` starts at −0.03, not the Apple app's +0.01.
 
 **Change 3: readying costs the playing picture one late frame.** The
 warm-up render takes 61–73 ms on the video thread and the context creation
 26–55 ms, so one of A's frames is shown about 30 ms late (longest gap
 70–76 ms against 42 ms), around ten seconds before the swap. It is under
 the 100 ms stop line and a single frame, but it is not nothing. A shader
-cache (`gpu-shader-cache-dir`) did not shorten it. Phase 1 should try the
-warm-up render straight after one of A's swaps, and log the longest gap
-while a standby is made ready so Phase 6 can judge it on real streams.
+cache (`gpu-shader-cache-dir`) did not shorten it. Phase 1 tries the
+warm-up render straight after one of A's swaps and logs the longest gap
+while a standby is made ready, so Phase 5 can judge it on real streams.
 
 **Also found**
 
@@ -543,14 +140,405 @@ while a standby is made ready so Phase 6 can judge it on real streams.
 server (opening time, seekable cache for catch-up); both cores decoding for
 longer than three frames; 4K or HEVC sources; a release build.
 
-### Before Phase 1: this plan is behind `main`
+The spike's code: `wayland-spike/` (not in git) with `--twocore`; the three
+files it changed are kept in `spikes/auto-handover-phase0/`.
 
-The plan was written against `linux-menu-card-only` at `372db66`. `main`
-has since gained a different hand-over for Linux (commit `407d73d`,
-`src/handover.ts`, `moveQuality` in `playback.ts`): one mpv, the new
-stream's encode primed on the server ahead of the picture, then a reload.
-It already has `handOverLead`, `canHandOver`, the 40 s runway and the
-User-Agent rule. Sections 1, 5 and 6 here do not know about it. Phases 2–4
-need rewriting on top of it before any agent starts: the two-core swap
-should replace the reload at the end of `moveQuality`, and keep the
-priming.
+## 4. Phase 1: the video thread holds a standby (`Backend::Wl`)
+
+Files: `src-tauri/src/video_thread.rs`, `src-tauri/src/surface.rs`,
+`src-tauri/src/render.rs` and `src-tauri/src/gl.rs` only if a helper is
+missing (an offscreen FBO for the video thread; `surface.rs` has one for the
+GLArea path: share it, don't write a second). The spike's
+`spikes/auto-handover-phase0/video_thread.rs` shows every piece working;
+port the idea, not the file (the app's thread has holes, frame callbacks and
+`render_skip` logic the spike lacks).
+
+1. **Identify render contexts.** `Msg::Update` becomes `Msg::Update(u64)`.
+   `State` gets `next_ctx_id: u64` and three slots: the playing one (today's
+   `ctx`), `standby: Option<Slot>` and `retiring: Option<Slot>`, where
+   `struct Slot { id: u64, ctx: RenderCtx, dirty: Arc<AtomicBool>, warmed: bool }`.
+   Each slot has its own `dirty` flag (today's single `Handle::dirty` moves
+   into the slot); the update callback captures the slot's id and flag.
+2. **New commands.**
+   - `Cmd::Standby { mpv: Arc<Mpv>, reply: AttachReply }`: build a second
+     `RenderCtx` exactly as `try_attach` does and store it in `standby`.
+     Reply `Err` if there is no EGL window, no playing context, or a standby
+     already. Never touches the playing context.
+   - `Cmd::Promote { reply: mpsc::Sender<bool> }`: if there is a standby:
+     context current; the playing slot moves to `retiring` (dropping any
+     earlier `retiring` first), the standby becomes the playing slot; draw at
+     once through the normal `draw()` (holes, crop and alpha as they are);
+     reply `true`. Otherwise `false`. **Do not free the old context here**
+     (Phase 0, change 1).
+   - `Cmd::Retire`: free `retiring` with the context current. Log how long
+     it took.
+   - `Cmd::DropStandby`: free `standby` with the context current.
+   - `Cmd::Detach` and `hide()` free `standby` and `retiring` as well.
+3. **Updates.** On `Msg::Update(id)`:
+   - the playing slot's: as today.
+   - `standby`'s: clear its flag, `update()`; on `UPDATE_FRAME`, the first
+     frame is rendered for real into an offscreen FBO at `buffer_dims()`
+     (`warmed = true`; do it straight after one of the playing slot's swaps
+     if that is simple, so the playing picture loses as little as possible),
+     every later one is `render_skip()`; then `report_swap()`.
+   - `retiring`'s: clear its flag, `update()` (this is what lets the old
+     core's video wind down); on `UPDATE_FRAME`, `render_skip()` and
+     `report_swap()`.
+   - an id that matches none: ignored (a callback from a context already
+     freed).
+4. **Under `AQUARIUM_SURFACE_TEST`**, log the longest gap between swaps
+   while a standby exists, and the gaps in the second either side of a
+   promote (the spike's "swap gaps" line), prefixed `hand-over:`.
+5. **`Surface` API** (`surface.rs`, next to `attach`/`detach`):
+   - `attach_standby(&self, mpv: Arc<Mpv>) -> Result<(), String>`: on
+     `Backend::Wl`, send `Cmd::Standby` and wait up to 2 s (never on the GTK
+     thread, like `attach`). On `Backend::Gl`:
+     `Err("hand-over needs the subsurface backend")`.
+   - `promote_standby(&self, mpv: Arc<Mpv>) -> bool`: send `Cmd::Promote`,
+     wait up to 500 ms; on `true`, `with_ui` sets
+     `ui.video.borrow_mut().mpv = Some(mpv)` so keyboard and pointer input
+     go to the new core.
+   - `retire_old(&self)`, `drop_standby(&self)`.
+   - `adopt_session(&self) -> u64`: bump `next_session` and return it,
+     nothing else. (`show()` resets the bar geometry, which would break a
+     revealed fullscreen bar.) The old supervisor's `hide_if(old id)` then
+     does nothing.
+6. Picture-in-picture (`Cmd::Surface`), holes and resizes need no change:
+   every slot survives an EGL window rebuild because the EGL context does.
+   Say so in a comment and check it by hand once (resize the window while a
+   standby is waiting).
+
+Tests (in-module, as `clipped`/`earliest` are tested today): the slot
+bookkeeping pulled out as pure functions: an update id routes to the right
+slot, a stale id is ignored, promote with no standby is `false`, promote
+moves the old slot to retiring, detach and hide clear all three.
+`surface.rs`: `attach_standby` on the GL backend is an error.
+
+**Stop and report if** a promote in the real app shows a frame gap over
+100 ms with the old context kept as `retiring`.
+
+## 5. Phase 2: the player hands over
+
+Files: `src-tauri/src/player.rs`, `src-tauri/src/mpv.rs`,
+`src-tauri/src/lib.rs`.
+
+### 5.1 Refactor first, behaviour unchanged
+
+`Player::play` is one 400-line function. Split out, all existing tests
+passing, committed on its own:
+
+- `fn observe_all(session: &mpv::Session)`: the `observe_property` table.
+- `fn spawn_supervisor(&self, app, parts: SupervisorParts)`: the
+  `tokio::spawn` block. `SupervisorParts` carries `session`, `rx`, `ctx`,
+  `my_epoch`, `surface_session`, `lock_duration`, `local_subs`, the exit
+  handles, and a new `backlog: Vec<Value>` of events to apply before
+  reading `rx`.
+- Add `handed_over: Arc<AtomicBool>` to `SessionHandle` and the supervisor.
+  When set, the supervisor's exit path does only `exited_flag`,
+  `exited.notify_one()` and the log line: no `hide_if`, no
+  `active = false`, no ended `player-status`, no `report_stopped`.
+
+### 5.2 `mpv::Options`
+
+Add `paused: bool`, `muted: bool`. With `paused`, write `start` with three
+decimals (the standby must land on the frame; today's format is `+{:.1}`).
+Extend `every_option_reaches_the_core`.
+
+### 5.3 `Player::hand_over`
+
+```rust
+#[derive(Deserialize)]
+pub struct HandOverRequest {
+    pub play: PlayRequest, // as player_play takes it: url, ctx, subtitles,
+                           // title, known_duration, user_agent
+    pub target: f64,       // seconds: where the standby is opened
+    pub floor: f64,        // the encode runs from here (primeEncode's `from`):
+                           // the standby is never sent to before it
+    pub eager: bool,       // true for a step down, false for a climb
+}
+// Serialised as { outcome: "made" | "failed" | "unavailable", at?, lined_up_ms?, why? }
+pub async fn hand_over(&self, app: AppHandle, req: HandOverRequest) -> HandOver
+pub fn cancel_hand_over(&self)
+```
+
+`unavailable` (nothing was changed) when: nothing is playing; the backend
+is not `Backend::Wl`; the playing session is live TV or a local file; the
+window is in picture-in-picture (left for later); `auto_two_players` is
+`false`; a hand-over is already running.
+
+**Locking and cancelling.** `hand_over` holds `transition` for its whole
+run. Add `handover_cancel: StdMutex<Option<Arc<AtomicBool>>>` to `Player`.
+`play()`, `stop()` and `cancel_hand_over()` set the flag *before* anything
+waits on `transition`, so a Stop or a new title is never queued behind a
+line-up. The loop checks the flag every pass and returns `failed`
+(`why: "cancelled"`) after cleaning up.
+
+**Steps** (names follow `MPVEngine.handOver`):
+
+1. `mpv::Session::start` a standby as `play()` does (same prefs, auth
+   header rule, `user_agent` from the request: the frontend passes
+   `PRIMER_USER_AGENT`, and it must reach mpv or the server starts a second
+   encode) plus `paused: true`, `muted: true`,
+   `start: Some(max(target, floor))`, and the old core's `volume`. Apply
+   the battery profile if it is on.
+2. Copy from the old core by property: `speed`, `audio-delay`, `sub-delay`,
+   `sub-visibility`, `sub-scale`, `sub-pos`, `panscan`, `video-zoom`,
+   `video-aspect-override`, `brightness`, `contrast`, `saturation`, `gamma`
+   (the Apple list `carriedOver`, less what `prefs` already sets).
+3. `surface.attach_standby(handle)` on a blocking task. Failure: quit the
+   standby, return `unavailable`.
+4. `observe_all`, then `loadfile`.
+5. **Standby watcher.** Until the swap a small task reads the standby's
+   `rx`: on `file-loaded` it adds the request's subtitle files (the same
+   `sub_add_commands` call the supervisor makes) and then selects tracks;
+   it counts `playback-restart` events (`restarts`); it records an
+   `end-file` as `failed`; every other event goes to `backlog`.
+   *Tracks:* a transcode holds one audio track, so only subtitles need
+   matching: read the old core's selected subtitle from its `track-list`;
+   on the standby pick the subtitle whose `external-filename` matches,
+   else whose `lang` and `title` match, else leave mpv's choice; `sid=no`
+   if the old core had none.
+6. **Eager only:** set the old core's `demuxer-max-bytes` to `64KiB` so it
+   stops fetching and the line belongs to the new stream (it keeps what it
+   holds). Restore `150MiB` on any exit that is not `made`.
+7. **The loop**, every 50 ms (finer near the swap):
+   - `failed` if: cancelled; the old session is gone; the standby reported
+     `end-file`; the viewer paused the old core or its `time-pos` jumped
+     (more than 5 s ahead of the clock, or back by more than 1 s:
+     `why: "paused"` / `"jumped"`); or 45 s have passed (a backstop: the
+     frontend's own limits, 30 s for a climb and 40 s for a step down from
+     when the move was asked for, cancel sooner).
+   - `now` = old `time-pos`.
+   - *Held dry* (eager only): if the old core reports `paused-for-cache`
+     or `demuxer-cache-duration < 0.4`, pause the old core and set `held`.
+     A `held_dry` flag the supervisor checks keeps this pause **out of
+     `Status`** and out of every emit (no "paused" bar, no idle-inhibitor
+     release, and the frontend's `readyingVerdict` must not see a pause it
+     would drop the move for). Held for more than 8 s without the standby
+     holding: `failed` (`why: "dry"`). On any exit that is not `made`,
+     unpause.
+   - `settled = restarts >= settled_after`;
+     `reaches` = standby `demuxer-cache-time`;
+     `all` = standby `demuxer-cache-idle`;
+     `margin` = 8.0 for a climb, 3.0 eager, 1.5 eager once missed or held;
+     `seek_end` = end of the `seekable-ranges` entry of the standby's
+     `demuxer-cache-state` that contains its `time-pos` (port
+     `MPVCache.seekableEnd`), else `parked_at`.
+   - `holds(place)` = settled, and (`reaches >= place + margin`, or `all`
+     and `reaches > place + 0.5`), and (`|place - parked_at| < 0.25` or
+     `place <= seek_end`), and `place >= floor`.
+   - `place` = `max(now, floor)` if held; `now + catch_up` if
+     `now > parked_at + 0.25`; else `parked_at`. `catch_up` starts at 1.0.
+   - Not `holds(place)`: sleep, continue.
+   - First time it holds: log the line-up time; emit `player-handover`
+     `{ phase: "lined-up", at }`.
+   - `place` differs from `parked_at` (by more than 0.001, or 0.25 when
+     held): unless held, set `missed` and
+     `catch_up = min(catch_up * 1.5, 4)`; `parked_at = place`;
+     `settled_after = restarts + 1`; standby `seek place absolute+exact`;
+     continue.
+   - Held: `change(standing)`; return `made`.
+   - `left = (parked_at - now) / speed`. If `left <= start_lead`: `change`;
+     return `made`. Otherwise sleep 50 ms while `left - start_lead > 0.3`,
+     else `clamp((left - start_lead) * 600 ms, 1 ms, 20 ms)`.
+8. **`change`** (port of `MPVEngine.change` + `adopt`, with Phase 0's
+   order):
+   1. Unpause the standby; poll its `time-pos` every 1 ms (up to 600 ms)
+      until it has moved.
+   2. Read both clocks; `apart = old - new`. Unless standing, learn:
+      `start_lead = clamp(start_lead + apart * 0.7, -0.15, 0.5)`, a
+      `static` starting at **−0.03** (Phase 0, change 2). Log "hand-over:
+      changed with the old stream at … and the new at … (N ms apart)".
+   3. With nothing awaited between them: `surface.promote_standby(new)`;
+      old core `mute=yes`; new core `mute` = the viewer's mute from
+      `Status`. If promote returns `false`: pause and quit the standby,
+      undo, return `failed`.
+   4. Bump `epoch`; mark the old `SessionHandle` `handed_over`; store the
+      new `SessionHandle`; `surface.adopt_session()`; reset the per-stream
+      fields of `Status` (`buffered`, `chapters`, `buffering`, `drops_*`,
+      `hwdec`, `link_bps`, `fetching`, `vo_configured`), keep `active`,
+      `paused`, `volume`, `mute`, `speed`, `title`, `item_id`, and set
+      `position` to the new clock.
+   5. `report_stopped` for the old `ctx` at the swap position (this frees
+      the old encode on the server), **then** `spawn_supervisor` for the
+      new session with `backlog`, which sends `report_start`. Keep that
+      order: a late "stopped" would clear the server's now-playing.
+   6. Off the hot path: old core `stop`; wait for `idle-active` (cap 1 s);
+      `surface.retire_old()`; old core `quit`; wait for its supervisor's
+      `exited`.
+   7. `sync_battery_profile`, `mpris::notify()`, emit `player-handover`
+      `{ phase: "made", at }` and an immediate `emit_status`.
+9. Every exit that is not `made`: `surface.drop_standby()`, quit the
+   standby core, restore the old core (fetching, held pause), clear
+   `handover_cancel`. The encode is the frontend's to stop or reuse.
+
+### 5.4 Commands and test hook
+
+`lib.rs`: `player_hand_over(app, player, req)` (running
+`check_play_target(&req.play.url)` first) and `player_hand_over_cancel`.
+Add an `AQUARIUM_TEST_SEQUENCE` step `handover`: hand over to the
+`AQUARIUM_TEST_PLAY` address itself, 8 s ahead, `floor` 0, so the swap can
+be exercised with a local file and no server (the step bypasses the
+"local file" refusal; say so in the code).
+
+### 5.5 Tests
+
+- Pure functions pulled out of the loop, unit-tested with the Swift tests
+  as the source of cases
+  (`../Aquarium/AquariumTests/TV/TVQualityEngineTests.swift`): `margin`,
+  `holds`, `place` (never before `floor`), `next_catch_up`, `nap`,
+  `learn_start_lead`, `seekable_end(cache_state_json, pos)`, subtitle
+  matching, the jump test.
+- `player.rs` mock-runtime tests: `hand_over` with nothing playing is
+  `unavailable`; `stop()` and `cancel_hand_over()` during a line-up end it;
+  a `handed_over` supervisor emits no ended status and sends no stopped
+  report (FakeServer); the stopped report for the old session precedes the
+  start report for the new; a held-dry pause never reaches `Status`.
+- `tests/e2e/playback.py`: a run using the `handover` step. Passes when
+  `debug.log` has "hand-over: changed … ms apart" with `|apart| < 120`,
+  `AQUARIUM_SURFACE_TEST` logs no frame gap over 100 ms within 2 s of the
+  change, and the bar's position kept advancing.
+
+**Stop and report if** the e2e run can't get `|apart|` under 120 ms or the
+frame gap under 100 ms after the start lead has had three swaps to learn.
+
+## 6. Phase 3: `moveQuality` swaps instead of reloading
+
+Files: `src/handover.ts`, `src/playback.ts`, `src/adaptive.ts` (one line,
+if any), `tests/unit/handover.test.ts`,
+`tests/unit/playback-handover.test.ts`, `TESTING.md`.
+
+Today a readying has two states: asked for, and `ready`. It gains a third:
+*lining up*, while the backend holds a standby on the readied stream.
+
+1. **`handover.ts`**
+   - `ReadyingLook` gains `standby: "none" | "liningUp" | "failed"`.
+     `Verdict` gains `"lineUp"`.
+   - `readyingVerdict`, in order:
+     - drop rules as today (stopped, paused, jumped);
+     - `late` as today (30 s climb, 40 s step down, from when the move was
+       asked for) → `giveUp` / `cut`;
+     - `buffering` or `runway < RUN_DRY`: a climb gives up, as today. A
+       step down cuts, as today, **unless `standby === "liningUp"`**: then
+       `wait`. The backend has the old stream held on its last frame and
+       swaps the moment the standby holds; it answers `failed` itself
+       within 8 s if it can't.
+     - `ready` and `standby === "none"` → `lineUp`;
+     - `ready` and `standby === "failed"` and the picture has reached
+       `from` → `load` (today's reload);
+     - otherwise `wait`.
+   - `standbyTarget(position, from, lastStandbyLineUp)`: where the standby
+     is opened: `max(from + 0.5, position + lead)`, `lead` =
+     `clamp(lastStandbyLineUp + 2, 3, 10)`, 5 before any has been timed.
+     Constants exported and pinned by tests, like the others.
+   - Fix the header: there are now two players; the reload is the fallback.
+2. **`playback.ts`**
+   - `Readying` gains `standby` and `handingOver: boolean`.
+     `lastStandbyLineUp` beside `lastLineUp`, set from `lined_up_ms`.
+   - `handOverEnabled()` stays; add `twoPlayersEnabled()`
+     (`auto_two_players !== false`). Off, `standby` starts as `"failed"`,
+     which is today's behaviour exactly.
+   - On `lineUp`: set `standby = "liningUp"` and call
+     `invoke("player_hand_over", { req: { play: {…exactly the object
+     playItem builds for player_play, with user_agent: PRIMER_USER_AGENT…},
+     target: standbyTarget(…), floor: r.from, eager: !r.climb } })`.
+     Factor the building of that `req` out of `playItem` into one function
+     both use, so the two can't drift.
+   - `made`: if the readying is over or `nowPlaying !== r.np` (overtaken
+     while the swap was in flight: the new stream is playing, and whatever
+     overtook it is about to replace it), only mark `r.loaded` so its
+     encode isn't stopped under it. Otherwise: `r.over = true`,
+     `r.loaded = true`, `readying = null`; set `np.opts.maxBitrate`,
+     `np.opts.audio`, `np.source = r.src`; `tracksApplied = true` (the
+     backend carried the subtitle choice; the next track list is only
+     recorded); dispatch `aquarium-player-started` with
+     `{ inherited: true, continuation: true, handedOver: true }`;
+     `r.settle("made")`.
+   - `failed` with `why` `"paused"` or `"jumped"`:
+     `endReadying(r, "dropped")`. `"cancelled"`: nothing (whoever cancelled
+     has ended it). Anything else, and `unavailable`: `standby = "failed"`,
+     and look again at once: the next verdict is `load`, `cut` or
+     `giveUp` by the rules above, with the encode still warm.
+   - `endReadying` and `overtakeReadying`: when `standby === "liningUp"`,
+     `invoke("player_hand_over_cancel")` first. `player_play` and
+     `player_stop` cancel in the backend too (Phase 2), so a missed call
+     here costs nothing.
+   - `loadReadied` and `cutInstead` are unchanged.
+3. **`adaptive.ts`**: `noteOutcome` needs no change (`made` is `made`).
+   `onStarted` with `handedOver`: the picture is already moving, so
+   `awaitingPicture = false` and no start-up grace for stalls beyond 5 s.
+   Check that the old core's `buffering` during a held-dry swap is not
+   counted as a stall against the new rung (`switching` is true until
+   `moveQuality` settles; add a test).
+4. **The bar note** stays as it is: it goes up when the move is decided
+   and is held until `aquarium-player-started` (`barNote.holdForMove`).
+   Fix `barNote.ts`'s header where it says Linux cuts over.
+5. **Tests** (`tests/unit/playback-handover.test.ts` has the harness):
+   every new verdict; `standbyTarget`; `lineUp` calls `player_hand_over`
+   with the same `req` `player_play` would get, the primer's User-Agent,
+   `floor = from`, and no second PlaybackInfo; `made` updates the playing
+   stream and stops no encode; each `failed` reason; `unavailable` falls
+   back to the reload at `from`; a step down that runs dry while lining up
+   waits, and cuts when the backend then fails; pause, jump, Stop, another
+   title, a hand pick and Auto turned off during a line-up each cancel it;
+   `auto_two_players: false` never calls `player_hand_over`.
+
+## 7. Phase 4 (optional): X11 and no-viewporter machines (`Backend::Gl`)
+
+The same on the GtkGLArea path: `Video` in `surface.rs` gains a standby
+and a retiring `(Arc<Mpv>, RenderCtx)`; the standby's update callback
+renders its first frame to the offscreen buffer and skips the rest; promote
+swaps inside the `render` signal with the area's context current; the old
+one is retired as in Phase 1. Until this ships `hand_over` answers
+`unavailable` there and the move is readied and reloaded, as today.
+
+## 8. Phase 5: prove it, write it down
+
+1. **End to end against the QA server** (`tests/e2e/server.py`, new
+   "handover:" checks; the recipe is in the memory note "Local QA server"):
+   play a film on Auto and ask for a step down and then a climb through
+   `AQUARIUM_TEST_EVAL` (call `moveQuality` through whatever test handle
+   the existing hand-over checks use; add one if there is none). For each,
+   from `debug.log` and the status stream: "hand-over: changed" logged;
+   position never stood still for more than 0.5 s; no `player-status` with
+   `ended`; exactly one new encode on the server (the server's log, as
+   TESTING.md's manual step 5 describes); the old play session gone from
+   `GET /Sessions` within 10 s; a subtitle chosen before the move still
+   selected after it.
+2. **On a slow line**: repeat with the server behind a throttling proxy
+   run from the test (4 Mbps; `tc` needs sudo). Expect the held-dry or the
+   catch-up path in the log, and no cut.
+3. **Measure**: 20 hand-overs each way. Report the spread of "ms apart",
+   the standby's line-up time, the frame gap at the swap, and the longest
+   gap while a standby was made ready (Phase 0, change 3). With the sound
+   on, listen for a click at the swap: nobody has yet. If there is one,
+   ramp both volumes over 60 ms across the swap instead of flipping mute.
+4. **Power**: two cores decode only for the line-up seconds. Confirm with
+   the method in the memory note "Power & CPU numbers" that playback power
+   is unchanged once the old core has quit, and note the cost while both
+   run.
+5. **Docs**: `TESTING.md` (the "readied, then reloaded" section becomes
+   "readied, then swapped"; manual list: a hand-over in fullscreen with the
+   bar revealed, with a Quality card open, Stop during a line-up, next
+   episode during a line-up, PiP and X11 fall back to the reload);
+   `CLAUDE.md` (one invariant: "an Auto move runs two mpv cores for a few
+   seconds; anything that assumes one core per `Player` goes through
+   `SessionHandle`", and the `handover` sequence step); the headers of
+   `handover.ts` and `barNote.ts`; a "what shipped" note at the top of this
+   file.
+6. `./bump-version.sh`, `./build-deb.sh`; hand the install to the user.
+
+## 9. Known unknowns
+
+- **Streams from a server.** Phase 0 used local files. How long a standby
+  takes to open a primed HLS stream, and whether its seekable cache is
+  enough for the catch-up, is first seen in Phase 2's e2e run only with a
+  local file, and for real in Phase 5.
+- **Two encodes at once.** While the standby lines up, the server runs the
+  old encode and the new one (it does today too, during the readying). The
+  old one ends with the stopped report at the swap.
+- **Plain ALSA with an exclusive device**: the standby's audio output
+  can't open. Detect `current-ao` empty on the standby after `file-loaded`
+  and answer `unavailable`, so those machines keep the reload.
+- **4K and HEVC sources, a release build, both cores decoding for more
+  than a few frames**: not measured in Phase 0.
