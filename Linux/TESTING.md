@@ -85,8 +85,9 @@ and off" asks only whether the film plays on: on the GLArea it passes with no pi
 
 `tests/e2e/server.py`'s "handover:" check does the same between two streams from the QA server: Auto
 is told to step down and then climb (`AQUARIUM_TEST_AUTO`), and each must swap with the position
-neither standing, going back nor getting ahead of the clock, the subtitle and the mute kept. Last run
-2026-12-24: passed, three runs in a row on the final build.
+neither standing, going back nor getting ahead of the clock, the subtitle and the mute kept. A second
+one turns the second player off (`"auto_two_players": false`): the reload must carry on within a second of
+where the picture was. Last run: LASTRUN.
 
 Build first with `npx tauri build --no-bundle`. It opens a window for about two minutes and plays
 local files only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
@@ -277,13 +278,16 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
     segment early), because mpv's HLS reader fetches the first two whatever the place; Apple's
     `EncodePrimer` asks only for the place, two segments early, and only for AVPlayer.
   - By a reload, the stream is loaded **where the picture is when it is ready**, not at the
-    place asked for: a reload repeats or skips nothing that way. It waits for the picture to reach where
-    the encode runs from, if it is ready sooner.
+    place asked for: a reload repeats or skips nothing that way. It waits for the picture to reach the
+    first place the stream can be opened at exactly (`primePlan`'s `opens`), if it is ready sooner.
   - A climb by a reload is taken as soon as it is ready; by a swap, once 8 s of it are held, as
     on Apple (`handoverClimbAhead`).
-  - mpv opens a Jellyfin stream at the first keyframe **after** the place it is sent to, 2–7 s
-    on in every swap tried. The swap waits for the picture to get to where the new stream
-    really is (`landed_past`, handover.rs), or that much of the film would be skipped.
+  - Left to itself mpv opens a Jellyfin stream at the first keyframe **after** the place it is sent
+    to, up to 7 s on. A readied stream is read from one segment further back and decoded up to the
+    place (`reachBack`, `hr-seek-demuxer-offset`), never from before its encode. Should it
+    still land past the place, the swap waits for the picture to get there (`landed_past`,
+    handover.rs). **Every other opening of a transcode still skips** (a rung picked by hand, a
+    resume, a jump past what is cached): older than the hand-over, seen 2026-12-25, not fixed.
   - A step down's limit is the 40 s the policy made it with (`HAND_OVER_RUNWAY`, one figure
     for the policy and the player; Apple's mpv figure, 20 s on AVPlayer), where Apple gives
     45 s; a climb's is Apple's 30 s. Out of read-ahead (under 2 s, or stalled) a climb is given up and a step down
@@ -450,7 +454,9 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
   every interleaving against a mocked backend. **Since 2026-12-24 a readied move is swapped to in
   a second player**, and the steps below are of the reload it falls back to: run them with
   `"auto_two_players": false`. The swap has been run on a real transcode from the QA server
-  (`tests/e2e/server.py --only handover`), on a good line only. By hand for the swap, on the same
+  (`tests/e2e/server.py --only handover`), and on 2026-12-25 forty times and more on a good line and
+  a few on a slowed one ("What shipped", AUTO-HANDOVER-PLAN.md; step 2's encodes and step 6 were seen
+  there). By hand for the swap, on the same
   server and shaped line, without that key: steps 1, 2 and 5–8 again, reading `hand-over: lining a
   second player up`, `lined up`, `changed with the old stream at …` and `swapped to …` for
   `loading the readied stream` (step 1: the picture and the sound go on through it; step 6: the
@@ -626,6 +632,9 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
    listen at that moment: no click, gap or echo in the sound, no black or repeated picture, the
    subtitle on screen stays. Do one in fullscreen, press Stop within 5 s of another (it stops at
    once), and turn on picture in picture before a third ("unavailable (pip)", playback untouched).
+   **Checked by nobody yet (2026-12-25):** the sound at a swap (every run was muted; if it clicks,
+   ramp both volumes over 60 ms), a swap with a card open, and a 4K or HEVC film (the QA server has
+   neither).
 4. **Out of sight.** `"6:min,14:unmin"` with `AQUARIUM_SURFACE_TEST=1`: "surface out of sight,
    skipping rendering", then "back in sight after N skipped frames"; no frozen picture.
 5. **Picture in picture.** `"8:pip,15:nopip"`: a 480x270 window "Aquarium — Picture in Picture",
@@ -1168,7 +1177,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | lineUp, swapped, playRequest, twoPlayersEnabled | src/playback.ts | tests/unit/playback-handover.test.ts ("a readied stream swapped to in a second player"), tests/e2e/server.py ("handover:") | unit, e2e | tested (the request a reload would be given; made by the event, by the answer, and announced once; the next move handed over at once; each `why` of `failed` and `unavailable`, and a refused address: loaded or dropped; run dry while lining up; both limits; pause, jump, Stop, the end, a hand pick, another title, soundtrack or the downloaded copy, Auto off and a second move each cancel, and each with the swap made after all; an encode never stopped under a player still reading it; `auto_two_players` off). End to end on a good line: a step down and a climb, subtitle kept |
 | onTestMove | src/adaptive.ts | tests/unit/adaptive.test.ts | unit | test hook for `test_auto_move` |
 | makeReady, lookAtReadying, loadReadied, cutInstead, endReadying, overtakeReadying, takeReadied, releaseStream, notePicture | src/playback.ts | tests/unit/playback-handover.test.ts | unit | tested via moveQuality and each interleaving: a stall or an empty read-ahead (step down cut over to the readied stream, climb given up), the 30 s and 40 s limits, pause, a jump either way, Stop and the end, a second move, a hand pick, another soundtrack, another title, the downloaded copy, a channel, the sync test, Auto turned off, a server that can't be asked, a readied stream mpv can't open; the dropped stream's encode is stopped (and again when a request still out returns) and never loaded |
-| handOverLead, canHandOver, parsePlaylist, primePlan, standbyTarget, readyingVerdict | src/handover.ts | tests/unit/handover.test.ts | unit | tested (Apple's lead; the first two segments then the place, never the init file; every verdict) |
+| handOverLead, canHandOver, parsePlaylist, primePlan, standbyTarget, reachBack, readyingVerdict | src/handover.ts | tests/unit/handover.test.ts | unit | tested (Apple's lead; the first two segments then the place, never the init file; every verdict) |
 | primeEncode | src/handover.ts | tests/unit/handover.test.ts, tests/unit/playback-handover.test.ts | unit | tested against a mocked `jf_stream_get` (order, one request at a time, one byte, the User-Agent, a redirect, each failure, nothing asked once given up). The real requests: manual |
 | noteOutcome, noteClimbFailed, noteClimbAbandoned, noteMoveNotMade, noteMoveOvertaken | src/adaptive.ts | tests/unit/adaptive.test.ts ("a move handed over") | unit | tested (nothing decided while a stream is readied; a climb given up held 10 then 20 minutes; one dropped, not made or overtaken not held and with no probation left; probation from the stream's start; a step down not made asked again at once; one overtaken leaves no mark on the stream that started; "Staying at …" flashed; a stream swapped to: the old picture held still is no stall of it, 5 s of start-up grace for 15, ceiling and probation kept) |
 | stopEncode | src/api.ts | tests/unit/playback-handover.test.ts | unit | tested via the dropped moves (DELETE `/Videos/ActiveEncodings` with the device and the play session) |
@@ -2305,6 +2314,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | report_start | src-tauri/src/player.rs:1046 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | report_progress | src-tauri/src/player.rs:1057 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | report_stopped | src-tauri/src/player.rs:1078 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
+| report_after | src-tauri/src/player.rs | src-tauri/src/player/handover/tests.rs ("a slow answer to a report…") | unit, real libmpv | tested: reports in turn, the position going on under a held one |
 | PlayRequest / PlayContext (deserialize) | src-tauri/src/player.rs:90 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source (serde defaults) |
 | Fate (end, hand_over, handed_over) | src-tauri/src/player.rs:155 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
 | Hold::swallows | src-tauri/src/player.rs:199 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |

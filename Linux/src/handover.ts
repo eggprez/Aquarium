@@ -35,7 +35,11 @@
  * 2026-12-10). So those two are asked for first, and then the place: the
  * server keeps the segments an encode has finished when it starts the encode
  * over somewhere else, so mpv's first two requests are answered from the
- * server's disk and its jump to the place lands in the running encode.
+ * server's disk and its jump to the place lands in the running encode. And
+ * sent to a place it starts from the first keyframe after it, so mpv is sent
+ * back a little and decodes up to the place (`reachBack`): never to before the
+ * encode's start, so a stream opens exactly from the second segment
+ * of its encode on (`primePlan`'s `opens`).
  *
  * The decisions are pure functions (`handOverLead`, `canHandOver`,
  * `primePlan`, `standbyTarget`, `readyingVerdict`), tested without mpv in
@@ -125,6 +129,19 @@ export function standbyTarget(position: number, opens: number, lastStandbyLineUp
   return Math.max(opens + STANDBY_CLEAR, position + lead);
 }
 
+/**
+ * How far before `start` to send mpv's reader, in seconds, for the stream to
+ * open at `start` and not at the keyframe after it, which skipped up to seven
+ * seconds of the film. One segment back finds the keyframe before; further
+ * would fetch more than is needed, on a line that may have nothing to spare.
+ * Never to before the encode's start: that would start it over, as would its
+ * very start, for which mpv asks for the segment before.
+ */
+export function reachBack(start: number, encode: { from: number; longest: number }): number {
+  const first = encode.from > 0 ? encode.from + 0.1 : 0;
+  return Math.max(Math.min(start - first, encode.longest), 0);
+}
+
 /** The picture as a status tick describes it. Times are seconds. */
 export interface Picture {
   active: boolean;
@@ -205,17 +222,19 @@ export function parsePlaylist(text: string): { variants: string[]; segments: Seg
  * film the first two are the place, and the encode runs on from them. Null for
  * a playlist with no segments.
  */
-export function primePlan(segments: Segment[], place: number): { uris: string[]; from: number; opens: number } | null {
+export function primePlan(segments: Segment[], place: number): { uris: string[]; from: number; opens: number; longest: number } | null {
   if (!segments.length) return null;
+  const longest = segments.reduce((most, s) => Math.max(most, s.length), 0);
   let at = segments.findIndex((s) => place < s.start + s.length);
   if (at < 0) at = segments.length - 1;
   at = Math.max(at - PRIME_LEAD_SEGMENTS, 0);
   const first = segments.slice(0, READER_FIRST_SEGMENTS);
-  if (at < READER_FIRST_SEGMENTS) return { uris: first.map((s) => s.uri), from: 0, opens: 0 };
+  if (at < READER_FIRST_SEGMENTS) return { uris: first.map((s) => s.uri), from: 0, opens: 0, longest };
   return {
     uris: [...first.map((s) => s.uri), segments[at].uri],
     from: segments[at].start,
     opens: (segments[at + 1] ?? segments[at]).start,
+    longest,
   };
 }
 
@@ -228,9 +247,9 @@ interface StreamAnswer {
 }
 
 /** What `primeEncode` came to: where the encode runs from and where it can be
- *  opened from (`primePlan`), or why not. */
+ *  opened from, with its longest segment (`primePlan`), or why not. */
 export type Primed =
-  | { from: number; opens: number }
+  | { from: number; opens: number; longest: number }
   /** The playlist couldn't be had or read (no answer, more than one variant,
    *  no segments): this stream can't be readied from here at all, and the
    *  move is made as a cut, as every move used to be. */
@@ -283,7 +302,7 @@ export async function primeEncode(url: string, place: number, alive: () => boole
   } catch {
     return { failed: "segment" };
   }
-  return { from: plan.from, opens: plan.opens };
+  return { from: plan.from, opens: plan.opens, longest: plan.longest };
 }
 
 // ---------- While a stream is being readied ----------

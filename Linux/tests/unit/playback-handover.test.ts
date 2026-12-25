@@ -148,8 +148,9 @@ describe("a move handed over", () => {
       url: `${SERVER}/videos/m1/master.m3u8?VideoBitrate=5000000&PlaySessionId=ps-2`,
       start_seconds: 612,
       user_agent: "libmpv",
-      // How far back mpv may read, to open at 612 s and not the keyframe after.
-      encode_from: 606,
+      // How far back mpv is to read, to open at 612 s and not the keyframe
+      // after: to just clear of the encode's start.
+      reach_back: expect.closeTo(5.9),
       ctx: { play_session_id: "ps-2", play_method: "Transcode" },
     });
     // One PlaybackInfo for the move, not a second at the swap.
@@ -214,7 +215,7 @@ describe("a move cut over, as before", () => {
     expect(plays()).toHaveLength(before + 1);
     expect(lastPlay().start_seconds).toBe(pos);
     expect(lastPlay()).not.toHaveProperty("user_agent");
-    expect(lastPlay()).not.toHaveProperty("encode_from");
+    expect(lastPlay()).not.toHaveProperty("reach_back");
     expect(invokeCalls("jf_stream_get")).toHaveLength(0);
     expect(pb.getQualityState()!.current).toBe(5_000_000);
   }
@@ -482,7 +483,7 @@ describe("while a stream is being readied", () => {
     expect(stopped()).toContain("ps-2");
     expect(lastPlay()).toMatchObject({ ctx: { play_session_id: "ps-3" } });
     expect(lastPlay()).not.toHaveProperty("user_agent");
-    expect(lastPlay()).not.toHaveProperty("encode_from");
+    expect(lastPlay()).not.toHaveProperty("reach_back");
     await expectNeverLoaded(2);
     expect(r.pb.getQualityState()!.current).toBe(10_000_000);
   });
@@ -587,14 +588,14 @@ describe("a readied stream swapped to in a second player", () => {
       // At 603 s, readied from 606 s, to be opened from 612 s on.
       expect(asks()[0]).toMatchObject({ target: 612.5, floor: 606, eager: !climb });
       expect(asks()[0].play.user_agent).toBe("libmpv");
-      expect(asks()[0].play.encode_from).toBe(asks()[0].floor);
+      expect(asks()[0].play.reach_back).toBe(6);
       expect(plays()).toHaveLength(1);
       // Refused, it is loaded: the same request but for where it starts.
       await r.reply({ outcome: "unavailable", why: "surface" });
       await playOn(9);
       await settle();
       expect(r.outcome()).toBe("made");
-      expect({ ...lastPlay(), start_seconds: 0 }).toEqual({ ...asks()[0].play, start_seconds: 0 });
+      expect({ ...lastPlay(), start_seconds: 0, reach_back: 0 }).toEqual({ ...asks()[0].play, start_seconds: 0, reach_back: 0 });
       expect(playbackInfos()).toHaveLength(2);
       teardown();
     }

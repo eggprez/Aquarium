@@ -20,6 +20,7 @@ import {
   parsePlaylist,
   primeEncode,
   primePlan,
+  reachBack,
   readyingVerdict,
   STANDBY_CLEAR,
   STANDBY_LEAD,
@@ -135,7 +136,7 @@ describe("primePlan", () => {
   });
 
   it("near the top the first two are the place, and the encode runs on from them", () => {
-    expect(primePlan(segs, 3)).toEqual({ uris: segs.slice(0, 2).map((s) => s.uri), from: 0, opens: 0 });
+    expect(primePlan(segs, 3)).toEqual({ uris: segs.slice(0, 2).map((s) => s.uri), from: 0, opens: 0, longest: 6 });
     expect(names(primePlan(segs, 13)!.uris)).toEqual(["0.mp4", "1.mp4"]);
     expect(primePlan(segs, 13)!.from).toBe(0);
     // The first place that needs a third request: segment 3, primed from 2.
@@ -149,7 +150,7 @@ describe("primePlan", () => {
     expect(names(plan.uris)).toEqual(["0.mp4", "1.mp4", "98.mp4"]);
     expect(plan.opens).toBe(594);
     expect(primePlan([], 10)).toBeNull();
-    expect(primePlan(segs.slice(0, 1), 300)).toEqual({ uris: [segs[0]!.uri], from: 0, opens: 0 });
+    expect(primePlan(segs.slice(0, 1), 300)).toEqual({ uris: [segs[0]!.uri], from: 0, opens: 0, longest: 6 });
   });
 });
 
@@ -171,7 +172,7 @@ describe("primeEncode", () => {
 
   it("reads the master and its one variant, then asks one byte of each segment in order, all with mpv's User-Agent", async () => {
     serve();
-    expect(await primeEncode(`${BASE}master.m3u8?PlaySessionId=p`, 310)).toEqual({ from: 300, opens: 306 });
+    expect(await primeEncode(`${BASE}master.m3u8?PlaySessionId=p`, 310)).toEqual({ from: 300, opens: 306, longest: 6 });
     const calls = asked();
     expect(calls.map((c) => c.url.replace(BASE, "").split("&")[0])).toEqual([
       "master.m3u8?PlaySessionId=p",
@@ -197,14 +198,14 @@ describe("primeEncode", () => {
     gates.shift()!();
     for (let i = 0; i < 10; i++) await Promise.resolve();
     gates.shift()!();
-    expect(await done).toEqual({ from: 300, opens: 306 });
+    expect(await done).toEqual({ from: 300, opens: 306, longest: 6 });
   });
 
   it("a playlist that is itself the variant needs no second read", async () => {
     onInvoke("jf_stream_get", async ({ url }: { url: string }) =>
       url.includes(".m3u8") ? { status: 200, url, text: variant(100) } : { status: 200, text: null }
     );
-    expect(await primeEncode(`${BASE}main.m3u8`, 3)).toEqual({ from: 0, opens: 0 });
+    expect(await primeEncode(`${BASE}main.m3u8`, 3)).toEqual({ from: 0, opens: 0, longest: 6 });
     expect(asked()).toHaveLength(3);
   });
 
@@ -273,6 +274,16 @@ describe("standbyTarget", () => {
 
   it("goes by the figures the plan gives", () => {
     expect([STANDBY_LEAD_FLOOR, STANDBY_LEAD, STANDBY_LEAD_UNTIMED, STANDBY_CLEAR]).toEqual([3, 10, 5, 0.5]);
+  });
+});
+
+describe("reachBack", () => {
+  it("one segment, to the keyframe before the place, and never to before the encode", () => {
+    expect(reachBack(330, { from: 300, longest: 6 })).toBe(6);
+    expect(reachBack(306, { from: 300, longest: 10.4 })).toBeCloseTo(5.9);
+    // Cut over before the picture got to it; at the top there is nothing before.
+    expect(reachBack(298, { from: 300, longest: 6 })).toBe(0);
+    expect(reachBack(5, { from: 0, longest: 6 })).toBe(5);
   });
 });
 

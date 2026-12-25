@@ -714,7 +714,7 @@ async fn a_slow_answer_to_a_report_does_not_hold_the_status_up() {
 }
 
 /// The reach back is for the opening: a jump of the viewer's afterwards must
-/// not have the server encode twelve seconds nobody asked for.
+/// not have the server encode a segment nobody asked for.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_reach_back_ends_once_the_stream_is_open() {
     let _s = sandbox();
@@ -724,19 +724,13 @@ async fn the_reach_back_ends_once_the_stream_is_open() {
     wait_until("the reach back to end", || one.session.get_f64("hr-seek-demuxer-offset") == Some(0.0)).await;
     // A standby has one of its own, until it is swapped to.
     let player = app.state::<Player>();
-    let out = player.hand_over_on(app.handle(), Arc::new(FakeStage::good()), quiet(), request(&clip()), true).await;
+    let mut asked = request(&clip());
+    asked.play.reach_back = Some(2.0);
+    let out = player.hand_over_on(app.handle(), Arc::new(FakeStage::good()), quiet(), asked, true).await;
     assert_eq!(outcome(&out), ("made", None), "{}", debug_log());
     let new = player.session.lock().await.clone().unwrap();
     assert_eq!(new.session.get_f64("hr-seek-demuxer-offset"), Some(0.0));
     player.stop().await;
-}
-
-#[test]
-fn a_readied_stream_is_read_from_no_further_back_than_its_encode() {
-    assert!((reach_back(120.0, 114.5) - 5.4).abs() < 1e-9, "clear of the segment before");
-    assert_eq!(reach_back(5.0, 0.0), 5.0, "to the top there is nothing before");
-    assert_eq!(reach_back(120.0, 60.0), 12.0, "no more to decode unseen than the gap between keyframes");
-    assert_eq!(reach_back(120.0, 126.0), 0.0, "a cut from before the encode");
 }
 
 /// Held with the new stream not coming: the viewer's Pause is a pause, though

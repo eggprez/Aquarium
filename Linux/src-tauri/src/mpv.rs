@@ -237,7 +237,7 @@ pub struct Options {
     /// HLS stream is read from the first keyframe at or after the place it is
     /// sent to, up to ten seconds on in a copied picture; sent this much
     /// earlier, mpv plays up to `start` unseen and opens there. No more than
-    /// the server has: see `player::reach_back`.
+    /// the server has: `reachBack` in handover.ts.
     pub reach_back: f64,
     /// `Authorization:` for the stream, when it goes to the Jellyfin server
     /// this token belongs to. See `player::http_auth_header`.

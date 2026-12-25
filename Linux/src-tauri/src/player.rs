@@ -127,32 +127,20 @@ pub struct PlayRequest {
     /// HTTP User-Agent for the stream (custom playlist channels only).
     #[serde(default)]
     pub user_agent: Option<String>,
-    /// Where the server's encode of the stream runs from, in seconds, for one
-    /// a quality move made ready. See [`reach_back`].
+    /// For a stream a quality move made ready: `mpv::Options::reach_back`, as
+    /// far as its encode allows (`reachBack` in handover.ts).
     #[serde(default)]
-    pub encode_from: Option<f64>,
+    pub reach_back: Option<f64>,
     /// Subtitle files the server sends beside a stream (`StreamSubtitle` in
     /// api.ts), added once it has loaded. See `download_extras::stream_subtitles`.
     #[serde(default)]
     pub subtitles: Vec<Value>,
 }
 
-/// The furthest back [`reach_back`] goes: past the ten seconds or so between
-/// two keyframes of a copied picture, and no more to decode unseen than that.
-const REACH_BACK: f64 = 12.0;
-
-/// How far past the encode's start mpv's reader is kept. Sent to the very start
-/// of a segment it asks for the one before.
-const CLEAR_OF_START: f64 = 0.1;
-
-/// How far before `start` to send mpv's reader (`mpv::Options::reach_back`), so
-/// that a stream whose encode runs from `from` opens at `start` and not at the
-/// keyframe after it, which skipped up to seven seconds of the film. Never to
-/// before `from`: that would start the encode over. So the first place to be
-/// had exactly is the second segment of the encode (`opens` in handover.ts).
-fn reach_back(start: f64, from: f64) -> f64 {
-    let first = if from > 0.0 { from + CLEAR_OF_START } else { 0.0 };
-    (start - first).clamp(0.0, REACH_BACK)
+impl PlayRequest {
+    fn reach_back(&self) -> f64 {
+        self.reach_back.filter(|s| s.is_finite()).unwrap_or(0.0).clamp(0.0, 30.0)
+    }
 }
 
 #[derive(Clone)]
@@ -599,7 +587,7 @@ impl Player {
         let surface_session = surface_arc.show(x, y, w, h)?;
 
         let start = req.start_seconds.filter(|s| *s > 1.0 && !is_live);
-        let reach_back = start.zip(req.encode_from).map_or(0.0, |(s, from)| reach_back(s, from));
+        let reach_back = if start.is_some() { req.reach_back() } else { 0.0 };
         let start_volume = req.volume.unwrap_or(100.0).clamp(0.0, 130.0);
         let opts = mpv::Options {
             title: title.clone(),
@@ -2044,7 +2032,7 @@ mod tests {
             volume: None,
             ctx: with_ctx.then(|| ctx("http://127.0.0.1:9")),
             user_agent: None,
-            encode_from: None,
+            reach_back: None,
             subtitles: Vec::new(),
         };
         assert_eq!(

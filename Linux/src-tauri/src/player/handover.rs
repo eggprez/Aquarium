@@ -7,10 +7,15 @@
 //! app's `MPVEngine.handOver` / `change` / `adopt` and `MPVStandby`; what
 //! differs here, and why, is in AUTO-HANDOVER-PLAN.md.
 //!
+//! A step down whose old stream runs out first has the picture held on its last
+//! frame until the standby can play ([`DRY_LIMIT`]); one whose place is missed
+//! is sent on to a later one. Whatever is not made is answered with why, and the
+//! page then reloads its one player onto the same stream (`loadReadied`).
+//!
 //! The decisions are pure functions at the top, tested without mpv.
 
 use super::{
-    add_subtitles, emit_status, http_auth_header, observe_all, reach_back, sync_idle_soon, PlayRequest, Player,
+    add_subtitles, emit_status, http_auth_header, observe_all, sync_idle_soon, PlayRequest, Player,
     SessionHandle, SupervisorParts,
 };
 use crate::mpv;
@@ -105,7 +110,7 @@ fn place(now: f64, parked_at: f64, floor: f64, catch_up: f64, held: bool) -> f64
 /// Where the standby is, if that is past the place it was sent to. An HLS
 /// stream is opened at the first keyframe *after* the place (seen 2026-12-24:
 /// 2 to 7 s on, on every one of Jellyfin's), and swapped to as the picture
-/// reached the place it skipped that much of the film. `reach_back` has it
+/// reached the place it skipped that much of the film. A reach back has it
 /// opened on the place; this is for when there was no keyframe to be had
 /// between the start of the encode and there.
 fn landed_past(parked_at: f64, at: f64) -> Option<f64> {
@@ -668,7 +673,9 @@ impl<R: Runtime> Move<'_, R> {
                 parked_at = place;
                 past = false;
                 settled_after = self.standby.restarts.load(Ordering::SeqCst) + 1;
-                let _ = new.command(json!(["set_property", "hr-seek-demuxer-offset", reach_back(place, floor)]));
+                // From what it holds: sent back past the start of that, it
+                // would fetch it all again.
+                let _ = new.command(json!(["set_property", "hr-seek-demuxer-offset", 0]));
                 let _ = new.command(json!(["seek", place, "absolute+exact"]));
                 continue;
             }
@@ -915,7 +922,7 @@ impl Player {
             title: req.play.title.clone().unwrap_or_else(|| self.status().title),
             volume: old.session.get_f64("volume").unwrap_or(100.0),
             start: Some(target),
-            reach_back: reach_back(target, req.floor),
+            reach_back: req.play.reach_back(),
             auth_header: http_auth_header(&req.play),
             user_agent: req.play.user_agent.clone(),
             prefs,
