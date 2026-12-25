@@ -79,6 +79,11 @@ not anything is handed over (the app logs "swap took"); a long frame within a se
 named in the report and not failed. `--only controls` or `--only handover` runs one of the two.
 Last run 2026-12-24: 28 and 5 passed.
 
+`tests/e2e/server.py`'s "handover:" check does the same between two streams from the QA server: Auto
+is told to step down and then climb (`AQUARIUM_TEST_AUTO`), and each must swap with the position
+neither standing, going back nor getting ahead of the clock, the subtitle and the mute kept. Last run
+2026-12-24: passed, three runs in a row on the final build.
+
 Build first with `npx tauri build --no-bundle`. It opens a window for about two minutes and plays
 local files only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
 server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting; a hand-over
