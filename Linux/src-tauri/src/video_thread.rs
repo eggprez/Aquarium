@@ -353,6 +353,24 @@ struct Warm {
     by: Instant,
 }
 
+/// Free a render context beside the one that is playing; the EGL context must
+/// be current. If its core is only waiting for this to be destroyed, that is
+/// done on a thread of its own: mpv takes 50 to 100 ms over it, which here
+/// would be a frame or two of the playing picture.
+fn free_slot(slot: Slot<RenderCtx>) {
+    let core = slot.ctx.core();
+    drop(slot);
+    destroy_elsewhere(core);
+}
+
+/// Let go of `last`, on another thread.
+fn destroy_elsewhere<T: Send + 'static>(last: T) {
+    let thread = std::thread::Builder::new().name("aquarium-core-end".into());
+    if let Err(e) = thread.spawn(move || drop(last)) {
+        crate::debug_log_line(&format!("hand-over: no thread to end the old core on: {e}"));
+    }
+}
+
 struct State {
     globals: Arc<wl::Globals>,
     egl: EglContext,
@@ -634,7 +652,9 @@ impl State {
         }
         self.make_current();
         let started = Instant::now();
-        self.slots.retiring = None;
+        if let Some(slot) = self.slots.retiring.take() {
+            free_slot(slot);
+        }
         self.hand_over_log(&format!("old render context freed in {} ms", started.elapsed().as_millis()));
     }
 
@@ -644,7 +664,9 @@ impl State {
             return;
         }
         self.make_current();
-        self.slots.standby = None;
+        if let Some(slot) = self.slots.standby.take() {
+            free_slot(slot);
+        }
         self.standby_gone();
         self.hand_over_log("standby dropped");
     }
@@ -1116,6 +1138,21 @@ mod tests {
         assert_eq!(HIDDEN_PROBE_EVERY, Duration::from_secs(2));
         // Longer than a frame at 24 fps, shorter than mpv waits for one.
         assert!(WARM_WAIT > Duration::from_millis(42) && WARM_WAIT < Duration::from_millis(200));
+    }
+
+    /// Destroying a core takes mpv several frames' time.
+    #[test]
+    fn a_core_is_not_destroyed_on_the_video_thread() {
+        struct Core(mpsc::Sender<std::thread::ThreadId>);
+        impl Drop for Core {
+            fn drop(&mut self) {
+                let _ = self.0.send(std::thread::current().id());
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        destroy_elsewhere(Arc::new(Core(tx)));
+        let on = rx.recv_timeout(Duration::from_secs(5)).expect("never destroyed");
+        assert_ne!(on, std::thread::current().id());
     }
 
     fn slot(slots: &mut Slots<Arc<()>>) -> Slot<Arc<()>> {

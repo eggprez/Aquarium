@@ -1,9 +1,13 @@
+mod handover;
+
+pub use handover::{HandOver, HandOverRequest};
+
 use crate::surface::{self, Surface, SurfaceShared};
 use crate::{jellyfin, mpv, progress};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, Mutex};
@@ -129,16 +133,78 @@ pub struct PlayRequest {
     pub subtitles: Vec<Value>,
 }
 
+#[derive(Clone)]
 struct SessionHandle {
     session: Arc<mpv::Session>,
     stop: Arc<AtomicBool>,
     /// Signalled by the supervisor once mpv has fully shut down.
     exited: Arc<tokio::sync::Notify>,
     exited_flag: Arc<AtomicBool>,
-    /// Set when another core has taken this one's picture over: its supervisor
-    /// then ends without touching what the new one now owns.
-    #[allow(dead_code)]
-    handed_over: Arc<AtomicBool>,
+    fate: Arc<Fate>,
+    hold: Arc<Hold>,
+    /// What is playing, for a hand-over to judge and to report stopped.
+    ctx: Option<PlayContext>,
+    url: String,
+}
+
+/// How a core's time with the picture ended: with the core, or with another
+/// core taking the picture over. Decided once, by whichever comes first, so a
+/// film that ends as it is being handed over is either ended or handed over,
+/// never both and never neither.
+#[derive(Default)]
+struct Fate(AtomicU8);
+
+impl Fate {
+    const ENDED: u8 = 1;
+    const HANDED_OVER: u8 = 2;
+
+    fn settle(&self, as_: u8) -> bool {
+        self.0.compare_exchange(0, as_, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+    }
+    /// The core has shut down. `false`: another one has the picture, and what
+    /// the surface, the status and the server are told is its business.
+    fn end(&self) -> bool {
+        self.settle(Self::ENDED)
+    }
+    /// Another core has the picture. `false`: this one had already ended.
+    fn hand_over(&self) -> bool {
+        self.settle(Self::HANDED_OVER)
+    }
+    fn handed_over(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == Self::HANDED_OVER
+    }
+}
+
+/// A core paused by a hand-over rather than by the viewer: its stream has run
+/// dry and the picture stands until the new one is there. Nobody is told of
+/// that pause (the bar would say paused, the screen would be let sleep, and
+/// the page would drop the move as one the viewer paused).
+#[derive(Default)]
+struct Hold {
+    now: AtomicBool,
+    /// It has been held at some time: a pause event read late may be that one.
+    ever: AtomicBool,
+}
+
+impl Hold {
+    fn begin(&self) {
+        self.ever.store(true, Ordering::SeqCst);
+        self.now.store(true, Ordering::SeqCst);
+    }
+    fn end(&self) {
+        self.now.store(false, Ordering::SeqCst);
+    }
+    /// Whether `msg` is about a held pause, and so not to be passed on.
+    /// `paused` asks the core how it is now.
+    fn swallows(&self, msg: &Value, paused: impl FnOnce() -> bool) -> bool {
+        if msg.get("event").and_then(|v| v.as_str()) != Some("property-change")
+            || msg.get("name").and_then(|v| v.as_str()) != Some("pause")
+        {
+            return false;
+        }
+        self.now.load(Ordering::SeqCst)
+            || (self.ever.load(Ordering::SeqCst) && msg.get("data") == Some(&Value::Bool(true)) && !paused())
+    }
 }
 
 /// What a session's supervisor needs (`Player::spawn_supervisor`).
@@ -149,7 +215,7 @@ struct SupervisorParts {
     backlog: Vec<Value>,
     ctx: Option<PlayContext>,
     my_epoch: u64,
-    surface: Arc<Surface>,
+    surface: Arc<dyn handover::Stage>,
     surface_session: u64,
     /// The length is the server's, not mpv's to change.
     lock_duration: bool,
@@ -158,7 +224,14 @@ struct SupervisorParts {
     stop: Arc<AtomicBool>,
     exited: Arc<tokio::sync::Notify>,
     exited_flag: Arc<AtomicBool>,
-    handed_over: Arc<AtomicBool>,
+    fate: Arc<Fate>,
+    hold: Arc<Hold>,
+    /// Set once the file is over, so subtitle files still waiting to be added
+    /// (see `add_subtitles`) are left alone.
+    subs_cancelled: Arc<AtomicBool>,
+    /// The stream this one took the picture over from, and where: reported
+    /// stopped before this one is reported started.
+    took_over: Option<(Option<PlayContext>, Status)>,
 }
 
 pub struct Player {
@@ -173,6 +246,15 @@ pub struct Player {
     /// nothing and be lost. Queued behind this, each one sees the session the
     /// previous one left.
     transition: Mutex<()>,
+    /// How many starts and stops are waiting for `transition`: a hand-over
+    /// holds it for as long as the new stream takes to line up, and gives way
+    /// to them.
+    waiting: AtomicUsize,
+    /// Set to give up the hand-over that is running; `None` with none running.
+    handover_cancel: StdMutex<Option<Arc<AtomicBool>>>,
+    /// How long before the place a standby is told to play, as the last swap
+    /// taught it (`handover::learn_start_lead`).
+    start_lead: StdMutex<f64>,
     status: Arc<StdMutex<Status>>,
     /// Fullscreen viewport: video covers the player bar too.
     pub viewport_full: AtomicBool,
@@ -279,6 +361,9 @@ impl Player {
         Self {
             session: Mutex::new(None),
             transition: Mutex::new(()),
+            waiting: AtomicUsize::new(0),
+            handover_cancel: StdMutex::new(None),
+            start_lead: StdMutex::new(handover::START_LEAD),
             status: Arc::new(StdMutex::new(Status::default())),
             viewport_full: AtomicBool::new(false),
             bar_reveal: AtomicBool::new(false),
@@ -391,8 +476,21 @@ impl Player {
         }
     }
 
+    /// Wait for `transition`, ending a hand-over that has it.
+    async fn begin_transition(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        struct Waiting<'a>(&'a AtomicUsize);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        self.waiting.fetch_add(1, Ordering::SeqCst);
+        let _waiting = Waiting(&self.waiting);
+        self.transition.lock().await
+    }
+
     pub async fn stop(&self) {
-        let _transition = self.transition.lock().await;
+        let _transition = self.begin_transition().await;
         self.stop_session().await;
     }
 
@@ -432,6 +530,7 @@ impl Player {
 
     /// Best-effort synchronous stop for app shutdown.
     pub fn stop_sync(&self) {
+        self.cancel_hand_over();
         self.idle.lock().unwrap().take();
         if let Ok(mut guard) = self.session.try_lock() {
             if let Some(s) = guard.take() {
@@ -444,7 +543,7 @@ impl Player {
     pub async fn play(&self, app: AppHandle, req: PlayRequest) -> Result<(), String> {
         // One start (or stop) at a time, until the new session is stored or
         // the start has failed; see `transition`.
-        let _transition = self.transition.lock().await;
+        let _transition = self.begin_transition().await;
         // This blocks until the previous mpv session has fully shut down,
         // so the new one never overlaps it on the GPU or the video surface.
         self.stop_session().await;
@@ -488,6 +587,8 @@ impl Player {
             auth_header: http_auth_header(&req),
             user_agent: req.user_agent.clone(),
             prefs: crate::prefs::Prefs::load().args(),
+            paused: false,
+            muted: false,
         };
 
         let (session, rx) = match mpv::Session::start(opts) {
@@ -586,13 +687,17 @@ impl Player {
         let exited = Arc::new(tokio::sync::Notify::new());
         let exited_flag = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
-        let handed_over = Arc::new(AtomicBool::new(false));
+        let fate = Arc::new(Fate::default());
+        let hold = Arc::new(Hold::default());
         *self.session.lock().await = Some(SessionHandle {
             session: session.clone(),
             stop: stop.clone(),
             exited: exited.clone(),
             exited_flag: exited_flag.clone(),
-            handed_over: handed_over.clone(),
+            fate: fate.clone(),
+            hold: hold.clone(),
+            ctx: req.ctx.clone(),
+            url: req.url.clone(),
         });
 
         crate::debug_log_line(&format!(
@@ -616,7 +721,10 @@ impl Player {
                 stop,
                 exited,
                 exited_flag,
-                handed_over,
+                fate,
+                hold,
+                subs_cancelled: Arc::new(AtomicBool::new(false)),
+                took_over: None,
             },
         );
 
@@ -625,7 +733,7 @@ impl Player {
 
     /// The task that follows one session: reads its events, keeps the status
     /// fresh and reports to Jellyfin, until its core has shut down.
-    fn spawn_supervisor(&self, app: &AppHandle, parts: SupervisorParts) {
+    fn spawn_supervisor<R: tauri::Runtime>(&self, app: &AppHandle<R>, parts: SupervisorParts) {
         let SupervisorParts {
             session,
             mut rx,
@@ -639,14 +747,30 @@ impl Player {
             stop,
             exited,
             exited_flag,
-            handed_over,
+            fate,
+            hold,
+            subs_cancelled,
+            took_over,
         } = parts;
         let mut backlog = VecDeque::from(backlog);
         let app = app.clone();
         let status = self.status.clone();
         let epoch = self.epoch.clone();
         tokio::spawn(async move {
-            report_start(&ctx, &status).await;
+            // After a hand-over the picture is already moving, so the bar is not
+            // kept waiting for two answers from the server. The stop goes
+            // first: a late one would clear the server's now-playing.
+            let mut opening = None;
+            match took_over {
+                Some((old_ctx, stopped_at)) => {
+                    let (ctx, status) = (ctx.clone(), status.clone());
+                    opening = Some(tokio::spawn(async move {
+                        report_stopped(&old_ctx, &stopped_at).await;
+                        report_start(&ctx, &status).await;
+                    }));
+                }
+                None => report_start(&ctx, &status).await,
+            }
             let mut own_final = { status.lock().unwrap().clone() };
 
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -662,12 +786,11 @@ impl Player {
             // it on the end-file event and nowhere else.
             let mut end_reason: Option<String> = None;
             let mut end_error: Option<String> = None;
-            // Set once the file is over, so subtitle files still waiting to be
-            // added (see `add_subtitles`) are left alone.
-            let subs_cancelled = Arc::new(AtomicBool::new(false));
 
             loop {
-                let superseded = epoch.load(Ordering::SeqCst) != my_epoch;
+                // Asked once there is something to do: a hand-over can take the
+                // picture away while this waits.
+                let superseded = || epoch.load(Ordering::SeqCst) != my_epoch;
                 tokio::select! {
                     msg = next_event(&mut backlog, &mut rx) => {
                         match msg {
@@ -699,9 +822,13 @@ impl Player {
                                     subs_cancelled.store(true, Ordering::SeqCst);
                                     end_reason = msg.get("reason").and_then(|v| v.as_str()).map(str::to_string);
                                     end_error = msg.get("file_error").and_then(|v| v.as_str()).map(str::to_string);
-                                    let _ = session.command(json!(["quit"]));
+                                    // Handed over, it is shut down once its
+                                    // render context has gone (`handover.rs`).
+                                    if !fate.handed_over() {
+                                        let _ = session.command(json!(["quit"]));
+                                    }
                                 }
-                                if superseded {
+                                if superseded() {
                                     // Only remember our final position.
                                     track_position(&msg, &mut own_final, lock_duration);
                                     continue;
@@ -718,26 +845,19 @@ impl Player {
                                     }
                                     continue;
                                 }
+                                if hold.swallows(&msg, || session.get_flag("pause")) {
+                                    continue;
+                                }
                                 let pause_changed = apply_event(&msg, &status, &app, lock_duration);
                                 wake_ui_for(&msg, &session, &app);
                                 own_final = status.lock().unwrap().clone();
                                 if pause_changed {
-                                    // Release the screen-wake inhibitor while
-                                    // paused, re-take it on resume. Off the
-                                    // loop: IdleInhibitor's D-Bus round trip
-                                    // blocks for up to TIMEOUT (2s), and
-                                    // stalling here would stall mpv's event
-                                    // stream and the status ticks with it.
-                                    let app_idle = app.clone();
-                                    let status_idle = status.clone();
-                                    tokio::task::spawn_blocking(move || {
-                                        if let Some(p) = app_idle.try_state::<Player>() {
-                                            p.sync_idle_inhibit(&status_idle);
-                                        }
-                                    });
+                                    sync_idle_soon(&app, &status);
                                     emit_status(&app, &status);
-                                    report_progress(&ctx, &status).await;
-                                    last_report = std::time::Instant::now();
+                                    if opening.as_ref().is_none_or(|o| o.is_finished()) {
+                                        report_progress(&ctx, &status).await;
+                                        last_report = std::time::Instant::now();
+                                    }
                                 } else if answers_a_button(&msg) {
                                     // Mute and speed are flipped from the bar,
                                     // which decides the next click from the
@@ -750,7 +870,7 @@ impl Player {
                         }
                     }
                     _ = tick.tick() => {
-                        if superseded { continue; }
+                        if superseded() { continue; }
                         let diag = crate::surface::debug_enabled();
                         let t0 = std::time::Instant::now();
                         // Paused with nothing new to say: a film left paused
@@ -772,7 +892,10 @@ impl Player {
                         if diag {
                             eprintln!("aquarium: player: status tick at {} ({} ms)", crate::now_ms(), t0.elapsed().as_millis());
                         }
-                        if last_report.elapsed().as_secs() >= 10 {
+                        // Never ahead of the reports that open the session.
+                        if last_report.elapsed().as_secs() >= 10
+                            && opening.as_ref().is_none_or(|o| o.is_finished())
+                        {
                             let t1 = std::time::Instant::now();
                             report_progress(&ctx, &status).await;
                             if diag {
@@ -788,6 +911,7 @@ impl Player {
             // quit, or a new session replaced us). Only touch shared state if
             // we are still the current session.
             subs_cancelled.store(true, Ordering::SeqCst);
+            let ended = fate.end();
             exited_flag.store(true, Ordering::SeqCst);
             exited.notify_one();
             crate::debug_log_line(&format!(
@@ -797,7 +921,7 @@ impl Player {
                 end_reason,
                 end_error,
             ));
-            if handed_over.load(Ordering::SeqCst) {
+            if !ended {
                 // The picture went over to another core and plays on there:
                 // the surface, the status and the report are its business.
                 return;
@@ -843,6 +967,9 @@ impl Player {
                 // telling separately that playback stopped.
                 crate::mpris::notify();
             }
+            if let Some(opening) = opening {
+                let _ = opening.await;
+            }
             report_stopped(&ctx, &own_final).await;
             // A local file's final position was just queued and (if the server
             // answered) synced; the sidebar's "Syncing N items" reads that queue.
@@ -851,6 +978,20 @@ impl Player {
             }
         });
     }
+}
+
+/// Release the screen-wake inhibitor while paused, re-take it on resume. On a
+/// thread of its own: IdleInhibitor's D-Bus round trip blocks for up to
+/// TIMEOUT (2s), and stalling the supervisor would stall mpv's event stream
+/// and the status ticks with it.
+fn sync_idle_soon<R: tauri::Runtime>(app: &AppHandle<R>, status: &Arc<StdMutex<Status>>) {
+    let app = app.clone();
+    let status = status.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Some(p) = app.try_state::<Player>() {
+            p.sync_idle_inhibit(&status);
+        }
+    });
 }
 
 /// Ask for every property the supervisor follows (`apply_event`).
@@ -969,7 +1110,7 @@ fn run_sub_adds(
 /// they only earn uosc its keep in fullscreen with the bar tucked away — load
 /// it the first time either happens there. The pause that did the loading
 /// missed its flash (uosc starts out already paused), so it's replayed.
-fn wake_ui_for(msg: &Value, session: &mpv::Session, app: &AppHandle) {
+fn wake_ui_for<R: tauri::Runtime>(msg: &Value, session: &mpv::Session, app: &AppHandle<R>) {
     if msg.get("event").and_then(|v| v.as_str()) != Some("property-change")
         || msg.get("data") != Some(&Value::Bool(true))
     {

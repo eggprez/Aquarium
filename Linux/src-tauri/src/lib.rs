@@ -465,6 +465,24 @@ async fn player_play(
     player.play(app, req).await
 }
 
+/// Swap to another stream of the title playing, with no stop: opened in a
+/// second player behind the picture (`player/handover.rs`). Settles when it
+/// has been made or has come to nothing; see `HandOver`.
+#[tauri::command]
+async fn player_hand_over(
+    app: AppHandle,
+    player: State<'_, player::Player>,
+    req: player::HandOverRequest,
+) -> Result<player::HandOver, String> {
+    player::check_play_target(&req.play.url)?;
+    Ok(player.hand_over(app, req, false).await)
+}
+
+#[tauri::command]
+fn player_hand_over_cancel(player: State<'_, player::Player>) {
+    player.cancel_hand_over();
+}
+
 // ---- Music and audiobooks (audio.rs) ----
 
 #[tauri::command]
@@ -1327,7 +1345,8 @@ pub fn run() {
             // `stop`/`play` to end the session and start
             // another on the AQUARIUM_TEST_PLAY file — the way the next thing
             // opened from the page starts, i.e. windowed, whatever the last
-            // session was. Native Wayland has no input injection, so this is
+            // session was. `handover` swaps the picture to a second player on
+            // that same file, 8 s ahead. Native Wayland has no input injection, so this is
             // how those paths get exercised without a hand on the mouse.
             if let Ok(seq) = std::env::var("AQUARIUM_TEST_SEQUENCE") {
                 let handle = app.handle().clone();
@@ -1387,6 +1406,34 @@ pub fn run() {
                                 if let Err(e) = player.play(handle.clone(), req).await {
                                     eprintln!("aquarium: test sequence: play failed: {e}");
                                 }
+                            }
+                            // The file is handed over to itself, so the swap
+                            // can be seen with no server: past the refusal of
+                            // local files, which is there because the app has
+                            // no reason to swap one. On a task of its own, so
+                            // later steps can land in the middle of it.
+                            "handover" => {
+                                let handle = handle.clone();
+                                tauri::async_runtime::spawn(async move {
+                                    let player = handle.state::<player::Player>();
+                                    let req = player::HandOverRequest {
+                                        play: player::PlayRequest {
+                                            url: std::env::var("AQUARIUM_TEST_PLAY").unwrap_or_default(),
+                                            title: Some("Aquarium test playback".into()),
+                                            start_seconds: None,
+                                            known_duration_seconds: None,
+                                            volume: None,
+                                            ctx: None,
+                                            user_agent: None,
+                                            subtitles: Vec::new(),
+                                        },
+                                        target: player.status().position + 8.0,
+                                        floor: 0.0,
+                                        eager: false,
+                                    };
+                                    let out = player.hand_over(handle.clone(), req, true).await;
+                                    eprintln!("aquarium: test sequence: handover: {out:?}");
+                                });
                             }
                             _ => eprintln!("aquarium: test sequence: unknown step {what:?}"),
                         }
@@ -1481,6 +1528,8 @@ pub fn run() {
             seerr_request,
             theme::system_color_scheme,
             player_play,
+            player_hand_over,
+            player_hand_over_cancel,
             player_stop,
             player_pause_toggle,
             player_seek,
@@ -1841,6 +1890,7 @@ mod tests {
         assert_eq!(player_set_track(app.state(), "video".into(), json!(1)).await, Err("unknown track kind".to_string()));
         assert_eq!(player_set_track(app.state(), "sub".into(), json!("no")).await, Err("no active playback".to_string()));
         assert_eq!(player_get_properties(app.state(), vec!["hwdec-current".into()]).await, Ok(json!({})));
+        player_hand_over_cancel(app.state());
         assert_eq!(player_stop(app.state()).await, Ok(()));
         assert!(!player_status(app.state()).active);
         player_set_next_available(app.state(), true);

@@ -583,6 +583,9 @@ pub struct Surface {
     session: AtomicU64,
     next_session: AtomicU64,
     pip: AtomicBool,
+    /// Drawn by the video thread into a subsurface (`Backend::Wl`), the only
+    /// backend that can hold a second core ready.
+    subsurface: bool,
     /// The open player card, as the page last reported it; kept through
     /// picture-in-picture, where it isn't applied.
     hole: Mutex<Option<Hole>>,
@@ -845,6 +848,7 @@ impl Surface {
             session: AtomicU64::new(0),
             next_session: AtomicU64::new(0),
             pip: AtomicBool::new(false),
+            subsurface: matches!(backend, Backend::Wl(_)),
             hole: Mutex::new(None),
             on_pip_close: Mutex::new(None),
         });
@@ -946,13 +950,17 @@ impl Surface {
 
     // ---------- Handing over to a second core ----------
 
+    /// Whether this backend can hold a second core ready at all.
+    pub fn takes_standby(&self) -> bool {
+        self.subsurface
+    }
+
     /// Give a second core a render context behind the playing one, so it can
     /// load a file (which it must not do before this returns `Ok`, as with
     /// [`Surface::attach`]) and be swapped in by
     /// [`Surface::promote_standby`]. The playing picture is not touched.
     ///
     /// Must not be called from the GTK main thread.
-    #[allow(dead_code)]
     pub fn attach_standby(&self, mpv: Arc<Mpv>) -> Result<(), String> {
         let (reply, rx) = std::sync::mpsc::channel();
         with_ui(&self.app, move |ui| match standby_thread(ui.wl()) {
@@ -977,7 +985,6 @@ impl Surface {
     /// with a fresh [`Surface::attach`], which clears every context.
     ///
     /// Must not be called from the GTK main thread.
-    #[allow(dead_code)]
     pub fn promote_standby(&self, mpv: Arc<Mpv>) -> bool {
         let (reply, rx) = std::sync::mpsc::channel();
         with_ui(&self.app, move |ui| {
@@ -993,9 +1000,8 @@ impl Surface {
     }
 
     /// Free the render context a promote replaced. Only once its core has
-    /// been sent `stop` and reports `idle-active`: freeing it while that core
+    /// been sent `stop` and has closed its video output: freeing it while that core
     /// still plays holds the picture up for a quarter of a second.
-    #[allow(dead_code)]
     pub fn retire_old(&self) {
         with_ui(&self.app, |ui| {
             if let Some(w) = ui.wl() {
@@ -1005,7 +1011,6 @@ impl Surface {
     }
 
     /// Free the standby's render context: the move was given up.
-    #[allow(dead_code)]
     pub fn drop_standby(&self) {
         with_ui(&self.app, |ui| {
             if let Some(w) = ui.wl() {
@@ -1017,7 +1022,6 @@ impl Surface {
     /// Take the surface over for a new session exactly as it is, so the old
     /// session's [`Surface::hide_if`] does nothing. Not [`Surface::show`],
     /// which starts from a windowed picture with no fullscreen bar.
-    #[allow(dead_code)]
     pub fn adopt_session(&self) -> u64 {
         claim_session(&self.next_session, &self.session)
     }

@@ -43,7 +43,7 @@ pub struct RenderCtx {
     ctx: *mut libmpv2_sys::mpv_render_context,
     /// Keeps the mpv handle alive for at least as long as the context: mpv
     /// requires the render context to be freed before `mpv_destroy`.
-    _mpv: Arc<Mpv>,
+    mpv: Arc<Mpv>,
     update: Option<*mut Box<dyn Fn() + Send>>,
 }
 
@@ -106,7 +106,7 @@ impl RenderCtx {
         }
         Ok(Self {
             ctx,
-            _mpv: mpv,
+            mpv,
             update: None,
         })
     }
@@ -207,6 +207,14 @@ impl RenderCtx {
     }
 }
 
+impl RenderCtx {
+    /// The core this draws. Held past the context's own end, it is what lets
+    /// the caller choose where the core is destroyed.
+    pub fn core(&self) -> Arc<Mpv> {
+        self.mpv.clone()
+    }
+}
+
 impl Drop for RenderCtx {
     /// mpv requires this to run on the thread that owns the GL context, with
     /// that context current. Every drop site makes the GLArea current first.
@@ -224,7 +232,7 @@ impl Drop for RenderCtx {
         if let Some(cb) = self.update.take() {
             drop(unsafe { Box::from_raw(cb) });
         }
-        // `_mpv` drops after this, which is the order mpv documents.
+        // `mpv` drops after this, which is the order mpv documents.
     }
 }
 

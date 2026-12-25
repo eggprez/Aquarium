@@ -424,6 +424,8 @@ impl AudioPlayer {
             auth_header,
             user_agent: None,
             prefs,
+            paused: false,
+            muted: false,
         };
         let (session, rx) = mpv::Session::start(opts)?;
         let session = Arc::new(session);
