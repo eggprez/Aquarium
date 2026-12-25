@@ -693,8 +693,10 @@ def main() -> int:
         (home / sub).mkdir(parents=True)
     cfg = tmp / "mpv-config"
     shutil.copytree(LINUX / "src-tauri" / "mpv-config", cfg)
-    with open(cfg / "mpv.conf", "a") as f:
-        f.write("\nmute=yes\n")
+    # First, not last: the file ends inside a [profile] section, where the line
+    # would do nothing.
+    conf = cfg / "mpv.conf"
+    conf.write_text("mute=yes\n" + conf.read_text())
 
     only = [w.strip() for w in args.only.split(",") if w.strip()]
     page_cfg = {

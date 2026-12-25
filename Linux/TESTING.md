@@ -61,7 +61,7 @@ best-effort smoke run.
 `tests/e2e/playback.py` is the only layer that presses the player bar's real buttons against the
 real libmpv. It makes a 60 s clip with ffmpeg (two audio tracks, a subtitle track, three chapters),
 starts `src-tauri/target/release/aquarium` with `AQUARIUM_TEST_PLAY` on it and a muted copy of
-`mpv-config`, and runs its checks in the page through `AQUARIUM_TEST_EVAL`. Each check clicks a
+`mpv-config`, in a throwaway HOME with its own D-Bus session, and runs its checks in the page through `AQUARIUM_TEST_EVAL`. Each check clicks a
 control and reads the answer back from the backend (`player_status`, `player_get_properties`):
 play/pause and Space, skip both ways, the scrubber, chapter marks, the Audio, Subtitles, Info and
 More cards (track switching, subtitles on and off, speed), mute, volume (also by a real GTK click through `test_pointer_click`, on a film and with the bar as
@@ -70,10 +70,19 @@ picture in picture, Stop, and no page errors or error toasts. Results come back 
 to a receiver on 127.0.0.1:8765; the report is `tests/e2e/latest-report.md` (not committed), and
 the exit code is non-zero on any failure.
 
-Build first with `npx tauri build --no-bundle`. It opens a window for about a minute and plays a
-local file only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
-server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting), and how the
-picture looks (see the manual checklist).
+It then starts the app once more on a 100 s clip and swaps players five times with the `handover`
+step of `AQUARIUM_TEST_SEQUENCE`, which hands the clip over to itself 8 s further on. From the
+app's own log and the page: each swap within 120 ms of the same moment, no frame held over 100 ms
+within a second of it, the position never standing or going back, the mute carried across, and both
+`player-handover` events for each. GNOME holds frames back for about 100 ms every 10 s whether or
+not anything is handed over (the app logs "swap took"); a long frame within a second of one is
+named in the report and not failed. `--only controls` or `--only handover` runs one of the two.
+Last run 2026-12-24: 28 and 5 passed.
+
+Build first with `npx tauri build --no-bundle`. It opens a window for about two minutes and plays
+local files only: nothing reaches the Jellyfin server. What it can't reach: anything that needs a
+server item (Quality card, Up Next, intro/credit segments, Live TV, progress reporting, a hand-over
+between two streams from the server), and how the picture looks (see the manual checklist).
 
 Node 25 and later define a built-in `localStorage` that is undefined without `--localstorage-file`
 and hides jsdom's; `vitest.config.ts` runs the workers with `--no-experimental-webstorage` for that
@@ -222,7 +231,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 |---|---|---|
 | config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 271 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 193 (2026-12-24) | CI, or any Linux desktop |
+| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 221 (2026-12-24) | CI, or any Linux desktop |
 
 `server.rs` has three more for `stream_get` (2026-12-23), written without a Rust toolchain and not
 yet compiled or run; the count above does not include them. The same goes for the download work of
@@ -585,6 +594,11 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
    reveal/hide.
 3. **Session hand-off.** `"5:fs,8:stop,10:play"`: the new session starts windowed, no full-window
    frame over the bar.
+3a. **Hand-over between two players.** `"6:handover,17:handover"` on a film with sound, unmuted:
+   about 8 s after each step the log says "hand-over: changed with the old stream at …". Watch and
+   listen at that moment: no click, gap or echo in the sound, no black or repeated picture, the
+   subtitle on screen stays. Do one in fullscreen, press Stop within 5 s of another (it stops at
+   once), and turn on picture in picture before a third ("unavailable (pip)", playback untouched).
 4. **Out of sight.** `"6:min,14:unmin"` with `AQUARIUM_SURFACE_TEST=1`: "surface out of sight,
    skipping rendering", then "back in sight after N skipped frames"; no frozen picture.
 5. **Picture in picture.** `"8:pip,15:nopip"`: a 480x270 window "Aquarium — Picture in Picture",
@@ -2190,6 +2204,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Session::ensure_ui | src-tauri/src/mpv.rs:432 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled on macOS in scratch, needs real libmpv to pass (uosc branch skipped when no bundled config) |
 | Session::command (set_property -> mpv_set_property invariant) | src-tauri/src/mpv.rs:458 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled on macOS in scratch, needs real libmpv to pass |
 | Session::get_string | src-tauri/src/mpv.rs:565 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled on macOS in scratch, needs real libmpv to pass |
+| Session::get_f64, get_flag, get_node | src-tauri/src/mpv.rs:621 | src-tauri/src/mpv.rs (mod tests) | unit, real libmpv | tested; run on Linux 2026-12-24 |
 | Session::run_node | src-tauri/src/mpv.rs:581 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled on macOS in scratch, needs real libmpv to pass |
 | pump_events | src-tauri/src/mpv.rs:610 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled on macOS in scratch, needs real libmpv to pass; via Session tests |
 | Arena::cstring | src-tauri/src/mpv.rs:741 | src-tauri/src/mpv.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -2255,6 +2270,23 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | report_progress | src-tauri/src/player.rs:1057 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | report_stopped | src-tauri/src/player.rs:1078 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | PlayRequest / PlayContext (deserialize) | src-tauri/src/player.rs:90 | src-tauri/src/player.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source (serde defaults) |
+| Fate (end, hand_over, handed_over) | src-tauri/src/player.rs:155 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| Hold::swallows | src-tauri/src/player.rs:199 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| Player::begin_transition | src-tauri/src/player.rs:480 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: a Stop during a line-up is not queued behind it |
+| Player::spawn_supervisor, next_event, observe_all | src-tauri/src/player.rs:736 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested through the hand-overs: one end told, old stopped reported before new start, held pauses untold |
+| margin, Reach::holds, place, next_catch_up, nap, learn_start_lead | src-tauri/src/player/handover.rs:57 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| seekable_end, jumped | src-tauri/src/player/handover.rs:127 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| selected_sub, matching_sub, choose_subs | src-tauri/src/player/handover.rs:166 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| match_subs, Standby::follow_subs | src-tauri/src/player/handover.rs:445 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | the choice tested via choose_subs; on a stream with subtitles by hand (manual 3a) |
+| kept_from_backlog, keep | src-tauri/src/player/handover.rs:337 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| after_swap | src-tauri/src/player/handover.rs:790 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| HandOverRequest, HandOver (JSON shapes) | src-tauri/src/player/handover.rs:217 | src-tauri/src/player/handover/tests.rs | unit | tested; run on Linux 2026-12-24 |
+| carry_over | src-tauri/src/player/handover.rs:323 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: volume, mute, speed and subtitle delay on the new core |
+| Standby::watch, failed | src-tauri/src/player/handover.rs:376 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: a stream that cannot be opened |
+| wind_down | src-tauri/src/player/handover.rs:460 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: the old core has gone when the swap returns |
+| Move::run, change, undo | src-tauri/src/player/handover.rs:554 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested: made, cancelled, stopped, paused, jumped, run dry, held and let go, video thread refusing |
+| Player::hand_over, refuses, two_players_allowed | src-tauri/src/player/handover.rs:826 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested with a fake `Stage`: every refusal, and that nothing is touched by one |
+| Player::cancel_hand_over | src-tauri/src/player/handover.rs:816 | src-tauri/src/player/handover/tests.rs | unit, real libmpv | tested |
 | debug_enabled | src-tauri/src/surface.rs:89 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS) |
 | dump_tree | src-tauri/src/surface.rs:99 | — | needs real Linux | untested: walks a realized GTK widget tree |
 | geometry | src-tauri/src/surface.rs:123 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
@@ -2313,11 +2345,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | pinch_gesture | src-tauri/src/surface.rs:1909 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | claim_session, release_session | src-tauri/src/surface.rs:623 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
 | standby_thread (attach_standby on the GLArea backend is an error) | src-tauri/src/surface.rs:636 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
-| Surface::attach_standby | src-tauri/src/surface.rs:956 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
-| Surface::promote_standby | src-tauri/src/surface.rs:981 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
-| Surface::retire_old | src-tauri/src/surface.rs:999 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
-| Surface::drop_standby | src-tauri/src/surface.rs:1009 | — | needs real Linux | untested: needs AppHandle<Wry>, GTK and a compositor; nothing calls it until Phase 2 of AUTO-HANDOVER-PLAN.md |
-| Surface::adopt_session | src-tauri/src/surface.rs:1021 | — | needs real Linux | tested via claim_session and release_session |
+| Surface::attach_standby | src-tauri/src/surface.rs:964 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
+| Surface::promote_standby | src-tauri/src/surface.rs:988 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
+| Surface::retire_old | src-tauri/src/surface.rs:1005 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
+| Surface::drop_standby | src-tauri/src/surface.rs:1014 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
+| Surface::adopt_session | src-tauri/src/surface.rs:1025 | — | needs real Linux | tested via claim_session and release_session |
+| Surface::takes_standby | src-tauri/src/surface.rs:954 | — | needs real Linux | tested through the refusals of `Player::hand_over` with a fake `Stage` |
 | Handle::spawn | src-tauri/src/video_thread.rs:106 | — | needs real Linux | untested: needs Wayland globals and EGL |
 | Handle::send | src-tauri/src/video_thread.rs:129 | — | needs real Linux | untested: needs a running video thread |
 | buffer_dims_of | src-tauri/src/video_thread.rs:193 | src-tauri/src/video_thread.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -2349,6 +2382,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | State::hand_over_log | src-tauri/src/video_thread.rs:663 | — | needs real Linux | untested: writes to debug.log and stderr |
 | State::update | src-tauri/src/video_thread.rs:672 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (routing tested via Slots::role_of) |
 | State::warm_due, State::warm_up | src-tauri/src/video_thread.rs:714 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
+| free_slot | src-tauri/src/video_thread.rs:360 | tests/e2e/playback.py | e2e | needs a render context; driven by the hand-over run |
+| destroy_elsewhere | src-tauri/src/video_thread.rs:367 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
 | get_proc_address | src-tauri/src/render.rs:20 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | update_thunk | src-tauri/src/render.rs:27 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | RenderCtx::new | src-tauri/src/render.rs:59 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |
@@ -2358,6 +2393,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | RenderCtx::render_skip | src-tauri/src/render.rs:183 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |
 | RenderCtx::report_swap | src-tauri/src/render.rs:205 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |
 | RenderCtx::drop | src-tauri/src/render.rs:213 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |
+| RenderCtx::core | src-tauri/src/render.rs:213 | — | needs real Linux | untested: a getter on a render context |
 | RenderCtx::UPDATE_FRAME (const) | src-tauri/src/render.rs:136 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | lib | src-tauri/src/gl.rs:21 | src-tauri/src/gl.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source (skips without libepoxy) |
 | proc_addr | src-tauri/src/gl.rs:34 | src-tauri/src/gl.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -2483,6 +2519,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | audio_status | src-tauri/src/lib.rs:464 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | audio_set_queue | src-tauri/src/lib.rs:470 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) |
 | player_stop | src-tauri/src/lib.rs:481 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
+| player_hand_over | src-tauri/src/lib.rs:472 | src-tauri/src/player/handover/tests.rs | unit | tested via Player::hand_over; the command itself has no caller until Phase 3 of AUTO-HANDOVER-PLAN.md |
+| player_hand_over_cancel | src-tauri/src/lib.rs:482 | src-tauri/src/lib.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
 | player_pause_toggle | src-tauri/src/lib.rs:488 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
 | player_seek | src-tauri/src/lib.rs:495 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
 | player_set_track | src-tauri/src/lib.rs:507 | src-tauri/src/lib.rs (mod tests) | unit | CI only (not run on macOS) (no session) |
