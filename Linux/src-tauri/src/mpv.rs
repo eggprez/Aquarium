@@ -233,6 +233,12 @@ pub struct Options {
     /// Resume point in seconds. `None` for live streams and for a file that
     /// starts at the beginning.
     pub start: Option<f64>,
+    /// How far before `start`, in seconds, mpv's reader is sent to find it. An
+    /// HLS stream is read from the first keyframe at or after the place it is
+    /// sent to, up to ten seconds on in a copied picture; sent this much
+    /// earlier, mpv plays up to `start` unseen and opens there. No more than
+    /// the server has: see `player::reach_back`.
+    pub reach_back: f64,
     /// `Authorization:` for the stream, when it goes to the Jellyfin server
     /// this token belongs to. See `player::http_auth_header`.
     pub auth_header: Option<String>,
@@ -384,9 +390,13 @@ impl Session {
             }
             set("volume", &format!("{:.0}", opts.volume.clamp(0.0, 130.0)));
             if let Some(s) = opts.start {
-                // A core lining up has to land on the frame.
-                let decimals = if opts.paused { 3 } else { 1 };
+                // A core lining up has to land on the frame, and a reach back
+                // is reckoned from the exact place.
+                let decimals = if opts.paused || opts.reach_back > 0.0 { 3 } else { 1 };
                 set("start", &format!("+{s:.decimals$}"));
+                if opts.reach_back > 0.0 {
+                    set("hr-seek-demuxer-offset", &format!("{:.3}", opts.reach_back));
+                }
             }
             if opts.paused {
                 set("pause", "yes");
@@ -1090,6 +1100,7 @@ mod tests {
             title: "A Title".into(),
             volume: 42.0,
             start: Some(30.0),
+            reach_back: 0.0,
             // Full of commas, which is the point: `http-header-fields` is a
             // list option and a plain assignment would split this into
             // malformed continuation lines.
@@ -1173,6 +1184,7 @@ mod tests {
         // opened on the frame rather than to the nearest tenth of a second.
         let (session, _rx) = Session::start(Options {
             start: Some(612.3456),
+            reach_back: 6.5,
             paused: true,
             muted: true,
             prefs: vec!["--ao=null".into(), "--vo=null".into()],
@@ -1180,6 +1192,7 @@ mod tests {
         })
         .expect("mpv core");
         assert_eq!(session.get_string("start").as_deref(), Some("+612.346"));
+        assert_eq!(session.get_f64("hr-seek-demuxer-offset"), Some(6.5));
         assert!(session.get_flag("pause"));
         assert!(session.get_flag("mute"));
         let _ = session.command(json!(["quit"]));

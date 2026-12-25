@@ -667,6 +667,9 @@ fn test_resize_window(app: AppHandle, width: f64, height: f64) -> Result<(), Str
         return Err("test window resizing is off".into());
     }
     let win = app.get_webview_window("main").ok_or("no main window")?;
+    // GNOME maximizes a new window nearly as big as the screen, and a maximized
+    // one keeps its size whatever it is asked.
+    win.unmaximize().map_err(|e| e.to_string())?;
     win.set_size(tauri::LogicalSize::new(width, height)).map_err(|e| e.to_string())
 }
 
@@ -1316,6 +1319,7 @@ pub fn run() {
                         volume: None,
                         ctx: None,
                         user_agent: None,
+                        encode_from: None,
                         subtitles: Vec::new(),
                     };
                     if let Err(e) = player.play(handle.clone(), req).await {
@@ -1339,6 +1343,7 @@ pub fn run() {
                             volume: None,
                             ctx: None,
                             user_agent: None,
+                            encode_from: None,
                             subtitles: Vec::new(),
                         };
                         if let Err(e) = player.play(handle.clone(), req2).await {
@@ -1413,6 +1418,7 @@ pub fn run() {
                                     volume: None,
                                     ctx: None,
                                     user_agent: None,
+                                    encode_from: None,
                                     subtitles: Vec::new(),
                                 };
                                 if let Err(e) = player.play(handle.clone(), req).await {
@@ -1437,6 +1443,7 @@ pub fn run() {
                                             volume: None,
                                             ctx: None,
                                             user_agent: None,
+                                            encode_from: None,
                                             subtitles: Vec::new(),
                                         },
                                         target: player.status().position + 8.0,

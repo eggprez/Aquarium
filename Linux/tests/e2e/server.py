@@ -445,6 +445,46 @@ CHECKS_JS = r"""
     return { ok, detail: said.join(" ; ") };
   });
 
+  // With no second player the readied stream is loaded into the one there is:
+  // a stop, but the film must go on from where it was (mpv opens an HLS stream
+  // at the keyframe after the place unless told to read back, `reach_back`).
+  await check("handover: with one player, a move's reload carries on from where the picture was", async () => {
+    const id = CFG.fixtures["film.long_multitrack"];
+    await inv("config_save", { cfg: { auto_two_players: false } });
+    try {
+      const ready = await go(`#/item/${id}`, () => /FX Long Remux/.test(text(document.querySelector("#content h1"))) && playFromStart(), 15000);
+      if (!ready) return { ok: false, detail: "the film's page never drew" };
+      click(playFromStart());
+      const settled = async (from) => until(async () => { const s = await inv("player_status"); return s.active && !s.buffering && s.position > from && s.buffered - s.position > 8 && s; }, 30000);
+      if (!await settled(3)) return { ok: false, detail: "never settled after opening" };
+      await inv("player_seek", { seconds: 300, absolute: true });
+      if (!await settled(301)) return { ok: false, detail: "never settled after the seek" };
+      const look = async () => { const p = await inv("player_get_properties", { names: ["time-pos", "core-idle", "height"] }); return { t: Date.now(), pos: p["time-pos"] == null ? null : +p["time-pos"], still: p["core-idle"] !== "no", height: +p.height }; };
+      const said = [];
+      let ok = true;
+      for (const up of [false, true]) {
+        const before = await look();
+        let was = before, now = null;
+        await inv("test_auto_move", { up });
+        const end = Date.now() + 45000;
+        // The last place the old picture was at, and the first the new one moves from.
+        while (Date.now() < end && !now) {
+          const s = await look();
+          if (s.pos != null && !s.still) { if (s.height === before.height) was = s; else if (s.height) now = s; }
+          await sleep(20);
+        }
+        const skipped = now ? now.pos - was.pos : NaN;
+        ok = ok && Math.abs(skipped) < 1;
+        said.push(`${up ? "climb" : "step down"} ${before.height}p→${now && now.height}p from ${was.pos.toFixed(2)} to ${now && now.pos.toFixed(2)} (${skipped.toFixed(2)} s), stopped for ${now && now.t - was.t} ms`);
+        if (!await settled(0)) { ok = false; said.push("never settled after it"); }
+      }
+      return { ok, detail: said.join(" ; ") };
+    } finally {
+      await playerStopped();
+      await inv("config_save", { cfg: { auto_two_players: true } });
+    }
+  });
+
   // ------------------------------------------------------------ settings
   const openPane = async (pane) => {
     await go("#/settings", () => $(`settings-tab-${pane}`), 10000);

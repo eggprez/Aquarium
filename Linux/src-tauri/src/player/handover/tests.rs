@@ -400,6 +400,7 @@ async fn playing<R: Runtime>(
             fate: handle.fate.clone(),
             hold: handle.hold.clone(),
             subs_cancelled: Default::default(),
+            reached_back: true,
             took_over: None,
         },
     );
@@ -671,6 +672,71 @@ async fn a_picture_run_dry_is_held_unannounced_and_swapped_where_it_stands() {
     wait_until("the position to go on", || app.state::<Player>().status().position > from + 0.5).await;
     assert!(status.all().iter().all(|e| e["paused"] == json!(false)), "{:?}", status.all());
     player.stop().await;
+}
+
+/// A server that takes its time to answer a report (a line the stream has
+/// filled) holds up neither the position nor the pause the page is told: the
+/// position used to stand still, then leap, and a move being readied took that
+/// for a jump and was dropped (2026-12-25).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_answer_to_a_report_does_not_hold_the_status_up() {
+    let _s = sandbox();
+    let let_go = Arc::new(AtomicBool::new(false));
+    let server = {
+        let let_go = let_go.clone();
+        FakeServer::start(move |req| {
+            let began = Instant::now();
+            while req.path().ends_with("/Progress") && !let_go.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Resp::status(204)
+        })
+    };
+    sign_in(&server.url);
+    let app = app();
+    let stage = Arc::new(FakeStage::good());
+    let old = playing(app.handle(), stage, &clip(), Some(context(&server.url, "one")), quiet()).await;
+    let status = || app.state::<Player>().status();
+    old.session.command(json!(["set_property", "pause", true])).unwrap();
+    wait_until("the pause", || status().paused).await;
+    wait_until("the report of it", || server.requests_to("/Sessions/Playing/Progress").len() == 1).await;
+    old.session.command(json!(["set_property", "pause", false])).unwrap();
+    wait_until("the play", || !status().paused).await;
+    let from = status().position;
+    wait_until("the position to go on", || status().position > from + 0.5).await;
+    // Reported in turn: the second waits for the first, the stop for both.
+    assert_eq!(server.requests_to("/Sessions/Playing/Progress").len(), 1);
+    let_go.store(true, Ordering::SeqCst);
+    app.state::<Player>().stop().await;
+    wait_until("the stop to be reported", || server.requests_to("/Sessions/Playing/Stopped").len() == 1).await;
+    let told: Vec<Value> = server.requests_to("/Sessions/Playing/Progress").iter().map(|r| r.json()["IsPaused"].clone()).collect();
+    assert_eq!(told, [json!(true), json!(false)]);
+}
+
+/// The reach back is for the opening: a jump of the viewer's afterwards must
+/// not have the server encode twelve seconds nobody asked for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_reach_back_ends_once_the_stream_is_open() {
+    let _s = sandbox();
+    let app = app();
+    let prefs = [quiet(), vec!["--hr-seek-demuxer-offset=6".into()]].concat();
+    let one = playing(app.handle(), Arc::new(FakeStage::good()), &clip(), None, prefs).await;
+    wait_until("the reach back to end", || one.session.get_f64("hr-seek-demuxer-offset") == Some(0.0)).await;
+    // A standby has one of its own, until it is swapped to.
+    let player = app.state::<Player>();
+    let out = player.hand_over_on(app.handle(), Arc::new(FakeStage::good()), quiet(), request(&clip()), true).await;
+    assert_eq!(outcome(&out), ("made", None), "{}", debug_log());
+    let new = player.session.lock().await.clone().unwrap();
+    assert_eq!(new.session.get_f64("hr-seek-demuxer-offset"), Some(0.0));
+    player.stop().await;
+}
+
+#[test]
+fn a_readied_stream_is_read_from_no_further_back_than_its_encode() {
+    assert!((reach_back(120.0, 114.5) - 5.4).abs() < 1e-9, "clear of the segment before");
+    assert_eq!(reach_back(5.0, 0.0), 5.0, "to the top there is nothing before");
+    assert_eq!(reach_back(120.0, 60.0), 12.0, "no more to decode unseen than the gap between keyframes");
+    assert_eq!(reach_back(120.0, 126.0), 0.0, "a cut from before the encode");
 }
 
 /// Held with the new stream not coming: the viewer's Pause is a pause, though

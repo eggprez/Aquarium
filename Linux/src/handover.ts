@@ -108,20 +108,21 @@ export function handOverLead(runway: number, lastLineUp: number | null): number 
 export const STANDBY_LEAD_FLOOR = 3;
 export const STANDBY_LEAD = 10;
 export const STANDBY_LEAD_UNTIMED = 5;
-/** And how far past where the encode runs from, at the least. */
+/** And how far past the first place it can be opened at, at the least. */
 export const STANDBY_CLEAR = 0.5;
 
 /**
  * Where the second player is opened on a readied stream: far enough ahead
  * that it is ready by the time the picture gets there (what the last one
- * took, in seconds, and a little), and never before the encode's start.
+ * took, in seconds, and a little), and never before the first place it can be
+ * opened at exactly (`primePlan`).
  */
-export function standbyTarget(position: number, from: number, lastStandbyLineUp: number | null): number {
+export function standbyTarget(position: number, opens: number, lastStandbyLineUp: number | null): number {
   const lead =
     lastStandbyLineUp == null
       ? STANDBY_LEAD_UNTIMED
       : Math.min(Math.max(lastStandbyLineUp + 2, STANDBY_LEAD_FLOOR), STANDBY_LEAD);
-  return Math.max(from + STANDBY_CLEAR, position + lead);
+  return Math.max(opens + STANDBY_CLEAR, position + lead);
 }
 
 /** The picture as a status tick describes it. Times are seconds. */
@@ -198,17 +199,24 @@ export function parsePlaylist(text: string): { variants: string[]; segments: Seg
  * before the place, which is where the encode is left running. `from` is
  * where that one starts: mpv sent to anywhere from there on finds the encode
  * ahead of it; sent to before it, the server would start the encode over.
- * Near the top of the film the first two are the place, and the encode runs
- * on from them. Null for a playlist with no segments.
+ * `opens` is the first place mpv can be opened at exactly: the start of the
+ * segment after. Its reader takes the first keyframe after where it is sent,
+ * and can't be sent to before the encode's own first one. Near the top of the
+ * film the first two are the place, and the encode runs on from them. Null for
+ * a playlist with no segments.
  */
-export function primePlan(segments: Segment[], place: number): { uris: string[]; from: number } | null {
+export function primePlan(segments: Segment[], place: number): { uris: string[]; from: number; opens: number } | null {
   if (!segments.length) return null;
   let at = segments.findIndex((s) => place < s.start + s.length);
   if (at < 0) at = segments.length - 1;
   at = Math.max(at - PRIME_LEAD_SEGMENTS, 0);
   const first = segments.slice(0, READER_FIRST_SEGMENTS);
-  if (at < READER_FIRST_SEGMENTS) return { uris: first.map((s) => s.uri), from: 0 };
-  return { uris: [...first.map((s) => s.uri), segments[at].uri], from: segments[at].start };
+  if (at < READER_FIRST_SEGMENTS) return { uris: first.map((s) => s.uri), from: 0, opens: 0 };
+  return {
+    uris: [...first.map((s) => s.uri), segments[at].uri],
+    from: segments[at].start,
+    opens: (segments[at + 1] ?? segments[at]).start,
+  };
 }
 
 interface StreamAnswer {
@@ -219,9 +227,10 @@ interface StreamAnswer {
   text?: string | null;
 }
 
-/** What `primeEncode` came to: where the encode runs from, or why not. */
+/** What `primeEncode` came to: where the encode runs from and where it can be
+ *  opened from (`primePlan`), or why not. */
 export type Primed =
-  | { from: number }
+  | { from: number; opens: number }
   /** The playlist couldn't be had or read (no answer, more than one variant,
    *  no segments): this stream can't be readied from here at all, and the
    *  move is made as a cut, as every move used to be. */
@@ -274,7 +283,7 @@ export async function primeEncode(url: string, place: number, alive: () => boole
   } catch {
     return { failed: "segment" };
   }
-  return { from: plan.from };
+  return { from: plan.from, opens: plan.opens };
 }
 
 // ---------- While a stream is being readied ----------
@@ -302,8 +311,8 @@ export interface ReadyingLook {
   climb: boolean;
   /** The new stream's segments have all been answered. */
   ready: boolean;
-  /** Where its encode runs from, once ready (`primePlan`). */
-  from: number | null;
+  /** The first place it can be opened at, once ready (`primePlan`). */
+  opens: number | null;
   /** The second player: not asked for yet, lining up behind the picture, or
    *  not to be had for this move, which is then made by a reload. */
   standby: "none" | "liningUp" | "failed";
@@ -326,8 +335,9 @@ export interface ReadyingLook {
  *   holds the old picture on its last frame and swaps the moment the new
  *   stream can play, or says within seconds that it can't.
  * - Ready: a second player is lined up on it. Without one it is loaded, once
- *   the picture has reached where the encode runs from. Before that mpv would
- *   ask for a segment from before the encode, which starts it over.
+ *   the picture has reached the first place it can be opened at. Before that
+ *   mpv would skip ahead to there, or ask for a segment from before the encode,
+ *   which starts it over.
  */
 export function readyingVerdict(look: ReadyingLook, st: Picture): Verdict {
   if (!st.active || st.paused) return "drop";
@@ -338,7 +348,7 @@ export function readyingVerdict(look: ReadyingLook, st: Picture): Verdict {
   if (late || (dry && (look.climb || look.standby !== "liningUp"))) return look.climb ? "giveUp" : "cut";
   if (!look.ready) return "wait";
   if (look.standby === "none") return "lineUp";
-  if (look.standby === "failed" && (look.from == null || st.position >= look.from)) return "load";
+  if (look.standby === "failed" && (look.opens == null || st.position >= look.opens)) return "load";
   return "wait";
 }
 

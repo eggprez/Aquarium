@@ -127,10 +127,32 @@ pub struct PlayRequest {
     /// HTTP User-Agent for the stream (custom playlist channels only).
     #[serde(default)]
     pub user_agent: Option<String>,
+    /// Where the server's encode of the stream runs from, in seconds, for one
+    /// a quality move made ready. See [`reach_back`].
+    #[serde(default)]
+    pub encode_from: Option<f64>,
     /// Subtitle files the server sends beside a stream (`StreamSubtitle` in
     /// api.ts), added once it has loaded. See `download_extras::stream_subtitles`.
     #[serde(default)]
     pub subtitles: Vec<Value>,
+}
+
+/// The furthest back [`reach_back`] goes: past the ten seconds or so between
+/// two keyframes of a copied picture, and no more to decode unseen than that.
+const REACH_BACK: f64 = 12.0;
+
+/// How far past the encode's start mpv's reader is kept. Sent to the very start
+/// of a segment it asks for the one before.
+const CLEAR_OF_START: f64 = 0.1;
+
+/// How far before `start` to send mpv's reader (`mpv::Options::reach_back`), so
+/// that a stream whose encode runs from `from` opens at `start` and not at the
+/// keyframe after it, which skipped up to seven seconds of the film. Never to
+/// before `from`: that would start the encode over. So the first place to be
+/// had exactly is the second segment of the encode (`opens` in handover.ts).
+fn reach_back(start: f64, from: f64) -> f64 {
+    let first = if from > 0.0 { from + CLEAR_OF_START } else { 0.0 };
+    (start - first).clamp(0.0, REACH_BACK)
 }
 
 #[derive(Clone)]
@@ -229,6 +251,8 @@ struct SupervisorParts {
     /// Set once the file is over, so subtitle files still waiting to be added
     /// (see `add_subtitles`) are left alone.
     subs_cancelled: Arc<AtomicBool>,
+    /// Opened with `mpv::Options::reach_back`, which is for the opening only.
+    reached_back: bool,
     /// The stream this one took the picture over from, and where: reported
     /// stopped before this one is reported started.
     took_over: Option<(Option<PlayContext>, Status)>,
@@ -575,11 +599,13 @@ impl Player {
         let surface_session = surface_arc.show(x, y, w, h)?;
 
         let start = req.start_seconds.filter(|s| *s > 1.0 && !is_live);
+        let reach_back = start.zip(req.encode_from).map_or(0.0, |(s, from)| reach_back(s, from));
         let start_volume = req.volume.unwrap_or(100.0).clamp(0.0, 130.0);
         let opts = mpv::Options {
             title: title.clone(),
             volume: start_volume,
             start,
+            reach_back,
             // Authenticate with a header rather than an `api_key=` query
             // parameter, so the token never lands in Jellyfin's access log for
             // every stream we open. mpv's own log does record it, which is why
@@ -724,6 +750,7 @@ impl Player {
                 fate,
                 hold,
                 subs_cancelled: Arc::new(AtomicBool::new(false)),
+                reached_back: reach_back > 0.0,
                 took_over: None,
             },
         );
@@ -750,6 +777,7 @@ impl Player {
             fate,
             hold,
             subs_cancelled,
+            mut reached_back,
             took_over,
         } = parts;
         let mut backlog = VecDeque::from(backlog);
@@ -760,11 +788,16 @@ impl Player {
             // After a hand-over the picture is already moving, so the bar is not
             // kept waiting for two answers from the server. The stop goes
             // first: a late one would clear the server's now-playing.
-            let mut opening = None;
+            //
+            // Reports go out from here in turn, each after the one before, and
+            // never from the loop below: on a line the stream has filled an
+            // answer takes seconds, and the position stood still for them, then
+            // leapt, which a quality move took for a jump and was dropped.
+            let mut reporting = None;
             match took_over {
                 Some((old_ctx, stopped_at)) => {
                     let (ctx, status) = (ctx.clone(), status.clone());
-                    opening = Some(tokio::spawn(async move {
+                    reporting = Some(tokio::spawn(async move {
                         report_stopped(&old_ctx, &stopped_at).await;
                         report_start(&ctx, &status).await;
                     }));
@@ -818,6 +851,12 @@ impl Player {
                                         subs_cancelled.clone(),
                                     );
                                 }
+                                // The stream is open; the viewer's own jumps
+                                // are mpv's to make as it always does.
+                                if reached_back && msg.get("event").and_then(|v| v.as_str()) == Some("playback-restart") {
+                                    reached_back = false;
+                                    let _ = session.command(json!(["set_property", "hr-seek-demuxer-offset", 0]));
+                                }
                                 if msg.get("event").and_then(|v| v.as_str()) == Some("end-file") {
                                     subs_cancelled.store(true, Ordering::SeqCst);
                                     end_reason = msg.get("reason").and_then(|v| v.as_str()).map(str::to_string);
@@ -854,10 +893,8 @@ impl Player {
                                 if pause_changed {
                                     sync_idle_soon(&app, &status);
                                     emit_status(&app, &status);
-                                    if opening.as_ref().is_none_or(|o| o.is_finished()) {
-                                        report_progress(&ctx, &status).await;
-                                        last_report = std::time::Instant::now();
-                                    }
+                                    reporting = Some(report_after(reporting.take(), &ctx, &status));
+                                    last_report = std::time::Instant::now();
                                 } else if answers_a_button(&msg) {
                                     // Mute and speed are flipped from the bar,
                                     // which decides the next click from the
@@ -892,15 +929,11 @@ impl Player {
                         if diag {
                             eprintln!("aquarium: player: status tick at {} ({} ms)", crate::now_ms(), t0.elapsed().as_millis());
                         }
-                        // Never ahead of the reports that open the session.
+                        // Not on top of one still waiting for its answer.
                         if last_report.elapsed().as_secs() >= 10
-                            && opening.as_ref().is_none_or(|o| o.is_finished())
+                            && reporting.as_ref().is_none_or(|r| r.is_finished())
                         {
-                            let t1 = std::time::Instant::now();
-                            report_progress(&ctx, &status).await;
-                            if diag {
-                                eprintln!("aquarium: player: progress report at {} ({} ms)", crate::now_ms(), t1.elapsed().as_millis());
-                            }
+                            reporting = Some(report_after(reporting.take(), &ctx, &status));
                             last_report = std::time::Instant::now();
                         }
                     }
@@ -967,8 +1000,8 @@ impl Player {
                 // telling separately that playback stopped.
                 crate::mpris::notify();
             }
-            if let Some(opening) = opening {
-                let _ = opening.await;
+            if let Some(reporting) = reporting {
+                let _ = reporting.await;
             }
             report_stopped(&ctx, &own_final).await;
             // A local file's final position was just queued and (if the server
@@ -1488,6 +1521,27 @@ async fn report_progress(ctx: &Option<PlayContext>, status: &Arc<StdMutex<Status
     .await;
 }
 
+/// Report the progress as it is now, once `before` has been answered.
+fn report_after(
+    before: Option<tokio::task::JoinHandle<()>>,
+    ctx: &Option<PlayContext>,
+    status: &Arc<StdMutex<Status>>,
+) -> tokio::task::JoinHandle<()> {
+    // Its own copy: by the time it is sent another title may have the status.
+    let status = Arc::new(StdMutex::new(status.lock().unwrap().clone()));
+    let ctx = ctx.clone();
+    tokio::spawn(async move {
+        if let Some(before) = before {
+            let _ = before.await;
+        }
+        let began = std::time::Instant::now();
+        report_progress(&ctx, &status).await;
+        if crate::surface::debug_enabled() {
+            eprintln!("aquarium: player: progress report at {} ({} ms)", crate::now_ms(), began.elapsed().as_millis());
+        }
+    })
+}
+
 async fn report_stopped(ctx: &Option<PlayContext>, st: &Status) {
     let Some(ctx) = ctx else { return };
     let played = st.duration > 0.0 && st.position / st.duration > 0.92;
@@ -1990,6 +2044,7 @@ mod tests {
             volume: None,
             ctx: with_ctx.then(|| ctx("http://127.0.0.1:9")),
             user_agent: None,
+            encode_from: None,
             subtitles: Vec::new(),
         };
         assert_eq!(

@@ -985,15 +985,16 @@ export function carriedBitrate(np: NonNullable<typeof nowPlaying>, next: any): n
  * What the backend is asked to play for `src`, a server stream of `item`:
  * `player_play`'s request, and the `play` of `player_hand_over`'s, built in
  * one place so that a swap and a reload can't come to differ. `primed`: the
- * stream was made ready from here. The server files an encode by the
- * User-Agent that asked for it, so mpv then asks with the one the priming
- * used, or it is given an encode of its own beside the one made ready
- * (handover.ts).
+ * stream was made ready from here, its encode running from `from`. The server
+ * files an encode by the User-Agent that asked for it, so mpv then asks with
+ * the one the priming used, or it is given an encode of its own beside the one
+ * made ready (handover.ts); and mpv is told how far back it may read, to open
+ * at the place rather than at the keyframe after it (`reach_back`, player.rs).
  */
 function playRequest(
   item: any,
   src: api.PlaybackSource,
-  how: { startSeconds: number | null; live: boolean; primed: boolean }
+  how: { startSeconds: number | null; live: boolean; primed: { from: number | null } | null }
 ): Record<string, unknown> {
   const s = api.getSession();
   if (!s) throw new Error("Not logged in");
@@ -1004,6 +1005,7 @@ function playRequest(
     start_seconds: how.startSeconds,
     volume,
     ...(how.primed ? { user_agent: PRIMER_USER_AGENT } : {}),
+    ...(how.primed?.from != null ? { encode_from: how.primed.from } : {}),
     ctx: {
       item_id: item.Id,
       media_source_id: src.mediaSourceId,
@@ -1102,7 +1104,7 @@ export async function playItem(
   if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate, ...(audio ? { audio } : {}) };
   try {
     const src =
-      ready ||
+      ready?.src ||
       (!opts.live && !opts.audio && takePrefetched(item.Id, maxBitrate, startTicks)) ||
       (await api.resolvePlayback(item.Id, {
         maxBitrate,
@@ -1119,7 +1121,7 @@ export async function playItem(
       req: playRequest(item, src, {
         startSeconds: startTicks > 0 ? startTicks / 10_000_000 : null,
         live: !!opts.live,
-        primed: !!ready,
+        primed: ready,
       }),
     });
     // `auto` marks a rung Auto opened at on its own, which is no ceiling for
@@ -2996,9 +2998,11 @@ interface Readying {
   began: number;
   /** The new stream, once the server has been asked for it. */
   src: api.PlaybackSource | null;
-  /** Its segments are there (`primeEncode`), from `from` on. */
+  /** Its segments are there (`primeEncode`), from `from` on, and it can be
+   *  opened exactly at any place from `opens` on. */
   ready: boolean;
   from: number | null;
+  opens: number | null;
   /** The second player on it (`ReadyingLook.standby`). */
   standby: "none" | "liningUp" | "failed";
   /** Out of time with the second player still lining up: it has been told to
@@ -3021,7 +3025,7 @@ interface Readying {
 
 let readying: Readying | null = null;
 /** The stream a hand-over made ready, for the `playItem` that loads it. */
-let readied: { itemId: string; maxBitrate: number; src: api.PlaybackSource } | null = null;
+let readied: { itemId: string; maxBitrate: number; src: api.PlaybackSource; from: number | null } | null = null;
 /** How long the last readying took, in seconds, for `handOverLead`. */
 let lastLineUp: number | null = null;
 /** The readying whose `player_hand_over` has not answered yet. The backend
@@ -3086,13 +3090,13 @@ function dropReadying(cancel = true): void {
 }
 
 /** The stream made ready for this start, if it is for this start. */
-function takeReadied(itemId: string, maxBitrate: number | undefined): api.PlaybackSource | null {
+function takeReadied(itemId: string, maxBitrate: number | undefined): typeof readied {
   const r = readied;
   readied = null;
   // It is handed over in the same breath as the start it is for
   // (`loadReadied`), so anything else found here is not for this start.
   if (r && (r.itemId !== itemId || r.maxBitrate !== maxBitrate)) releaseStream(r.src);
-  return r && r.itemId === itemId && r.maxBitrate === maxBitrate ? r.src : null;
+  return r && r.itemId === itemId && r.maxBitrate === maxBitrate ? r : null;
 }
 
 /** Load a readying's stream where the picture is now, and stop the old one
@@ -3106,7 +3110,7 @@ async function loadReadied(r: Readying, outcome: "made" | "cut"): Promise<void> 
     `${outcome === "made" ? "loading the readied stream" : "cutting over to it"} at ${Math.round(lastPosition)} s, ${Math.round((Date.now() - r.began) / 100) / 10} s after it was asked for`
   );
   // `playItem` takes it as its first act, before anything else can start.
-  readied = { itemId: r.np.item.Id, maxBitrate: r.maxBitrate, src: r.src };
+  readied = { itemId: r.np.item.Id, maxBitrate: r.maxBitrate, src: r.src, from: r.from };
   try {
     await playItem(
       r.np.item,
@@ -3147,14 +3151,14 @@ async function lineUp(r: Readying, position: number): Promise<void> {
   // The one before is still being wound down: asked again at the next tick.
   if (inBackend || !r.src) return;
   const from = r.from ?? 0;
-  const target = standbyTarget(position, from, lastStandbyLineUp);
+  const target = standbyTarget(position, r.opens ?? from, lastStandbyLineUp);
   r.standby = "liningUp";
   inBackend = r;
   let answer: HandOverAnswer;
   try {
     answer = await invoke<HandOverAnswer>("player_hand_over", {
       req: {
-        play: playRequest(r.np.item, r.src, { startSeconds: target, live: false, primed: true }),
+        play: playRequest(r.np.item, r.src, { startSeconds: target, live: false, primed: { from: r.from } }),
         target,
         floor: from,
         eager: !r.climb,
@@ -3226,7 +3230,7 @@ function lookAtReadying(r: Readying, st: Picture): void {
   if (r.over) return;
   const t = Date.now();
   const verdict = readyingVerdict(
-    { climb: r.climb, ready: r.ready, from: r.from, standby: r.standby, forMs: t - r.began, lastPosition: r.lastPosition, sinceLastMs: t - r.lastAt },
+    { climb: r.climb, ready: r.ready, opens: r.opens, standby: r.standby, forMs: t - r.began, lastPosition: r.lastPosition, sinceLastMs: t - r.lastAt },
     st
   );
   r.lastPosition = st.position;
@@ -3286,6 +3290,7 @@ async function makeReady(r: Readying, place: number): Promise<void> {
   }
   r.ready = true;
   r.from = primed.from;
+  r.opens = primed.opens;
   lastLineUp = (Date.now() - r.began) / 1000;
   handOverLog(`ready in ${Math.round(lastLineUp * 10) / 10} s, from ${Math.round(primed.from)} s`);
   if (picture) lookAtReadying(r, picture);
@@ -3342,6 +3347,7 @@ export async function moveQuality(
       src: null,
       ready: false,
       from: null,
+      opens: null,
       standby: twoPlayersEnabled() ? "none" : "failed",
       cutting: false,
       ending: null,

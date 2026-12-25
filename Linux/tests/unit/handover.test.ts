@@ -122,6 +122,8 @@ describe("primePlan", () => {
     const plan = primePlan(segs, 310)!;
     expect(names(plan.uris)).toEqual(["0.mp4", "1.mp4", "50.mp4"]);
     expect(plan.from).toBe(300);
+    // mpv sent into segment 50 opens at the keyframe after it.
+    expect(plan.opens).toBe(306);
   });
 
   it("never asks for the initialisation file, nor for a segment twice", () => {
@@ -133,7 +135,7 @@ describe("primePlan", () => {
   });
 
   it("near the top the first two are the place, and the encode runs on from them", () => {
-    expect(primePlan(segs, 3)).toEqual({ uris: segs.slice(0, 2).map((s) => s.uri), from: 0 });
+    expect(primePlan(segs, 3)).toEqual({ uris: segs.slice(0, 2).map((s) => s.uri), from: 0, opens: 0 });
     expect(names(primePlan(segs, 13)!.uris)).toEqual(["0.mp4", "1.mp4"]);
     expect(primePlan(segs, 13)!.from).toBe(0);
     // The first place that needs a third request: segment 3, primed from 2.
@@ -145,8 +147,9 @@ describe("primePlan", () => {
   it("a place past the end is the last segment; a playlist with none has no plan", () => {
     const plan = primePlan(segs, 99_999)!;
     expect(names(plan.uris)).toEqual(["0.mp4", "1.mp4", "98.mp4"]);
+    expect(plan.opens).toBe(594);
     expect(primePlan([], 10)).toBeNull();
-    expect(primePlan(segs.slice(0, 1), 300)).toEqual({ uris: [segs[0]!.uri], from: 0 });
+    expect(primePlan(segs.slice(0, 1), 300)).toEqual({ uris: [segs[0]!.uri], from: 0, opens: 0 });
   });
 });
 
@@ -168,7 +171,7 @@ describe("primeEncode", () => {
 
   it("reads the master and its one variant, then asks one byte of each segment in order, all with mpv's User-Agent", async () => {
     serve();
-    expect(await primeEncode(`${BASE}master.m3u8?PlaySessionId=p`, 310)).toEqual({ from: 300 });
+    expect(await primeEncode(`${BASE}master.m3u8?PlaySessionId=p`, 310)).toEqual({ from: 300, opens: 306 });
     const calls = asked();
     expect(calls.map((c) => c.url.replace(BASE, "").split("&")[0])).toEqual([
       "master.m3u8?PlaySessionId=p",
@@ -194,14 +197,14 @@ describe("primeEncode", () => {
     gates.shift()!();
     for (let i = 0; i < 10; i++) await Promise.resolve();
     gates.shift()!();
-    expect(await done).toEqual({ from: 300 });
+    expect(await done).toEqual({ from: 300, opens: 306 });
   });
 
   it("a playlist that is itself the variant needs no second read", async () => {
     onInvoke("jf_stream_get", async ({ url }: { url: string }) =>
       url.includes(".m3u8") ? { status: 200, url, text: variant(100) } : { status: 200, text: null }
     );
-    expect(await primeEncode(`${BASE}main.m3u8`, 3)).toEqual({ from: 0 });
+    expect(await primeEncode(`${BASE}main.m3u8`, 3)).toEqual({ from: 0, opens: 0 });
     expect(asked()).toHaveLength(3);
   });
 
@@ -262,7 +265,7 @@ describe("standbyTarget", () => {
     expect(standbyTarget(600, 594, 30)).toBe(610);
   });
 
-  it("never before half a second past where the encode runs from", () => {
+  it("never before half a second past where it can be opened", () => {
     expect(standbyTarget(600, 606, null)).toBe(606.5);
     expect(standbyTarget(600, 604.5, null)).toBe(605);
     expect(standbyTarget(600, 604.6, null)).toBeCloseTo(605.1);
@@ -277,7 +280,7 @@ describe("readyingVerdict", () => {
   const look = (over: Partial<ReadyingLook> = {}): ReadyingLook => ({
     climb: false,
     ready: false,
-    from: null,
+    opens: null,
     // Without a second player, the readied stream is loaded.
     standby: "failed",
     forMs: 3000,
@@ -291,16 +294,16 @@ describe("readyingVerdict", () => {
     expect(readyingVerdict(look({ climb: true }), playing())).toBe("wait");
   });
 
-  it("loads a ready stream once the picture is where its encode runs from, and waits until then", () => {
-    expect(readyingVerdict(look({ ready: true, from: 594 }), playing())).toBe("load");
-    expect(readyingVerdict(look({ ready: true, from: 600 }), playing())).toBe("load");
-    expect(readyingVerdict(look({ ready: true, from: 603 }), playing())).toBe("wait");
-    expect(readyingVerdict(look({ ready: true, from: null }), playing())).toBe("load");
+  it("loads a ready stream once the picture is where it can be opened, and waits until then", () => {
+    expect(readyingVerdict(look({ ready: true, opens: 594 }), playing())).toBe("load");
+    expect(readyingVerdict(look({ ready: true, opens: 600 }), playing())).toBe("load");
+    expect(readyingVerdict(look({ ready: true, opens: 603 }), playing())).toBe("wait");
+    expect(readyingVerdict(look({ ready: true, opens: null }), playing())).toBe("load");
   });
 
   it("drops the move when the viewer pauses, jumps either way, or playback ends", () => {
     for (const climb of [false, true]) {
-      expect(readyingVerdict(look({ climb, ready: true, from: 0 }), playing({ paused: true }))).toBe("drop");
+      expect(readyingVerdict(look({ climb, ready: true, opens: 0 }), playing({ paused: true }))).toBe("drop");
       expect(readyingVerdict(look({ climb }), playing({ active: false }))).toBe("drop");
       expect(readyingVerdict(look({ climb }), playing({ position: 599 + 1 + SEEK_JUMP + 0.1 }))).toBe("drop");
       expect(readyingVerdict(look({ climb }), playing({ position: 597 }))).toBe("drop");
@@ -320,7 +323,7 @@ describe("readyingVerdict", () => {
     expect(readyingVerdict(look({ climb: true }), playing({ buffering: true }))).toBe("giveUp");
     expect(readyingVerdict(look({ climb: true }), playing({ runway: 1 }))).toBe("giveUp");
     // Even one that is ready: the line it was made on is gone.
-    expect(readyingVerdict(look({ climb: true, ready: true, from: 0 }), playing({ buffering: true }))).toBe("giveUp");
+    expect(readyingVerdict(look({ climb: true, ready: true, opens: 0 }), playing({ buffering: true }))).toBe("giveUp");
   });
 
   it("has a second player line up on a ready stream at once, wherever the picture is, and then waits for it", () => {
@@ -335,15 +338,15 @@ describe("readyingVerdict", () => {
 
   it("a step down that runs dry with a second player lining up waits for it; a climb is given up", () => {
     for (const dry of [{ buffering: true }, { runway: 0 }]) {
-      expect(readyingVerdict(look({ ready: true, from: 594, standby: "liningUp" }), playing(dry))).toBe("wait");
-      expect(readyingVerdict(look({ ready: true, from: 594, standby: "none" }), playing(dry))).toBe("cut");
-      expect(readyingVerdict(look({ ready: true, from: 594, standby: "failed" }), playing(dry))).toBe("cut");
-      expect(readyingVerdict(look({ climb: true, ready: true, from: 594, standby: "liningUp" }), playing(dry))).toBe("giveUp");
+      expect(readyingVerdict(look({ ready: true, opens: 594, standby: "liningUp" }), playing(dry))).toBe("wait");
+      expect(readyingVerdict(look({ ready: true, opens: 594, standby: "none" }), playing(dry))).toBe("cut");
+      expect(readyingVerdict(look({ ready: true, opens: 594, standby: "failed" }), playing(dry))).toBe("cut");
+      expect(readyingVerdict(look({ climb: true, ready: true, opens: 594, standby: "liningUp" }), playing(dry))).toBe("giveUp");
     }
   });
 
   it("the limits, and a pause, a jump or a stop, count with a second player lining up too", () => {
-    const up = { ready: true, from: 594, standby: "liningUp" as const };
+    const up = { ready: true, opens: 594, standby: "liningUp" as const };
     expect(readyingVerdict(look({ ...up, climb: true, forMs: CLIMB_LIMIT }), playing())).toBe("giveUp");
     expect(readyingVerdict(look({ ...up, forMs: HAND_OVER_RUNWAY * 1000 }), playing())).toBe("cut");
     expect(readyingVerdict(look(up), playing({ paused: true }))).toBe("drop");

@@ -10,7 +10,7 @@
 //! The decisions are pure functions at the top, tested without mpv.
 
 use super::{
-    add_subtitles, emit_status, http_auth_header, observe_all, sync_idle_soon, PlayRequest, Player,
+    add_subtitles, emit_status, http_auth_header, observe_all, reach_back, sync_idle_soon, PlayRequest, Player,
     SessionHandle, SupervisorParts,
 };
 use crate::mpv;
@@ -102,10 +102,12 @@ fn place(now: f64, parked_at: f64, floor: f64, catch_up: f64, held: bool) -> f64
     }
 }
 
-/// Where the standby is, if that is past the place it was sent to: a stream
-/// from a server is opened at the first keyframe *after* the place, a segment
-/// or two on (seen 2026-12-24: 2 to 7 s, on every one of Jellyfin's). Swapped
-/// to as the picture reached the place, it skipped that much of the film.
+/// Where the standby is, if that is past the place it was sent to. An HLS
+/// stream is opened at the first keyframe *after* the place (seen 2026-12-24:
+/// 2 to 7 s on, on every one of Jellyfin's), and swapped to as the picture
+/// reached the place it skipped that much of the film. `reach_back` has it
+/// opened on the place; this is for when there was no keyframe to be had
+/// between the start of the encode and there.
 fn landed_past(parked_at: f64, at: f64) -> Option<f64> {
     (at > parked_at + 0.25).then_some(at)
 }
@@ -666,6 +668,7 @@ impl<R: Runtime> Move<'_, R> {
                 parked_at = place;
                 past = false;
                 settled_after = self.standby.restarts.load(Ordering::SeqCst) + 1;
+                let _ = new.command(json!(["set_property", "hr-seek-demuxer-offset", reach_back(place, floor)]));
                 let _ = new.command(json!(["seek", place, "absolute+exact"]));
                 continue;
             }
@@ -687,6 +690,7 @@ impl<R: Runtime> Move<'_, R> {
         let player = self.player;
         let new = self.standby.session.clone();
         let old = self.old.session.clone();
+        let _ = new.command(json!(["set_property", "hr-seek-demuxer-offset", 0]));
         // Again: it may have been a while since the standby was opened.
         carry_over(&old, &new);
         self.standby.follow_subs(&old);
@@ -911,6 +915,7 @@ impl Player {
             title: req.play.title.clone().unwrap_or_else(|| self.status().title),
             volume: old.session.get_f64("volume").unwrap_or(100.0),
             start: Some(target),
+            reach_back: reach_back(target, req.floor),
             auth_header: http_auth_header(&req.play),
             user_agent: req.play.user_agent.clone(),
             prefs,
@@ -1005,6 +1010,7 @@ impl Player {
                 fate: swapped.new.fate,
                 hold: swapped.new.hold,
                 subs_cancelled: standby.subs_cancelled,
+                reached_back: false,
                 took_over: Some((old.ctx.clone(), swapped.stopped)),
             },
         );

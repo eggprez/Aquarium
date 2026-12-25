@@ -136,16 +136,20 @@ describe("a move handed over", () => {
     expect(segmentsAsked()).toEqual(["0", "1", "101"]);
     expect(plays()).toHaveLength(1);
     expect(outcome).toBeNull();
-    await playOn(2);
+    await playOn(5);
     await answer();
 
-    // Ready, and the picture (609 s) is past where the encode runs from (606 s).
+    // Ready, and the picture (612 s) is where the stream can be opened: the
+    // start of segment 102, the first one mpv's reader can find a keyframe
+    // in without going back to before the encode (606 s).
     expect(outcome).toBe("made");
     expect(plays()).toHaveLength(2);
     expect(lastPlay()).toMatchObject({
       url: `${SERVER}/videos/m1/master.m3u8?VideoBitrate=5000000&PlaySessionId=ps-2`,
-      start_seconds: 609,
+      start_seconds: 612,
       user_agent: "libmpv",
+      // How far back mpv may read, to open at 612 s and not the keyframe after.
+      encode_from: 606,
       ctx: { play_session_id: "ps-2", play_method: "Transcode" },
     });
     // One PlaybackInfo for the move, not a second at the swap.
@@ -156,22 +160,23 @@ describe("a move handed over", () => {
     expect(stopped()).toEqual([]);
   });
 
-  it("waits for the picture to reach where the encode runs from before loading", async () => {
+  it("waits for the picture to reach where the stream can be opened before loading", async () => {
     const { pb } = await playing();
     // Read-ahead of 60 s and nothing timed: asked ten seconds ahead, at
-    // 613 s; primed from segment 101, which starts at 606 s.
+    // 613 s; primed from segment 101, so it opens from 102, which starts
+    // at 612 s.
     let outcome: string | null = null;
     void pb.moveQuality(5_000_000, AUTO, { climb: true }).then((o) => (outcome = o));
     await settle();
     // Ready at once (the segments are answered straight away), at 603 s.
     expect(outcome).toBeNull();
     expect(plays()).toHaveLength(1);
-    await playOn(2);
+    await playOn(8);
     expect(plays()).toHaveLength(1);
     await playOn(1);
     await settle();
     expect(outcome).toBe("made");
-    expect(lastPlay().start_seconds).toBe(606);
+    expect(lastPlay().start_seconds).toBe(612);
   });
 
   it("times the readying, and asks the next one nearer for it", async () => {
@@ -181,7 +186,7 @@ describe("a move handed over", () => {
     await settle();
     await playOn(1);
     await answer(3);
-    await playOn(4);
+    await playOn(8);
     expect(await first).toBe("made");
     // One second to ready: the next is asked five seconds ahead, the nearest
     // it ever is, of where the picture stands.
@@ -209,6 +214,7 @@ describe("a move cut over, as before", () => {
     expect(plays()).toHaveLength(before + 1);
     expect(lastPlay().start_seconds).toBe(pos);
     expect(lastPlay()).not.toHaveProperty("user_agent");
+    expect(lastPlay()).not.toHaveProperty("encode_from");
     expect(invokeCalls("jf_stream_get")).toHaveLength(0);
     expect(pb.getQualityState()!.current).toBe(5_000_000);
   }
@@ -461,7 +467,7 @@ describe("while a stream is being readied", () => {
     expect(stopped()).toEqual(["ps-2"]);
     // The first one's request, then the second's three.
     await answer(4);
-    await playOn(6);
+    await playOn(10);
     await settle();
     expect(second).toBe("made");
     expect(plays()).toHaveLength(2);
@@ -476,6 +482,7 @@ describe("while a stream is being readied", () => {
     expect(stopped()).toContain("ps-2");
     expect(lastPlay()).toMatchObject({ ctx: { play_session_id: "ps-3" } });
     expect(lastPlay()).not.toHaveProperty("user_agent");
+    expect(lastPlay()).not.toHaveProperty("encode_from");
     await expectNeverLoaded(2);
     expect(r.pb.getQualityState()!.current).toBe(10_000_000);
   });
@@ -534,7 +541,7 @@ describe("while a stream is being readied", () => {
       throw "mpv said no";
     });
     await answer(3);
-    await playOn(4);
+    await playOn(9);
     await settle();
     expect(r.outcome()).toBeNull();
     expect(String((r.failed() as any)?.message ?? r.failed())).toContain("mpv said no");
@@ -577,13 +584,14 @@ describe("a readied stream swapped to in a second player", () => {
     for (const climb of [false, true]) {
       const r = await liningUp(climb);
       expect(asks()).toHaveLength(1);
-      // At 603 s, readied from 606 s, nothing timed: five seconds ahead.
-      expect(asks()[0]).toMatchObject({ target: 608, floor: 606, eager: !climb });
+      // At 603 s, readied from 606 s, to be opened from 612 s on.
+      expect(asks()[0]).toMatchObject({ target: 612.5, floor: 606, eager: !climb });
       expect(asks()[0].play.user_agent).toBe("libmpv");
+      expect(asks()[0].play.encode_from).toBe(asks()[0].floor);
       expect(plays()).toHaveLength(1);
       // Refused, it is loaded: the same request but for where it starts.
       await r.reply({ outcome: "unavailable", why: "surface" });
-      await playOn(3);
+      await playOn(9);
       await settle();
       expect(r.outcome()).toBe("made");
       expect({ ...lastPlay(), start_seconds: 0 }).toEqual({ ...asks()[0].play, start_seconds: 0 });
@@ -662,10 +670,10 @@ describe("a readied stream swapped to in a second player", () => {
       const r = await liningUp();
       await r.reply(a);
       expect(plays()).toHaveLength(1);
-      await playOn(3);
+      await playOn(9);
       await settle();
       expect(r.outcome()).toBe("made");
-      expect(lastPlay()).toMatchObject({ start_seconds: 606, ctx: { play_session_id: "ps-2" } });
+      expect(lastPlay()).toMatchObject({ start_seconds: 612, ctx: { play_session_id: "ps-2" } });
       expect(asks()).toHaveLength(1);
       expect(playbackInfos()).toHaveLength(2);
       expect(stopped()).toEqual([]);
@@ -682,7 +690,7 @@ describe("a readied stream swapped to in a second player", () => {
     let outcome: string | null = null;
     void booted.pb.moveQuality(5_000_000, AUTO, { climb: true }).then((o) => (outcome = o));
     await settle();
-    await playOn(3);
+    await playOn(9);
     await settle();
     expect(outcome).toBe("made");
     expect(plays()).toHaveLength(2);
@@ -904,10 +912,10 @@ describe("a readied stream swapped to in a second player", () => {
     let outcome: string | null = null;
     void booted.pb.moveQuality(5_000_000, AUTO, { climb: false }).then((o) => (outcome = o));
     await settle();
-    await playOn(3);
+    await playOn(9);
     await settle();
     expect(outcome).toBe("made");
     expect(asks()).toHaveLength(0);
-    expect(lastPlay().start_seconds).toBe(606);
+    expect(lastPlay().start_seconds).toBe(612);
   });
 });
