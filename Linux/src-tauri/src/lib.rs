@@ -21,6 +21,7 @@ mod progress;
 mod secret;
 mod seerr;
 mod server;
+mod slots;
 mod theme;
 #[cfg(test)]
 mod test_support;

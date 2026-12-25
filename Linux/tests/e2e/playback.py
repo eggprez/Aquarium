@@ -25,6 +25,10 @@ opens a window on the desktop for about two minutes. Build first (`npx tauri bui
 no custom-protocol feature and the page never loads.
 
     python3 -I tests/e2e/playback.py [--binary PATH] [--keep] [--only controls|handover]
+                                         [--backend gl|x11]
+
+--backend runs it on the GtkGLArea path, on this desktop's Wayland (gl) or
+through Xwayland (x11), in place of the video thread's subsurface.
 """
 from __future__ import annotations
 
@@ -47,6 +51,13 @@ HERE = Path(__file__).resolve().parent
 LINUX = HERE.parent.parent
 PORT = 8765
 TIMEOUT_S = 150
+
+# What puts the app on each video backend, and what it then says it is on.
+BACKENDS = {
+    None: ({}, None),
+    "gl": ({"AQUARIUM_VIDEO_BACKEND": "gl"}, "video backend: GtkGLArea (AQUARIUM_VIDEO_BACKEND=gl)"),
+    "x11": ({"GDK_BACKEND": "x11"}, "video backend: GtkGLArea (GdkX11Display session)"),
+}
 
 # The page side. Runs 4 s after start; the clip starts playing at 2 s.
 CHECKS_JS = r"""
@@ -425,14 +436,16 @@ def handover_checks(debug_log: str, app_log: str) -> list[dict]:
     """The swaps as the app logged them.
 
     The compositor stops releasing buffers for some 100 ms every 10 s on GNOME,
-    hand-over or not (the app logs "swap took"). A long frame within a second
-    of one of those is not held against the swap, but is named."""
+    hand-over or not (the app logs "swap took"; on the GLArea, where it stops
+    GTK's frame clock, "GTK took"). A long frame within a second of one of those
+    is not held against the swap, but is named."""
     apart = [int(m) for m in re.findall(r"hand-over: changed with .*?\((-?\d+) ms apart\)", debug_log)]
     gaps = [tuple(map(float, m)) for m in re.findall(
         r"swap gaps: longest in the second before ([\d.]+) ms, across the change ([\d.]+) ms, in the second after ([\d.]+) ms",
         debug_log)]
     swaps = [int(m) for m in re.findall(r"swapped to the standby.*\(at (\d+)\)", app_log)]
-    stalls = [int(m) for m in re.findall(r"video thread: swap took \d+ ms \(at (\d+)\)", app_log)]
+    stalls = [int(m) for m in re.findall(
+        r"(?:video thread: swap took|GLArea: GTK took) \d+ ms.*?\(at (\d+)\)", app_log)]
     said, held = [], len(gaps) != HANDOVERS or len(swaps) != HANDOVERS
     for g, at in zip(gaps, swaps):
         stalled = any(abs(t - at) <= 1100 for t in stalls)
@@ -530,7 +543,7 @@ BUS_CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Config
 """
 
 
-def run_app(binary: Path, tmp: Path, name: str, extra: dict) -> dict:
+def run_app(binary: Path, tmp: Path, name: str, extra: dict, backend: str | None = None) -> dict:
     """Start the app in a home of its own, wait for its page to say it is done,
     and end it. What it said, printed and logged."""
     Receiver.messages = []
@@ -546,6 +559,7 @@ def run_app(binary: Path, tmp: Path, name: str, extra: dict) -> dict:
         "XDG_CACHE_HOME": str(home / ".cache"),
         "AQUARIUM_MPV_CONFIG": str(tmp / "mpv-config"),
         "AQUARIUM_SURFACE_TEST": "1",
+        **BACKENDS[backend][0],
         **extra,
     })
     bus = tmp / "bus.conf"
@@ -571,6 +585,9 @@ def run_app(binary: Path, tmp: Path, name: str, extra: dict) -> dict:
     fatal = [m for m in Receiver.messages if m.get("kind") == "fatal"]
     panics = [l for l in log_text.splitlines() if "panicked" in l]
     problems = []
+    says = BACKENDS[backend][1]
+    if says and says not in log_text:
+        problems.append(f"{name}: the app did not say \"{says}\"")
     if not finished:
         problems.append(f"{name}: the page never reported done within {TIMEOUT_S} s"
                         + (f" (the app exited with {crashed})" if crashed is not None else ""))
@@ -591,6 +608,7 @@ def main() -> int:
     ap.add_argument("--binary", default=str(LINUX / "src-tauri/target/release/aquarium"))
     ap.add_argument("--keep", action="store_true", help="keep the temp folder")
     ap.add_argument("--only", choices=("controls", "handover"), help="one of the two runs")
+    ap.add_argument("--backend", choices=("gl", "x11"), help="the GtkGLArea path, on Wayland or through Xwayland")
     ap.add_argument("--report", default=str(HERE / "latest-report.md"))
     args = ap.parse_args()
 
@@ -621,7 +639,7 @@ def main() -> int:
                 "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)),
                 "AQUARIUM_TEST_POINTER": "1",
                 "AQUARIUM_TEST_RESIZE": "1",
-            }))
+            }, args.backend))
         if args.only != "controls":
             # Each swap is made 8 s after it is asked for; the clip leaves the
             # last one room to hold what a climb has to.
@@ -630,7 +648,7 @@ def main() -> int:
                 "AQUARIUM_TEST_PLAY": str(make_clip(tmp, "long.mkv", 100)),
                 "AQUARIUM_TEST_SEQUENCE": steps,
                 "AQUARIUM_TEST_EVAL": HANDOVER_JS.replace("__PORT__", str(PORT)).replace("__WANT__", str(HANDOVERS)),
-            })
+            }, args.backend)
             for c in handover_checks(run["debug"], run["log"]):
                 print(f"  {'PASS' if c['ok'] else 'FAIL'}  {c['name']}  ({c['detail']})", flush=True)
                 run["checks"].append(c)
@@ -647,7 +665,7 @@ def main() -> int:
     lines = [
         "# Linux playback end-to-end",
         "",
-        f"Run {time.strftime('%Y-%m-%d %H:%M')}, {elapsed:.0f} s, binary `{binary}` "
+        f"Run {time.strftime('%Y-%m-%d %H:%M')}, {elapsed:.0f} s, backend {args.backend or 'as the app chooses'}, binary `{binary}` "
         f"(built {time.strftime('%Y-%m-%d %H:%M', time.localtime(binary.stat().st_mtime))}).",
         "",
         f"**{len(checks) - len(failed)} passed, {len(failed)} failed**"

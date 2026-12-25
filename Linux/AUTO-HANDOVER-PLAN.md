@@ -512,6 +512,29 @@ swaps inside the `render` signal with the area's context current; the old
 one is retired as in Phase 1. Until this ships `hand_over` answers
 `unavailable` there and the move is readied and reloaded, as today.
 
+**As built (2026-12-25).** The bookkeeping (`Slots`, `Gaps`, freeing a core
+elsewhere) moved to `src-tauri/src/slots.rs`, used by both backends. Where it
+differs from the above:
+
+- Promote swaps the slots on the GTK thread and queues a draw, not inside the
+  `render` signal, which doesn't come while the window is out of sight.
+- Making the standby's context (40–75 ms), the warm-up (65–80 ms for a stream
+  of another size) and freeing the old context (10–30 ms) each wait for a
+  frame to have just been drawn (`Jobs`). They hold up the page too.
+- Promote also takes the old core's last frame. One left waiting for a
+  `render` that now draws the other core kept the old one from stopping for
+  0.2 s.
+- Frames nobody sees are taken without waiting for their time, and without
+  `report_swap`, which this path never calls.
+- The warm-up is needed, as on Wayland: 1080p to 720p, the gap across the swap
+  was 14–19 ms with it and 84–91 ms without (three runs each, laptop on
+  battery in power-saver, mpv's full scaler chain). A clip handed over to
+  itself shows no difference: the shaders are there already.
+- Five swaps of a 30 fps clip onto itself: 0 ms apart, 8–29 ms across the
+  swap (59 ms once, the first of a run), at most 72 ms in the second after.
+- Moving to picture in picture destroys the GL context, so doing it during a
+  line-up ends the hand-over (`failed`, `swap`).
+
 ## 8. Phase 5: prove it, write it down
 
 1. **End to end against the QA server** (`tests/e2e/server.py`, new

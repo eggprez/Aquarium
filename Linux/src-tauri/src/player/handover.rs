@@ -2,7 +2,7 @@
 //!
 //! For one of Auto's moves the new stream is opened in a second core (the
 //! *standby*), paused and muted behind the picture, a little ahead of it. When
-//! the picture gets there the standby is let go, the video thread draws it
+//! the picture gets there the standby is let go, the video backend draws it
 //! from the next frame on, and the old core is wound down. A port of the Apple
 //! app's `MPVEngine.handOver` / `change` / `adopt` and `MPVStandby`; what
 //! differs here, and why, is in AUTO-HANDOVER-PLAN.md.
@@ -275,13 +275,7 @@ pub(super) trait Stage: Send + Sync {
 
 impl Stage for Surface {
     fn refuses(&self) -> Option<&'static str> {
-        if !self.takes_standby() {
-            Some("backend")
-        } else if self.is_pip() {
-            Some("pip")
-        } else {
-            None
-        }
+        self.is_pip().then_some("pip")
     }
     // Each of these is the inherent method of the same name.
     fn attach(&self, mpv: Arc<Mpv>) -> Result<(), String> {
@@ -463,7 +457,7 @@ fn match_subs(session: &Arc<mpv::Session>, want: Option<&Sub>, subtitles: &[Valu
 
 /// Stop a core's file and, once its video output has closed, have its render
 /// context freed (`free`). In this order: freeing the context of a core that
-/// still plays holds the video thread up for a quarter of a second. Then the
+/// still plays holds the drawing thread up for a quarter of a second. Then the
 /// core itself is asked to go.
 async fn wind_down(session: &mpv::Session, free: impl FnOnce()) {
     let _ = session.command(json!(["stop"]));
@@ -519,7 +513,7 @@ struct Move<'a, R: Runtime> {
     held: bool,
     /// The viewer pressed Pause while it was held.
     viewer_paused: bool,
-    /// The video thread didn't answer the swap: it may or may not have made it.
+    /// The video backend didn't answer the swap: it may or may not have made it.
     unsure: bool,
 }
 

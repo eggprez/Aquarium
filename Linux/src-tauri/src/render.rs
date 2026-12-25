@@ -180,12 +180,20 @@ impl RenderCtx {
     /// mpv's video thread in a wait and then count as dropped, which the
     /// adaptive-quality policy would read as the machine failing to keep up.
     /// The GL context must still be current.
-    pub fn render_skip(&self) -> Result<(), String> {
+    ///
+    /// `wait` holds the thread until the frame's time has come, as `render`
+    /// does. Without it the core still keeps its own time.
+    pub fn render_skip(&self, wait: bool) -> Result<(), String> {
         let mut skip: c_int = 1;
+        let mut block: c_int = wait as c_int;
         let mut params = [
             libmpv2_sys::mpv_render_param {
                 type_: libmpv2_sys::mpv_render_param_type_MPV_RENDER_PARAM_SKIP_RENDERING,
                 data: &mut skip as *mut _ as *mut c_void,
+            },
+            libmpv2_sys::mpv_render_param {
+                type_: libmpv2_sys::mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                data: &mut block as *mut _ as *mut c_void,
             },
             libmpv2_sys::mpv_render_param {
                 type_: 0,

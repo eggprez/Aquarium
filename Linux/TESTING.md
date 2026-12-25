@@ -77,7 +77,11 @@ within a second of it, the position never standing or going back, the mute carri
 `player-handover` events for each. GNOME holds frames back for about 100 ms every 10 s whether or
 not anything is handed over (the app logs "swap took"); a long frame within a second of one is
 named in the report and not failed. `--only controls` or `--only handover` runs one of the two.
-Last run 2026-12-24: 28 and 5 passed.
+`--backend gl` runs either on the GtkGLArea path, and `--backend x11` does so through Xwayland; there
+the app logs "GTK took" for a frame that waited over 50 ms for GTK's frame clock, which the compositor
+stops in the same way. Last runs: 2026-12-24, 28 and 5 passed on the subsurface; 2026-12-25, hand-over
+5 passed on each of the three, controls 28 passed with `--backend gl`. "Picture in picture turns on
+and off" asks only whether the film plays on: on the GLArea it passes with no picture (step 6 below).
 
 `tests/e2e/server.py`'s "handover:" check does the same between two streams from the QA server: Auto
 is told to step down and then climb (`AQUARIUM_TEST_AUTO`), and each must swap with the position
@@ -236,7 +240,7 @@ Test functions per module (`#[test]`/`#[tokio::test]`). "Portable" modules run o
 |---|---|---|
 | config, discovery, download_extras, downloads, jellyfin, prefs, progress, seerr, server, test_support | 271 (1 ignored) | portable and CI |
 | secret, idle | 21 (the real-keyring ones opt-in) | CI only |
-| mpv, audio, player, surface, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 221 (2026-12-24) | CI, or any Linux desktop |
+| mpv, audio, player, surface, slots, video_thread, render, gl, egl, wl, mpris, power, network, theme, lib, main | 221 (2026-12-24) | CI, or any Linux desktop |
 
 `server.rs` has three more for `stream_get` (2026-12-23), written without a Rust toolchain and not
 yet compiled or run; the count above does not include them. The same goes for the download work of
@@ -263,8 +267,8 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
   between two mpv cores with no stop, as on Apple TV (`player_hand_over`,
   `src-tauri/src/player/handover.rs`): once readied, the stream is opened paused in a second
   player 3–10 s ahead of the picture (`standbyTarget`; 5 s before one has been timed) and takes
-  over as the picture gets there. Where the backend can't (`unavailable`: X11, picture in
-  picture, `"auto_two_players": false`) or it comes to nothing (`failed`), the one player is
+  over as the picture gets there, on X11 too since 2026-12-25. Where the backend can't
+  (`unavailable`: picture in picture, `"auto_two_players": false`) or it comes to nothing (`failed`), the one player is
   **reloaded** onto the readied stream, a short stop without the wait for the server; not when
   the viewer paused, jumped or stopped, which drops the move. The new stream is asked for 4–12 s ahead of the picture (Apple's
   `handoverLead`), its encode is started from this side while the old stream plays on, and mpv
@@ -628,7 +632,14 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
    playback continues at the same position, returning restores the geometry. Closing the PiP window
    from its title bar brings the picture back.
 6. **GLArea and X11.** `AQUARIUM_VIDEO_BACKEND=gl`, and separately an X11 session: playback works and
-   quitting mid-playback does not abort with an epoxy assertion.
+   quitting mid-playback does not abort with an epoxy assertion. On a real X11 session (the runs so far
+   were the GLArea on Wayland and X11 through Xwayland, muted): step 3a again with sound, "hwdec-current=vaapi"
+   (or nvdec) before and after a swap, and a swap with the Quality card open, which must keep showing
+   through the picture. Picture in picture during a line-up ends the hand-over there ("failed (swap)").
+   **Known faults on this backend, both older than the hand-over** (seen 2026-12-25): going into picture
+   in picture frees the render context, mpv then drops the video track (`vid` "no"), and the film goes
+   on as sound alone, back in the window too; and in a window on Wayland the picture is fitted 47 css px
+   too tall (the title bar's height) and loses that much off the bottom.
 7. **Hardware decode and HDR.** Hardware decoding on; play H.264, HEVC and an HDR10 file:
    "player: hwdec-current=vaapi", "player: vo-configured=true", Stream info agrees; HDR is
    tone-mapped, not black or washed out.
@@ -2357,7 +2368,7 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | leave_pip_on_main | src-tauri/src/surface.rs:1454 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
 | connect_render | src-tauri/src/surface.rs:1473 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
 | build_render_ctx | src-tauri/src/surface.rs:1571 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
-| make_render_ctx | src-tauri/src/surface.rs:1594 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
+| new_slot | src-tauri/src/surface.rs:2002 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
 | send_input | src-tauri/src/surface.rs:1666 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
 | connect_input | src-tauri/src/surface.rs:1776 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
 | connect_touch_gestures | src-tauri/src/surface.rs:1931 | — | needs real Linux | untested: GTK widgets/GL/libmpv input on a real desktop; manual checklist |
@@ -2370,13 +2381,18 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | tap_side | src-tauri/src/surface.rs:1898 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | pinch_gesture | src-tauri/src/surface.rs:1909 | src-tauri/src/surface.rs (mod tests) | unit | CI only (not run on macOS); copy run on macOS in scratch |
 | claim_session, release_session | src-tauri/src/surface.rs:623 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
-| standby_thread (attach_standby on the GLArea backend is an error) | src-tauri/src/surface.rs:636 | src-tauri/src/surface.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
-| Surface::attach_standby | src-tauri/src/surface.rs:964 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
-| Surface::promote_standby | src-tauri/src/surface.rs:988 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
-| Surface::retire_old | src-tauri/src/surface.rs:1005 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
-| Surface::drop_standby | src-tauri/src/surface.rs:1014 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, 2026-12-24); its callers are tested with a fake `Stage` |
+| Surface::attach_standby | src-tauri/src/surface.rs:1185 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, each `--backend`, 2026-12-25); its callers are tested with a fake `Stage` |
+| Surface::promote_standby | src-tauri/src/surface.rs:1207 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, each `--backend`, 2026-12-25); its callers are tested with a fake `Stage` |
+| Surface::retire_old | src-tauri/src/surface.rs:1226 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, each `--backend`, 2026-12-25); its callers are tested with a fake `Stage` |
+| Surface::drop_standby | src-tauri/src/surface.rs:1234 | tests/e2e/playback.py | e2e | real Linux only: driven by `tests/e2e/playback.py` (hand-over run, each `--backend`, 2026-12-25); its callers are tested with a fake `Stage` |
+| Video::attach_standby | src-tauri/src/surface.rs:360 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::warm_up | src-tauri/src/surface.rs:388 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::promote_standby | src-tauri/src/surface.rs:408 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::retire_old | src-tauri/src/surface.rs:433 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::drop_standby | src-tauri/src/surface.rs:442 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::update, drawn, after_a_frame, do_job | src-tauri/src/surface.rs:296 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
+| Video::frame_dims, standby_gone | src-tauri/src/surface.rs:275 | tests/e2e/playback.py | e2e | needs the GLArea's GL context; driven by the hand-over run with `--backend gl` and `x11` (the bookkeeping is tested via Slots and Jobs) |
 | Surface::adopt_session | src-tauri/src/surface.rs:1025 | — | needs real Linux | tested via claim_session and release_session |
-| Surface::takes_standby | src-tauri/src/surface.rs:954 | — | needs real Linux | tested through the refusals of `Player::hand_over` with a fake `Stage` |
 | Handle::spawn | src-tauri/src/video_thread.rs:106 | — | needs real Linux | untested: needs Wayland globals and EGL |
 | Handle::send | src-tauri/src/video_thread.rs:129 | — | needs real Linux | untested: needs a running video thread |
 | buffer_dims_of | src-tauri/src/video_thread.rs:193 | src-tauri/src/video_thread.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
@@ -2395,9 +2411,9 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | State::hide | src-tauri/src/video_thread.rs:521 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface; manual checklist |
 | State::clip | src-tauri/src/video_thread.rs:391 | src-tauri/src/video_thread.rs (mod tests) | needs real Linux | tested via clipped (State half needs EGL) |
 | run | src-tauri/src/video_thread.rs:533 | — | needs real Linux | untested: the video thread's loop; manual checklist |
-| Slots (new_id, role_of, standby_allowed, promote, clear_hidden, clear, is_empty) | src-tauri/src/video_thread.rs:213 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
-| Gaps::swapped, Gaps::interrupted | src-tauri/src/video_thread.rs:291 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
-| gaps_around | src-tauri/src/video_thread.rs:328 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| Slots (new_id, role_of, get, standby_allowed, promote, clear_hidden, clear, is_empty) | src-tauri/src/slots.rs:39 | src-tauri/src/slots.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| Gaps::swapped, Gaps::interrupted | src-tauri/src/slots.rs:185 | src-tauri/src/slots.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| gaps_around | src-tauri/src/slots.rs:219 | src-tauri/src/slots.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
 | State::new_slot | src-tauri/src/video_thread.rs:552 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
 | State::make_current | src-tauri/src/video_thread.rs:567 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
 | State::standby | src-tauri/src/video_thread.rs:583 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (refusals tested via Slots::standby_allowed) |
@@ -2405,11 +2421,12 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | State::retire | src-tauri/src/video_thread.rs:631 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
 | State::drop_standby | src-tauri/src/video_thread.rs:642 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
 | State::standby_gone | src-tauri/src/video_thread.rs:653 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
-| State::hand_over_log | src-tauri/src/video_thread.rs:663 | — | needs real Linux | untested: writes to debug.log and stderr |
 | State::update | src-tauri/src/video_thread.rs:672 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface (routing tested via Slots::role_of) |
 | State::warm_due, State::warm_up | src-tauri/src/video_thread.rs:714 | — | needs real Linux | untested: State owns an EGL context and Wayland subsurface |
-| free_slot | src-tauri/src/video_thread.rs:360 | tests/e2e/playback.py | e2e | needs a render context; driven by the hand-over run |
-| destroy_elsewhere | src-tauri/src/video_thread.rs:367 | src-tauri/src/video_thread.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| free_slot | src-tauri/src/slots.rs:241 | tests/e2e/playback.py | e2e | needs a render context; driven by the hand-over run |
+| destroy_elsewhere | src-tauri/src/slots.rs:248 | src-tauri/src/slots.rs (mod tests) | unit | tested; run on Linux 2026-12-24 |
+| Jobs (add, next, is_empty, standby_gone, clear) | src-tauri/src/slots.rs:132 | src-tauri/src/slots.rs (mod tests) | unit | tested; run on Linux 2026-12-25 |
+| hand_over_log, readying_line | src-tauri/src/slots.rs:257 | — | needs real Linux | untested: write to debug.log and stderr |
 | get_proc_address | src-tauri/src/render.rs:20 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | update_thunk | src-tauri/src/render.rs:27 | src-tauri/src/render.rs (mod tests) | unit | CI only (not run on macOS); compiled and run on macOS in scratch against the real source |
 | RenderCtx::new | src-tauri/src/render.rs:59 | — | needs real Linux | untested: mpv_render_context needs a current GL context (libepoxy aborts without one) |

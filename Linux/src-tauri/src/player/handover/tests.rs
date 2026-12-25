@@ -426,8 +426,8 @@ async fn what_cannot_be_handed_over_is_said_to_be_unavailable_and_nothing_is_tou
 
     let old = playing(app.handle(), stage.clone(), &clip(), None, quiet()).await;
     assert_eq!(ask(stage.clone(), request("http://x"), false).await, ("unavailable", Some("local")));
-    let gl = Arc::new(FakeStage { refuses: Some("backend"), ..FakeStage::good() });
-    assert_eq!(ask(gl, request("http://x"), true).await, ("unavailable", Some("backend")));
+    let floating = Arc::new(FakeStage { refuses: Some("pip"), ..FakeStage::good() });
+    assert_eq!(ask(floating, request("http://x"), true).await, ("unavailable", Some("pip")));
     crate::config::merge(json!({ "auto_two_players": false })).unwrap();
     assert_eq!(ask(stage.clone(), request("http://x"), true).await, ("unavailable", Some("off")));
     crate::config::merge(json!({ "auto_two_players": true })).unwrap();

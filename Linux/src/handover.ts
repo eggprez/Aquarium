@@ -14,8 +14,8 @@
  * segments mpv will ask for are there, the backend opens the stream in a
  * second player, paused behind the picture, and swaps to it as the picture
  * reaches it (`player_hand_over`, player/handover.rs; the Apple TV's
- * `MPVStandby`): no stop at all. Where that can't be done (X11, picture in
- * picture, `"auto_two_players": false`) or comes to nothing, the one player is
+ * `MPVStandby`): no stop at all. Where that can't be done (picture in picture,
+ * `"auto_two_players": false`) or comes to nothing, the one player is
  * reloaded onto the readied stream instead: a short stop, but with the wait
  * for the server taken out of it.
  *
