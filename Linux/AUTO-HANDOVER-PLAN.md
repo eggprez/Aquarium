@@ -54,7 +54,7 @@ ahead (dropped, rightly), and one climb that opened 68 s too far on (below).
   out, the picture stood 1 s, then swapped. 0.7 Mbps: stood 3.5 s, then
   swapped. 60 kbps: stood for the 8 s limit, `failed (dry)`, then the reload,
   which had to wait for the line (7 to 19 s more).
-- **The old encode is stopped** 10–20 ms after the swap (18 of the 18 climbs
+- **The old encode is stopped** 10–20 ms after the swap (15 of the 15 climbs
   looked at whose old encode was still running, in Jellyfin's log).
 - **CPU**, of one core, streaming from the server with the test's own polling:
   12.6–13.2 % alone, 12.4–13.2 % after a swap, 20–48 % for the 4–7 s with a
