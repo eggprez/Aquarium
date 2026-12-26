@@ -10,6 +10,7 @@
 
 import AVFoundation
 import AVKit
+import CallKit
 import VideoToolbox
 import XCTest
 
@@ -200,10 +201,16 @@ final class Driver: XCTestCase {
 
     // MARK: Commands
 
+    /// The phone's calls, ringing ones included, as iOS tells any app.
+    private let calls = CXCallObserver()
+    private var onCall: Bool { calls.calls.contains { !$0.hasEnded } }
+
     /// False stops the rest of the batch.
     private func run(_ line: String) -> Bool {
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
+        if parts[0] == "call" { say(onCall ? "ON A CALL" : "no call"); return true }
+        if onCall, !["quit", "wait", "state"].contains(parts[0]) { say("A PHONE CALL IS ON: nothing done"); return false }
         switch parts[0] {
         case "trip": guard clear() else { return false }; app.buttons.matching(NSPredicate(format: "label != ''")).element.tap(); return true
         case "quit": stopping = true; return true
@@ -248,6 +255,8 @@ final class Driver: XCTestCase {
     private func clear() -> Bool {
         let banner = springboard.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
         for _ in 0..<40 {
+            // A call's banner is not one of those, and its buttons end the call.
+            if onCall { say("A PHONE CALL IS ON: nothing touched"); return false }
             if banner.exists { Thread.sleep(forTimeInterval: 0.4); continue }
             let wide = springboard.frame.width * 0.8
             if app.state == .runningForeground, app.windows.allElementsBoundByIndex.contains(where: { $0.frame.width >= wide }) { return true }
