@@ -62,7 +62,7 @@ extension PlayerModel {
         }
     }
 
-    private func engineLoad(
+    func engineLoad(
         url: URL, startAt: Double, headers: [String: String], paused: Bool = false,
         live: Bool = false, loop: Bool = false, hints: [EngineTrackHint] = [], prepared: (any PreparedStream)? = nil,
         encoded: Bool = false
@@ -99,6 +99,11 @@ extension PlayerModel {
         // was playing — music carried on under the film, and the lock
         // screen's transport didn't show it. Only `resume` had activated it.
         if !paused { reactivateAudioSession() }
+        // What the stream before had read ahead says nothing of this one.
+        // Left standing, it had `watchOpening` take every change of stream
+        // slower than its recovery point for a stalled audio output: a
+        // download read to its end looked like 5,000 seconds in hand.
+        buffered = 0
         engine?.load(request)
         // Every stream begins the way it was asked for. The engine only
         // reports a change of its pause flag, and mpv's doesn't change when

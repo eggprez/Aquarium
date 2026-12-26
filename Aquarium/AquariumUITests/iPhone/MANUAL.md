@@ -1499,3 +1499,40 @@ has no show whose episodes have several versions. These need a real library.
 - [ ] Shortcuts: "Download <film>" with Version empty asks which one; with
       Version filled in it does not ask. From an automation with the phone
       locked and Version empty, nothing is queued.
+
+## A converted stream opened part-way in on mpv (2026-12-25)
+
+Found on the real Duo: a film mpv plays (a 4K HDR remux in MKV), changed to a
+converted quality part-way through, showed black for 16 to 19 seconds. The
+server had started converting at the top of the film and then again at the
+place. The simulator tests prove the top is no longer asked for; only a real
+phone and a real server show what the wait has come down to.
+
+- [ ] Play such a film from its download or at Original, ten minutes in, then
+      Quality › 5 Mbps. The picture should come in about the time the same
+      quality takes to open from the top of the film (7 to 9 seconds on the
+      server it was found on), not twice that.
+- [ ] The server's log for that minute has one "ffmpeg" line for the film,
+      with `-ss` at the place. Before, there were two, the first with no
+      `-ss` and `-start_number 0`.
+- [ ] The time shown is the film's, and the scrubber's length is the whole
+      film's.
+- [ ] Skip back 30 seconds straight after the change: it plays from there,
+      after a wait like the first.
+- [ ] With Auto on, a climb or a step down on the same film: no line
+      "stalled with … buffered; restarting audio output" in the diagnostic
+      log unless the stream really took more than 15 seconds.
+- [ ] Listen through the change: sound and picture start together.
+- [ ] The picture comes back at the place it left, within a second: not a
+      few seconds on or back (in the simulator it was within 0.1 s).
+- [ ] The same on a server reached over https. The simulator's server is
+      plain http; the player has to be let fetch https segments named by a
+      playlist that is a file on the phone, and only a real server shows it
+      is. If the cut will not open, the log says "a stream cut to … would
+      not open … opening it whole" and the film still plays, at the old
+      wait.
+- [ ] The server's log has no short encode at the top either (one that
+      starts with `-start_number 0` and stops within a second). The app
+      asks for one byte of the first segment before the player opens, under
+      the same User-Agent, so the stream's header file is not what starts
+      the encode.

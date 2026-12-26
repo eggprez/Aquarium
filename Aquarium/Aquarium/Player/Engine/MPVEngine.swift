@@ -277,6 +277,32 @@ final class MPVEngine: @unchecked Sendable {
     /// A file read as it is, rather than a playlist the server is encoding.
     /// Main thread.
     private var loadedIsFile = false
+    /// The stream last asked for, so a seek back past the start of a cut
+    /// playlist can open it again there. Main thread.
+    private var lastRequest: EngineLoadRequest?
+    /// How far into the film the playlist given to mpv begins: more than 0
+    /// for one cut to its place (`PlaylistFromPlace`). mpv's times are still
+    /// times in the film; only its length is short by this. Main thread,
+    /// with `placeBeginsOnQueue` the copy read where events are.
+    private var placeBegins: Double = 0
+    private var placeBeginsOnQueue: Double = 0
+    private var placeFile: URL?
+    /// A cut stream's first position has yet to be seen to be a time in the
+    /// film. On `queue`.
+    private var placeUnchecked = false
+    /// mpv's own name to servers, kept to go back to after a cut stream.
+    private var usualUserAgent: String?
+    /// A cut stream came up with times of its own rather than the film's, so
+    /// this engine opens streams whole from here on. Main thread.
+    private var placeDistrusted = false
+    /// Counts loads and stops, so a playlist that arrives after the stream
+    /// it was for has been replaced is dropped. Main thread.
+    private var loadTicket = 0
+    /// A playlist is being fetched and the stream before is playing on: what
+    /// that one says is not the new stream's news. On `queue`.
+    private var betweenStreams = false
+    /// Play or pause pressed while the playlist was being fetched. Main thread.
+    private var pauseWhileFetching: Bool?
     /// The stream's length as mpv last gave it, to tell an end from a drop.
     private var lastDuration: Double = 0
     /// The layer mpv draws into, kept so a load can wait for it to have a
@@ -518,6 +544,9 @@ final class MPVEngine: @unchecked Sendable {
         guard let h = handle else { return }
         pendingLoad = nil
         streamCount &+= 1
+        loadTicket &+= 1
+        if placeFile != nil { PlaylistFromPlace.removeAll() }
+        placeFile = nil
         resizeNudge?.cancel()
         layer.onResize = nil
         // The next engine draws into `layer` itself, under anything left on it.
@@ -606,6 +635,47 @@ final class MPVEngine: @unchecked Sendable {
     func load(_ request: EngineLoadRequest) {
         guard handle != nil else { return }
         streamCount &+= 1
+        loadTicket &+= 1
+        lastRequest = request
+        pendingLoad = nil
+        pauseWhileFetching = nil
+        guard !placeDistrusted, PlaylistFromPlace.applies(request) else {
+            open(request, cut: nil)
+            return
+        }
+        // A stream the server makes as it is played, opened part-way in: mpv
+        // is given a playlist that begins there, or the server starts its
+        // encode twice — see `PlaylistFromPlace`. The stream before plays on
+        // meanwhile, as it does through the load itself.
+        let mine = loadTicket
+        queue.sync { betweenStreams = true }
+        Task { @MainActor [weak self] in
+            let cut = await PlaylistFromPlace.make(request.url, headers: request.headers, at: request.startAt)
+            guard let self, self.loadTicket == mine, self.handle != nil else {
+                cut?.remove()
+                return
+            }
+            if cut == nil { Self.log.notice("no playlist cut to \(request.startAt, format: .fixed(precision: 1)); opening the stream whole") }
+            var request = request
+            if let pressed = self.pauseWhileFetching { request.paused = pressed }
+            self.open(request, cut: cut)
+        }
+    }
+
+    /// Give mpv the stream: the whole of it, or `cut`, its playlist from the
+    /// place on.
+    private func open(_ request: EngineLoadRequest, cut: PlaylistFromPlace.Cut?) {
+        guard handle != nil else { return }
+        pauseWhileFetching = nil
+        let begins = cut?.begins ?? 0
+        if let cut {
+            Self.log.notice("opening from a playlist that begins at \(begins, format: .fixed(precision: 1)) for \(request.startAt, format: .fixed(precision: 1))")
+            PlaylistFromPlace.removeAll(except: cut.file)
+        } else if placeFile != nil {
+            PlaylistFromPlace.removeAll()
+        }
+        placeFile = cut?.file
+        placeBegins = begins
         command(["change-list", "http-header-fields", "clr", ""])
         for (name, value) in request.headers.sorted(by: { $0.key < $1.key }) {
             // `append` takes the whole string as one element, where setting the
@@ -615,7 +685,25 @@ final class MPVEngine: @unchecked Sendable {
         }
         // A property rather than a per-file option, because it is simplest to
         // set it every time: `none` for the top.
-        setString("start", request.startAt > 0.5 ? String(format: "%.3f", request.startAt) : "none")
+        // With a cut playlist the timestamps are left as the film's.
+        // With `rebase-start-time` off the times are the film's own, and
+        // so is the place to start at (measured 2026-12-25: counted from
+        // the cut instead, playback began on a segment's edge, up to three
+        // seconds out).
+        let startAt = request.startAt
+        setString("rebase-start-time", cut == nil ? "yes" : "no")
+        // ffmpeg lets a playlist that is a file on disk name only other
+        // files: "Protocol 'http' not on whitelist 'file,crypto,data'".
+        // `append` takes the whole string as one entry, commas and all.
+        command(["change-list", "demuxer-lavf-o", "remove", "protocol_whitelist"])
+        // The encode was started under this name (`PlaylistFromPlace.start`).
+        if usualUserAgent == nil { usualUserAgent = getString("user-agent") }
+        setString("user-agent", cut != nil ? EncodePrimer.userAgent : usualUserAgent ?? "libmpv")
+        if cut != nil {
+            command(["change-list", "demuxer-lavf-o", "append",
+                     "protocol_whitelist=file,crypto,data,http,https,tcp,tls,httpproxy"])
+        }
+        setString("start", startAt > 0.5 ? String(format: "%.3f", startAt) : "none")
         setString("audio-channels", Self.audioChannels(stereoOnly: request.stereoOnly))
         // `pause` outlives the file: a stream opened over a paused one would
         // start paused, and the model — which begins every stream playing —
@@ -627,10 +715,13 @@ final class MPVEngine: @unchecked Sendable {
             sawFirstFrame = false
             loadedLive = request.live
             loadedFromNetwork = !request.url.isFileURL
+            betweenStreams = false
+            placeBeginsOnQueue = begins
+            placeUnchecked = cut != nil
         }
         // Per-file options go after the index (-1: not placed in a playlist)
         // and lapse with the file.
-        var args = ["loadfile", request.url.absoluteString, "replace", "-1"]
+        var args = ["loadfile", cut?.file.path ?? request.url.absoluteString, "replace", "-1"]
         var perFile: [String] = []
         if request.loop { perFile.append("loop-file=inf") }
         if let audio = request.audioTrack { perFile.append("aid=\(audio)") }
@@ -734,6 +825,8 @@ final class MPVEngine: @unchecked Sendable {
     func stop() {
         pendingLoad = nil
         streamCount &+= 1
+        loadTicket &+= 1
+        queue.sync { betweenStreams = false }
         command(["stop"])
     }
 
@@ -1022,7 +1115,11 @@ final class MPVEngine: @unchecked Sendable {
             lastPosition = (-1, 0)
             lastDuration = 0
             lastTracks = []
+            betweenStreams = false
+            placeBeginsOnQueue = 0
+            placeUnchecked = false
         }
+        placeBegins = 0
         overlay = standby.layer
         listen()
         queue.async { [weak self] in self?.drain() }
@@ -1048,6 +1145,7 @@ final class MPVEngine: @unchecked Sendable {
 
     func play() {
         viewerPaused = false
+        if queue.sync(execute: { betweenStreams }) { pauseWhileFetching = false }
         // Held dry for a hand-over, it goes on once the new stream is in.
         if queue.sync(execute: { heldDry }) { return }
         setFlag("pause", false)
@@ -1055,12 +1153,14 @@ final class MPVEngine: @unchecked Sendable {
 
     func pause() {
         viewerPaused = true
+        if queue.sync(execute: { betweenStreams }) { pauseWhileFetching = true }
         setFlag("pause", true)
     }
 
     @discardableResult
     func seek(to seconds: Double) -> Bool {
         guard queue.sync(execute: { fileIsOpen }) else { return false }
+        if reopens(for: seconds) { return true }
         streamCount &+= 1
         command(["seek", String(format: "%.3f", max(0, seconds)), "absolute"])
         return true
@@ -1069,8 +1169,27 @@ final class MPVEngine: @unchecked Sendable {
     @discardableResult
     func seek(by seconds: Double) -> Bool {
         guard queue.sync(execute: { fileIsOpen }) else { return false }
+        if placeBegins > 0 {
+            let now = getDouble("time-pos")
+            if now.isFinite, reopens(for: now + seconds) { return true }
+        }
         streamCount &+= 1
         command(["seek", String(format: "%.3f", seconds), "relative"])
+        return true
+    }
+
+    /// A playlist cut to its place has nothing before that place: a seek
+    /// back past it opens the stream again where it was sent. One encoder
+    /// start, which is what a seek outside what is buffered costs anyway.
+    private func reopens(for seconds: Double) -> Bool {
+        guard placeBegins > 0, seconds < placeBegins - 0.25, var request = lastRequest else { return false }
+        Self.log.notice("seek to \(seconds, format: .fixed(precision: 1)) is before the playlist's start at \(self.placeBegins, format: .fixed(precision: 1)); opening the stream there")
+        request.startAt = max(0, seconds)
+        request.paused = getFlag("pause")
+        request.onLinedUp = nil
+        request.isAbandoned = nil
+        deliver(.buffering(true))
+        load(request)
         return true
     }
 
@@ -1497,8 +1616,11 @@ final class MPVEngine: @unchecked Sendable {
         case ("time-pos", MPV_FORMAT_DOUBLE):
             deliverPosition(double(p))
         case ("duration", MPV_FORMAT_DOUBLE):
-            lastDuration = double(p)
-            deliver(.duration(double(p)))
+            // A playlist cut to its place is short by what was left off.
+            let length = double(p)
+            let whole = length > 0 ? length + placeBeginsOnQueue : length
+            lastDuration = whole
+            deliver(.duration(whole))
         case ("pause", MPV_FORMAT_FLAG):
             #if os(iOS)
             clockHeld.paused = flag(p)
@@ -1544,6 +1666,26 @@ final class MPVEngine: @unchecked Sendable {
     /// The playhead moves every frame, and the screen needs it four or five
     /// times a second. A jump — a seek landing — goes through at once.
     private func deliverPosition(_ value: Double) {
+        // Before the first frame the playhead reads the place asked for,
+        // not a time out of the stream.
+        if placeUnchecked, sawFirstFrame, value.isFinite {
+            placeUnchecked = false
+            Self.log.notice("a stream cut to \(self.placeBeginsOnQueue, format: .fixed(precision: 1)) came up at \(value, format: .fixed(precision: 1))")
+            // The server is taken to keep the film's timestamps in what it
+            // encodes. One that numbers each encode from nothing would have
+            // the playhead minutes out: that stream is opened whole instead.
+            if value < placeBeginsOnQueue - 10 {
+                let begins = placeBeginsOnQueue
+                Self.log.error("a stream cut to \(begins, format: .fixed(precision: 1)) came up at \(value, format: .fixed(precision: 1)); opening it whole")
+                betweenStreams = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.placeBegins == begins, let request = self.lastRequest else { return }
+                    self.placeDistrusted = true
+                    self.load(request)
+                }
+                return
+            }
+        }
         #if os(iOS)
         moveClock(position: value)
         #endif
@@ -1579,6 +1721,18 @@ final class MPVEngine: @unchecked Sendable {
                 )))
             } else {
                 deliver(.ended(.finished))
+            }
+        case MPV_END_FILE_REASON_ERROR where placeBeginsOnQueue > 0 && !hadFrame:
+            // The cut playlist would not open. The stream is opened whole,
+            // the way it always was, and this engine cuts no more.
+            let begins = placeBeginsOnQueue
+            Self.log.error("a stream cut to \(begins, format: .fixed(precision: 1)) would not open (\(error ?? "no reason given", privacy: .public)); opening it whole")
+            betweenStreams = true
+            placeUnchecked = false
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.placeBegins == begins, let request = self.lastRequest else { return }
+                self.placeDistrusted = true
+                self.load(request)
             }
         case MPV_END_FILE_REASON_ERROR:
             // A channel that fails to open is reopened as it always was on
@@ -1652,6 +1806,7 @@ final class MPVEngine: @unchecked Sendable {
     }
 
     private func deliver(_ event: EngineEvent) {
+        if betweenStreams { return }
         continuation.yield(event)
     }
 }

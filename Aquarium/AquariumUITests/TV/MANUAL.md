@@ -633,3 +633,18 @@ the 8098 throttle proxy, never under 2.6 Mbps.
       not believed when the checks before them swing): climbs that are
       taken back within two minutes should be about a quarter of all
       climbs, and the dip above is still back at the top within 5 minutes.
+
+## A converted stream opened part-way in (2026-12-25)
+
+Every stream on the Apple TV is mpv's, so every converted title resumed
+part-way through had the server start its encode twice (found on an iPhone,
+see the iPhone list). The player is now given a playlist that begins at the
+place. Not yet watched on a real box.
+
+- [ ] Resume a title at a converted quality from the middle: the picture
+      comes in about the time it takes from the top, the time shown is the
+      film's and the bar's length is the whole film's.
+- [ ] Skip back past the place it was resumed at, and forward to near the
+      end: both play.
+- [ ] A change of quality under Auto (the hand-over) is unchanged: its new
+      stream is still opened whole behind the old one.
