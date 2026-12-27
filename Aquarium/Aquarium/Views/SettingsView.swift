@@ -240,8 +240,14 @@ struct SettingsView: View {
 
             if shows(.audio) {
                 audioLanguageSection
-                if prefs.advancedMode { audioOutputSection }
-                menu { audioOutputSection }
+                if prefs.advancedMode {
+                    MacEqualizerSection()
+                    audioOutputSection
+                }
+                menu {
+                    MacEqualizerSection()
+                    audioOutputSection
+                }
             }
 
             if shows(.subtitles) {
@@ -1313,7 +1319,7 @@ struct SettingsPageView: View {
     let page: SettingsPage
     /// `menu` for what the page's Advanced row opens. Only the pages that
     /// have an advanced row on a phone have one: Account (the dashboard),
-    /// Video, Music, Live TV and Storage.
+    /// Video, Audio (the equalizer), Music, Live TV and Storage.
     var part: SettingsPart = .page
 
     var body: some View {
@@ -1321,7 +1327,7 @@ struct SettingsPageView: View {
         case .account: AccountSettingsPage(part: part)
         case .appearance: AppearanceSettingsPage()
         case .video: VideoSettingsPage(part: part)
-        case .audio: AudioSettingsPage()
+        case .audio: AudioSettingsPage(part: part)
         case .subtitles: SubtitlesSettingsPage()
         case .music: MusicSettingsPage(part: part)
         case .liveTV: LiveTVSettingsPage(part: part)
@@ -1345,6 +1351,7 @@ struct SettingsRouteView: View {
         case .appIcon: AppIconSettingsView()
         case .tabBar: TabBarSettingsView()
         case .syncMeasure: SyncMeasureEntry()
+        case .equalizer: EqualizerSettingsPage().settingsPushed(Copy.equalizer.name ?? "")
         case .stationMix: StationMixSettingsPage()
         case .customPlaylist: CustomPlaylistSettingsPage()
         case .admin, .adminLog, .adminTask, .adminUser, .adminUserPart,
@@ -1764,11 +1771,42 @@ private struct VideoSettingsPage: View {
 }
 
 private struct AudioSettingsPage: View {
+    var part: SettingsPart = .page
     @Environment(Preferences.self) private var prefs
 
     var body: some View {
         @Bindable var prefs = prefs
         Form {
+            if part.showsBasic {
+                languageSection
+            }
+            // The equalizer is advanced: on the page in advanced mode, held
+            // off and greyed in the page's Advanced menu in basic mode.
+            if part.showsAdvanced(prefs) {
+                Section {
+                    NavigationLink(value: Route.settings(.equalizer)) {
+                        LabeledContent(Copy.equalizer.name ?? "", value: Equalizer.shared.rowValue)
+                    }
+                    .accessibilityIdentifier(TestID.Settings.equalizer)
+                } header: {
+                    Text("Sound")
+                } footer: {
+                    SettingsFooter(Copy.equalizer)
+                }
+                .disabled(!prefs.advancedMode)
+            }
+            if part.showsBasic {
+                syncSection
+            }
+            AdvancedMenuSection(page: .audio, part: part)
+        }
+        .formStyle(.grouped)
+        .settingsAnchor(.audio, part)
+    }
+
+    @ViewBuilder
+    private var languageSection: some View {
+        @Bindable var prefs = prefs
             Section {
                 Picker(Copy.audioLanguage.name ?? "", selection: $prefs.audioLanguage) {
                     Text("File's choice").accessibilityIdentifier(TestID.Settings.option(TestID.Settings.audioLanguage, "")).tag("")
@@ -1780,6 +1818,10 @@ private struct AudioSettingsPage: View {
             } footer: {
                 SettingsFooter(Copy.audioLanguage)
             }
+    }
+
+    @ViewBuilder
+    private var syncSection: some View {
             // No audio delay here: a phone has nothing between it and its
             // own speaker to lag. The Apple TV is where the delay is
             // measured and set; the row below is how.
@@ -1795,9 +1837,6 @@ private struct AudioSettingsPage: View {
                 SettingsFooter(Copy.measureSync)
             }
             #endif
-        }
-        .formStyle(.grouped)
-        .testAnchor(TestID.Settings.pageRoot("audio"))
     }
 }
 
@@ -2890,6 +2929,22 @@ enum SettingsCopy {
     static let downmix = SettingNote(
         name: "Convert surround to stereo",
         text: "Helps when dialogue is too quiet on headphones or stereo speakers. Applies from the next title."
+    )
+    static let equalizer = SettingNote(
+        name: "Equalizer",
+        text: "Shapes the sound with a parametric profile, such as a headphone correction. Songs the server converts for a slow connection play without it."
+    )
+    static let equalizerMusicOnly = SettingNote(
+        name: "Music only",
+        text: "Off, videos are equalized too, on the mpv player, which uses more battery. Picture in Picture and AirPlay play without it."
+    )
+    static let equalizerProfiles = SettingNote(
+        name: "Profile",
+        text: "On squig.link, pick your headphones, open Equalizer, AutoEQ to a target and export the filters. Import that file here, or copy its text and paste."
+    )
+    static let equalizerPreamp = SettingNote(
+        name: "Preamp",
+        text: "Lowers the level to make room for the boosts, so loud passages don't distort."
     )
     static let audioDelay = SettingNote(
         name: "Audio delay",

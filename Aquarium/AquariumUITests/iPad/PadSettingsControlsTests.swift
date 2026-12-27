@@ -252,6 +252,9 @@ final class PadSettingsControlsTests: PadUITestCase {
         assertRow(Settings.liveTVSource, reads: "Jellyfin")
         openMenu("downloads", keeps: Settings.downloadsWifiOnly, hides: [Settings.downloadsAudioLanguage, Settings.libraryCopyKeep])
         held(Settings.libraryCopyKeep, true)
+        openMenu("audio", keeps: Settings.audioLanguage, hides: [Settings.equalizer])
+        XCTAssertTrue(reveal(app.element(Settings.equalizer)), "the equalizer is not in Audio's Advanced menu")
+        XCTAssertFalse(app.element(Settings.equalizer).isEnabled, "the equalizer can be opened in basic mode")
 
         relaunchKeepingState()
         openSettingsList()

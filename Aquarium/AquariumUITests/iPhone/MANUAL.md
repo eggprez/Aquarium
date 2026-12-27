@@ -1536,3 +1536,39 @@ phone and a real server show what the wait has come down to.
       asks for one byte of the first segment before the player opens, under
       the same User-Agent, so the stream's header file is not what starts
       the encode.
+
+## Equalizer (added 2026-12-27)
+
+The simulator tests prove the numbers: a file read through the same audio
+tap the music player uses comes out changed by what the profile says. They
+cannot hear, and they play nothing through the music player or mpv with the
+equalizer on. On a real phone, with headphones:
+
+- [ ] On squig.link pick a headphone, open Equalizer, AutoEQ to a target and
+      export the filters; in Settings › Audio › Equalizer, Import from File
+      finds the file in Files and the profile appears named for it, with a
+      curve like the site's.
+- [ ] Equalizer on, a downloaded song and a streamed one: the sound changes
+      at once when the switch is flipped mid-song, and again as a filter's
+      gain is dragged. No clicks, no drop-outs, nothing on the lock screen
+      changes.
+- [ ] A gapless album (a live record) still has no gap between tracks with
+      the equalizer on.
+- [ ] A song the server converts (Stream lossless on cellular off, on
+      cellular, a FLAC album): plays, without the equalizer. The page's note
+      says so; nothing else should be different.
+- [ ] Bluetooth headphones and wired ones: equalized. AirPlay to a speaker:
+      note whether it is (not known; the tap may not run for AirPlay).
+- [ ] Music only off, then a film: the player's info panel says mpv, the
+      sound is equalized, and dragging a filter in Settings (iPad, beside
+      the player) changes it within a second. Picture in Picture and AirPlay
+      hand the film to AVPlayer and it plays without the equalizer.
+- [ ] Battery over a two-hour film with Music only off against one with it
+      on (mpv against AVPlayer): the note on the page promises "more
+      battery", not how much.
+- [ ] With the equalizer on and a song playing, switch Settings to basic
+      mode: the sound goes back to plain at once; advanced mode brings the
+      equalizer back as it was.
+- [ ] An audiobook plays through the equalizer too (it is the music player).
+- [ ] CarPlay and the watch: the watch app has no equalizer; CarPlay plays
+      through the phone's, so it is equalized. Check that is wanted.

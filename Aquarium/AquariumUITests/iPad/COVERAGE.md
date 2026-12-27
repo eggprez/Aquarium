@@ -618,3 +618,6 @@ MANUAL.md.
 | The same on the title's page and in a card's menu with FX Versions | PadDownloadVersionTests | UI | pass 2026-12-24 (iPad Air 11) |
 | A real library, a show with several versions | MANUAL (Which version to download) | manual | not checked |
 | Auto in a group (SyncPlay, SharePlay) is Auto: ticked, not held, and a stall there is still answered with a step down; "ready" waits for a stream still being opened, up to a minute, and 15 s otherwise | GroupAutoQualityTests (shared) | unit | pass 2026-12-24 (iPad simulator, 4 tests) |
+| Equalizer (2026-12-27): reading a squig.link export, the filter maths, the filters over samples and through the player's audio tap, the store, mpv's filter, the engine rule | EqualizerTests (shared, 31) | unit | pass 2026-12-27 (iPhone simulator; not run on the iPad simulator) |
+| Settings › Audio › Equalizer on an iPad: the row says Off and opens the page; a pasted export becomes the profile in use with its curve and filters; the switch turns on | PadEqualizerTests; greyed in Audio's Advanced menu in basic mode: PadSettingsControlsTests | UI | pass 2026-12-27 (iPad simulator) |
+| The equalizer heard, and Import from File | MANUAL (Equalizer, in the iPhone's) | manual | not checked |

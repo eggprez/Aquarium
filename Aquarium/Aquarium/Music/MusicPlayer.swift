@@ -322,6 +322,11 @@ final class MusicPlayer {
         }
         pathMonitor.start(queue: DispatchQueue(label: "aquarium.music.path"))
         observeAudioSession()
+        NotificationCenter.default.publisher(for: EqualizerLive.changed)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.equalizerChanged() }
+            }
+            .store(in: &playerObservers)
         Task.detached(priority: .utility) { StationSession.forgetOldTaste() }
     }
 
@@ -902,6 +907,7 @@ final class MusicPlayer {
         if let record = DownloadManager.shared.record(for: item.Id), record.status == .complete,
            let url = DownloadManager.shared.mediaURL(for: record) {
             let avItem = AVPlayerItem(url: url)
+            await equalize(avItem)
             return Prepared(entryId: entry.id, item: item, avItem: avItem, source: nil, isLocal: true)
         }
         #endif
@@ -914,7 +920,30 @@ final class MusicPlayer {
         ])
         let avItem = AVPlayerItem(asset: asset)
         avItem.preferredForwardBufferDuration = 15
+        await equalize(avItem)
         return Prepared(entryId: entry.id, item: item, avItem: avItem, source: src, isLocal: false)
+    }
+
+    /// Puts the equalizer on a new item's sound when it is on, before the
+    /// item plays, so a song does not change tone a moment in.
+    private func equalize(_ avItem: AVPlayerItem) async {
+        guard Equalizer.shared.active != nil else { return }
+        let attached = await EqualizerTap.attach(to: avItem)
+        Self.log.info("equalizer \(attached ? "on this song" : "not on this song: no audio track to filter (a converted stream)", privacy: .public)")
+    }
+
+    /// The equalizer was switched or changed. A change of profile reaches
+    /// the songs already equalized by itself; this is for the switch going
+    /// on over songs prepared without it, and going off.
+    private func equalizerChanged() {
+        let on = Equalizer.shared.active != nil
+        for avItem in [currentPrepared?.avItem, nextPrepared?.avItem].compactMap({ $0 }) {
+            if !on {
+                avItem.audioMix = nil
+            } else if avItem.audioMix == nil {
+                Task { await EqualizerTap.attach(to: avItem) }
+            }
+        }
     }
 
     private func release(_ src: PlaybackSource) async {

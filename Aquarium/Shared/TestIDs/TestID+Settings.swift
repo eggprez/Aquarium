@@ -145,6 +145,40 @@ extension TestID {
         static let audioDelay = "settings.audio.delay"
         /// The phone's "Measure Apple TV sync" link.
         static let audioMeasureSync = "settings.audio.measureSync"
+        /// The Equalizer row (a link on a phone and an iPad, a button on a
+        /// Mac) and what it opens: page key "equalizer".
+        static let equalizer = "settings.audio.equalizer"
+        static let equalizerOn = "settings.equalizer.on"
+        static let equalizerMusicOnly = "settings.equalizer.musicOnly"
+        /// The profile in use, options keyed by `TestID.key(name)`.
+        static let equalizerProfile = "settings.equalizer.profile"
+        static let equalizerEmpty = "settings.equalizer.noProfiles"
+        static let equalizerImport = "settings.equalizer.import"
+        static let equalizerPaste = "settings.equalizer.paste"
+        static let equalizerNew = "settings.equalizer.new"
+        static let equalizerSite = "settings.equalizer.squigLink"
+        /// The drawn curve; its value is the profile's summary in words.
+        static let equalizerCurve = "settings.equalizer.curve"
+        static let equalizerName = "settings.equalizer.name"
+        static let equalizerPreamp = "settings.equalizer.preamp"
+        /// Shown while the profile makes anything louder than it was, and
+        /// the button there that lowers the preamp to fit.
+        static let equalizerClipWarning = "settings.equalizer.clipWarning"
+        static let equalizerFitPreamp = "settings.equalizer.fitPreamp"
+        /// A filter's row, by its place in the list from 0, and the controls
+        /// inside it once it is open.
+        static func equalizerFilter(_ index: Int) -> String { "settings.equalizer.filter.\(index)" }
+        static func equalizerFilterOn(_ index: Int) -> String { "settings.equalizer.filter.\(index).on" }
+        static func equalizerFilterKind(_ index: Int) -> String { "settings.equalizer.filter.\(index).kind" }
+        static func equalizerFilterFrequency(_ index: Int) -> String { "settings.equalizer.filter.\(index).frequency" }
+        static func equalizerFilterGain(_ index: Int) -> String { "settings.equalizer.filter.\(index).gain" }
+        static func equalizerFilterQ(_ index: Int) -> String { "settings.equalizer.filter.\(index).q" }
+        static func equalizerFilterRemove(_ index: Int) -> String { "settings.equalizer.filter.\(index).remove" }
+        static let equalizerAddFilter = "settings.equalizer.addFilter"
+        static let equalizerExport = "settings.equalizer.export"
+        static let equalizerDelete = "settings.equalizer.delete"
+        /// The Mac sheet's Done.
+        static let equalizerDone = "settings.equalizer.done"
 
         // Subtitles
         /// Options: a language code, "off", the forced-only value, or empty.

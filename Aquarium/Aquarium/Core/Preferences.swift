@@ -1218,6 +1218,8 @@ final class Preferences {
             defaults.set(advancedMode, forKey: SettingsMode.modeKey)
             guard advancedMode != oldValue else { return }
             if advancedMode { restoreOwnAdvanced() } else { holdBasic(keeping: true) }
+            let held = !advancedMode
+            Task { @MainActor in Equalizer.shared.isHeld = held }
         }
     }
 

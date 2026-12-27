@@ -59,6 +59,8 @@ enum SettingsRoute: Hashable, Sendable, Codable {
     /// What a page's Advanced row opens in basic mode — see `SettingsPart`.
     case advancedMenu(SettingsPage)
     case appIcon, tabBar, syncMeasure, stationMix, customPlaylist
+    /// The equalizer and its profiles, from the Audio page.
+    case equalizer
     /// A page of the server dashboard, for an administrator: see
     /// `AdminPage`, and `Views/Admin/`. On a Mac these open in a window of
     /// their own (`RouteWindow`), since the Settings window has no stack.

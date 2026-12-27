@@ -456,3 +456,5 @@ MANUAL.md.
 | The Download menu on the Mac offers the versions first; none to an account that may not download | MacDownloadVersionUITests | UI | compiled 2026-12-24, not run |
 | A real library, a show with several versions, a title in its own window | MANUAL (Which version to download) | manual | not checked |
 | Auto in a group (SyncPlay, SharePlay) is Auto: ticked, not held, and a stall there is still answered with a step down; "ready" waits for a stream still being opened, up to a minute, and 15 s otherwise | GroupAutoQualityTests (shared) | unit | compiled for the Mac 2026-12-24, not run there; pass on the iPhone, iPad and Apple TV simulators |
+| Equalizer (2026-12-27): Settings ▸ Audio has the switch, Music only and Profiles…; the sheet opens, a profile made by hand has its curve and a filter, Done returns to the Audio tab naming it | MacEqualizerUITests; behind Audio's Advanced row and greyed in basic mode: MacSectionsUITests.testBasicModePutsAdvancedRowsInEachTabsMenuAndAdvancedBringsThemBack | UI | pass 2026-12-27 |
+| Equalizer logic (EqualizerTests, shared, 31) | EqualizerTests | unit | pass 2026-12-27 (Mac and iPhone simulator) |

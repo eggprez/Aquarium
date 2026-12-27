@@ -287,6 +287,14 @@ final class MacSectionsUITests: MacUITestCase {
         XCTAssertTrue(engine.waitForExistence(timeout: 10), "the Advanced row opened nothing")
         XCTAssertFalse(engine.isEnabled, "the engine can be set in basic mode")
         attachScreenshot("Video's advanced rows in basic mode")
+        // The equalizer is advanced too: behind Audio's Advanced row, greyed.
+        tabs["Audio"].tapWhenReady()
+        let equalizer = app.element(TestID.Settings.equalizerOn)
+        XCTAssertTrue(app.element(TestID.Settings.audioLanguage).waitForExistence(timeout: 10))
+        XCTAssertFalse(equalizer.exists, "the equalizer is on Audio in basic mode")
+        app.element(TestID.Settings.advancedMenu("audio")).tapWhenReady()
+        XCTAssertTrue(equalizer.waitForExistence(timeout: 10), "Audio's Advanced row has no equalizer")
+        XCTAssertFalse(equalizer.isEnabled, "the equalizer can be switched in basic mode")
 
         switchMode()
         tabs["Video"].tapWhenReady()

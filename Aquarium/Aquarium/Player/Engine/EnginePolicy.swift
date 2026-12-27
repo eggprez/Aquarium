@@ -89,6 +89,9 @@ enum EnginePolicy {
         var fileContainer: String?
         var framing: Framing = .fit
         var audioDelay: Double = 0
+        /// The equalizer is on and covers videos. AVPlayer cannot filter a
+        /// stream's sound; mpv can.
+        var equalizes = false
         /// Whether this device decodes AV1 in hardware (A17 Pro, M3 and
         /// later).
         var decodesAV1 = false
@@ -163,6 +166,8 @@ enum EnginePolicy {
             }
         }
         if request.isHLS, abs(request.audioDelay) > 0.0005 { return .mpv }
+        // An equalizer over videos: the same story on every kind of stream.
+        if request.equalizes { return .mpv }
 
         // A download, or an address with no server behind it, in a container
         // AVFoundation won't open: the one case with nothing to remux it. A

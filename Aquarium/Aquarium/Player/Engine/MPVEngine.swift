@@ -383,6 +383,17 @@ final class MPVEngine: @unchecked Sendable {
         layer.onResize = { [weak self] in self?.surfaceResized() }
 
         listen()
+        equalizerObserver = NotificationCenter.default.addObserver(
+            forName: EqualizerLive.changed, object: nil, queue: .main
+        ) { [weak self] _ in self?.applyEqualizer() }
+    }
+
+    private var equalizerObserver: NSObjectProtocol?
+
+    /// The equalizer as it is now, on whatever is playing: a profile edited
+    /// in Settings is heard as it is edited.
+    private func applyEqualizer() {
+        setString("af", EqualizerLive.shared.videoFilter ?? "")
     }
 
     /// A handle with every option the app plays with, drawing into `layer`
@@ -480,7 +491,10 @@ final class MPVEngine: @unchecked Sendable {
             mpv_set_option_string(h, "avfoundation-composite-osd", "yes")
         }
         #endif
-        for (name, value) in options + extra {
+        // The equalizer, when it covers videos. On the handle from the
+        // start, so a stream opened behind another one has it too.
+        let equalizer: [(String, String)] = EqualizerLive.shared.videoFilter.map { [("af", $0)] } ?? []
+        for (name, value) in options + equalizer + extra {
             let status = mpv_set_option_string(h, name, value)
             if status < 0 {
                 Self.log.error("mpv option \(name, privacy: .public)=\(value, privacy: .public): \(String(cString: mpv_error_string(status)), privacy: .public)")
@@ -542,6 +556,8 @@ final class MPVEngine: @unchecked Sendable {
     /// Stop reading events and destroy the handle. Safe to call twice.
     func shutdown() {
         guard let h = handle else { return }
+        if let equalizerObserver { NotificationCenter.default.removeObserver(equalizerObserver) }
+        equalizerObserver = nil
         pendingLoad = nil
         streamCount &+= 1
         loadTicket &+= 1
