@@ -889,14 +889,14 @@ struct MusicItemMenu: View {
         }
         Divider()
         if item.isSong, let albumId = item.AlbumId, !albumId.isEmpty {
-            Button { app.push(.music(.album(albumId))) } label: {
+            Button { go(to: .album(albumId)) } label: {
                 Label("Go to Album", systemImage: "square.stack")
             }
             .accessibilityIdentifier(TestID.Music.menuGoToAlbum)
         }
         if item.isSong || item.isAlbum, let artist = item.ArtistItems?.first ?? item.AlbumArtists?.first,
            let artistId = artist.Id, !artistId.isEmpty {
-            Button { app.push(.music(.artist(artistId))) } label: {
+            Button { go(to: .artist(artistId)) } label: {
                 Label("Go to Artist", systemImage: "music.mic")
             }
             .accessibilityIdentifier(TestID.Music.menuGoToArtist)
@@ -922,6 +922,17 @@ struct MusicItemMenu: View {
         }
         .accessibilityIdentifier(TestID.Music.menuFavorite)
         downloadActions
+    }
+
+    /// Opens a music page. From Now Playing's own menu the player is put away
+    /// first and the page opens in Music, as the artist's name there does:
+    /// pushed under the player, nothing on screen said it had opened.
+    private func go(to route: MusicRoute) {
+        if NowPlayingPresentation.shared.isPresented, music.isActive {
+            NowPlayingPresentation.shared.isPresented = false
+            app.show(.music)
+        }
+        app.push(.music(route))
     }
 
     /// Every playlist the account has, plus a new one. The list comes from
@@ -1067,7 +1078,10 @@ struct MusicItemMenu: View {
                 }
                 .accessibilityIdentifier(TestID.Music.menuRemoveDownload)
             } else if DownloadManager.shared.transferState(of: item.Id) != nil {
-                Button { app.show(.downloads) } label: {
+                Button {
+                    NowPlayingPresentation.shared.isPresented = false
+                    app.show(.downloads)
+                } label: {
                     Label("Downloading…", systemImage: "arrow.down.circle.dotted")
                 }
                 .accessibilityIdentifier(TestID.Music.menuDownloading)

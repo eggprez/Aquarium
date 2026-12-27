@@ -256,6 +256,7 @@ iPhone file (the same shared unit tests run here). Run 2026-11-16: 4 pass.
 | Discover greeting and the baseline's shelves, See all; Shuffle All; the Songs door's Play | PadMusicMoreTests.testDiscoverGreetsAndShelvesTheBaselinesFavourites, testShuffleAllPlaysFromTheWholeLibrary, testSongsDoorPlayBarPlaysTheList | UI | pass 2026-11-26 |
 | Music search field: prompt, No matches, Clear, Cancel; a song found plays from "Search" | PadMusicMoreTests.testSearchPromptNoMatchesClearAndCancel, testASongFoundBySearchPlaysFromSearch | UI | pass 2026-11-26 |
 | Now Playing: Next and Previous through an album, Next off on the last song | PadNowPlayingTests.testNextAndPreviousStepThroughTheAlbum | UI | pass 2026-11-26 |
+| Now Playing's "…" menu: Go to Artist and Go to Album put the player away and show the page | PadNowPlayingTests.testMenuPagesPutThePlayerAway | UI | pass 2026-12-27 |
 | Now Playing: Repeat all lets Next wrap, one and off don't | PadNowPlayingTests.testRepeatAllLetsNextWrapOnTheLastSong | UI | pass 2026-11-26 |
 | Now Playing: Shuffle keeps the songs, off gives the album's order back | PadNowPlayingTests.testShuffleKeepsTheSongsAndOffGivesTheAlbumsOrderBack | UI | pass 2026-11-26 |
 | Now Playing: the star reaches the server | PadNowPlayingTests.testTheStarReachesTheServer | UI | pass 2026-11-26 |

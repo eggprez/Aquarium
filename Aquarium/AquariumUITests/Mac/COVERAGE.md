@@ -175,6 +175,7 @@ in a comment.
 | Toasts → alerts / silence on a Mac | `MacAppShellTests.testErrorToastBecomesAnAlert`, `testAlertTitles`, `testFooterMessagesAreNotSaid`, `testSignOutFailureIsStillSaid`, `testInfoToastStaysAToast`, `testPresentAlertOnAMacIsAnAlert`, `testASecondAlertReplacesTheFirst` | unit | built (not run: Aquarium was open on this Mac) |
 | Direct play / Dolby Vision on the Mac | `MacPlaybackCoreTests.testMP4PlaysAsAFileAndMKVDoesNot`, `testBugDolbyVisionGreenPurple` | unit | built (not run: Aquarium was open on this Mac) |
 | Music (since 2026-12-17): sidebar row, Discover and Library pages, an album, the mini player at the foot of each page (Next moves on), Now Playing sheet with the Mac's volume slider, Audiobooks section | `MacSectionsUITests.testMusicSectionOnTheMac`, `MacMusicUITests.*` (5) | UI | pass 2026-12-17 |
+| Now Playing's "…" menu: Go to Artist and Go to Album put the player away and show the page | `MacMusicUITests.testNowPlayingMenuPagesPutThePlayerAway` | UI | written 2026-12-27, not run |
 | Music menu (⌥⌘P play/pause, ⌥⌘→ ⌥⌘← next/previous, shuffle, repeat, ⌥⌘N Now Playing, Stop) | `MacMusicUITests.testMusicMenu` | UI | pass 2026-12-17 |
 | Blank shelves, lists, grids and the hero are no wider than the page while it loads | `SkeletonWidthTests` (shared) | unit | new 2026-12-24, not yet run on the Mac |
 | Music on Home (Recently Played, New Music), in Search, and Music & Audiobooks rows on Downloads | MANUAL M3–M4 | manual | manual |
