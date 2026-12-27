@@ -330,7 +330,10 @@ python3 -I Aquarium/WatchUITests/coverage.py Aquarium Aquarium/WatchUITests/COVE
 | `WatchPlayer.teardownItemObservers` | 579 | through `WatchPlayer.stop`, `WatchPlayer.startCurrent` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchPlayer.timeControlChanged` | 595 | WatchPlaybackTests (play/pause) | UI | via screen |
 | `WatchPlayer.tick` | 618 | `WatchPlayerTests.testTheClockNotesABooksPlaceAsItPlays`, `WatchPlayerTests.testTheClockIgnoresTicksBeforeTheSeekLands` | unit | pass |
-| `WatchPlayer.itemEnded` | 645 | not waited for (30 s songs); MANUAL.md | UI | via screen |
+| `WatchPlayer.lineUpNext` | 465 | `WatchPlayerTests.testADownloadedSongGoesStraightIntoTheNext`, `testASkipDropsTheSongLinedUp` | unit | pass |
+| `WatchPlayer.goIntoLinedUp` | 480 | `WatchPlayerTests.testADownloadedSongGoesStraightIntoTheNext` | unit | pass |
+| `CheckAgainLabel` | 174 | `WatchPlayerTests.testCheckAgainStaysOnOneLineWhileChecking` | unit | pass |
+| `WatchPlayer.itemEnded` | 645 | `WatchPlayerTests.testADownloadedSongGoesStraightIntoTheNext`; wrist down: MANUAL.md §4 | unit | pass |
 | `WatchPlayer.closeCurrent` | 660 | through `WatchPlayer.play`, `WatchPlayer.skipNext`, `WatchPlayer.skipPrevious` | unit (indirect) | caller tested (this line may sit behind a guard the test does not open) |
 | `WatchPlayer.checkpoint` | 674 | `WatchPlayerTests.testCheckpointNotesAPlayingBookOnTheWayToTheBackground` | unit | pass |
 | `WatchPlayer.note` | 690 | `WatchPlayerTests.testTheMinuteNoteNearTheEndIsOnlyAPosition`, `WatchPlayerTests.testABookPausedInItsLastMinutesThenFinishedCountsOnce`, `WatchPlayerTests.testASongIsHeardPastNinetyPercentAndCountedOnce`, `WatchLogTests.testNotesGoToTheFileAndTheExportCarriesThem` (+1 more) | unit | pass |

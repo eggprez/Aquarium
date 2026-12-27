@@ -6,6 +6,7 @@
 //  would have got to once the item opened and its seek landed. Playing real
 //  audio is in the UI tests (WatchPlaybackTests).
 
+import SwiftUI
 import XCTest
 @testable import AquariumWatch
 
@@ -129,6 +130,62 @@ final class WatchPlayerTests: WatchUnitTestCase {
         player.resume()
         let played = await eventually { self.player.isPlaying && self.player.player.rate > 0 }
         XCTAssertTrue(played)
+    }
+
+    /// Regression, 2026-12-27: with the wrist down, the next downloaded song
+    /// opened but stayed silent until Play was pressed. The sound stopped
+    /// between songs, and watchOS suspended the app in the gap. The next
+    /// song is in the player before this one ends, and the player is never
+    /// paused or emptied on the way into it.
+    func testADownloadedSongGoesStraightIntoTheNext() async throws {
+        try await songsOnWatch(["a", "b", "c"], seconds: 4)
+        player.play(["a", "b", "c"].map { WX.song($0, seconds: 4) })
+        let linedUp = await eventually { self.player.linedUp != nil }
+        XCTAssertTrue(linedUp)
+        XCTAssertEqual(player.current?.Id, "a")
+        XCTAssertEqual(player.linedUp?.entry.item.Id, "b")
+        let next = player.linedUp?.item
+        XCTAssertEqual(player.player.items().count, 2)
+
+        var stopped = false
+        let watch = player.player.publisher(for: \.timeControlStatus).dropFirst().sink { if $0 == .paused { stopped = true } }
+        let moved = await eventually(10) { self.player.current?.Id == "b" && self.player.position > 0.4 }
+        watch.cancel()
+        XCTAssertTrue(moved)
+        XCTAssertFalse(stopped, "the sound stopped between songs")
+        XCTAssertTrue(player.player.currentItem === next, "the item lined up, not one opened again")
+        XCTAssertTrue(player.isPlaying)
+        XCTAssertGreaterThan(player.player.rate, 0)
+        XCTAssertLessThan(player.position, 3)
+        XCTAssertEqual(sync.pending.filter { $0.itemId == "a" && $0.played }.count, 1, "heard to its end, once")
+        XCTAssertFalse(sync.pending.contains { $0.itemId == "b" })
+
+        let third = await eventually(10) { self.player.current?.Id == "c" }
+        XCTAssertTrue(third, "and again into the one after")
+        let ended = await eventually(10) { !self.player.isActive }
+        XCTAssertTrue(ended, "the last one stops the player")
+    }
+
+    /// A skip drops the song lined up: the one skipped to plays, alone.
+    func testASkipDropsTheSongLinedUp() async throws {
+        try await songsOnWatch(["a", "b", "c"], seconds: 20)
+        let songs = ["a", "b", "c"].map { WX.song($0, seconds: 20) }
+        player.play(songs)
+        let linedUp = await eventually { self.player.linedUp?.entry.item.Id == "b" }
+        XCTAssertTrue(linedUp)
+        player.skip(to: player.queue[2])
+        let playing = await eventually { self.player.current?.Id == "c" && self.player.position > 0.4 }
+        XCTAssertTrue(playing)
+        XCTAssertNil(player.linedUp)
+        XCTAssertEqual(player.player.items().count, 1)
+    }
+
+    private func songsOnWatch(_ ids: [String], seconds: Double) async throws {
+        for id in ids {
+            downloads.enqueue([WX.song(id, seconds: seconds)], reason: "song")
+            let file = try WX.audioFile(seconds: seconds, in: WatchDownloads.folder(id), name: "audio.wav")
+            await downloads.landed(itemId: id, at: file, bytes: 1)
+        }
     }
 
     func testPlayLaterAddsToAQueueThatIsUp() {
@@ -303,6 +360,19 @@ final class WatchPlayerTests: WatchUnitTestCase {
         XCTAssertEqual(player.resumePoint(for: WX.book("b", position: 10), explicit: nil), 321, accuracy: 0.01,
                        "the record, not a list row loaded an hour ago")
         XCTAssertEqual(player.resumePoint(for: WX.book("b"), explicit: -5), 0)
+    }
+
+    // MARK: The iPhone page
+
+    /// Regression, 2026-12-27: with the iPhone away, the Check Again pill
+    /// went to two lines while it was checking.
+    func testCheckAgainStaysOnOneLineWhileChecking() throws {
+        func size(busy: Bool) throws -> CGSize {
+            let renderer = ImageRenderer(content: CheckAgainLabel(busy: busy).frame(maxWidth: 150))
+            return try XCTUnwrap(renderer.uiImage).size
+        }
+        let idle = try size(busy: false), busy = try size(busy: true)
+        XCTAssertEqual(busy.height, idle.height, accuracy: 1)
     }
 
     // MARK: The Smart Stack

@@ -215,7 +215,12 @@ real watch (the route picker); the simulator plays through the Mac.
 5. The Digital Crown on Now Playing sets the watch's volume; the level bar shows
    beside the crown only while it moves. On the iPhone remote page the crown
    sets the phone's volume.
-6. Book place across a lowered wrist: play to 1:27 (inside the first five
+6. One downloaded song into the next, wrist down: iPhone off or in another
+   room, shuffle a downloaded playlist on headphones, lower the wrist and leave
+   it for three songs. Expect each to start by itself, and the watch log to say
+   "straight into …" for each. Until 2026-12-27 the next song sat silent until
+   Play was pressed: the watch suspended the app in the gap between songs.
+7. Book place across a lowered wrist: play to 1:27 (inside the first five
    minutes), lower the wrist, wait a minute, open the book again. Expect 1:27
    (the server stores 0 this early). On this branch the server's 0 can win:
    `WatchBookPlaceTests.testABooksEarlyPlaceSurvivesTheServersZero` (expected

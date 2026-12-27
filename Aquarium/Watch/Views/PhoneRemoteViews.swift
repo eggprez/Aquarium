@@ -157,11 +157,7 @@ struct PhoneIdleRow: View {
             Button {
                 link.requestPlayback()
             } label: {
-                HStack {
-                    if link.remoteBusy { ProgressView().controlSize(.mini) }
-                    Text("Check Again")
-                }
-                .font(.caption2.weight(.semibold))
+                CheckAgainLabel(busy: link.remoteBusy)
             }
             .buttonStyle(.bordered)
             .controlSize(.mini)
@@ -169,6 +165,21 @@ struct PhoneIdleRow: View {
             .accessibilityIdentifier(TestID.Watch.phoneIdleCheckAgain)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// "Check Again", with a spinner beside it while the phone is being asked.
+/// On one line either way: a spinner on the watch takes all the width it is
+/// offered, which left the words too little and broke them over two lines.
+struct CheckAgainLabel: View {
+    let busy: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if busy { ProgressView().controlSize(.mini).frame(width: 12, height: 12) }
+            Text("Check Again").lineLimit(1).fixedSize()
+        }
+        .font(.caption2.weight(.semibold))
     }
 }
 

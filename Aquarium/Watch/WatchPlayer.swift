@@ -1,11 +1,13 @@
 //  The watch's player: a queue of songs or one book, and the thing that
 //  plays them.
 //
-//  A cut-down cousin of the phone's `MusicPlayer`. One `AVPlayer`, advanced
-//  by hand at the end of each item — a watch does not need gapless joins as
-//  much as it needs to be simple — with the lock-screen card and the crown's
-//  transport wired to the same controls the screen has. A downloaded item
-//  plays from its file; anything else is streamed.
+//  A cut-down cousin of the phone's `MusicPlayer`. The next downloaded song
+//  is lined up behind the one playing (`lineUpNext`), so the sound never
+//  stops between them: with the wrist down, watchOS suspends the app the
+//  moment it does. Anything else is opened by hand at the end of each item.
+//  The lock-screen card and the crown's transport are wired to the same
+//  controls the screen has. A downloaded item plays from its file; anything
+//  else is streamed.
 //
 //  Listening is written two ways. The record on the watch is told where a
 //  book was left, so it opens there with no network. And `WatchSyncQueue` is
@@ -79,7 +81,11 @@ final class WatchPlayer: NSObject {
 
     // MARK: Internals
 
-    let player = AVPlayer()
+    let player = AVQueuePlayer()
+    /// The next song's file, already in the player behind the current one.
+    private(set) var linedUp: (entry: Entry, item: AVPlayerItem)?
+    /// How long before the end the next song is lined up.
+    static let lineUpLead: Double = 30
     private var stream: WatchStream?
     private var generation = 0
     private var timeObserver: Any?
@@ -279,7 +285,7 @@ final class WatchPlayer: NSObject {
         stallTask = nil
         streamRecoveries = 0
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        emptyPlayer()
         teardownItemObservers()
         queue = []
         currentIndex = nil
@@ -312,7 +318,7 @@ final class WatchPlayer: NSObject {
         // tick, when there is nothing yet to say.
         lastEventAt = Date()
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        emptyPlayer()
         teardownItemObservers()
         let old = stream
         stream = nil
@@ -342,6 +348,7 @@ final class WatchPlayer: NSObject {
             if !paused { activated = await activateSession() }
             guard activated else {
                 guard generation == mine else { return }
+                WatchLog.error("player", "no audio session: nowhere to play, or refused")
                 errorMessage = "Choose where to play, then try again"
                 isBuffering = false
                 return
@@ -411,7 +418,8 @@ final class WatchPlayer: NSObject {
     /// the seek lands plays a moment of the top, and reports it as where
     /// the book is.
     private func install(_ avItem: AVPlayerItem, startAt: Double) {
-        player.replaceCurrentItem(with: avItem)
+        emptyPlayer()
+        player.insert(avItem, after: nil)
         installItemObservers(on: avItem)
         position = max(0, startAt)
         // Paused before it opened, or while it was opening.
@@ -442,7 +450,72 @@ final class WatchPlayer: NSObject {
         Task { await reportLive(started: true) }
     }
 
+    private func emptyPlayer() {
+        linedUp = nil
+        player.removeAllItems()
+    }
+
+    // MARK: - From one downloaded song into the next
+
+    /// Put the next song's file in the player behind this one, near the end.
+    /// Opened only once this one had ended, the next song left a silence, and
+    /// with the wrist down the watch suspended the app in it: the next song
+    /// was up but silent until Play was pressed. Only a song on the watch: a
+    /// stream has to be asked for, and a book opens at its own place.
+    private func lineUpNext() {
+        guard linedUp == nil, let i = currentIndex, queue.indices.contains(i + 1),
+              let playing = player.currentItem, playing.status == .readyToPlay,
+              current?.isAudiobook == false, duration > 0, duration - position <= Self.lineUpLead else { return }
+        let next = queue[i + 1]
+        guard !next.item.isAudiobook, let record = downloads.record(for: next.item.Id),
+              let url = downloads.mediaURL(for: record) else { return }
+        let item = AVPlayerItem(url: url)
+        guard player.canInsert(item, after: playing) else { return }
+        player.insert(item, after: playing)
+        linedUp = (next, item)
+    }
+
+    /// The song lined up is playing, or about to: make it the current one
+    /// without touching the player. False when there is none to go into.
+    private func goIntoLinedUp() -> Bool {
+        guard let next = linedUp, let i = currentIndex, queue.indices.contains(i + 1),
+              queue[i + 1] == next.entry, next.item.status != .failed, !userPaused else { return false }
+        linedUp = nil
+        currentIndex = i + 1
+        generation &+= 1
+        recoveryTask?.cancel()
+        stallTask?.cancel()
+        stallTask = nil
+        streamRecoveries = 0
+        openingAt = nil
+        lastEventAt = Date()
+        teardownItemObservers()
+        let old = stream
+        stream = nil
+        startedReport = false
+        countedPlay = nil
+        let item = next.entry.item
+        WatchLog.note("player", "straight into \(item.Id) \"\(item.title)\" song, queue \(queue.count), \(WatchLog.memory)")
+        isLocal = true
+        isTranscoding = false
+        isBuffering = false
+        isPlaying = true
+        errorMessage = nil
+        position = 0
+        positionKnown = true
+        duration = item.runtimeSeconds
+        chapters = []
+        installItemObservers(on: next.item)
+        updateNowPlaying()
+        writeSnapshot()
+        if let old, old.isTranscode { Task { await client.stopTranscode(playSessionId: old.playSessionId) } }
+        return true
+    }
+
     private func failedToOpen(_ error: Error) {
+        // Nothing plays on behind a song that failed.
+        if let linedUp { player.remove(linedUp.item) }
+        linedUp = nil
         if fileWontPlay(error) { return }
         if recoverStream(after: error) { return }
         isBuffering = false
@@ -563,10 +636,13 @@ final class WatchPlayer: NSObject {
     // MARK: - Following the player
 
     private func installItemObservers(on avItem: AVPlayerItem) {
+        let mine = generation
         avItem.publisher(for: \.status)
             .sink { [weak self] status in
                 Task { @MainActor [weak self] in
-                    guard let self, self.player.currentItem === avItem else { return }
+                    // By generation, as below: the player drops a lined-up
+                    // song that fails, and it would go unsaid.
+                    guard let self, self.generation == mine else { return }
                     if status == .failed {
                         self.failedToOpen(avItem.error ?? APIError.message("This couldn't be played"))
                     } else if status == .readyToPlay {
@@ -579,19 +655,28 @@ final class WatchPlayer: NSObject {
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: avItem, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.itemEnded() }
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == mine else { return }
+                self.itemEnded()
+            }
         }
         failObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemFailedToPlayToEndTime, object: avItem, queue: .main
         ) { [weak self] note in
             let message = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
             Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === avItem else { return }
+                // By generation: with a song lined up, the player may have
+                // moved on to it already.
+                guard let self, self.generation == mine else { return }
                 self.failedToOpen(APIError.message(message ?? "This stopped part-way"))
             }
         }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor [weak self] in self?.tick(time.seconds) }
+            Task { @MainActor [weak self] in
+                // Not the last song's clock, read as the next one's.
+                guard let self, self.generation == mine, self.player.currentItem === avItem else { return }
+                self.tick(time.seconds)
+            }
         }
     }
 
@@ -637,6 +722,7 @@ final class WatchPlayer: NSObject {
     func tick(_ seconds: Double) {
         guard isActive, positionKnown, seconds.isFinite else { return }
         position = seconds
+        lineUpNext()
         let now = Date()
         // A minute of steady playing since the last trouble: the next
         // trouble starts its count again.
@@ -664,6 +750,7 @@ final class WatchPlayer: NSObject {
     private func itemEnded() {
         guard isActive else { return }
         closeCurrent(finished: true)
+        if goIntoLinedUp() { return }
         if let i = currentIndex, i + 1 < queue.count {
             currentIndex = i + 1
             startCurrent()
@@ -987,7 +1074,7 @@ final class WatchPlayer: NSObject {
         isActive = false
         isLocal = false
         player.pause()
-        player.replaceCurrentItem(with: nil)
+        emptyPlayer()
         queue = []
         currentIndex = nil
         isPlaying = false
