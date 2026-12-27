@@ -453,6 +453,8 @@ extension TestID {
 
         // Accounts already on this device ("Who's watching?")
         static let accounts = "login.accounts.root"
+        /// Apple TV: why an account is being asked for after the update.
+        static let whoIsThis = "login.accounts.whoIsThis"
         /// A saved account, by account key: continue as them.
         static func account(_ key: String) -> String { "login.accounts.account.\(key)" }
         /// The Mac's Continue button and context-menu "Continue as …".

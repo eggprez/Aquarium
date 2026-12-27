@@ -29,6 +29,7 @@ struct AquariumApp: App {
     /// whether an account is already on the device. See `Intro.noteLaunch`.
     private let introLaunch: Void = Intro.noteLaunch(
         hasAccount: Preferences.shared.session != nil || !Preferences.shared.accounts.isEmpty
+            || Preferences.shared.isAskingWhoThisIs
     )
 
     @State private var app = AppModel.shared
@@ -98,6 +99,8 @@ struct AquariumApp: App {
         // Remote presses from a script — see Player/TV/RemoteDebugHook.swift.
         RemoteDebugHook.start()
         #endif
+        // Left by whoever was signed in here; not this Apple TV user's.
+        if Preferences.shared.isAskingWhoThisIs { Launch.afterFirstFrame { TopShelf.clear() } }
         // A film shared from a FaceTime call on this Apple TV, or one moved
         // here from an iPhone — see Core/SharePlay.swift.
         Launch.afterFirstFrame { SharePlayCoordinator.shared.start() }

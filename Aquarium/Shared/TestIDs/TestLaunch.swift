@@ -139,6 +139,16 @@ enum TestLaunch {
     /// the app is idle, after the 1.35 s splash has long gone.
     static let splashHold = "AquariumTestSplashHold"
 
+    /// `-AquariumTestTVProfile B`: the app runs as a second Apple TV user,
+    /// with preferences and tokens of its own and the household's in common.
+    /// Left out, it is the first. A simulator has only one user, and tvOS
+    /// relaunches the app on a change of user, so a test relaunches it too.
+    static let tvProfile = "AquariumTestTVProfile"
+    /// `-AquariumTestTVProfileOldBuild YES`: this launch is the first after an
+    /// update from a build that didn't record whose account is whose. The
+    /// second user's storage starts as a copy of the first's.
+    static let tvProfileOldBuild = "AquariumTestTVProfileOldBuild"
+
     /// Where test mode keeps its preferences.
     static let defaultsSuite = "scottai.FellyJin.uitest"
     /// The folder test mode keeps its files in, inside each of Application
@@ -199,16 +209,36 @@ import ObjectiveC
 enum TestDefaults {
     /// Kept alive for as long as the redirect stands.
     private static var suite: UserDefaults?
+    #if os(tvOS)
+    /// What every Apple TV user shares: the suite itself, whichever user the
+    /// app is running as (`TestLaunch.tvProfile`).
+    private(set) static var household = UserDefaults.standard
+    #endif
 
     /// Make `UserDefaults.standard` (and `@AppStorage`, which reads it) answer
     /// with the test suite for the rest of the process. Called once, first
     /// thing, in test mode only. With `reset`, the suite is emptied first.
     static func redirect(reset: Bool) {
-        guard suite == nil, let defaults = UserDefaults(suiteName: TestLaunch.defaultsSuite) else { return }
+        guard suite == nil, var defaults = UserDefaults(suiteName: TestLaunch.defaultsSuite) else { return }
         if reset { defaults.removePersistentDomain(forName: TestLaunch.defaultsSuite) }
+        #if os(tvOS)
+        household = defaults
+        let second = TestLaunch.defaultsSuite + ".B"
+        if reset { defaults.removePersistentDomain(forName: second) }
+        if TestLaunch.argument(TestLaunch.tvProfile) == "B", let own = UserDefaults(suiteName: second) {
+            if TestLaunch.bool(TestLaunch.tvProfileOldBuild) == true {
+                for (key, value) in defaults.persistentDomain(forName: TestLaunch.defaultsSuite) ?? [:]
+                where !key.hasPrefix("uitest_household.") {
+                    own.set(value, forKey: key)
+                }
+            }
+            defaults = own
+        }
+        #endif
         suite = defaults
         guard let method = class_getClassMethod(UserDefaults.self, #selector(getter: UserDefaults.standard)) else { return }
-        let block: @convention(block) (AnyObject) -> UserDefaults = { _ in defaults }
+        let redirected = defaults
+        let block: @convention(block) (AnyObject) -> UserDefaults = { _ in redirected }
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
 

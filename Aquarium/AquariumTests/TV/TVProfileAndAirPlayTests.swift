@@ -1,6 +1,7 @@
 //  Apple TV profiles, 2026-12-16: when an account from iCloud is taken up
 //  (`Preferences.adoptsCloudSession` — never another profile's account on
-//  a profile that was never signed in to it).
+//  a profile that was never signed in to it). Whose the stored accounts
+//  are is TVProfilesTests.
 
 #if os(tvOS)
 import XCTest
@@ -23,23 +24,6 @@ final class TVProfileAndAirPlayTests: TVUnitTestCase {
         // A shared iCloud carries profile A's account; the household keychain
         // has its token. Profile B gets "Who's watching?" instead.
         XCTAssertFalse(Preferences.adoptsCloudSession(account: "s|a", ownAccounts: [], householdAccounts: ["s|a"]))
-    }
-
-    // MARK: Another profile's account in this profile's storage
-
-    func testAnAccountOnlyInTheHouseholdKeychainIsBorrowed() {
-        // Scott's profile B: the first profile's account in B's defaults,
-        // its token only in the keychain every profile shares.
-        XCTAssertTrue(Preferences.isBorrowed(ownToken: false, householdToken: true))
-    }
-
-    func testAnAccountSignedInOrChosenHereIsNotBorrowed() {
-        XCTAssertFalse(Preferences.isBorrowed(ownToken: true, householdToken: true))
-        XCTAssertFalse(Preferences.isBorrowed(ownToken: true, householdToken: false))
-    }
-
-    func testAnAccountWithNoTokenAnywhereIsLeftToTheSignedOutPath() {
-        XCTAssertFalse(Preferences.isBorrowed(ownToken: false, householdToken: false))
     }
 }
 #endif

@@ -152,7 +152,8 @@ final class SeerrClient {
     /// Forget an account's Seerr session on this device. For the Jellyfin
     /// sign-out paths, which may be dropping an account that isn't in use.
     static func forget(_ session: SavedSession) {
-        Keychain.delete(server: slot(session), userId: session.userId)
+        Keychain.delete(server: slot(session), userId: session.userId,
+                        keepsHousehold: JellyfinClient.shared.isUsedByAnotherTVUser(session))
         let client = SeerrClient.shared
         if client.cachedKey == session.accountKey {
             client.cachedKey = nil
@@ -172,7 +173,8 @@ final class SeerrClient {
     /// gone from here.
     func disconnect() async {
         guard let session = prefs.session else { return }
-        if let connection {
+        // Not when another of the Apple TV's users may be using the same one.
+        if let connection, !JellyfinClient.shared.isUsedByAnotherTVUser(session) {
             _ = try? await send("/auth/logout", method: "POST", base: connection.server, cookie: connection.cookie)
         }
         Self.forget(session)

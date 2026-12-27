@@ -545,17 +545,7 @@ Scott, on his Apple TV: switching profile left Aquarium on the same Jellyfin
 user; Skip Intro jumped when the bar came up; to a HomePod the picture started
 a couple of seconds before the sound, and the sound ran on after a pause.
 
-- [ ] Profiles. Scott's case: profile B, which had not opened Aquarium since
-      each profile got storage of its own, relaunched (as it should) but came
-      up as profile A's account, through the intro, and stayed so after a
-      force quit. With this build, B opens on "Who's watching?" (A offered,
-      B's own account if its token is still in B's keychain) and A is still
-      signed in on A afterwards. Choose B's account (or sign in): it sticks
-      through a force quit and a profile switch. Choose A's account on B on
-      purpose: it sticks too. Never Sign Out on B while it shows A's account
-      on an older build — that revokes A's token for A as well.
-- [ ] A new profile on a shared iCloud is not signed in as another
-      profile's account; a new Apple TV on the same iCloud still signs in.
+- Profiles: replaced by "Apple TV users" (2026-12-27) below.
 - [ ] Skip Intro / Skip Credits stay in one place with the bar up and down
       (also `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes`).
 - [ ] HomePod (or a pair) as the Apple TV's audio output: picture starts a
@@ -648,3 +638,27 @@ place. Not yet watched on a real box.
       end: both play.
 - [ ] A change of quality under Auto (the hand-over) is unchanged: its new
       stream is still opened whole behind the old one.
+
+## Apple TV users (2026-12-27)
+
+The simulator has one Apple TV user and no shared keychain, so the suite only
+stands in for this. Needs a box with two users, A and B, each opened once on
+the build before this one. The `profiles` log category says what each launch
+decided.
+
+- [ ] After the update, A opens on "Who's watching?" with the line about each
+      user keeping their own account, and the account last used first. Choose
+      it: Home, and never asked again (force quit, open).
+- [ ] Switch to B in Control Centre: the app relaunches and B is asked too, even
+      if B showed A's account before. Sign in to B's own account. Switch A, B, A:
+      each opens on their own, with their own Continue Watching and Top Shelf.
+- [ ] B on a different server from A: same.
+- [ ] B on the same account as A, chosen from the list: both work. Sign out on
+      B: B gets the sign-in screen, A still plays.
+- [ ] B on the same account as A, signed in with the password instead: the
+      server ends A's earlier sign-in, and A must still open without being
+      asked (it takes up B's).
+- [ ] Add a third Apple TV user who has never opened Aquarium: the sign-in
+      screen, not somebody's Home.
+- [ ] Two Apple TV users sharing one iCloud account: still told apart.
+- [ ] A box with one user: the update asks nothing.

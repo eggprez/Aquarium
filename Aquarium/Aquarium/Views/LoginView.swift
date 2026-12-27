@@ -841,6 +841,12 @@ struct LoginView: View {
                 Text(addingAccount ? "Already on this Apple TV" : "Who's watching?")
                     .font(.headline)
                     .foregroundStyle(Theme.text)
+                if client.prefs.isAskingWhoThisIs {
+                    Text("Each Apple TV user now keeps their own Jellyfin account. Choose yours, or sign in below. You'll only be asked once.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textDim)
+                        .accessibilityIdentifier(TestID.Login.whoIsThis)
+                }
                 ForEach(offered, id: \.accountKey) { account in
                     Button {
                         Task {

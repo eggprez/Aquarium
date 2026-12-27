@@ -21,7 +21,8 @@
 	<!-- Apple TV profiles. The system keeps a separate container, defaults and
 	     keychain for each Apple TV user and relaunches the app when the user
 	     changes in Control Centre, so each person's `Preferences.accounts` and
-	     session are simply their own — no mapping code. This form of the value
+	     session are their own; Core/TVProfiles.swift records which of the
+	     accounts found there that user really chose. This form of the value
 	     also gives them one keychain in common (`kSecUseUserIndependentKeychain`),
 	     which is where `Keychain.Household` keeps a copy of every token and
 	     the list of who is signed in, so a second person's first launch can

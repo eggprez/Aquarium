@@ -46,7 +46,13 @@ enum Keychain {
         let acct = account(server: server, userId: userId)
         #if DEBUG
         // UI test mode: no keychain at all — see Shared/TestIDs/TestLaunch.swift.
-        if TestRuntime.isUITest { TestKeychain.store(token, account: acct); return true }
+        if TestRuntime.isUITest {
+            TestKeychain.store(token, account: acct)
+            #if os(tvOS)
+            Household.store(Data(token.utf8), acct)
+            #endif
+            return true
+        }
         #endif
         var query = baseQuery(acct)
         let synchronised = syncs
@@ -93,7 +99,13 @@ enum Keychain {
     static func token(server: String, userId: String) -> String? {
         let acct = account(server: server, userId: userId)
         #if DEBUG
-        if TestRuntime.isUITest { return TestKeychain.token(account: acct) }
+        if TestRuntime.isUITest {
+            #if os(tvOS)
+            return TestKeychain.token(account: acct) ?? householdToken(server: server, userId: userId)
+            #else
+            return TestKeychain.token(account: acct)
+            #endif
+        }
         #endif
         // This device's own copy first — the one it writes when opted out of
         // sync — then the synchronised one.
@@ -137,15 +149,24 @@ enum Keychain {
     /// signs the account out of every device sharing this iCloud Keychain,
     /// which is what "sign out" is expected to mean once the sign-in itself is
     /// shared. A device opted out of sync removes only its own copy.
-    static func delete(server: String, userId: String) {
+    ///
+    /// `keepsHousehold`, on an Apple TV: another of its users is signed in to
+    /// the same account, and the shared copy is theirs to go on using.
+    static func delete(server: String, userId: String, keepsHousehold: Bool = false) {
         #if DEBUG
-        if TestRuntime.isUITest { TestKeychain.delete(account: account(server: server, userId: userId)); return }
+        if TestRuntime.isUITest {
+            TestKeychain.delete(account: account(server: server, userId: userId))
+            #if os(tvOS)
+            if !keepsHousehold { Household.delete(account(server: server, userId: userId)) }
+            #endif
+            return
+        }
         #endif
         var query = baseQuery(account(server: server, userId: userId))
         query[kSecAttrSynchronizable as String] = syncs ? kSecAttrSynchronizableAny as Any : kCFBooleanFalse as Any
         SecItemDelete(query as CFDictionary)
         #if os(tvOS)
-        Household.delete(account(server: server, userId: userId))
+        if !keepsHousehold { Household.delete(account(server: server, userId: userId)) }
         #endif
     }
 
@@ -158,8 +179,9 @@ enum Keychain {
             || token(acct, synchronizable: kCFBooleanTrue as Any) != nil
     }
 
-    static func hasHouseholdToken(server: String, userId: String) -> Bool {
-        Household.read(account(server: server, userId: userId)) != nil
+    /// The copy every user of this Apple TV can read, whatever this one has.
+    static func householdToken(server: String, userId: String) -> String? {
+        Household.read(account(server: server, userId: userId)).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     /// Copy this user's token to where the Apple TV's other users can read
@@ -211,7 +233,7 @@ enum Keychain {
 
         static func store(_ data: Data, _ acct: String) {
             #if DEBUG
-            if TestRuntime.isUITest { UserDefaults.standard.set(data, forKey: testKey(acct)); return }
+            if TestRuntime.isUITest { TestDefaults.household.set(data, forKey: testKey(acct)); return }
             #endif
             var item = query(acct)
             SecItemDelete(item as CFDictionary)
@@ -222,7 +244,7 @@ enum Keychain {
 
         static func read(_ acct: String) -> Data? {
             #if DEBUG
-            if TestRuntime.isUITest { return UserDefaults.standard.data(forKey: testKey(acct)) }
+            if TestRuntime.isUITest { return TestDefaults.household.data(forKey: testKey(acct)) }
             #endif
             var item = query(acct)
             item[kSecReturnData as String] = true
@@ -234,7 +256,7 @@ enum Keychain {
 
         static func delete(_ acct: String) {
             #if DEBUG
-            if TestRuntime.isUITest { UserDefaults.standard.removeObject(forKey: testKey(acct)); return }
+            if TestRuntime.isUITest { TestDefaults.household.removeObject(forKey: testKey(acct)); return }
             #endif
             SecItemDelete(query(acct) as CFDictionary)
         }

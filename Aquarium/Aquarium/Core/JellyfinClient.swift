@@ -725,6 +725,24 @@ final class JellyfinClient {
                 Self.requestLog.notice("\(refused.technicalDescription, privacy: .public)")
                 throw refused
             }
+            #if os(tvOS)
+            // Refused, but another of this Apple TV's users may have signed in
+            // to the same account since: the server ends the box's earlier
+            // sign-in when they do, and theirs is the one that works now.
+            if let s = prefs.session, let theirs = Keychain.householdToken(server: s.server, userId: s.userId),
+               theirs != sentToken {
+                Keychain.store(token: theirs, server: s.server, userId: s.userId)
+                tokenCache = nil
+                // Only if it took: a keychain that kept the old one would have
+                // this ask with it for ever.
+                if token == theirs {
+                    return try await request(
+                        path, method: method, body: body, server: overrideServer, token: nil,
+                        countsForOffline: countsForOffline, patient: patient, isRetry: true
+                    )
+                }
+            }
+            #endif
             expireSession()
             throw APIError.auth("Your session has expired — please sign in again")
         }
@@ -1113,6 +1131,17 @@ final class JellyfinClient {
         #endif
     }
 
+    /// Whether another of this Apple TV's users is signed in to the account
+    /// too. The box has one sign-in per account, so ending it on the server
+    /// would sign them out as well: this user only lets go of it.
+    func isUsedByAnotherTVUser(_ account: SavedSession) -> Bool {
+        #if os(tvOS)
+        TVProfiles.othersHave(account.accountKey)
+        #else
+        false
+        #endif
+    }
+
     /// A user the server will name to somebody who hasn't signed in: the
     /// faces on Jellyfin's own sign-in page. An administrator can hide any of
     /// them, or all of them, so the list is an offer and the username field
@@ -1157,8 +1186,7 @@ final class JellyfinClient {
         #if os(tvOS)
         // Chosen on "Who's watching?": the token so far is only in the
         // household's keychain. This Apple TV user gets a copy of their own,
-        // which is what says, at the next launch, that they chose it — see
-        // `Preferences.isBorrowed`.
+        // which outlasts the other signing out.
         if !TestRuntime.isUITest, !Keychain.hasOwnToken(server: account.server, userId: account.userId) {
             Keychain.relocate(server: account.server, userId: account.userId)
         }
@@ -1189,10 +1217,11 @@ final class JellyfinClient {
     /// The account in use is signed out with `logout()` instead.
     func forget(_ account: SavedSession) async {
         guard account.accountKey != prefs.session?.accountKey else { return }
-        if let token = Keychain.token(server: account.server, userId: account.userId) {
+        let shared = isUsedByAnotherTVUser(account)
+        if !shared, let token = Keychain.token(server: account.server, userId: account.userId) {
             _ = try? await request("/Sessions/Logout", method: "POST", server: account.server, token: token, countsForOffline: false)
         }
-        Keychain.delete(server: account.server, userId: account.userId)
+        Keychain.delete(server: account.server, userId: account.userId, keepsHousehold: shared)
         SeerrClient.forget(account)
         prefs.forgetAccount(account)
     }
@@ -1212,8 +1241,9 @@ final class JellyfinClient {
     func logout() async -> Bool {
         var revoked = false
         if let s = prefs.session {
+            let shared = isUsedByAnotherTVUser(s)
             do {
-                _ = try await request("/Sessions/Logout", method: "POST")
+                if !shared { _ = try await request("/Sessions/Logout", method: "POST") }
                 revoked = true
             } catch APIError.auth {
                 // An already-dead token answers 401, which is still "revoked".
@@ -1221,7 +1251,7 @@ final class JellyfinClient {
             } catch {
                 revoked = false
             }
-            Keychain.delete(server: s.server, userId: s.userId)
+            Keychain.delete(server: s.server, userId: s.userId, keepsHousehold: shared)
             SeerrClient.forget(s)
             tokenCache = nil
             prefs.forgetAccount(s)
@@ -1253,7 +1283,7 @@ final class JellyfinClient {
         // The Seerr session was signed in with this Jellyfin one; it goes too.
         SeerrClient.forget(s)
         tokenCache = nil
-        prefs.forgetAccount(s)
+        prefs.forgetAccount(s, isDead: true)
         LibraryIndex.shared.wipe()
         prefs.session = nil
         authExpired = true

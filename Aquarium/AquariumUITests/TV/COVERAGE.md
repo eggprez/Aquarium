@@ -437,8 +437,10 @@ The AirPlay speaker change (mpv `ao=avfoundation`) was reverted: it broke playba
 | Function | Test | Kind | Status |
 |---|---|---|---|
 | A new profile is not signed in from a shared iCloud as another profile's account (shows "Who's watching?"); a new box, or the person's own account, still is | `TVProfileAndAirPlayTests.testANewProfileIsNotSignedInAsAnotherProfilesAccount`, `testANewAppleTVTakesUpTheAccountFromICloud`, `testAnAccountOfThisPersonsOwnIsTakenUp` | unit | see the run |
-| Another profile's account in this profile's storage (token only in the household keychain) is left off it at launch, not signed out; choosing a household account gives this profile its own token | `TVProfileAndAirPlayTests.testAnAccountOnlyInTheHouseholdKeychainIsBorrowed`, `testAnAccountSignedInOrChosenHereIsNotBorrowed`, `testAnAccountWithNoTokenAnywhereIsLeftToTheSignedOutPath` | unit | see the run |
-| Profile switching on real hardware | MANUAL (Profiles, 2026-12-16) | manual | not checked |
+| Whose stored accounts are whose (`TVProfiles`): own kept, another user's left off, two users on one account, two servers, one user not asked after the update and several asked once, a later user with copied storage asked | `TVProfilesRulesTests` | unit | pass 2026-12-27 |
+| Signing out of an account another Apple TV user also uses doesn't end it on the server or take it from them; a refused token gives way to the other user's newer sign-in | `TVProfilesClientTests` | unit | pass 2026-12-27 |
+| Changing user (a relaunch with that user's own storage): new user gets the sign-in screen, each comes back to their own account; after the update asked once, also after quitting unanswered; one signing out leaves the other signed in | `TVProfilesTests` | UI | pass 2026-12-27 |
+| Profile switching on real hardware | MANUAL (Apple TV users, 2026-12-27) | manual | not checked |
 | Skip Intro keeps its place when the bar comes up | `TVPlayerTests.testSkipIntroStaysPutWhenTheBarComesUpAndGoes` | UI | see the run |
 | "Transcode Not Available": Settings › Video's Streaming quality row and its list, and the player's Quality tab, grey out what the server won't convert and change back while open when transcoding arrives | `TVTranscodeUnavailableTests` | UI | pass 2026-12-21 |
 | Transcode Not Available: the title page's Quality dialog, Audio/Subtitles tabs, a real server | MANUAL (Transcode Not Available) | manual | not checked |

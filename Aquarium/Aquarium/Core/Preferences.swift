@@ -597,6 +597,12 @@ final class Preferences {
     private(set) var accounts: [SavedSession] = []
 
     private func remember(_ account: SavedSession) {
+        #if os(tvOS)
+        // Signed in to or chosen by this Apple TV user: theirs from now on,
+        // and the question, if it was being asked, is answered.
+        TVProfiles.claim(account.accountKey)
+        unclaimedAccounts = []
+        #endif
         var list = accounts
         if let i = list.firstIndex(where: { $0.accountKey == account.accountKey }) {
             guard list[i] != account else { return }
@@ -608,12 +614,22 @@ final class Preferences {
         persistAccounts()
     }
 
-    func forgetAccount(_ account: SavedSession) {
+    /// Take an account off the list, and off the household's unless another of
+    /// the Apple TV's users is signed in to it.
+    ///
+    /// `isDead`: the server refused its token. That is one token for the
+    /// whole Apple TV, so it goes for its other users as well.
+    func forgetAccount(_ account: SavedSession, isDead: Bool = false) {
         accounts.removeAll { $0.accountKey == account.accountKey }
-        persistAccounts()
         #if os(tvOS)
-        Keychain.Household.accounts.removeAll { $0.accountKey == account.accountKey }
+        unclaimedAccounts.removeAll { $0.accountKey == account.accountKey }
+        let othersHaveIt = TVProfiles.othersHave(account.accountKey)
+        TVProfiles.release(account.accountKey)
+        if isDead || !othersHaveIt {
+            Keychain.Household.accounts.removeAll { $0.accountKey == account.accountKey }
+        }
         #endif
+        persistAccounts()
     }
 
     private func persistAccounts() {
@@ -623,15 +639,33 @@ final class Preferences {
         #endif
     }
 
+    /// An older build's accounts are here, on an Apple TV with several users,
+    /// and which of them is this one is still to be answered.
+    var isAskingWhoThisIs: Bool {
+        #if os(tvOS)
+        !unclaimedAccounts.isEmpty
+        #else
+        false
+        #endif
+    }
+
     #if os(tvOS)
     /// Accounts signed in under this Apple TV's *other* users, which this one
     /// can take up without a password — see `Keychain.Household`. This list is
     /// one Apple TV user's; that one is the box's.
+    /// While `unclaimedAccounts` is being asked about, those come first.
     var householdAccounts: [SavedSession] {
-        Keychain.Household.accounts.filter { other in
-            !accounts.contains { $0.accountKey == other.accountKey }
+        let unclaimed = Set(unclaimedAccounts.map(\.accountKey))
+        return unclaimedAccounts + Keychain.Household.accounts.filter { other in
+            !unclaimed.contains(other.accountKey) && !accounts.contains { $0.accountKey == other.accountKey }
         }
     }
+
+    /// Accounts an older build left in this Apple TV user's storage, on a box
+    /// with several users, that may be another's: nobody is signed in until
+    /// this user picks one or signs in. Left in the defaults meanwhile, so a
+    /// launch that is quit without an answer asks again. See `TVProfiles`.
+    private(set) var unclaimedAccounts: [SavedSession] = []
 
     /// Tell the rest of the household who is signed in here. Also run at
     /// launch, which is what carries over the accounts of a build from before
@@ -640,7 +674,7 @@ final class Preferences {
     private func shareWithHousehold() {
         var shared = Keychain.Household.accounts
         var changed = false
-        for account in accounts {
+        for account in accounts + unclaimedAccounts {
             if let i = shared.firstIndex(where: { $0.accountKey == account.accountKey }) {
                 if shared[i] != account { shared[i] = account; changed = true }
             } else {
@@ -1317,41 +1351,41 @@ final class Preferences {
         // whichever id they were saved with.
         var savedSession = d.data(forKey: "session").flatMap { try? JSONDecoder().decode(SavedSession.self, from: $0) }
         savedSession?.deviceId = deviceId
-        session = savedSession
         var savedAccounts = (d.data(forKey: "accounts").flatMap { try? JSONDecoder().decode([SavedSession].self, from: $0) } ?? [])
             .map { var a = $0; a.deviceId = deviceId; return a }
-        #if os(tvOS)
-        // Another Apple TV user's account, found in this user's defaults with
-        // no token of this user's behind it: never signed in or chosen here.
-        // Scott, 2026-12-16: a profile that hadn't opened the app since each
-        // profile got storage of its own opened as someone else, and stayed
-        // so. Left off this profile — not signed out, so its owner keeps it —
-        // and offered on "Who's watching?" like any of the household's.
-        if useKeychain {
-            func borrowed(_ a: SavedSession) -> Bool {
-                Self.isBorrowed(ownToken: Keychain.hasOwnToken(server: a.server, userId: a.userId),
-                                householdToken: Keychain.hasHouseholdToken(server: a.server, userId: a.userId))
-            }
-            if let s = savedSession, borrowed(s) {
-                savedSession = nil
-                d.removeObject(forKey: "session")
-            }
-            let kept = savedAccounts.filter { !borrowed($0) }
-            if kept.count != savedAccounts.count {
-                savedAccounts = kept
-                if let data = try? JSONEncoder().encode(kept) { d.set(data, forKey: "accounts") }
-            }
-        }
-        #endif
         // A build from before there was a list: the one account is the list.
         if let savedSession, !savedAccounts.contains(where: { $0.accountKey == savedSession.accountKey }) {
             savedAccounts.append(savedSession)
             if let data = try? JSONEncoder().encode(savedAccounts) { d.set(data, forKey: "accounts") }
         }
+        #if os(tvOS)
+        // Whose are these? See `TVProfiles`. An account that isn't this Apple
+        // TV user's is left off, not signed out, so its owner keeps it.
+        var unclaimed: [SavedSession] = []
+        switch TVProfiles.settle(stored: Set(savedAccounts.map(\.accountKey))) {
+        case .keep(let own):
+            if let s = savedSession, !own.contains(s.accountKey) {
+                savedSession = nil
+                d.removeObject(forKey: "session")
+            }
+            if savedAccounts.contains(where: { !own.contains($0.accountKey) }) {
+                savedAccounts.removeAll { !own.contains($0.accountKey) }
+                if let data = try? JSONEncoder().encode(savedAccounts) { d.set(data, forKey: "accounts") }
+            }
+        case .ask:
+            // The one last in use first.
+            let last = savedSession?.accountKey
+            unclaimed = savedAccounts.filter { $0.accountKey == last } + savedAccounts.filter { $0.accountKey != last }
+            savedSession = nil
+            savedAccounts = []
+        }
+        unclaimedAccounts = unclaimed
+        #endif
+        session = savedSession
         accounts = savedAccounts
         theme = ThemePref(rawValue: d.string(forKey: "theme") ?? "") ?? .auto
         #if os(tvOS)
-        Self.settleTVAuto(in: d, signedIn: savedSession != nil)
+        Self.settleTVAuto(in: d, signedIn: savedSession != nil || !unclaimed.isEmpty)
         #endif
         adaptiveQuality = d.object(forKey: "adaptive") == nil ? true : d.bool(forKey: "adaptive")
         powerAwareQuality = d.object(forKey: "power_aware_quality") == nil ? true : d.bool(forKey: "power_aware_quality")
@@ -1716,6 +1750,8 @@ final class Preferences {
               !shared.server.isEmpty, !shared.userId.isEmpty
         else { return }
         #if os(tvOS)
+        // Asked who they are: the answer is theirs to give.
+        guard unclaimedAccounts.isEmpty else { return }
         let household = Keychain.Household.accounts.map(\.accountKey)
         #else
         let household: [String] = []
@@ -1737,15 +1773,6 @@ final class Preferences {
             deviceId: deviceId,
             serverId: shared.serverId
         )
-    }
-
-    /// Whether an account in this Apple TV user's defaults belongs to someone
-    /// else: its token is in the household's keychain and not in this user's
-    /// own. Signing in, or choosing it on "Who's watching?", gives this user a
-    /// copy (`Keychain.store`, `JellyfinClient.switchAccount`). No token
-    /// anywhere is not this — that account is simply signed out.
-    nonisolated static func isBorrowed(ownToken: Bool, householdToken: Bool) -> Bool {
-        !ownToken && householdToken
     }
 
     /// Whether the account another device signed in to (with nothing signed

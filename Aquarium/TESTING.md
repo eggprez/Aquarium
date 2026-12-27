@@ -144,6 +144,8 @@ side is `Aquarium/Core/TestMode.swift` and `Watch/WatchTestMode.swift`.
 |---|---|
 | `-AquariumUITest YES` | test mode: state kept apart (below), `.testAnchor` elements exist |
 | `-AquariumTestReset YES` | start clean: test defaults, test tokens and test folders emptied first |
+| `-AquariumTestTVProfile B` | Apple TV: run as a second Apple TV user, with preferences and tokens of its own; left out, the first |
+| `-AquariumTestTVProfileOldBuild YES` | Apple TV: this launch is the first after an update from a build that didn't record whose account is whose |
 | env `AQUARIUM_TEST_SERVER`, `AQUARIUM_TEST_USER`, `AQUARIUM_TEST_PASSWORD` | sign in at launch through the app's own `login` (watch: `AuthenticateByName` + the phone's install path), skipped if that user is already signed in |
 | `-AquariumTestEngine automatic\|apple\|mpv` | the player engine preference (the policy still pins iPad) |
 | `-AquariumTestAnimations NO` | `UIView.setAnimationsEnabled(false)` (iOS, tvOS) |
