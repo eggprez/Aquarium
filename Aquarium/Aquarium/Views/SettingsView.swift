@@ -2932,7 +2932,7 @@ enum SettingsCopy {
     )
     static let equalizer = SettingNote(
         name: "Equalizer",
-        text: "Shapes the sound with a parametric profile, such as a headphone correction. Songs the server converts for a slow connection play without it."
+        text: "Shapes the sound with bands you set yourself, presets, or a headphone correction. Songs the server converts for a slow connection play without it."
     )
     static let equalizerMusicOnly = SettingNote(
         name: "Music only",
@@ -2940,7 +2940,15 @@ enum SettingsCopy {
     )
     static let equalizerProfiles = SettingNote(
         name: "Profile",
-        text: "On squig.link, pick your headphones, open Equalizer, AutoEQ to a target and export the filters. Import that file here, or copy its text and paste."
+        text: "Keep a profile for each pair of headphones or speakers. A headphone correction comes in as a text file of filters, or as its text, pasted."
+    )
+    static let equalizerBands = SettingNote(
+        name: "Bands",
+        text: "Drag a band's knob up or down, bass on the left and treble on the right. Double-tap a knob to set it back to zero."
+    )
+    static let equalizerAutoLevel = SettingNote(
+        name: "Prevent distortion",
+        text: "Lowers the level just enough to make room for what you boost. Off, you set the preamp yourself."
     )
     static let equalizerPreamp = SettingNote(
         name: "Preamp",

@@ -1,11 +1,13 @@
 //  The equalizer: a parametric one, with profiles.
 //
 //  A profile is a preamp and a list of filters — peaks and shelves, each a
-//  frequency, a gain and a Q — which is exactly what a headphone correction
-//  from squig.link or AutoEq is. Those sites export a profile as a text file
-//  in Equalizer APO's format ("Filter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70"),
-//  and `EQProfileText` reads and writes that format, so a profile made there
-//  is one import away from playing here.
+//  frequency, a gain and a Q. Switched on, the equalizer starts with ten
+//  bands an octave apart (`EQBands`), each a slider on the settings page,
+//  with presets to start from; every band is still a filter, so its
+//  frequency and width can be changed and more can be added. A headphone
+//  correction is the same thing, and comes as a text file in Equalizer APO's
+//  format ("Filter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70"), which
+//  `EQProfileText` reads and writes.
 //
 //  Three things use a profile:
 //  - the music player, which runs the filters itself over each song's sound
@@ -81,13 +83,106 @@ struct EQProfile: Codable, Hashable, Identifiable, Sendable {
     /// a negative one so the boost has room.
     var preamp: Double = 0
     var filters: [EQFilter] = []
+    /// The preamp looks after itself: just low enough that the loudest
+    /// point of the curve is the recording's own level. How a profile made
+    /// here starts; an imported one keeps the preamp its file gave.
+    var autoPreamp = false
 
     /// The filters that are switched on, clamped, no more than the limit.
     var activeFilters: [EQFilter] {
         Array(filters.prefix(EQLimits.maxFilters)).filter(\.isOn).map(\.clamped)
     }
 
-    var clampedPreamp: Double { EQLimits.preamp.clamp(preamp) }
+    /// The preamp that is played: the fitted one, or the one set.
+    var clampedPreamp: Double {
+        autoPreamp ? EQMath.safePreamp(self) : EQLimits.preamp.clamp(preamp)
+    }
+
+    /// Whether the filters are the ten bands and nothing else, so a preset
+    /// can be laid over them.
+    var isBands: Bool {
+        filters.count == EQBands.frequencies.count && zip(filters, EQBands.frequencies).allSatisfy {
+            $0.kind == .peak && $0.frequency == $1 && $0.q == EQBands.q
+        }
+    }
+}
+
+extension EQProfile {
+    private enum CodingKeys: String, CodingKey { case id, name, preamp, filters, autoPreamp }
+
+    /// Profiles kept before `autoPreamp` have none; they set their own.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        preamp = try c.decodeIfPresent(Double.self, forKey: .preamp) ?? 0
+        filters = try c.decodeIfPresent([EQFilter].self, forKey: .filters) ?? []
+        autoPreamp = try c.decodeIfPresent(Bool.self, forKey: .autoPreamp) ?? false
+    }
+}
+
+/// The ten bands the equalizer starts with: peaks an octave apart, each an
+/// octave wide.
+enum EQBands {
+    static let frequencies: [Double] = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000]
+    static let q = 1.41
+    /// How far a band's slider goes either way, dB. A filter's own row
+    /// goes further.
+    static let reach = 12.0
+    static let step = 0.5
+    static let name = "My Equalizer"
+
+    static func filters(_ gains: [Double] = []) -> [EQFilter] {
+        frequencies.enumerated().map { i, hz in
+            EQFilter(kind: .peak, frequency: hz, gain: i < gains.count ? gains[i] : 0, q: q)
+        }
+    }
+
+    static func profile(name: String = name, gains: [Double] = []) -> EQProfile {
+        EQProfile(name: name, filters: filters(gains), autoPreamp: true)
+    }
+
+    /// "32", "1k", "16k": what goes under a slider.
+    static func short(_ hz: Double) -> String {
+        hz >= 1000 ? "\(EQFormat.plain(hz / 1000))k" : EQFormat.plain(hz)
+    }
+}
+
+/// Curves to start from, as gains for the ten bands, bass to treble.
+enum EQPreset: String, CaseIterable, Identifiable, Sendable {
+    case flat, bassBoost, bassCut, trebleBoost, trebleCut, vocal, loudness, warm, bright, spoken
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .flat: "Flat"
+        case .bassBoost: "More Bass"
+        case .bassCut: "Less Bass"
+        case .trebleBoost: "More Treble"
+        case .trebleCut: "Less Treble"
+        case .vocal: "Vocals Forward"
+        case .loudness: "Low Volume"
+        case .warm: "Warm"
+        case .bright: "Bright"
+        case .spoken: "Spoken Word"
+        }
+    }
+
+    var gains: [Double] {
+        switch self {
+        case .flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        case .bassBoost: [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]
+        case .bassCut: [-6, -5, -4, -2, 0, 0, 0, 0, 0, 0]
+        case .trebleBoost: [0, 0, 0, 0, 0, 0, 1.5, 3, 4.5, 6]
+        case .trebleCut: [0, 0, 0, 0, 0, 0, -1.5, -3, -4.5, -6]
+        case .vocal: [-2, -1.5, -1, 0, 1.5, 3, 3.5, 2.5, 0.5, 0]
+        case .loudness: [6, 4.5, 2, 0, -1, -1, 0, 1.5, 3.5, 4.5]
+        case .warm: [3, 3, 2.5, 1.5, 0.5, 0, -1, -2, -2.5, -3]
+        case .bright: [-1, -1, -0.5, 0, 0, 0.5, 1.5, 3, 3.5, 3.5]
+        case .spoken: [-6, -4, -2, 0, 1.5, 3, 3.5, 2.5, 0, -2]
+        }
+    }
 }
 
 enum EQLimits {
@@ -125,6 +220,11 @@ enum EQFormat {
     }
 
     static func q(_ q: Double) -> String { number(q, 2) }
+
+    /// A number with no more decimals than it has: "1", "2.5".
+    static func plain(_ value: Double) -> String {
+        number(value, value == value.rounded() ? 0 : 1)
+    }
 }
 
 // MARK: - Maths
@@ -225,6 +325,7 @@ enum EQMath {
     static func safePreamp(_ profile: EQProfile) -> Double {
         var flat = profile
         flat.preamp = 0
+        flat.autoPreamp = false
         let top = max(0, peak(flat))
         return EQLimits.preamp.clamp(-(top * 10).rounded(.up) / 10)
     }
@@ -246,14 +347,13 @@ enum EQMath {
 
 // MARK: - Text
 
-/// Equalizer APO's parametric text format, which is what squig.link's
+/// Equalizer APO's parametric text format, which is what a headphone site's
 /// "Export filters" and AutoEq's ParametricEQ.txt are.
 enum EQProfileText {
     enum Failure: Error, Equatable {
         /// Nothing in the text is a filter or a preamp.
         case nothingFound
-        /// A graphic equalizer's file (squig.link's Wavelet export): a list
-        /// of levels, not of filters.
+        /// A graphic equalizer's file: a list of levels, not of filters.
         case graphicEQ
         case tooLong
 
@@ -262,7 +362,7 @@ enum EQProfileText {
             case .nothingFound:
                 "No filters found. A profile is a text file with lines like “Filter 1: ON PK Fc 105 Hz Gain -2.5 dB Q 0.70”."
             case .graphicEQ:
-                "That is a graphic equalizer file. On squig.link, use Export Filters (the parametric file) instead."
+                "That is a graphic equalizer file. Use the parametric one, a list of filters, instead."
             case .tooLong:
                 "That file is too long to be an equalizer profile."
             }
@@ -365,7 +465,7 @@ enum EQProfileText {
     }
 
     /// A profile's name from the file it came in: the file's own name, less
-    /// the ".txt" and the "Filters" squig.link ends its exports with.
+    /// the ".txt" and the "Filters" such exports end with.
     static func name(fromFile fileName: String) -> String {
         var name = (fileName as NSString).deletingPathExtension
         for suffix in [" Filters", " ParametricEQ", " ParametricEq"] where name.hasSuffix(suffix) && name.count > suffix.count {
@@ -442,7 +542,16 @@ final class Equalizer {
         var selected: UUID?
     }
 
-    var isOn: Bool { didSet { changed() } }
+    var isOn: Bool {
+        didSet {
+            // Switched on, there is an equalizer to move: the profile
+            // chosen, else the first, else ten flat bands made now.
+            if isOn, !oldValue, !isLoading, selected == nil {
+                if let first = profiles.first { selectedID = first.id } else { add(EQBands.profile()) }
+            }
+            changed()
+        }
+    }
     /// Songs and audiobooks only. Off, videos are equalized too, which
     /// plays them on the mpv engine.
     var musicOnly: Bool { didSet { changed() } }
@@ -512,10 +621,36 @@ final class Equalizer {
         return profile
     }
 
-    /// A new profile with one flat filter to start from.
+    /// A new profile of ten flat bands to start from.
     @discardableResult
     func addEmpty() -> EQProfile? {
-        add(EQProfile(name: "New Profile", filters: [EQFilter()]))
+        add(EQBands.profile(name: "New Profile"))
+    }
+
+    /// Lays a preset over the profile's bands. A profile whose filters are
+    /// not the ten bands (an imported correction, one with filters added)
+    /// is left as it is, and the preset becomes a new profile beside it.
+    /// Nil at the limit.
+    @discardableResult
+    func apply(_ preset: EQPreset, to id: UUID) -> EQProfile? {
+        guard let profile = profiles.first(where: { $0.id == id }), profile.isBands else {
+            return add(EQBands.profile(name: preset.title, gains: preset.gains))
+        }
+        update(id) { profile in
+            for i in profile.filters.indices {
+                profile.filters[i].gain = preset.gains[i]
+                profile.filters[i].isOn = true
+            }
+        }
+        return profiles.first { $0.id == id }
+    }
+
+    /// Every filter back to no change.
+    func flatten(_ id: UUID) {
+        update(id) { profile in
+            for i in profile.filters.indices { profile.filters[i].gain = 0 }
+            if !profile.autoPreamp { profile.preamp = 0 }
+        }
     }
 
     /// Reads `text` as a profile, adds it and selects it.
@@ -529,6 +664,8 @@ final class Equalizer {
     func remove(_ id: UUID) {
         profiles.removeAll { $0.id == id }
         if selectedID == id { selectedID = profiles.first?.id }
+        // On with nothing left would be a switch that does nothing.
+        if profiles.isEmpty, isOn { add(EQBands.profile()) }
     }
 
     func update(_ id: UUID, _ change: (inout EQProfile) -> Void) {

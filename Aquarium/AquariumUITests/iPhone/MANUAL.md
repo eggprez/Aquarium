@@ -1544,10 +1544,16 @@ tap the music player uses comes out changed by what the profile says. They
 cannot hear, and they play nothing through the music player or mpv with the
 equalizer on. On a real phone, with headphones:
 
-- [ ] On squig.link pick a headphone, open Equalizer, AutoEQ to a target and
-      export the filters; in Settings › Audio › Equalizer, Import from File
-      finds the file in Files and the profile appears named for it, with a
-      curve like the site's.
+- [ ] Switch the equalizer on with a song playing: ten bands appear, and
+      dragging one changes the sound as the finger moves, with no clicks.
+      The page does not scroll while a band is being dragged, and still
+      scrolls from anywhere else. Double-tap sets a band back to zero.
+- [ ] Each preset sounds like its name; with Prevent distortion on, the
+      loudest boost (More Bass on a loud track) does not distort, and the
+      overall level drops by about what the page shows as the preamp.
+- [ ] Save a headphone correction (a parametric EQ text file) to Files; in
+      Settings › Audio › Equalizer, Import from File finds it and the
+      profile appears named for it, with a slider for each of its filters.
 - [ ] Equalizer on, a downloaded song and a streamed one: the sound changes
       at once when the switch is flipped mid-song, and again as a filter's
       gain is dragged. No clicks, no drop-outs, nothing on the lock screen

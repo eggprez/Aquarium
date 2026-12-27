@@ -1,4 +1,5 @@
-//  The equalizer: reading a squig.link / AutoEq profile, the filter maths,
+//  The equalizer: the ten bands and presets, reading a profile from its
+//  text file, the filter maths,
 //  the filters run over real samples, the store and what it tells the
 //  players, and the rule that sends an equalized video to mpv.
 
@@ -7,7 +8,7 @@ import XCTest
 @testable import Aquarium
 
 final class EqualizerTests: XCTestCase {
-    /// What squig.link's Export and AutoEq's ParametricEQ.txt look like.
+    /// What an exported headphone correction (AutoEq's ParametricEQ.txt) looks like.
     private let sample = """
     Preamp: -6.2 dB
     Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70
@@ -449,15 +450,131 @@ final class EqualizerTests: XCTestCase {
         defaults.removePersistentDomain(forName: "eq-tests-\(name)")
     }
 
+    /// Switched on with nothing made yet, there is an equalizer to move:
+    /// ten flat bands, an octave apart, that change nothing until moved.
     @MainActor
-    func testOnWithNoProfileIsNothing() {
+    func testSwitchingOnGivesTenFlatBands() throws {
         let (eq, live, _) = store()
         eq.isOn = true
-        eq.musicOnly = false
-        XCTAssertNil(eq.active)
-        XCTAssertFalse(eq.coversVideo, "nothing to send videos to mpv for")
-        XCTAssertNil(live.state.music)
-        XCTAssertEqual(eq.rowValue, "No profile")
+        let made = try XCTUnwrap(eq.selected)
+        XCTAssertEqual(made.name, "My Equalizer")
+        XCTAssertEqual(made.filters.map(\.frequency), [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000])
+        XCTAssertTrue(made.filters.allSatisfy { $0.kind == .peak && $0.gain == 0 && $0.isOn })
+        XCTAssertTrue(made.isBands)
+        XCTAssertTrue(made.autoPreamp)
+        XCTAssertEqual(eq.rowValue, "My Equalizer")
+        XCTAssertEqual(live.state.music?.id, made.id)
+        XCTAssertEqual(EQMath.peak(made), 0, accuracy: 0.001)
+
+        // Off and on again makes no second one.
+        eq.isOn = false
+        eq.isOn = true
+        XCTAssertEqual(eq.profiles.count, 1)
+    }
+
+    @MainActor
+    func testSwitchingOnWithProfilesButNoneChosenTakesTheFirst() throws {
+        let (eq, _, _) = store()
+        try eq.importProfile(text: sample, name: "Aria")
+        eq.selectedID = nil
+        eq.isOn = true
+        XCTAssertEqual(eq.selected?.name, "Aria")
+        XCTAssertEqual(eq.profiles.count, 1)
+    }
+
+    /// Deleting the last profile while on leaves fresh bands, not a switch
+    /// that does nothing; while off it leaves nothing.
+    @MainActor
+    func testDeletingTheLastProfileWhileOnLeavesFreshBands() throws {
+        let (eq, _, _) = store()
+        eq.isOn = true
+        let first = try XCTUnwrap(eq.selected)
+        eq.update(first.id) { $0.filters[0].gain = 6 }
+        eq.remove(first.id)
+        let fresh = try XCTUnwrap(eq.selected)
+        XCTAssertNotEqual(fresh.id, first.id)
+        XCTAssertTrue(fresh.filters.allSatisfy { $0.gain == 0 })
+        eq.isOn = false
+        eq.remove(fresh.id)
+        XCTAssertTrue(eq.profiles.isEmpty)
+    }
+
+    /// A preset lies over the ten bands; a profile that is not the ten
+    /// bands is left alone and the preset becomes a profile of its own.
+    @MainActor
+    func testAPresetSetsTheBandsAndNeverOverwritesACorrection() throws {
+        let (eq, _, _) = store()
+        eq.isOn = true
+        let bands = try XCTUnwrap(eq.selected)
+        XCTAssertEqual(eq.apply(.bassBoost, to: bands.id)?.id, bands.id)
+        XCTAssertEqual(eq.selected?.filters.map(\.gain), EQPreset.bassBoost.gains)
+        XCTAssertEqual(eq.profiles.count, 1)
+
+        eq.flatten(bands.id)
+        XCTAssertTrue(try XCTUnwrap(eq.selected).filters.allSatisfy { $0.gain == 0 })
+
+        let aria = try XCTUnwrap(try eq.importProfile(text: sample, name: "Aria")).profile
+        XCTAssertFalse(aria.isBands)
+        let made = try XCTUnwrap(eq.apply(.vocal, to: aria.id))
+        XCTAssertEqual(made.name, "Vocals Forward")
+        XCTAssertEqual(eq.selectedID, made.id)
+        XCTAssertEqual(eq.profiles.first { $0.id == aria.id }, aria, "the correction is as it was")
+        XCTAssertEqual(eq.profiles.count, 3)
+
+        for preset in EQPreset.allCases {
+            XCTAssertEqual(preset.gains.count, EQBands.frequencies.count, preset.title)
+            XCTAssertTrue(preset.gains.allSatisfy { abs($0) <= EQBands.reach }, preset.title)
+        }
+        XCTAssertEqual(Set(EQPreset.allCases.map(\.title)).count, EQPreset.allCases.count)
+    }
+
+    /// A profile made here keeps its own level: the preamp is just low
+    /// enough that nothing is louder than the recording. An imported one
+    /// keeps its file's preamp, and so does one kept before this existed.
+    @MainActor
+    func testTheLevelFitsItselfForBandsAndAnImportKeepsItsOwn() throws {
+        var bands = EQBands.profile(gains: EQPreset.bassBoost.gains)
+        XCTAssertLessThan(bands.clampedPreamp, -5.9)
+        XCTAssertEqual(EQMath.peak(bands), 0, accuracy: 0.11)
+        XCTAssertTrue(EQMath.mpvFilter(bands).contains("firequalizer"))
+        XCTAssertTrue(EQProfileText.export(bands).hasPrefix("Preamp: \(String(format: "%.1f", bands.clampedPreamp)) dB"))
+        // Only cuts: nothing to make room for.
+        XCTAssertEqual(EQBands.profile(gains: EQPreset.bassCut.gains).clampedPreamp, 0)
+        // Switched off, the preamp is the one set.
+        bands.autoPreamp = false
+        bands.preamp = -2
+        XCTAssertEqual(bands.clampedPreamp, -2)
+        XCTAssertGreaterThan(EQMath.peak(bands), 3)
+
+        let (eq, _, _) = store()
+        let aria = try XCTUnwrap(try eq.importProfile(text: sample, name: "Aria")).profile
+        XCTAssertFalse(aria.autoPreamp)
+        XCTAssertEqual(aria.clampedPreamp, -6.2)
+
+        let old = #"{"id":"6F0E3C0A-0000-4000-8000-000000000001","name":"Old","preamp":-3,"filters":[]}"#
+        let read = try JSONDecoder().decode(EQProfile.self, from: Data(old.utf8))
+        XCTAssertFalse(read.autoPreamp)
+        XCTAssertEqual(read.clampedPreamp, -3)
+        let again = try JSONDecoder().decode(EQProfile.self, from: JSONEncoder().encode(EQBands.profile()))
+        XCTAssertTrue(again.autoPreamp)
+    }
+
+    func testWordsUnderTheBands() {
+        XCTAssertEqual(EQBands.frequencies.map(EQBands.short), ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"])
+        XCTAssertEqual(EQBands.short(2500), "2.5k")
+        XCTAssertEqual(EQBands.short(105), "105")
+    }
+
+    /// Nothing the app shows names a website to get profiles from.
+    func testNoWebsiteIsNamed() {
+        let shown = [SettingsCopy.equalizer.text, SettingsCopy.equalizerProfiles.text, SettingsCopy.equalizerBands.text,
+                     SettingsCopy.equalizerAutoLevel.text, SettingsCopy.equalizerPreamp.text, SettingsCopy.equalizerMusicOnly.text,
+                     EQProfileText.Failure.graphicEQ.message, EQProfileText.Failure.nothingFound.message,
+                     EQProfileText.Failure.tooLong.message]
+        for text in shown {
+            XCTAssertFalse(text.lowercased().contains("squig"), text)
+            XCTAssertFalse(text.contains("http"), text)
+        }
     }
 
     @MainActor
@@ -477,6 +594,7 @@ final class EqualizerTests: XCTestCase {
         XCTAssertEqual(again.profiles.map(\.name), ["Aria", "New Profile"])
         XCTAssertEqual(again.selectedID, chosen)
         XCTAssertEqual(again.profiles[0].filters.count, 5)
+        XCTAssertEqual(again.profiles[1].filters.count, 10, "a new profile is ten bands")
         XCTAssertEqual(live.state.music?.name, "New Profile", "and it is playing from the launch")
         defaults.removePersistentDomain(forName: "eq-tests-\(name)")
     }

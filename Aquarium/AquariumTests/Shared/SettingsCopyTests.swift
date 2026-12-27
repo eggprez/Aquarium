@@ -38,6 +38,7 @@ final class SettingsCopyTests: XCTestCase {
             ("cloudUnavailable", C.cloudUnavailable), ("about", C.about), ("playbackEngine", C.playbackEngine),
             ("equalizer", C.equalizer), ("equalizerMusicOnly", C.equalizerMusicOnly),
             ("equalizerProfiles", C.equalizerProfiles), ("equalizerPreamp", C.equalizerPreamp),
+            ("equalizerBands", C.equalizerBands), ("equalizerAutoLevel", C.equalizerAutoLevel),
         ]
         all += MixPoints.Dial.allCases.map { ("mixDial \($0.rawValue)", C.mixDial($0)) }
         #if os(tvOS)

@@ -1,7 +1,7 @@
 //  The equalizer on the Mac: Settings ▸ Audio has its switch, Music only and
-//  a Profiles… button; the button opens the profiles sheet, where a profile
-//  made by hand gets its curve and a filter, and Done puts the sheet away
-//  with the Audio tab naming the profile. The sound is EqualizerTests'.
+//  an Adjust… button. Switching it on brings up the equalizer itself, ten
+//  bands to drag; Done puts the sheet away with the Audio tab naming the
+//  profile, and Adjust… brings it back. The sound is EqualizerTests'.
 
 #if os(macOS)
 import XCTest
@@ -9,7 +9,7 @@ import XCTest
 final class MacEqualizerUITests: MacUITestCase {
     private typealias Settings = TestID.Settings
 
-    func testTheAudioTabOpensTheProfilesSheet() {
+    func testSwitchingOnBringsUpTheEqualizerSheet() {
         launchToHome()
         app.typeKey(",", modifierFlags: .command)
         settingsWindow.waitToExist(20)
@@ -18,20 +18,22 @@ final class MacEqualizerUITests: MacUITestCase {
         XCTAssertTrue(app.element(Settings.equalizerOn).waitForExistence(timeout: 10), "the switch")
         XCTAssertTrue(app.element(Settings.equalizerMusicOnly).exists, "Music only")
 
-        app.element(Settings.equalizer).tapWhenReady()
+        // Switched on, the equalizer comes up with bands to move.
+        app.element(Settings.equalizerOn).tapWhenReady()
         XCTAssertTrue(app.element(Settings.pageRoot("equalizer")).waitForExistence(timeout: 10), "the sheet")
-        XCTAssertTrue(app.element(Settings.equalizerEmpty).exists, "no profiles to begin with")
-        XCTAssertTrue(app.element(Settings.equalizerImport).exists)
-        XCTAssertTrue(app.element(Settings.equalizerPaste).exists)
-
-        app.element(Settings.equalizerNew).tapWhenReady()
-        XCTAssertTrue(app.element(Settings.equalizerCurve).waitForExistence(timeout: 10), "the new profile's curve")
-        XCTAssertTrue(app.element(Settings.equalizerFilter(0)).waitForExistence(timeout: 10), "and its first filter")
+        XCTAssertTrue(app.element(Settings.equalizerCurve).waitForExistence(timeout: 10), "the curve")
+        XCTAssertTrue(app.element(Settings.equalizerBand(0)).waitForExistence(timeout: 10), "the first band")
+        XCTAssertTrue(app.element(Settings.equalizerBand(9)).exists, "and the tenth")
+        XCTAssertTrue(app.element(Settings.equalizerPresets).exists, "presets")
+        XCTAssertFalse(app.element(Settings.equalizerEmpty).exists)
         attachScreenshot("equalizer sheet")
 
         app.element(Settings.equalizerDone).tapWhenReady()
-        XCTAssertTrue(app.element(Settings.equalizerOn).waitForExistence(timeout: 10), "back on the Audio tab")
-        XCTAssertTrue(settingsWindow.staticTexts["New Profile"].waitForExistence(timeout: 10), "which names the profile")
+        XCTAssertTrue(settingsWindow.staticTexts["My Equalizer"].waitForExistence(timeout: 10), "the Audio tab names the profile")
+
+        app.element(Settings.equalizer).tapWhenReady()
+        XCTAssertTrue(app.element(Settings.equalizerBand(0)).waitForExistence(timeout: 10), "Adjust… brings it back")
+        app.element(Settings.equalizerDone).tapWhenReady()
     }
 }
 #endif

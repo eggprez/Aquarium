@@ -1,8 +1,10 @@
 //  Settings → Audio → Equalizer.
 //
-//  One page: the switch and what it covers, the profile in use and the ways
-//  to bring one in, and under those the chosen profile laid open — its curve,
-//  its preamp, and each filter as a row that opens into its numbers. A phone
+//  One page: the switch and what it covers; the equalizer itself — the curve
+//  and a slider for every band, with presets — which is there from the
+//  moment the switch goes on; the profiles and the ways to bring one in; and
+//  under those the level and each filter as a row that opens into its
+//  numbers. A phone
 //  and an iPad push it from the Audio page; a Mac shows it as a sheet over
 //  the Settings window, which has no stack to push onto.
 
@@ -40,6 +42,10 @@ struct EqualizerSettingsPage: View {
                 }
             }
 
+            if let profile = eq.selected {
+                EqualizerBandsSection(profile: profile) { notice = $0 }
+            }
+
             Section {
                 if eq.profiles.isEmpty {
                     Text("No profiles yet")
@@ -60,8 +66,8 @@ struct EqualizerSettingsPage: View {
                 Button("Paste Profile") { paste() }
                     .accessibilityIdentifier(TestID.Settings.equalizerPaste)
                 Button("New Profile") {
-                    if let made = eq.addEmpty() {
-                        open = Set(made.filters.map(\.id))
+                    if eq.addEmpty() != nil {
+                        open = []
                     } else {
                         notice = "That is as many profiles as the equalizer keeps. Delete one first."
                     }
@@ -70,13 +76,7 @@ struct EqualizerSettingsPage: View {
             } header: {
                 Text("Profiles")
             } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(Copy.equalizerProfiles.text)
-                    if let site = URL(string: "https://squig.link") {
-                        Link("Open squig.link", destination: site)
-                            .accessibilityIdentifier(TestID.Settings.equalizerSite)
-                    }
-                }
+                Text(Copy.equalizerProfiles.text)
             }
 
             if let profile = eq.selected {
@@ -152,8 +152,163 @@ struct EqualizerSettingsPage: View {
     }
 }
 
-/// The chosen profile: its curve and preamp, its filters, and what can be
-/// done with the whole of it.
+/// The equalizer to move: the curve, a slider for every filter of the
+/// profile in use (ten bands, for one made here), presets and a way back
+/// to flat.
+private struct EqualizerBandsSection: View {
+    private typealias Copy = SettingsCopy
+
+    let profile: EQProfile
+    let say: (String) -> Void
+
+    private var eq: Equalizer { .shared }
+
+    var body: some View {
+        Section {
+            EqualizerCurve(profile: profile)
+                .frame(height: 150)
+                .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 6, trailing: 8))
+            EqualizerBandSliders(profile: profile)
+                .listRowInsets(EdgeInsets(top: 8, leading: 6, bottom: 8, trailing: 6))
+            Menu {
+                ForEach(EQPreset.allCases) { preset in
+                    Button(preset.title) {
+                        if eq.apply(preset, to: profile.id) == nil {
+                            say("That is as many profiles as the equalizer keeps. Delete one first.")
+                        }
+                    }
+                    .accessibilityIdentifier(TestID.Settings.equalizerPreset(preset.rawValue))
+                }
+            } label: {
+                // The whole row opens it, not the word alone.
+                Text("Presets")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(TestID.Settings.equalizerPresets)
+            Button("Reset to Flat") { eq.flatten(profile.id) }
+                .disabled(profile.filters.allSatisfy { $0.gain == 0 })
+                .accessibilityIdentifier(TestID.Settings.equalizerReset)
+        } header: {
+            Text(profile.name)
+        } footer: {
+            Text(profile.isBands
+                 ? Copy.equalizerBands.text
+                 : Copy.equalizerBands.text + " A preset is added as a profile of its own, leaving this one as it is.")
+        }
+    }
+}
+
+/// A slider for each filter, side by side, bass to treble as they are
+/// listed. Past ten or so they scroll sideways.
+private struct EqualizerBandSliders: View {
+    let profile: EQProfile
+
+    private static let height: CGFloat = 190
+    private static let narrowest: CGFloat = 30
+
+    var body: some View {
+        GeometryReader { box in
+            let count = max(1, profile.filters.count)
+            let width = max(Self.narrowest, box.size.width / CGFloat(count))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(Array(profile.filters.enumerated()), id: \.element.id) { index, filter in
+                        EqualizerBandSlider(profileID: profile.id, filter: filter, index: index)
+                            .frame(width: width)
+                    }
+                }
+            }
+            .scrollDisabled(width * CGFloat(count) <= box.size.width + 0.5)
+        }
+        .frame(height: Self.height)
+    }
+}
+
+/// One band: its gain above, a track to drag, its frequency below.
+private struct EqualizerBandSlider: View {
+    let profileID: UUID
+    let filter: EQFilter
+    let index: Int
+
+    private var gain: Double { filter.clamped.gain }
+    private var space: String { "equalizer.band.\(index)" }
+
+    private func set(_ gain: Double) {
+        let id = profileID, filterID = filter.id
+        let value = min(max((gain / EQBands.step).rounded() * EQBands.step, -EQBands.reach), EQBands.reach)
+        Equalizer.shared.update(id) { profile in
+            guard let i = profile.filters.firstIndex(where: { $0.id == filterID }) else { return }
+            profile.filters[i].gain = value
+            if value != 0 { profile.filters[i].isOn = true }
+        }
+    }
+
+    /// "+3", "−2.5", "0".
+    private var short: String {
+        let rounded = (gain * 10).rounded() / 10
+        return rounded == 0 ? "0" : "\(rounded > 0 ? "+" : "−")\(EQFormat.plain(abs(rounded)))"
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(short)
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(gain == 0 ? Theme.textDim : Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            GeometryReader { box in
+                let h = box.size.height, mid = h / 2
+                let shown = min(max(gain, -EQBands.reach), EQBands.reach)
+                let y = mid - CGFloat(shown / EQBands.reach) * (mid - 9)
+                ZStack {
+                    Capsule().fill(Theme.border).frame(width: 4)
+                    Rectangle().fill(Theme.textDim.opacity(0.6)).frame(width: 12, height: 1)
+                    Capsule().fill(Theme.accent)
+                        .frame(width: 4, height: max(0, abs(y - mid)))
+                        .position(x: box.size.width / 2, y: (y + mid) / 2)
+                    // The knob is what is grabbed, with room for a finger
+                    // round it. Anywhere else on the band the page scrolls,
+                    // so passing over the bands never moves one.
+                    Circle().fill(filter.isOn ? Theme.accent : Theme.textDim)
+                        .frame(width: 20, height: 20)
+                        .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+                        .frame(width: min(44, box.size.width), height: 44)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .named(space)).onChanged { drag in
+                                set(Double((mid - drag.location.y) / (mid - 9)) * EQBands.reach)
+                            }
+                        )
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { set(0) })
+                        .position(x: box.size.width / 2, y: y)
+                }
+                .frame(width: box.size.width, height: h)
+                .coordinateSpace(name: space)
+            }
+            Text(EQBands.short(filter.clamped.frequency))
+                .font(.caption2)
+                .foregroundStyle(Theme.textDim)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(EQFormat.frequency(filter.clamped.frequency))
+        .accessibilityValue(EQFormat.gain(gain))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: set(gain + 1)
+            case .decrement: set(gain - 1)
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier(TestID.Settings.equalizerBand(index))
+    }
+}
+
+/// The chosen profile's finer points: its name and level, its filters, and
+/// what can be done with the whole of it.
 private struct EqualizerProfileSections: View {
     private typealias Copy = SettingsCopy
 
@@ -185,25 +340,32 @@ private struct EqualizerProfileSections: View {
     var body: some View {
         let peak = EQMath.peak(profile)
         Section {
-            EqualizerCurve(profile: profile)
-                .frame(height: 170)
-                .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 6, trailing: 8))
             TextField("Name", text: bind(\.name))
                 .accessibilityIdentifier(TestID.Settings.equalizerName)
-            LabeledContent {
-                Slider(value: bind(\.preamp), in: EQLimits.preamp, step: 0.1)
-                    .accessibilityIdentifier(TestID.Settings.equalizerPreamp)
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Copy.equalizerPreamp.name ?? "")
+            Toggle(Copy.equalizerAutoLevel.name ?? "", isOn: bind(\.autoPreamp))
+                .accessibilityIdentifier(TestID.Settings.equalizerAutoLevel)
+            if profile.autoPreamp {
+                LabeledContent(Copy.equalizerPreamp.name ?? "") {
                     Text(EQFormat.gain(profile.clampedPreamp))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textDim)
                         .monospacedDigit()
                         .accessibilityIdentifier(TestID.Settings.value(TestID.Settings.equalizerPreamp))
                 }
+            } else {
+                LabeledContent {
+                    Slider(value: bind(\.preamp), in: EQLimits.preamp, step: 0.1)
+                        .accessibilityIdentifier(TestID.Settings.equalizerPreamp)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Copy.equalizerPreamp.name ?? "")
+                        Text(EQFormat.gain(profile.clampedPreamp))
+                            .font(.caption)
+                            .foregroundStyle(Theme.textDim)
+                            .monospacedDigit()
+                            .accessibilityIdentifier(TestID.Settings.value(TestID.Settings.equalizerPreamp))
+                    }
+                }
             }
-            if peak > 0.05 {
+            if !profile.autoPreamp, peak > 0.05 {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Louder than the recording by \(EQFormat.gain(peak).dropFirst()) at its peak, so loud tracks can distort.",
                           systemImage: "exclamationmark.triangle")
@@ -218,9 +380,9 @@ private struct EqualizerProfileSections: View {
                 }
             }
         } header: {
-            Text(profile.name)
+            Text("Level")
         } footer: {
-            Text(Copy.equalizerPreamp.text)
+            Text(Copy.equalizerAutoLevel.text)
         }
 
         Section {
@@ -311,7 +473,7 @@ private extension View {
 }
 
 /// What a profile does to the sound, drawn: quiet to loud up the side, bass
-/// to treble along the bottom, as the graphs on squig.link are.
+/// to treble along the bottom.
 struct EqualizerCurve: View {
     let profile: EQProfile
 
@@ -400,7 +562,7 @@ struct MacEqualizerSection: View {
                 HStack {
                     Text(eq.selected?.name ?? "None")
                         .foregroundStyle(Theme.textDim)
-                    Button("Profiles…") { editing = true }
+                    Button("Adjust…") { editing = true }
                         .accessibilityIdentifier(TestID.Settings.equalizer)
                 }
             }
@@ -409,6 +571,8 @@ struct MacEqualizerSection: View {
         } footer: {
             MacSettingFooter(Copy.equalizer, Copy.equalizerMusicOnly)
         }
+        // Switched on, the equalizer itself comes up to be moved.
+        .onChange(of: eq.isOn) { _, on in if on, !Equalizer.shared.isHeld { editing = true } }
         .sheet(isPresented: $editing) {
             VStack(spacing: 0) {
                 EqualizerSettingsPage()
@@ -421,7 +585,7 @@ struct MacEqualizerSection: View {
                 }
                 .padding(12)
             }
-            .frame(width: 520, height: 640)
+            .frame(width: 560, height: 700)
         }
     }
 }

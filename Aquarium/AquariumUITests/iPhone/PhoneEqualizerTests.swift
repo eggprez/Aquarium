@@ -1,7 +1,8 @@
-//  Settings › Audio › Equalizer on the phone: a profile pasted in the format
-//  squig.link exports is read, drawn and kept across a relaunch with the
-//  switch; a profile made by hand can be given filters, warns when it boosts
-//  and offers the preamp that fits, and can be deleted.
+//  Settings › Audio › Equalizer on the phone: switching it on gives ten bands
+//  to drag, with presets, a way back to flat and a level that fits itself; a
+//  correction pasted as text is read, drawn and kept across a relaunch with
+//  the switch; with the level in the person's hands a boost warns and offers
+//  the preamp that fits; a profile can be deleted.
 //
 //  What the equalizer does to the sound is the unit tests' (EqualizerTests):
 //  a UI test cannot hear.
@@ -94,38 +95,83 @@ final class PhoneEqualizerTests: PhoneSettingsDriverCase {
         XCTAssertTrue(any(Settings.equalizerEmpty).waitForExistence(timeout: 5), "nothing was added")
     }
 
-    func testAProfileMadeByHandWarnsWhenItBoostsAndCanBeDeleted() throws {
+    /// A band's knob, at rest in the middle, dragged towards the top or bottom.
+    private func drag(_ id: String, up: Bool) {
+        let band = any(id)
+        bring(band)
+        settle(band)
+        band.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.15, thenDragTo: band.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.2 : 0.8)))
+    }
+
+    func testSwitchingOnGivesBandsToDragWithPresetsAndALevelThatFits() throws {
         try standardOnly()
         launchHome()
         openSettings(page: "audio")
         openEqualizer()
-        tapRow(Settings.equalizerNew)
-        let first = any(Settings.equalizerFilter(0))
-        bring(first)
-        first.waitToExist(10)
-        XCTAssertTrue(said(first).contains("Peak · 1 kHz · 0.0 dB · Q 1.00"), said(first))
-        XCTAssertFalse(any(Settings.equalizerClipWarning).exists, "flat: nothing to warn about")
+        XCTAssertFalse(any(Settings.equalizerBand(0)).exists, "nothing to move while it is off and empty")
+        XCTAssertFalse(app.links.firstMatch.exists, "the page links to no website")
 
-        // The new filter is open: turn its gain all the way up.
-        let gain = app.sliders[Settings.equalizerFilterGain(0)]
-        bring(gain)
-        gain.waitToExist(10)
-        gain.adjust(toNormalizedSliderPosition: 1)
-        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerFilter(0))).contains("+") },
-                      "the row shows the boost: \(said(any(Settings.equalizerFilter(0))))")
+        setSwitch(Settings.equalizerOn, true)
+        let curve = any(Settings.equalizerCurve)
+        curve.waitToExist(10)
+        XCTAssertTrue(said(curve).contains("10 filters"), said(curve))
+        XCTAssertTrue(any(Settings.equalizerBand(0)).exists, "the first band")
+        XCTAssertTrue(any(Settings.equalizerBand(9)).exists, "and the tenth")
+        XCTAssertFalse(any(Settings.equalizerEmpty).exists)
+        XCTAssertTrue(said(any(Settings.equalizerBand(5))).contains("0.0 dB"), said(any(Settings.equalizerBand(5))))
+        attachScreenshot("equalizer, just switched on")
+
+        // Dragging a band moves it, and the level makes room by itself.
+        drag(Settings.equalizerBand(5), up: true)
+        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerBand(5))).contains("+") },
+                      "the band went up: \(said(any(Settings.equalizerBand(5))))")
+        XCTAssertTrue(said(curve).contains("preamp −"), "the level made room: \(said(curve))")
+        XCTAssertFalse(any(Settings.equalizerClipWarning).exists, "nothing to warn about while the level fits itself")
+        drag(Settings.equalizerBand(2), up: false)
+        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerBand(2))).contains("−") },
+                      "and another went down: \(said(any(Settings.equalizerBand(2))))")
+        attachScreenshot("equalizer, bands moved")
+
+        // A swipe that starts on a band away from its knob scrolls the page and moves nothing.
+        let untouched = any(Settings.equalizerBand(8))
+        bring(untouched)
+        untouched.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+            .press(forDuration: 0.05, thenDragTo: untouched.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
+        XCTAssertTrue(said(bring(any(Settings.equalizerBand(8)))).contains("0.0 dB"),
+                      "scrolling over a band moved it: \(said(any(Settings.equalizerBand(8))))")
+
+        // A preset lays itself over the bands; Reset flattens them.
+        tapRow(Settings.equalizerPresets)
+        let preset = app.buttons["More Bass"].firstMatch
+        preset.waitToExist(8)
+        preset.tap()
+        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerBand(0))).contains("+6.0 dB") },
+                      "More Bass lifts the lowest band: \(said(any(Settings.equalizerBand(0))))")
+        XCTAssertTrue(said(any(Settings.equalizerBand(9))).contains("0.0 dB"), "and leaves the treble")
+        attachScreenshot("equalizer, More Bass")
+        tapRow(Settings.equalizerReset)
+        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerBand(0))).contains("0.0 dB") }, "flat again")
+
+        // With the level in the person's hands, a boost warns and offers the preamp that fits.
+        setSwitch(Settings.equalizerAutoLevel, false)
+        drag(Settings.equalizerBand(4), up: true)
         let warning = any(Settings.equalizerClipWarning)
         app.reveal(warning)
         warning.waitToExist(8)
-        attachScreenshot("equalizer, boost warning")
         tapRow(Settings.equalizerFitPreamp)
         XCTAssertTrue(eventually(timeout: 8) { !self.any(Settings.equalizerClipWarning).exists },
                       "with the preamp it offered there is no boost left")
 
+        // Every band is a filter that can be opened; one can be added and removed.
+        XCTAssertTrue(bring(any(Settings.equalizerFilter(9))).exists, "ten filters listed")
         tapRow(Settings.equalizerAddFilter)
-        XCTAssertTrue(bring(any(Settings.equalizerFilter(1))).waitForExistence(timeout: 8), "a second filter")
-        tapRow(Settings.equalizerFilterRemove(1))
-        XCTAssertTrue(eventually(timeout: 8) { !self.any(Settings.equalizerFilter(1)).exists }, "and it is gone again")
+        XCTAssertTrue(bring(any(Settings.equalizerFilter(10))).waitForExistence(timeout: 8), "an eleventh filter")
+        XCTAssertTrue(bring(any(Settings.equalizerBand(10))).waitForExistence(timeout: 8), "with a slider of its own")
+        tapRow(Settings.equalizerFilterRemove(10))
+        XCTAssertTrue(eventually(timeout: 8) { !self.any(Settings.equalizerFilter(10)).exists }, "and it is gone again")
 
+        // Deleted while on, fresh flat bands take its place.
         tapRow(Settings.equalizerDelete)
         let confirm = app.buttons.matching(NSPredicate(format: "label == %@", "Delete Profile")).allElementsBoundByIndex.last
         let sheetButton = app.sheets.buttons["Delete Profile"].firstMatch
@@ -133,7 +179,11 @@ final class PhoneEqualizerTests: PhoneSettingsDriverCase {
         if sheetButton.waitForExistence(timeout: 3) { sheetButton.tap() }
         else if popoverButton.waitForExistence(timeout: 3) { popoverButton.tap() }
         else { confirm?.tap() }
-        XCTAssertTrue(any(Settings.equalizerEmpty).waitForExistence(timeout: 8), "no profiles left")
+        // Read from the filter rows, which are in view here: scrolling back up to the bands could catch a knob.
+        XCTAssertTrue(eventually(timeout: 8) { self.said(self.any(Settings.equalizerFilter(4))).contains("500 Hz · 0.0 dB") },
+                      "fresh bands, flat: \(said(any(Settings.equalizerFilter(4))))")
+        XCTAssertTrue(any(Settings.equalizerFilter(9)).exists || bring(any(Settings.equalizerFilter(9))).exists, "all ten")
+        XCTAssertFalse(any(Settings.equalizerEmpty).exists)
     }
 }
 #endif

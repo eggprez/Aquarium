@@ -156,7 +156,14 @@ extension TestID {
         static let equalizerImport = "settings.equalizer.import"
         static let equalizerPaste = "settings.equalizer.paste"
         static let equalizerNew = "settings.equalizer.new"
-        static let equalizerSite = "settings.equalizer.squigLink"
+        /// A band's slider, by its place from 0 (bass first); its value is
+        /// its gain in words. Presets, and the button that flattens.
+        static func equalizerBand(_ index: Int) -> String { "settings.equalizer.band.\(index)" }
+        static let equalizerPresets = "settings.equalizer.presets"
+        static func equalizerPreset(_ key: String) -> String { "settings.equalizer.preset.\(key)" }
+        static let equalizerReset = "settings.equalizer.reset"
+        /// The switch that lets the preamp look after itself.
+        static let equalizerAutoLevel = "settings.equalizer.autoLevel"
         /// The drawn curve; its value is the profile's summary in words.
         static let equalizerCurve = "settings.equalizer.curve"
         static let equalizerName = "settings.equalizer.name"

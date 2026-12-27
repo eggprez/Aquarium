@@ -1,6 +1,6 @@
 //  Settings › Audio › Equalizer on an iPad: the row on the Audio page opens
-//  the page, a pasted squig.link export becomes the profile in use with its
-//  curve drawn, and the switch turns on. The phone's tests
+//  the page, a correction pasted as text becomes the profile in use with its
+//  curve and a slider for each filter, and the switch turns on. The phone's tests
 //  (PhoneEqualizerTests) cover editing; the sound is EqualizerTests'.
 
 #if os(iOS)
@@ -44,9 +44,15 @@ final class PadEqualizerTests: PadUITestCase {
         let spoken = curve.label + " " + (curve.value as? String ?? "")
         XCTAssertTrue(spoken.contains("2 filters"), spoken)
         XCTAssertTrue(spoken.contains("−4.0 dB"), spoken)
+        XCTAssertTrue(app.element(Settings.equalizerBand(0)).exists, "a slider for the first filter")
+        XCTAssertTrue(app.element(Settings.equalizerBand(1)).exists, "and the second")
         let first = app.element(Settings.equalizerFilter(0))
         XCTAssertTrue(reveal(first))
         XCTAssertTrue(text(first).contains("Low shelf · 105 Hz · +4.0 dB"), text(first))
+
+        // Scrolling the page over the sliders moves none of them.
+        XCTAssertTrue(reveal(app.element(Settings.equalizerBand(0))))
+        XCTAssertTrue(text(app.element(Settings.equalizerBand(0))).contains("+4.0 dB"), text(app.element(Settings.equalizerBand(0))))
 
         let toggle = app.switches[Settings.equalizerOn]
         XCTAssertTrue(reveal(toggle))
@@ -54,6 +60,9 @@ final class PadEqualizerTests: PadUITestCase {
             toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
         }
         XCTAssertTrue(waitUntil(5, "the equalizer on") { (toggle.value as? String) == "1" })
+        XCTAssertTrue(reveal(app.element(Settings.equalizerBand(0))))
+        XCTAssertTrue(text(app.element(Settings.equalizerBand(0))).contains("+4.0 dB"),
+                      "scrolling over the bands moved one: \(text(app.element(Settings.equalizerBand(0))))")
         attachScreenshot("equalizer on an iPad")
     }
 }
