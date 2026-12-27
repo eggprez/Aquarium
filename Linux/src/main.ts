@@ -1290,9 +1290,9 @@ function toggleBarPanel(name: string, label: string, build: (panel: BarPanel) =>
 /**
  * A card is what a pill opens: a titled list of rows, the Apple player's
  * shape. It can't be drawn over the picture — the video covers every pixel
- * above the bar — so the backend takes the video off a band above the bar
- * (`player_set_card_band`, a clip: the picture doesn't move) and the card is
- * drawn there. The band lives outside `#player-bar`, which clips its content.
+ * above the bar — so the backend leaves the card's own rounded rectangle out
+ * of the picture (`player_set_card_hole`) and the card shows through there.
+ * It lives in `#player-cards`, outside `#player-bar`, which clips its content.
  */
 interface CardRow {
   title: string;
@@ -1318,7 +1318,8 @@ interface BarCard {
 }
 
 let openCard: BarCard | null = null;
-let cardBandPx = 0;
+/** The hole the backend was last told of, as JSON; "null" for none. */
+let cardHoleSent = "null";
 let cardBandWatch: ResizeObserver | null = null;
 
 function cardBand(): HTMLElement {
@@ -1326,24 +1327,34 @@ function cardBand(): HTMLElement {
   if (!band) {
     band = el("div", { id: "player-cards", class: "hidden" });
     document.body.append(band);
-    // The band follows the card's height: a card that loads its rows late,
-    // or the window being resized, must not leave picture under the card or
-    // a dark strip above it.
-    cardBandWatch = new ResizeObserver(() => {
+    // The hole follows the card: one that loads its rows late, or the
+    // window being resized, must not leave picture over part of the card or
+    // the page showing beside it. A window made only taller or shorter
+    // moves the card without changing the band, hence the second listener.
+    const follow = (): void => {
       placeCard();
-      syncCardBand();
-    });
+      syncCardHole();
+    };
+    cardBandWatch = new ResizeObserver(follow);
     cardBandWatch.observe(band);
+    window.addEventListener("resize", follow);
   }
   return band;
 }
 
-function syncCardBand(): void {
-  const band = document.getElementById("player-cards");
-  const px = band && openCard ? Math.ceil(band.getBoundingClientRect().height) : 0;
-  if (px === cardBandPx) return;
-  cardBandPx = px;
-  invoke("player_set_card_band", { px }).catch(() => {});
+/** Tell the backend where the open card is, or that there is none. */
+function syncCardHole(): Promise<unknown> {
+  let hole = null;
+  if (openCard) {
+    const r = openCard.root.getBoundingClientRect();
+    const [x, y] = [Math.round(r.left), Math.round(r.top)];
+    const radius = Math.round(parseFloat(getComputedStyle(openCard.root).borderTopLeftRadius)) || 0;
+    hole = { x, y, w: Math.round(r.right) - x, h: Math.round(r.bottom) - y, radius };
+  }
+  const key = JSON.stringify(hole);
+  if (key === cardHoleSent) return Promise.resolve();
+  cardHoleSent = key;
+  return invoke("player_set_card_hole", { hole }).catch(() => {});
 }
 
 /**
@@ -1372,16 +1383,13 @@ function closeBarCard(): void {
   if (!openCard) return;
   openCard = null;
   const band = document.getElementById("player-cards");
-  // The picture comes back over the band first; the card is taken away once
+  // The picture comes back over the card first; the card is taken away once
   // it has, so the page underneath never shows through.
-  cardBandPx = 0;
-  invoke("player_set_card_band", { px: 0 })
-    .catch(() => {})
-    .finally(() => {
-      if (openCard || !band) return;
-      band.classList.add("hidden");
-      clear(band);
-    });
+  void syncCardHole().then(() => {
+    if (openCard || !band) return;
+    band.classList.add("hidden");
+    clear(band);
+  });
   markPills();
 }
 
@@ -1456,10 +1464,10 @@ function toggleBarCard(
   band.classList.remove("hidden");
   openCard = card;
   placeCard();
-  // In fullscreen the bar must be up for the band to be cut (and stays up
-  // while a card is open — see `fsArmHide`).
+  // In fullscreen the bar comes up with the card, and stays up while it is
+  // open (see `fsArmHide`).
   if (videoFullscreen) fsPokeControls();
-  syncCardBand();
+  void syncCardHole();
   markPills();
   card.sync?.(pbState);
 }
@@ -3206,12 +3214,20 @@ function updatePlayerBar(st: any): void {
     }
   } else {
     ($("pb-pos") as HTMLElement).textContent = api.secondsToClock(st.position ?? 0);
+    // No length from mpv yet means the file is still opening, not that it is
+    // a channel: only a channel says "live". Until mpv has measured it, an
+    // episode or a film shows the length the server gave it.
+    const listed = (getNowPlaying()?.item?.RunTimeTicks ?? 0) / 10_000_000;
     ($("pb-dur") as HTMLElement).textContent =
       st.duration > 0
         ? showsRemaining()
           ? `−${api.secondsToClock(Math.max(0, st.duration - (st.position ?? 0)))}`
           : api.secondsToClock(st.duration)
-        : "live";
+        : live
+          ? "live"
+          : listed > 0
+            ? api.secondsToClock(listed)
+            : "";
   }
   syncSkipButtons();
   // The pills say what is in force, and go when they have nothing to open.
@@ -3767,7 +3783,10 @@ async function boot(): Promise<void> {
   // the user asks for, per session, with the button or the key.
   document.addEventListener("aquarium-player-started", (ev) => {
     if (!videoFullscreen) return;
-    const continuation = !!(ev as CustomEvent).detail?.continuation;
+    const detail = (ev as CustomEvent).detail;
+    // Swapped to behind the picture: the window's viewport was never reset.
+    if (detail?.handedOver) return;
+    const continuation = !!detail?.continuation;
     setVideoFullscreen(continuation);
   });
 

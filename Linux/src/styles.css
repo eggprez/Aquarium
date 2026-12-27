@@ -1813,9 +1813,10 @@ img.art.has-ph {
 }
 
 /* ---------- Cards ---------- */
-/* The band a card is drawn in: the strip above the bar that the backend has
-   taken the video off (see `toggleBarCard`). It is as tall as its card and no
-   taller, and wears the bar's own dark palette in both themes. */
+/* Where a card is placed, above the bar. Only the card itself shows: the
+   backend leaves its rounded rectangle out of the video and nothing else (see
+   `toggleBarCard`), so this strip has no look of its own and lets clicks by.
+   The card wears the bar's dark palette in both themes. */
 #player-cards {
   --text: #ececf4;
   --scrollbar: #3d3d52;
@@ -1828,13 +1829,13 @@ img.art.has-ph {
   left: 0; right: 0;
   bottom: var(--player-h);
   z-index: 100;
-  background: var(--player-bg);
-  border-top: 1px solid var(--border);
   padding: 12px 0;
   display: flex;
+  pointer-events: none;
 }
 #player-cards.hidden { display: none; }
 .pb-card {
+  pointer-events: auto;
   width: 340px;
   max-width: calc(100vw - 40px);
   flex-shrink: 0;
@@ -1844,7 +1845,10 @@ img.art.has-ph {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  /* No soft shadow: the video cuts off anything outside the card. This ring
+     is under the picture too, and fills the odd half pixel between the
+     card's edge and the picture's, where the page would show. */
+  box-shadow: 0 0 0 2px #1b1b26;
 }
 .pb-card.wide { width: 620px; }
 .pb-card-head {
@@ -3181,13 +3185,7 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 }
 
 /* ---------- Tiled windows: the player's cards ---------- */
-/* A card takes its whole band off the picture, however wide it is. In a tile
-   that was a slab of nothing beside a tall column; across the full width, with
-   its rows two abreast, the same choices take about half the height. */
 @media (max-width: 760px) {
-  .pb-card, .pb-card.wide { width: calc(100vw - 40px); }
-  .pb-card-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
-  .pb-card-body > :not(.pb-card-row) { grid-column: 1 / -1; }
   .pb-info-grid { grid-template-columns: 112px minmax(0, 1fr) 92px minmax(0, 1fr); gap: 5px 10px; }
 }
 @media (max-height: 560px) {

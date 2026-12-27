@@ -13,14 +13,22 @@ mpv. This does. It:
   3. the checks press the bar's real controls and read the answer back from the
      backend (`player_status`, `player_get_properties`), and post each result
      as an image beacon to a receiver on 127.0.0.1:8765;
-  4. writes tests/e2e/latest-report.md and exits non-zero on any failure.
+  4. starts it once more on a longer clip with AQUARIUM_TEST_SEQUENCE handing
+     the picture over to a second player five times, and reads from the app's
+     own log how far apart the two were and how long any frame was held;
+  5. writes tests/e2e/latest-report.md and exits non-zero on any failure.
 
-It plays a local file only: nothing is sent to the Jellyfin server and no
-playback progress is written. It opens a window on the desktop for about a
-minute. Build first (`npx tauri build --no-bundle`); a plain `cargo build` has
+It plays local files only: nothing is sent to a Jellyfin server and no
+playback progress is written. The app runs in a throwaway HOME with its own
+D-Bus session, so your own profile, downloads and keyring are not touched. It
+opens a window on the desktop for about two minutes. Build first (`npx tauri build --no-bundle`); a plain `cargo build` has
 no custom-protocol feature and the page never loads.
 
-    python3 -I tests/e2e/playback.py [--binary PATH] [--keep]
+    python3 -I tests/e2e/playback.py [--binary PATH] [--keep] [--only controls|handover]
+                                         [--backend gl|x11]
+
+--backend runs it on the GtkGLArea path, on this desktop's Wayland (gl) or
+through Xwayland (x11), in place of the video thread's subsurface.
 """
 from __future__ import annotations
 
@@ -28,6 +36,7 @@ import argparse
 import http.server
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -42,6 +51,13 @@ HERE = Path(__file__).resolve().parent
 LINUX = HERE.parent.parent
 PORT = 8765
 TIMEOUT_S = 150
+
+# What puts the app on each video backend, and what it then says it is on.
+BACKENDS = {
+    None: ({}, None),
+    "gl": ({"AQUARIUM_VIDEO_BACKEND": "gl"}, "video backend: GtkGLArea (AQUARIUM_VIDEO_BACKEND=gl)"),
+    "x11": ({"GDK_BACKEND": "x11"}, "video backend: GtkGLArea (GdkX11Display session)"),
+}
 
 # The page side. Runs 4 s after start; the clip starts playing at 2 s.
 CHECKS_JS = r"""
@@ -109,6 +125,13 @@ CHECKS_JS = r"""
     const s = await status();
     return { ok: !!shown && s.active, detail: `bar shown=${!!shown} active=${s.active} title="${$("pb-title")?.textContent}"` };
   });
+
+  // On a first run the page can still be starting when the hook plays the clip
+  // (2 s in), and miss the track list. A change of track says it again.
+  await inv("player_set_track", { kind: "sub", track: "no" });
+  await sleep(300);
+  await inv("player_set_track", { kind: "sub", track: 1 });
+  await sleep(300);
 
   await check("bar shows a title", async () => {
     const t = ($("pb-title")?.textContent || "").trim();
@@ -361,7 +384,84 @@ CHECKS_JS = r"""
 """
 
 
-def make_clip(d: Path) -> Path:
+# The page side of the hand-over run: watches while the test sequence swaps.
+HANDOVERS = 5
+HANDOVER_JS = r"""
+(async () => {
+  const send = (o) => { new Image().src = "http://127.0.0.1:__PORT__/?m=" + encodeURIComponent(JSON.stringify(o)); };
+  const T = window.__TAURI_INTERNALS__;
+  const events = [];
+  await T.invoke("plugin:event|listen", {
+    event: "player-handover", target: { kind: "Any" },
+    handler: T.transformCallback((e) => events.push(e.payload)),
+  });
+  const made = () => events.filter((e) => e.phase === "made");
+  const seen = [];
+  const end = Date.now() + 80000;
+  let after = 0;
+  // Two seconds past the last swap, so that one is watched too.
+  while (Date.now() < end && !(after && Date.now() > after)) {
+    const s = await T.invoke("player_status");
+    if (s.active) {
+      const core = await T.invoke("player_get_properties", { names: ["mute"] });
+      seen.push({ t: Date.now(), pos: s.position, paused: s.paused, mute: core.mute });
+    }
+    if (!after && made().length >= __WANT__) after = Date.now() + 2000;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  let stood = 0, back = 0, from = seen[0];
+  for (const s of seen) {
+    back = Math.max(back, from.pos - s.pos);
+    if (s.pos > from.pos) from = s;
+    stood = Math.max(stood, s.t - from.t);
+  }
+  const first = seen[0], last = seen[seen.length - 1];
+  const drift = (last.pos - first.pos) - (last.t - first.t) / 1000;
+  send({ kind: "check", name: `hand-over: ${made().length} of __WANT__ swaps announced to the page`,
+    ok: made().length === __WANT__ && events.filter((e) => e.phase === "lined-up").length === __WANT__,
+    detail: JSON.stringify(events) });
+  send({ kind: "check", name: "hand-over: the bar's position kept advancing",
+    ok: stood < 700 && back < 0.2 && Math.abs(drift) < 1 && !seen.some((s) => s.paused),
+    detail: `${first.pos.toFixed(2)} -> ${last.pos.toFixed(2)} over ${((last.t - first.t) / 1000).toFixed(1)} s, longest without moving ${stood} ms, furthest back ${back.toFixed(3)} s` });
+  // The config mutes every core here, so a swap that lost the mute would show.
+  const loud = seen.filter((s) => s.mute !== "yes").length;
+  send({ kind: "check", name: "hand-over: the mute was carried across", ok: loud === 0,
+    detail: `${seen.length - loud} of ${seen.length} looks muted` });
+  setTimeout(() => send({ kind: "done" }), 500);
+})().catch((e) => { new Image().src = "http://127.0.0.1:__PORT__/?m=" + encodeURIComponent(JSON.stringify({ kind: "fatal", detail: String(e && e.stack || e) })); });
+"""
+
+
+def handover_checks(debug_log: str, app_log: str) -> list[dict]:
+    """The swaps as the app logged them.
+
+    The compositor stops releasing buffers for some 100 ms every 10 s on GNOME,
+    hand-over or not (the app logs "swap took"; on the GLArea, where it stops
+    GTK's frame clock, "GTK took"). A long frame within a second of one of those
+    is not held against the swap, but is named."""
+    apart = [int(m) for m in re.findall(r"hand-over: changed with .*?\((-?\d+) ms apart\)", debug_log)]
+    gaps = [tuple(map(float, m)) for m in re.findall(
+        r"swap gaps: longest in the second before ([\d.]+) ms, across the change ([\d.]+) ms, in the second after ([\d.]+) ms",
+        debug_log)]
+    swaps = [int(m) for m in re.findall(r"swapped to the standby.*\(at (\d+)\)", app_log)]
+    stalls = [int(m) for m in re.findall(
+        r"(?:video thread: swap took|GLArea: GTK took) \d+ ms.*?\(at (\d+)\)", app_log)]
+    said, held = [], len(gaps) != HANDOVERS or len(swaps) != HANDOVERS
+    for g, at in zip(gaps, swaps):
+        stalled = any(abs(t - at) <= 1100 for t in stalls)
+        held = held or (max(g) > 100 and not stalled)
+        said.append("/".join(f"{x:.0f}" for x in g) + (" (the compositor stalled)" if stalled else ""))
+    return [
+        {"name": "hand-over: the two streams were on the same moment (under 120 ms apart)",
+         "ok": len(apart) == HANDOVERS and all(abs(a) < 120 for a in apart),
+         "detail": f"{apart} ms apart"},
+        {"name": "hand-over: no frame was held over 100 ms within a second of a swap",
+         "ok": not held,
+         "detail": "before/across/after, ms: " + ", ".join(said)},
+    ]
+
+
+def make_clip(d: Path, name: str = "clip.mkv", seconds: int = 60) -> Path:
     srt = d / "subs.srt"
     srt.write_text("".join(
         f"{i + 1}\n00:00:{i * 5:02d},000 --> 00:00:{i * 5 + 4:02d},000\nSubtitle line {i + 1}\n\n"
@@ -370,12 +470,12 @@ def make_clip(d: Path) -> Path:
     meta.write_text(";FFMETADATA1\n" + "".join(
         f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={s * 1000}\nEND={e * 1000}\ntitle={t}\n"
         for s, e, t in [(0, 20, "Opening"), (20, 40, "Middle"), (40, 60, "Ending")]))
-    out = d / "clip.mkv"
+    out = d / name
     subprocess.run([
         "ffmpeg", "-loglevel", "error", "-y",
-        "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=60",
-        "-f", "lavfi", "-i", "sine=frequency=440:duration=60",
-        "-f", "lavfi", "-i", "sine=frequency=880:duration=60",
+        "-f", "lavfi", "-i", f"testsrc2=size=1280x720:rate=30:duration={seconds}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+        "-f", "lavfi", "-i", f"sine=frequency=880:duration={seconds}",
         "-i", str(srt), "-i", str(meta),
         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map_metadata", "4", "-map_chapters", "4",
         "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
@@ -391,8 +491,10 @@ def make_clip(d: Path) -> Path:
 def muted_config(d: Path) -> Path:
     cfg = d / "mpv-config"
     shutil.copytree(LINUX / "src-tauri" / "mpv-config", cfg)
-    with open(cfg / "mpv.conf", "a") as f:
-        f.write("\nmute=yes\n")
+    # First, not last: the file ends inside a [profile] section, where the line
+    # would belong to a profile that is hardly ever on.
+    conf = cfg / "mpv.conf"
+    conf.write_text("mute=yes\n" + conf.read_text())
     return cfg
 
 
@@ -422,10 +524,91 @@ class Receiver(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# A session bus that starts nothing by itself. With the desktop's own service
+# files, the first question to the settings portal or the keyring starts one in
+# the empty session and waits seconds for it, and the page, held up by that, is
+# not yet listening when the clip's tracks are announced.
+BUS_CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+"""
+
+
+def run_app(binary: Path, tmp: Path, name: str, extra: dict, backend: str | None = None) -> dict:
+    """Start the app in a home of its own, wait for its page to say it is done,
+    and end it. What it said, printed and logged."""
+    Receiver.messages = []
+    Receiver.done.clear()
+    home = tmp / f"home-{name}"
+    for sub in (".config", ".local/share", ".cache"):
+        (home / sub).mkdir(parents=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AQUARIUM_", "DBUS_SESSION"))}
+    env.update({
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local/share"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "AQUARIUM_MPV_CONFIG": str(tmp / "mpv-config"),
+        "AQUARIUM_SURFACE_TEST": "1",
+        **BACKENDS[backend][0],
+        **extra,
+    })
+    bus = tmp / "bus.conf"
+    bus.write_text(BUS_CONFIG)
+    log_path = tmp / f"app-{name}.log"
+    print(f"starting {binary} ({name})", flush=True)
+    with open(log_path, "w") as log:
+        # A group of its own, so that the bus and the app end together.
+        proc = subprocess.Popen(["dbus-run-session", f"--config-file={bus}", "--", str(binary)], env=env, stdout=log,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        finished = Receiver.done.wait(TIMEOUT_S)
+        crashed = proc.poll()
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+    log_text = log_path.read_text(errors="replace")
+    debug = home / ".local/share/aquarium/debug.log"
+    fatal = [m for m in Receiver.messages if m.get("kind") == "fatal"]
+    panics = [l for l in log_text.splitlines() if "panicked" in l]
+    problems = []
+    says = BACKENDS[backend][1]
+    if says and says not in log_text:
+        problems.append(f"{name}: the app did not say \"{says}\"")
+    if not finished:
+        problems.append(f"{name}: the page never reported done within {TIMEOUT_S} s"
+                        + (f" (the app exited with {crashed})" if crashed is not None else ""))
+    if fatal:
+        problems.append(f"{name}: the check script threw: " + fatal[0].get("detail", ""))
+    if panics:
+        problems.append(f"{name}: Rust panics: " + " / ".join(panics[:3]))
+    return {
+        "checks": [m for m in Receiver.messages if m.get("kind") == "check"],
+        "problems": problems,
+        "log": log_text,
+        "debug": debug.read_text(errors="replace") if debug.exists() else "",
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--binary", default=str(LINUX / "src-tauri/target/release/aquarium"))
     ap.add_argument("--keep", action="store_true", help="keep the temp folder")
+    ap.add_argument("--only", choices=("controls", "handover"), help="one of the two runs")
+    ap.add_argument("--backend", choices=("gl", "x11"), help="the GtkGLArea path, on Wayland or through Xwayland")
     ap.add_argument("--report", default=str(HERE / "latest-report.md"))
     args = ap.parse_args()
 
@@ -433,7 +616,7 @@ def main() -> int:
     if not binary.exists():
         print(f"no binary at {binary}; run `npx tauri build --no-bundle` first", file=sys.stderr)
         return 2
-    for tool in ("ffmpeg",):
+    for tool in ("ffmpeg", "dbus-run-session"):
         if not shutil.which(tool):
             print(f"{tool} is required", file=sys.stderr)
             return 2
@@ -442,58 +625,47 @@ def main() -> int:
         return 2
 
     tmp = Path(tempfile.mkdtemp(prefix="aquarium-e2e-"))
-    print(f"making the test clip in {tmp}", flush=True)
-    clip = make_clip(tmp)
-    cfg = muted_config(tmp)
-
+    muted_config(tmp)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Receiver)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-    env = dict(os.environ)
-    env.update({
-        "AQUARIUM_TEST_PLAY": str(clip),
-        "AQUARIUM_MPV_CONFIG": str(cfg),
-        "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)),
-        "AQUARIUM_SURFACE_TEST": "1",
-        "AQUARIUM_TEST_POINTER": "1",
-        "AQUARIUM_TEST_RESIZE": "1",
-    })
-    log_path = tmp / "app-stderr.log"
-    print(f"starting {binary}", flush=True)
     started = time.time()
-    with open(log_path, "w") as log:
-        proc = subprocess.Popen([str(binary)], env=env, stdout=log, stderr=subprocess.STDOUT)
+    runs = []
     try:
-        finished = Receiver.done.wait(TIMEOUT_S)
-        crashed = proc.poll()
+        if args.only != "handover":
+            print(f"making the test clip in {tmp}", flush=True)
+            runs.append(run_app(binary, tmp, "controls", {
+                "AQUARIUM_TEST_PLAY": str(make_clip(tmp)),
+                "AQUARIUM_TEST_EVAL": CHECKS_JS.replace("__PORT__", str(PORT)),
+                "AQUARIUM_TEST_POINTER": "1",
+                "AQUARIUM_TEST_RESIZE": "1",
+            }, args.backend))
+        if args.only != "controls":
+            # Each swap is made 8 s after it is asked for; the clip leaves the
+            # last one room to hold what a climb has to.
+            steps = ",".join(f"{8 + 11 * i}:handover" for i in range(HANDOVERS))
+            run = run_app(binary, tmp, "handover", {
+                "AQUARIUM_TEST_PLAY": str(make_clip(tmp, "long.mkv", 100)),
+                "AQUARIUM_TEST_SEQUENCE": steps,
+                "AQUARIUM_TEST_EVAL": HANDOVER_JS.replace("__PORT__", str(PORT)).replace("__WANT__", str(HANDOVERS)),
+            }, args.backend)
+            for c in handover_checks(run["debug"], run["log"]):
+                print(f"  {'PASS' if c['ok'] else 'FAIL'}  {c['name']}  ({c['detail']})", flush=True)
+                run["checks"].append(c)
+            runs.append(run)
     finally:
-        if proc.poll() is None:
-            proc.send_signal(signal.SIGTERM)
-            try:
-                proc.wait(10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
         srv.shutdown()
 
     elapsed = time.time() - started
-    log_text = log_path.read_text(errors="replace")
-    checks = [m for m in Receiver.messages if m.get("kind") == "check"]
-    fatal = [m for m in Receiver.messages if m.get("kind") == "fatal"]
-    panics = [l for l in log_text.splitlines() if "panicked" in l]
+    checks = [c for run in runs for c in run["checks"]]
+    problems = [p for run in runs for p in run["problems"]]
+    log_text = "\n".join(run["log"] for run in runs)
     failed = [c for c in checks if not c["ok"]]
-    problems = []
-    if not finished:
-        problems.append(f"the page never reported done within {TIMEOUT_S} s"
-                        + (f" (the app exited with {crashed})" if crashed is not None else ""))
-    if fatal:
-        problems.append("the check script threw: " + fatal[0].get("detail", ""))
-    if panics:
-        problems.append("Rust panics: " + " / ".join(panics[:3]))
 
     lines = [
         "# Linux playback end-to-end",
         "",
-        f"Run {time.strftime('%Y-%m-%d %H:%M')}, {elapsed:.0f} s, binary `{binary}` "
+        f"Run {time.strftime('%Y-%m-%d %H:%M')}, {elapsed:.0f} s, backend {args.backend or 'as the app chooses'}, binary `{binary}` "
         f"(built {time.strftime('%Y-%m-%d %H:%M', time.localtime(binary.stat().st_mtime))}).",
         "",
         f"**{len(checks) - len(failed)} passed, {len(failed)} failed**"

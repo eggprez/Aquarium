@@ -48,6 +48,7 @@ const EGL_CONTEXT_OPENGL_PROFILE_MASK: i32 = 0x30FD;
 const EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT: i32 = 0x0001;
 const EGL_VENDOR: i32 = 0x3053;
 const EGL_VERSION: i32 = 0x3054;
+const EGL_EXTENSIONS: i32 = 0x3055;
 
 // ------------------------------------------------------------------- loaders
 
@@ -135,6 +136,11 @@ pub fn available() -> bool {
     api().is_some() && wl_egl_api().is_some()
 }
 
+/// Whether the space-separated list `all` names `one`, whole.
+fn has_extension(all: &str, one: &str) -> bool {
+    all.split_ascii_whitespace().any(|e| e == one)
+}
+
 fn err(api: &Api) -> String {
     format!("EGL error 0x{:x}", unsafe { (api.get_error)() })
 }
@@ -188,7 +194,12 @@ impl EglDisplay {
 pub struct EglContext {
     api: &'static Api,
     dpy: EGLDisplay,
+    /// Without an alpha channel: what the picture is normally drawn with.
     config: EGLConfig,
+    /// With one, for while a player card shows through the picture. The same
+    /// as `config` on a driver whose contexts are tied to one config, which
+    /// then draws with alpha throughout.
+    alpha_config: EGLConfig,
     ctx: EGLContext,
 }
 
@@ -200,22 +211,34 @@ impl EglContext {
             if (api.bind_api)(EGL_OPENGL_API) == 0 {
                 return Err(format!("eglBindAPI(OpenGL): {}", err(api)));
             }
-            // Opaque: the subsurface declares a full opaque region, so an
-            // alpha channel would only cost bandwidth.
-            let attribs = [
+            // Opaque unless a player card is open: the subsurface declares a
+            // full opaque region, so an alpha channel would only cost
+            // bandwidth.
+            let attribs = |alpha: i32| [
                 EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
                 EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
                 EGL_RED_SIZE, 8,
                 EGL_GREEN_SIZE, 8,
                 EGL_BLUE_SIZE, 8,
-                EGL_ALPHA_SIZE, 0,
+                EGL_ALPHA_SIZE, alpha,
                 EGL_NONE,
             ];
-            let mut config: EGLConfig = std::ptr::null_mut();
-            let mut n = 0;
-            if (api.choose_config)(dpy, attribs.as_ptr(), &mut config, 1, &mut n) == 0 || n == 0 {
-                return Err(format!("eglChooseConfig: {}", err(api)));
-            }
+            let choose = |alpha: i32| {
+                let mut config: EGLConfig = std::ptr::null_mut();
+                let mut n = 0;
+                if (api.choose_config)(dpy, attribs(alpha).as_ptr(), &mut config, 1, &mut n) == 0 || n == 0 {
+                    return Err(format!("eglChooseConfig: {}", err(api)));
+                }
+                Ok(config)
+            };
+            let alpha_config = choose(8)?;
+            // One context can draw to surfaces of both configs only if it was
+            // made with none of its own.
+            let extensions = (api.query_string)(dpy, EGL_EXTENSIONS);
+            let configless = !extensions.is_null()
+                && has_extension(&CStr::from_ptr(extensions).to_string_lossy(), "EGL_KHR_no_config_context");
+            let (config, ctx_config) =
+                if configless { (choose(0)?, std::ptr::null_mut()) } else { (alpha_config, alpha_config) };
             // Same profile GDK asks for, i.e. what mpv has been getting.
             let core = [
                 EGL_CONTEXT_MAJOR_VERSION, 3,
@@ -223,15 +246,15 @@ impl EglContext {
                 EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
                 EGL_NONE,
             ];
-            let mut ctx = (api.create_context)(dpy, config, std::ptr::null_mut(), core.as_ptr());
+            let mut ctx = (api.create_context)(dpy, ctx_config, std::ptr::null_mut(), core.as_ptr());
             if ctx.is_null() {
                 let legacy = [EGL_NONE];
-                ctx = (api.create_context)(dpy, config, std::ptr::null_mut(), legacy.as_ptr());
+                ctx = (api.create_context)(dpy, ctx_config, std::ptr::null_mut(), legacy.as_ptr());
             }
             if ctx.is_null() {
                 return Err(format!("eglCreateContext: {}", err(api)));
             }
-            Ok(Self { api, dpy, config, ctx })
+            Ok(Self { api, dpy, config, alpha_config, ctx })
         }
     }
 
@@ -279,7 +302,8 @@ pub struct EglWindowSurface {
 }
 
 impl EglWindowSurface {
-    pub fn new(ctx: &EglContext, wl_surface: *mut c_void, w: i32, h: i32) -> Result<Self, String> {
+    /// `alpha`: with an alpha channel, for a picture with a hole in it.
+    pub fn new(ctx: &EglContext, wl_surface: *mut c_void, w: i32, h: i32, alpha: bool) -> Result<Self, String> {
         let wl_egl = wl_egl_api().ok_or("libwayland-egl is not available")?;
         if wl_surface.is_null() {
             return Err("no wl_surface".into());
@@ -292,7 +316,7 @@ impl EglWindowSurface {
             }
             let surface = (ctx.api.create_window_surface)(
                 ctx.dpy,
-                ctx.config,
+                if alpha { ctx.alpha_config } else { ctx.config },
                 egl_window,
                 std::ptr::null(),
             );
@@ -370,7 +394,15 @@ mod tests {
         assert_eq!(EGL_NONE, 0x3038);
         assert_eq!((EGL_RED_SIZE, EGL_GREEN_SIZE, EGL_BLUE_SIZE, EGL_ALPHA_SIZE), (0x3024, 0x3023, 0x3022, 0x3021));
         assert_eq!((EGL_CONTEXT_MAJOR_VERSION, EGL_CONTEXT_MINOR_VERSION), (0x3098, 0x30FB));
-        assert_eq!((EGL_VENDOR, EGL_VERSION), (0x3053, 0x3054));
+        assert_eq!((EGL_VENDOR, EGL_VERSION, EGL_EXTENSIONS), (0x3053, 0x3054, 0x3055));
+    }
+
+    #[test]
+    fn an_extension_is_matched_whole() {
+        let all = "EGL_KHR_image EGL_KHR_no_config_context EGL_EXT_x";
+        assert!(has_extension(all, "EGL_KHR_no_config_context"));
+        assert!(!has_extension(all, "EGL_KHR_no_config"));
+        assert!(!has_extension("", "EGL_KHR_image"));
     }
 
     #[test]

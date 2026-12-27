@@ -84,6 +84,7 @@ const WL_SURFACE_COMMIT: u32 = 6;
 const WL_SURFACE_SET_BUFFER_SCALE: u32 = 8;
 const WL_REGION_DESTROY: u32 = 0;
 const WL_REGION_ADD: u32 = 1;
+const WL_REGION_SUBTRACT: u32 = 2;
 const WL_SUBCOMPOSITOR_GET_SUBSURFACE: u32 = 1;
 const WL_SUBSURFACE_DESTROY: u32 = 0;
 const WL_SUBSURFACE_SET_POSITION: u32 = 1;
@@ -856,7 +857,17 @@ impl Subsurface {
     /// are double-buffered surface state applied by that commit, and a
     /// committed buffer whose size is not a multiple of `scale` is a protocol
     /// error, which the compositor answers by disconnecting the client.
-    pub fn set_size(&self, w_css: i32, full_h_css: i32, vis_h_css: i32, scale: i32) {
+    ///
+    /// `hole` is the rectangle a player card shows through, left out of the
+    /// opaque region so the compositor blends there.
+    pub fn set_size(
+        &self,
+        w_css: i32,
+        full_h_css: i32,
+        vis_h_css: i32,
+        scale: i32,
+        hole: Option<(i32, i32, i32, i32)>,
+    ) {
         unsafe {
             (self.api.marshal_flags)(
                 self.surface,
@@ -869,6 +880,11 @@ impl Subsurface {
         }
         let r = self.region(Some((0, 0, w_css, full_h_css)));
         if !r.is_null() {
+            if let Some((x, y, w, h)) = hole {
+                unsafe {
+                    (self.api.marshal_flags)(r, WL_REGION_SUBTRACT, ptr::null(), 1, 0, x, y, w, h);
+                }
+            }
             self.surface_request(WL_SURFACE_SET_OPAQUE_REGION, r);
             self.destroy_region(r);
         }

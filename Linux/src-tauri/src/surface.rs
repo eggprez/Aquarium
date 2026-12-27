@@ -36,13 +36,25 @@
 //! context.
 //!
 //! On the GLArea backend the render context is created lazily on the first
-//! `render` signal. That is not a convenience: `GtkGLArea` only creates its
+//! `render` signal (the one exception is a standby's, below). That is not a convenience: `GtkGLArea` only creates its
 //! `GdkGLContext` inside its *own* realize handler, which runs after any
 //! handler connected from Rust, so a `connect_realize` that touches GL
 //! segfaults. `render` is the earliest point the context is guaranteed
 //! current.
+//!
+//! # Two cores on the GLArea
+//!
+//! During a hand-over (AUTO-HANDOVER-PLAN.md §7) [`Video`] holds a second
+//! render context, and after it the old one for a moment, as the video thread
+//! does (`slots.rs`, and "Two cores" in `video_thread.rs`). Here they share the
+//! GLArea's context and the GTK thread, and that costs them two things: they
+//! can't outlive a move of the widget to another window, which destroys that
+//! context, so picture-in-picture during a line-up ends the hand-over; and
+//! making one ready holds up the page as well as the picture.
 use crate::gl;
+use crate::hole::Hole;
 use crate::render::{NativeDisplay, RenderCtx};
+use crate::slots::{free_slot, hand_over_log, readying_line, Gaps, Job, Jobs, Role, Slot, Slots, WARM_WAIT};
 use crate::video_thread::{self, Cmd, Size};
 use crate::{egl, wl};
 use gtk::gdk;
@@ -55,6 +67,7 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
 /// CSS height of the bottom player bar; the video surface stops above it.
@@ -138,22 +151,24 @@ pub fn geometry(
 
 /// An offscreen colour buffer sized to the *unclipped* surface, so mpv's fit,
 /// letterboxing and zoom never depend on how much of it we choose to show.
-/// GLArea backend only; the subsurface backend crops with `wp_viewport`.
+/// The GLArea backend draws every clipped frame through one; the subsurface
+/// backend crops with `wp_viewport`, and uses one only to warm a standby
+/// core's render context up out of sight.
 ///
 /// This is what replaces the X11 SHAPE trick. Shrinking the surface makes mpv
 /// re-fit the picture, so the whole frame jumps the moment the fullscreen
 /// controls arrive; rendering full-size and blitting all but the bottom strip
 /// leaves the picture pinned to the pixel and simply stops the strip from
 /// being drawn, revealing the player bar underneath.
-struct Offscreen {
-    fbo: u32,
+pub(crate) struct Offscreen {
+    pub(crate) fbo: u32,
     tex: u32,
     w: i32,
     h: i32,
 }
 
 impl Offscreen {
-    fn ensure<'a>(slot: &'a mut Option<Offscreen>, g: &gl::Api, w: i32, h: i32) -> &'a mut Offscreen {
+    pub(crate) fn ensure<'a>(slot: &'a mut Option<Offscreen>, g: &gl::Api, w: i32, h: i32) -> &'a mut Offscreen {
         if slot.as_ref().map(|o| (o.w, o.h)) != Some((w, h)) {
             if let Some(old) = slot.take() {
                 old.destroy(g);
@@ -190,7 +205,7 @@ impl Offscreen {
         slot.as_mut().unwrap()
     }
 
-    fn destroy(self, g: &gl::Api) {
+    pub(crate) fn destroy(self, g: &gl::Api) {
         unsafe {
             (g.del_framebuffers)(1, &self.fbo);
             (g.del_textures)(1, &self.tex);
@@ -206,7 +221,14 @@ impl Offscreen {
 /// GLArea backend's.
 struct Video {
     mpv: Option<Arc<Mpv>>,
-    render: Option<RenderCtx>,
+    slots: Slots<RenderCtx>,
+    jobs: Jobs<NewStandby>,
+    /// When a standby was swapped in, until its first frame has been drawn.
+    promoted: Option<Instant>,
+    gaps: Gaps,
+    /// When a due frame was asked of GTK, until it is drawn or work of our own
+    /// has got in between (`AQUARIUM_SURFACE_TEST` only).
+    asked: Option<Instant>,
     off: Option<Offscreen>,
     /// The true unclipped physical height mpv should always fit/letterbox to
     /// — set synchronously from `Geom::h`, never from the GLArea's own
@@ -220,16 +242,229 @@ struct Video {
     full: i32,
 }
 
+/// A core to make a standby render context for, and who is waiting for it.
+struct NewStandby {
+    mpv: Arc<Mpv>,
+    reply: std::sync::mpsc::Sender<Result<(), String>>,
+}
+
 impl Video {
     /// Free the GL-side state. The caller must have made the GLArea's context
     /// current: mpv requires the render context to be freed on the thread that
     /// owns the GL context, with that context current.
     fn release_gl(&mut self) {
-        self.render = None;
+        self.slots.clear();
+        self.jobs.clear();
+        self.standby_gone();
+        self.promoted = None;
+        self.gaps.interrupted();
         if let (Some(off), Some(g)) = (self.off.take(), gl::api()) {
             off.destroy(g);
         }
     }
+
+    /// The buffer to draw into, in physical px: its width, the height that is
+    /// shown, and the height mpv fits to.
+    ///
+    /// `full` is the fixed target height set synchronously in `apply_geom`,
+    /// never the live widget allocation — see the comment on the field.
+    /// `visible` can still be momentarily behind it (the widget's own resize
+    /// is queued from an idle callback), in which case this simply blits less
+    /// of the same fit than steady state will settle on, rather than handing
+    /// mpv a wrongly-sized FBO to re-fit into.
+    fn frame_dims(&self, area: &gtk::GLArea) -> (i32, i32, i32) {
+        let scale = area.scale_factor().max(1);
+        let w = (area.allocated_width() * scale).max(1);
+        let visible = (area.allocated_height() * scale).max(1);
+        (w, visible, self.full.max(visible))
+    }
+
+    /// There is no standby any more, whatever became of it.
+    fn standby_gone(&mut self) {
+        self.jobs.standby_gone();
+        if let Some(longest) = self.gaps.readying.take() {
+            hand_over_log(&readying_line(longest));
+        }
+    }
+
+    /// An update callback from render context `id`. Whether the area has to be
+    /// drawn for it.
+    ///
+    /// Frames that aren't shown are taken without `report_swap`: mpv counts on
+    /// that being called for every frame once it has been called for one, and
+    /// the drawing here never calls it.
+    fn update(&mut self, area: &gtk::GLArea, id: u64) -> bool {
+        let Some(role) = self.slots.role_of(id) else {
+            // From a context that has been freed since. With none to take its
+            // place, drawing is what builds one.
+            return self.slots.playing.is_none();
+        };
+        let Some(slot) = self.slots.get(role) else { return false };
+        if slot.ctx.update() & RenderCtx::UPDATE_FRAME == 0 {
+            return false;
+        }
+        match role {
+            Role::Playing => {
+                if debug_enabled() {
+                    self.asked.get_or_insert_with(Instant::now);
+                }
+                return true;
+            }
+            Role::Standby if !slot.warmed => {
+                self.after_a_frame(area, Job::Warm);
+            }
+            // For the retiring one, this is what lets the old core's video
+            // wind down.
+            _ => {
+                area.make_current();
+                if let Err(e) = slot.ctx.render_skip(false) {
+                    eprintln!("aquarium: {e}");
+                }
+            }
+        }
+        false
+    }
+
+    /// Have `job` done when the next frame has been drawn, or in a moment if
+    /// none is (paused, or out of sight).
+    fn after_a_frame(&mut self, area: &gtk::GLArea, job: Job<NewStandby>) {
+        if !self.jobs.add(job) {
+            return;
+        }
+        let area = area.clone();
+        glib::timeout_add_local_once(WARM_WAIT, move || do_job(&area));
+    }
+
+    /// The playing picture has just been drawn.
+    fn drawn(&mut self, area: &gtk::GLArea) {
+        if let Some(at) = self.promoted.take() {
+            hand_over_log(&format!(
+                "swapped to the standby, first frame in {} ms (warmed up: {})",
+                at.elapsed().as_millis(),
+                self.slots.playing.as_ref().is_some_and(|s| s.warmed)
+            ));
+        }
+        if !self.jobs.is_empty() {
+            // An idle runs once GTK has painted this frame.
+            let area = area.clone();
+            glib::idle_add_local_once(move || do_job(&area));
+        }
+        if debug_enabled() {
+            if let Some(line) = self.gaps.swapped(Instant::now()) {
+                hand_over_log(&line);
+            }
+        }
+    }
+
+    /// See [`Job::Attach`].
+    fn attach_standby(&mut self, area: &gtk::GLArea, mpv: Arc<Mpv>) -> Result<(), String> {
+        if !area.is_realized() || area.error().is_some() {
+            return Err("no video surface".into());
+        }
+        self.slots.standby_allowed()?;
+        area.make_current();
+        let started = Instant::now();
+        if debug_enabled() {
+            self.gaps.readying = Some(Duration::ZERO);
+        }
+        match new_slot(area, &mut self.slots, mpv) {
+            Ok(slot) => {
+                hand_over_log(&format!(
+                    "standby render context {} up in {} ms",
+                    slot.id,
+                    started.elapsed().as_millis()
+                ));
+                self.slots.standby = Some(slot);
+                Ok(())
+            }
+            Err(e) => {
+                self.standby_gone();
+                Err(e)
+            }
+        }
+    }
+
+    /// See [`Job::Warm`].
+    fn warm_up(&mut self, area: &gtk::GLArea) {
+        let (w, _, full) = self.frame_dims(area);
+        let (Some(slot), Some(g)) = (self.slots.standby.as_mut(), gl::api()) else { return };
+        area.make_current();
+        let started = Instant::now();
+        let mut off = None;
+        let fbo = Offscreen::ensure(&mut off, g, w, full).fbo;
+        if let Err(e) = slot.ctx.render(fbo as i32, w, full, true) {
+            eprintln!("aquarium: {e}");
+        }
+        slot.warmed = true;
+        if let Some(off) = off {
+            off.destroy(g);
+        }
+        hand_over_log(&format!("standby warmed up at {w}x{full} in {} ms", started.elapsed().as_millis()));
+    }
+
+    /// [`Surface::promote_standby`] on the GLArea backend: from the next frame
+    /// the area draws, it draws the standby. Not made from inside the `render`
+    /// signal, which doesn't come while the window is out of sight.
+    fn promote_standby(&mut self, area: &gtk::GLArea, mpv: Arc<Mpv>) -> bool {
+        // Frees the old context of the swap before, if that is still there.
+        area.make_current();
+        let at = Instant::now();
+        if !self.slots.promote() {
+            return false;
+        }
+        // One left from that swap would be for this one's old context.
+        self.jobs.clear();
+        // Its last frame may be waiting for a `render` that will now draw the
+        // other one, and until it is taken the old core can't stop.
+        if let Some(old) = &self.slots.retiring {
+            let _ = old.ctx.render_skip(false);
+        }
+        self.standby_gone();
+        self.mpv = Some(mpv);
+        self.promoted = Some(at);
+        if debug_enabled() {
+            self.gaps.promoted = Some(at);
+        }
+        area.queue_render();
+        true
+    }
+
+    /// See [`Job::Retire`].
+    fn retire_old(&mut self, area: &gtk::GLArea) {
+        let Some(slot) = self.slots.retiring.take() else { return };
+        area.make_current();
+        let started = Instant::now();
+        free_slot(slot);
+        hand_over_log(&format!("old render context freed in {} ms", started.elapsed().as_millis()));
+    }
+
+    /// [`Surface::drop_standby`] on the GLArea backend.
+    fn drop_standby(&mut self, area: &gtk::GLArea) {
+        self.jobs.standby_gone();
+        let Some(slot) = self.slots.standby.take() else { return };
+        area.make_current();
+        free_slot(slot);
+        self.standby_gone();
+        hand_over_log("standby dropped");
+    }
+}
+
+/// Do the first of [`Video::jobs`], if there is one left.
+fn do_job(area: &gtk::GLArea) {
+    UI.with(|ui| {
+        let Ok(ui) = ui.try_borrow() else { return };
+        let Some(ui) = ui.as_ref() else { return };
+        let Ok(mut v) = ui.video.try_borrow_mut() else { return };
+        v.asked = None;
+        match v.jobs.next() {
+            Some(Job::Attach(NewStandby { mpv, reply })) => {
+                let _ = reply.send(v.attach_standby(area, mpv));
+            }
+            Some(Job::Warm) => v.warm_up(area),
+            Some(Job::Retire) => v.retire_old(area),
+            None => {}
+        }
+    });
 }
 
 /// How tall the video widget should be, expressed as what it leaves *clear*
@@ -258,6 +493,9 @@ struct Layout {
     /// While the widget lives in the picture-in-picture window it fills it,
     /// and the overlay has nothing to say about its size.
     pip: Cell<bool>,
+    /// Where a player card shows through the video (see `hole.rs`). Always
+    /// `None` in picture-in-picture: nothing covers the page then.
+    hole: Cell<Option<Hole>>,
 }
 
 impl Layout {
@@ -577,6 +815,9 @@ pub struct Surface {
     session: AtomicU64,
     next_session: AtomicU64,
     pip: AtomicBool,
+    /// The open player card, as the page last reported it; kept through
+    /// picture-in-picture, where it isn't applied.
+    hole: Mutex<Option<Hole>>,
     on_pip_close: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
@@ -607,6 +848,19 @@ fn choose_backend() -> Result<Arc<wl::Globals>, String> {
         return Err("compositor has no wp_viewporter".into());
     }
     Ok(Arc::new(globals))
+}
+
+/// Give the surface to a new playback session: every later
+/// [`release_session`] by an older one is refused.
+fn claim_session(next: &AtomicU64, owner: &AtomicU64) -> u64 {
+    let id = next.fetch_add(1, Ordering::SeqCst) + 1;
+    owner.store(id, Ordering::SeqCst);
+    id
+}
+
+/// Give the surface up, if `id` is still the session that has it.
+fn release_session(owner: &AtomicU64, id: u64) -> bool {
+    owner.compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
 impl Surface {
@@ -692,7 +946,11 @@ impl Surface {
 
         let video = Rc::new(RefCell::new(Video {
             mpv: None,
-            render: None,
+            slots: Slots::new(),
+            jobs: Jobs::new(),
+            promoted: None,
+            gaps: Gaps::default(),
+            asked: None,
             off: None,
             full: 0,
         }));
@@ -793,6 +1051,7 @@ impl Surface {
             bar_css: Cell::new(0),
             requested: Cell::new(-1),
             pip: Cell::new(false),
+            hole: Cell::new(None),
         });
         {
             let widget = widget.clone();
@@ -802,7 +1061,7 @@ impl Surface {
 
         match &backend {
             Backend::Gl { area } => {
-                connect_gl_backend(area, &overlay, &webview, video.clone());
+                connect_gl_backend(area, &overlay, &webview, video.clone(), &layout);
             }
             Backend::Wl(w) => {
                 connect_wl_backend(w, &layout, &overlay);
@@ -815,6 +1074,7 @@ impl Surface {
             session: AtomicU64::new(0),
             next_session: AtomicU64::new(0),
             pip: AtomicBool::new(false),
+            hole: Mutex::new(None),
             on_pip_close: Mutex::new(None),
         });
 
@@ -913,6 +1173,78 @@ impl Surface {
         });
     }
 
+    // ---------- Handing over to a second core ----------
+
+    /// Give a second core a render context behind the playing one, so it can
+    /// load a file (which it must not do before this returns `Ok`, as with
+    /// [`Surface::attach`]) and be swapped in by
+    /// [`Surface::promote_standby`]. The playing picture is not touched.
+    ///
+    /// Must not be called from the GTK main thread, which does the work on the
+    /// GLArea backend and passes it on on the other.
+    pub fn attach_standby(&self, mpv: Arc<Mpv>) -> Result<(), String> {
+        let (reply, rx) = std::sync::mpsc::channel();
+        with_ui(&self.app, move |ui| match &ui.backend {
+            Backend::Wl(w) => w.thread.send(Cmd::Standby { mpv, reply }),
+            Backend::Gl { area } => ui.video.borrow_mut().after_a_frame(area, Job::Attach(NewStandby { mpv, reply })),
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or_else(|_| {
+            // It may still come up; nobody would be there to use it.
+            self.drop_standby();
+            Err("standby render context did not come up".into())
+        })
+    }
+
+    /// Show the standby's picture from this frame on, and send the keyboard
+    /// and pointer to `mpv`, its core. The old core's render context is kept
+    /// until [`Surface::retire_old`].
+    ///
+    /// `false` means there was no standby, or no answer within 500 ms. In the
+    /// second case the swap may still happen, so give the whole hand-over up
+    /// with a fresh [`Surface::attach`], which clears every context.
+    ///
+    /// Must not be called from the GTK main thread.
+    pub fn promote_standby(&self, mpv: Arc<Mpv>) -> bool {
+        let (reply, rx) = std::sync::mpsc::channel();
+        let core = mpv.clone();
+        with_ui(&self.app, move |ui| match &ui.backend {
+            Backend::Wl(w) => w.thread.send(Cmd::Promote { reply }),
+            Backend::Gl { area } => {
+                let _ = reply.send(ui.video.borrow_mut().promote_standby(area, core));
+            }
+        });
+        let swapped = rx.recv_timeout(std::time::Duration::from_millis(500)).unwrap_or(false);
+        if swapped {
+            with_ui(&self.app, move |ui| ui.video.borrow_mut().mpv = Some(mpv));
+        }
+        swapped
+    }
+
+    /// Free the render context a promote replaced. Only once its core has
+    /// been sent `stop` and has closed its video output: freeing it while that core
+    /// still plays holds the picture up for a quarter of a second.
+    pub fn retire_old(&self) {
+        with_ui(&self.app, |ui| match &ui.backend {
+            Backend::Wl(w) => w.thread.send(Cmd::Retire),
+            Backend::Gl { area } => ui.video.borrow_mut().after_a_frame(area, Job::Retire),
+        });
+    }
+
+    /// Free the standby's render context: the move was given up.
+    pub fn drop_standby(&self) {
+        with_ui(&self.app, |ui| match &ui.backend {
+            Backend::Wl(w) => w.thread.send(Cmd::DropStandby),
+            Backend::Gl { area } => ui.video.borrow_mut().drop_standby(area),
+        });
+    }
+
+    /// Take the surface over for a new session exactly as it is, so the old
+    /// session's [`Surface::hide_if`] does nothing. Not [`Surface::show`],
+    /// which starts from a windowed picture with no fullscreen bar.
+    pub fn adopt_session(&self) -> u64 {
+        claim_session(&self.next_session, &self.session)
+    }
+
     /// Reveal the surface at the given geometry and take ownership of it for a
     /// new playback session. The returned id is what [`Surface::hide_if`]
     /// checks, so a session that ends after a newer one started cannot tear
@@ -992,13 +1324,19 @@ impl Surface {
         });
     }
 
+    /// Leave the picture out of `hole`, where the page is showing a player
+    /// card, or fill it in again. Clicks there go to the page.
+    pub fn set_hole(&self, hole: Option<Hole>) {
+        *self.hole.lock().unwrap() = hole;
+        if self.pip.load(Ordering::SeqCst) {
+            return;
+        }
+        with_ui(&self.app, move |ui| apply_hole(ui, hole));
+    }
+
     /// Hide only if `id` is still the current session.
     pub fn hide_if(&self, id: u64) {
-        if self
-            .session
-            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-        {
+        if release_session(&self.session, id) {
             self.hide_now();
         }
     }
@@ -1058,6 +1396,7 @@ impl Surface {
         let on_close = self.on_pip_close.lock().unwrap().clone();
         let app = self.app.clone();
         with_ui(&self.app, move |ui| {
+            apply_hole(ui, None);
             ui.release_gl();
             ui.overlay.remove(&ui.widget);
 
@@ -1123,9 +1462,11 @@ impl Surface {
             return;
         }
         let geom = *self.geom.lock().unwrap();
+        let hole = *self.hole.lock().unwrap();
         with_ui(&self.app, move |ui| {
             restore_from_pip(ui);
             apply_geom(ui, geom);
+            apply_hole(ui, hole);
         });
     }
 
@@ -1162,7 +1503,7 @@ fn video_covers(overlay: &gtk::Overlay, area: &gtk::GLArea) -> bool {
 /// in fullscreen: in a window GTK draws the client-side decoration in the
 /// same pass and would drop the shadow with it. Fullscreen has no decoration,
 /// and the webview and video widget between them cover every pixel.
-fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea) {
+fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea, hole: Option<Hole>) {
     let covering = video_covers(overlay, area);
     let Some(webview) = overlay.child() else { return };
     if let Some(win) = webview.window() {
@@ -1181,6 +1522,10 @@ fn sync_webview_clip(overlay: &gtk::Overlay, area: &gtk::GLArea) {
                 va.width(),
                 va.height(),
             ));
+            // A player card is on the page and shows through the video.
+            if let Some((x, y, w, h)) = hole.map(|h| h.bounds()) {
+                let _ = shape.union_rectangle(&gtk::cairo::RectangleInt::new(x, y, w, h));
+            }
             win.shape_combine_region(Some(&shape), 0, 0);
         } else {
             win.shape_combine_region(None, 0, 0);
@@ -1201,8 +1546,9 @@ fn connect_gl_backend(
     overlay: &gtk::Overlay,
     webview: &gtk::Widget,
     video: Rc<RefCell<Video>>,
+    layout: &Rc<Layout>,
 ) {
-    connect_render(area, video.clone());
+    connect_render(area, video.clone(), layout.clone());
 
     // Free everything GL-shaped while the context that made it still
     // exists. `unrealize` is RUN_LAST, so this runs before GtkGLArea's own
@@ -1218,7 +1564,7 @@ fn connect_gl_backend(
         let video = video.clone();
         area.connect_unrealize(move |a| {
             let Ok(mut v) = video.try_borrow_mut() else { return };
-            if v.render.is_none() && v.off.is_none() {
+            if v.slots.is_empty() && v.off.is_none() {
                 return;
             }
             a.make_current();
@@ -1233,17 +1579,20 @@ fn connect_gl_backend(
     // can change.
     {
         let overlay = overlay.clone();
-        area.connect_size_allocate(move |a, _| sync_webview_clip(&overlay, a));
+        let layout = layout.clone();
+        area.connect_size_allocate(move |a, _| sync_webview_clip(&overlay, a, layout.hole.get()));
     }
     {
         let overlay = overlay.clone();
-        area.connect_unmap(move |a| sync_webview_clip(&overlay, a));
+        let layout = layout.clone();
+        area.connect_unmap(move |a| sync_webview_clip(&overlay, a, layout.hole.get()));
     }
     if let Some(top) = overlay.toplevel() {
         let overlay = overlay.clone();
         let area = area.clone();
+        let layout = layout.clone();
         top.connect_window_state_event(move |_, _| {
-            sync_webview_clip(&overlay, &area);
+            sync_webview_clip(&overlay, &area, layout.hole.get());
             glib::Propagation::Proceed
         });
     }
@@ -1260,9 +1609,11 @@ fn connect_gl_backend(
     {
         let overlay = overlay.clone();
         let area = area.clone();
+        let layout = layout.clone();
         let last_paint = Cell::new(std::time::Instant::now() - std::time::Duration::from_secs(10));
         webview.connect_draw(move |wv, cr| {
-            if !video_covers(&overlay, &area) {
+            // With a player card open the page shows through the video.
+            if layout.hole.get().is_some() || !video_covers(&overlay, &area) {
                 return glib::Propagation::Proceed;
             }
             let Ok((x1, y1, x2, y2)) = cr.clip_extents() else {
@@ -1324,11 +1675,22 @@ fn connect_wl_backend(w: &Wl, layout: &Rc<Layout>, overlay: &gtk::Overlay) {
     // The placeholder paints the app background — what shows through before
     // the first frame, and what the subsurface covers after. Nothing
     // invalidates it during playback, so this runs once per layout change.
-    w.area.connect_draw(|_, cr| {
-        cr.set_source_rgb(BG.0 as f64, BG.1 as f64, BG.2 as f64);
-        let _ = cr.paint();
-        glib::Propagation::Stop
-    });
+    // Around an open player card, that is: the page behind shows there.
+    {
+        let layout = layout.clone();
+        w.area.connect_draw(move |a, cr| {
+            cr.set_source_rgb(BG.0 as f64, BG.1 as f64, BG.2 as f64);
+            cr.rectangle(0.0, 0.0, a.allocated_width() as f64, a.allocated_height() as f64);
+            if let Some(hole) = layout.hole.get() {
+                for (x, y, w, h) in hole.rects(1) {
+                    cr.rectangle(x as f64, y as f64, w as f64, h as f64);
+                }
+                cr.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
+            }
+            let _ = cr.fill();
+            glib::Propagation::Stop
+        });
+    }
 
     {
         let w2 = Wl {
@@ -1399,6 +1761,57 @@ fn apply_geom(ui: &Ui, geom: Geom) {
     set_video_cursor(&ui.widget, geom.hides_cursor());
 }
 
+/// See [`Surface::set_hole`]. The hole is where the card is on the page, and
+/// the video's top-left is the page's, so the numbers need no translating.
+fn apply_hole(ui: &Ui, hole: Option<Hole>) {
+    if ui.layout.hole.replace(hole) == hole {
+        return;
+    }
+    if debug_enabled() {
+        eprintln!("aquarium: card hole {hole:?}");
+    }
+    // The pointer goes through to the page there: past the widget's own window,
+    // and past the one GtkOverlay wraps it in, which would catch it instead.
+    ui.overlay.set_overlay_pass_through(&ui.widget, hole.is_some());
+    if let Some(win) = event_window(&ui.widget) {
+        // Bigger than any window, so a resize never outgrows it.
+        let far = i16::MAX as i32;
+        let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(0, 0, far, far));
+        if let Some((x, y, w, h)) = hole.map(|h| h.bounds()) {
+            let _ = region.subtract_rectangle(&gtk::cairo::RectangleInt::new(x, y, w, h));
+        }
+        win.input_shape_combine_region(&region, 0, 0);
+    }
+    match &ui.backend {
+        Backend::Gl { area } => {
+            if area.is_realized() {
+                // Changing it frees the area's buffers.
+                area.make_current();
+            }
+            area.set_has_alpha(hole.is_some());
+            sync_webview_clip(&ui.overlay, area, hole);
+            area.queue_render();
+        }
+        Backend::Wl(w) => w.thread.send(Cmd::Hole(hole)),
+    }
+    ui.overlay.queue_draw();
+}
+
+/// The `GdkWindow` a widget gets its events on: its own, or for one that
+/// draws into its parent's (a GLArea) the input-only child it made there.
+fn event_window(widget: &gtk::Widget) -> Option<gdk::Window> {
+    let win = widget.window()?;
+    if widget.has_window() {
+        return Some(win);
+    }
+    let me = widget.as_ptr() as *mut c_void;
+    win.children().into_iter().find(|child| {
+        let mut owner: *mut c_void = std::ptr::null_mut();
+        unsafe { gdk::ffi::gdk_window_get_user_data(child.as_ptr(), &mut owner as *mut _ as *mut _) };
+        owner == me
+    })
+}
+
 /// Fullscreen with the controls hidden is the one state where the pointer has
 /// nothing to point at: it goes away until it moves, when the bar comes back
 /// and it with it. The widget's own GdkWindow is what is under the pointer
@@ -1449,10 +1862,12 @@ fn leave_pip_on_main(app: &AppHandle) {
         if let Some(s) = shared.0.clone() {
             s.pip.store(false, Ordering::SeqCst);
             let geom = *s.geom.lock().unwrap();
+            let hole = *s.hole.lock().unwrap();
             UI.with(|ui| {
                 if let Some(ui) = ui.borrow_mut().as_mut() {
                     restore_from_pip(ui);
                     apply_geom(ui, geom);
+                    apply_hole(ui, hole);
                 }
             });
         }
@@ -1463,7 +1878,7 @@ fn leave_pip_on_main(app: &AppHandle) {
 //
 // GLArea backend only.
 
-fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
+fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>, layout: Rc<Layout>) {
     area.connect_render(move |area, _ctx| {
         if let Some(e) = area.error() {
             eprintln!("aquarium: GLArea failed to realize: {e}");
@@ -1478,16 +1893,13 @@ fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
         gl::drain_errors(g);
 
         let mut v = video.borrow_mut();
+        if let Some(ms) = v.asked.take().map(|t| t.elapsed().as_millis()).filter(|ms| *ms > 50) {
+            // Its frame clock stands still while the compositor holds back
+            // frame callbacks: on GNOME some 100 ms every 10 s, whatever plays.
+            eprintln!("aquarium: GLArea: GTK took {ms} ms to draw a frame (at {})", crate::now_ms());
+        }
         let scale = area.scale_factor().max(1);
-        let w = (area.allocated_width() * scale).max(1);
-        let visible = (area.allocated_height() * scale).max(1);
-        // `full` is the fixed target height set synchronously in `apply_geom`,
-        // never the live widget allocation — see the comment on `Video::full`.
-        // `visible` can still be momentarily behind it (the widget's own
-        // resize is queued from an idle callback), in which case this simply
-        // blits less of the same fit than steady state will settle on, rather
-        // than handing mpv a wrongly-sized FBO to re-fit into.
-        let full = v.full.max(visible);
+        let (w, visible, full) = v.frame_dims(area);
         let clip = (full - visible).max(0);
 
         let mut target = 0i32;
@@ -1525,15 +1937,13 @@ fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
         if !build_render_ctx(area, &mut v) {
             return glib::Propagation::Proceed;
         }
-        let ctx = v.render.as_ref().unwrap();
-
         if clip == 0 {
             // Nothing to hide: render straight into the widget.
-            let _ = ctx.render(target, w, visible, true);
+            let _ = v.slots.playing.as_ref().unwrap().ctx.render(target, w, visible, true);
         } else {
             let off = Offscreen::ensure(&mut v.off, g, w, full);
             let (fbo, ow, oh) = (off.fbo, off.w, off.h);
-            let _ = v.render.as_ref().unwrap().render(fbo as i32, ow, oh, true);
+            let _ = v.slots.playing.as_ref().unwrap().ctx.render(fbo as i32, ow, oh, true);
             unsafe {
                 (g.bind_framebuffer)(gl::READ_FRAMEBUFFER, fbo);
                 (g.bind_framebuffer)(gl::DRAW_FRAMEBUFFER, target as u32);
@@ -1554,6 +1964,10 @@ fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
                 (g.bind_framebuffer)(gl::FRAMEBUFFER, target as u32);
             }
         }
+        if let Some(hole) = layout.hole.get().and_then(|h| h.within(w / scale, visible / scale)) {
+            gl::punch(g, target as u32, &hole, scale, visible);
+        }
+        v.drawn(area);
         glib::Propagation::Stop
     });
 }
@@ -1562,15 +1976,15 @@ fn connect_render(area: &gtk::GLArea, video: Rc<RefCell<Video>>) {
 /// built yet. Returns whether it exists afterwards. The caller must be on the
 /// GTK main thread with the GLArea's context current.
 fn build_render_ctx(area: &gtk::GLArea, v: &mut Video) -> bool {
-    if v.render.is_some() {
+    if v.slots.playing.is_some() {
         return true;
     }
     let Some(mpv) = v.mpv.clone() else {
         return false;
     };
-    match make_render_ctx(area, mpv) {
-        Ok(ctx) => {
-            v.render = Some(ctx);
+    match new_slot(area, &mut v.slots, mpv) {
+        Ok(slot) => {
+            v.slots.playing = Some(slot);
             true
         }
         Err(e) => {
@@ -1580,11 +1994,12 @@ fn build_render_ctx(area: &gtk::GLArea, v: &mut Video) -> bool {
     }
 }
 
-/// Build the render context for whichever display connection GDK is on.
+/// A render context for this core, for whichever display connection GDK is on.
+/// The GLArea's context must be current.
 /// Passing it is what makes hardware decode interop work — miss it and `hwdec`
 /// silently resolves to `no`, which looks exactly like the problem this
 /// migration set out to fix.
-fn make_render_ctx(area: &gtk::GLArea, mpv: Arc<Mpv>) -> Result<RenderCtx, String> {
+fn new_slot(area: &gtk::GLArea, slots: &mut Slots<RenderCtx>, mpv: Arc<Mpv>) -> Result<Slot<RenderCtx>, String> {
     let display = gtk::gdk::Display::default().ok_or("no GDK display")?;
     let backend = display.type_().name().to_string();
     let dpy: *mut c_void =
@@ -1614,30 +2029,36 @@ fn make_render_ctx(area: &gtk::GLArea, mpv: Arc<Mpv>) -> Result<RenderCtx, Strin
     }
     let mut ctx = RenderCtx::new(mpv, native, false)?;
 
+    let id = slots.new_id();
+    let dirty = Arc::new(AtomicBool::new(false));
     let weak: glib::SendWeakRef<gtk::GLArea> = area.downgrade().into();
+    let flag = dirty.clone();
     ctx.set_update_callback(move || {
         // Fires on mpv's render thread: it must not touch GL or the mpv API,
-        // only ask the main loop to find out what it meant.
-        let weak = weak.clone();
+        // only ask the main loop to find out what it meant. Once per burst.
+        if flag.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (weak, flag) = (weak.clone(), flag.clone());
         glib::idle_add_once(move || {
+            flag.store(false, Ordering::Release);
             let Some(a) = weak.upgrade() else { return };
             // mpv raises the callback for more than new frames, and a redraw
             // for anything else is a full-resolution re-render of the same
             // picture. `update()` is render-thread only, hence here and not
-            // in the callback above. `None` — no context yet, or the cell is
-            // busy — falls back to redrawing, never to dropping a frame.
+            // in the callback above. `None` — the cell is busy — falls back
+            // to redrawing, never to dropping a frame.
             let due = UI.with(|ui| {
                 let ui = ui.try_borrow().ok()?;
-                let ui = ui.as_ref()?;
-                let v = ui.video.try_borrow().ok()?;
-                Some(v.render.as_ref()?.update() & RenderCtx::UPDATE_FRAME != 0)
+                let mut v = ui.as_ref()?.video.try_borrow_mut().ok()?;
+                Some(v.update(&a, id))
             });
             if due.unwrap_or(true) {
                 a.queue_render();
             }
         });
     });
-    Ok(ctx)
+    Ok(Slot { id, ctx, dirty, warmed: false })
 }
 
 // -------------------------------------------------------------- input events
@@ -2057,7 +2478,7 @@ mod tests {
     use gtk::gdk::ModifierType as M;
 
     fn layout(trim: i32, pip: bool) -> Layout {
-        Layout { trim: Cell::new(trim), bar_css: Cell::new(0), requested: Cell::new(0), pip: Cell::new(pip) }
+        Layout { trim: Cell::new(trim), bar_css: Cell::new(0), requested: Cell::new(0), pip: Cell::new(pip), hole: Cell::new(None) }
     }
 
     #[test]
@@ -2071,6 +2492,20 @@ mod tests {
         assert_eq!(geometry(size(1280, 800), 1.0, false), (0, 0, 1280, 800));
         // A window smaller than the bar still gets a 1px surface, not zero.
         assert_eq!(geometry(size(0, 50), 1.0, true), (0, 0, 1, 1));
+    }
+
+    /// After a hand-over the old core's supervisor ends like any other, and
+    /// must not take the new core's picture down.
+    #[test]
+    fn an_adopted_surface_is_not_hidden_by_the_session_before() {
+        let (next, owner) = (AtomicU64::new(0), AtomicU64::new(0));
+        let old = claim_session(&next, &owner);
+        let new = claim_session(&next, &owner);
+        assert_ne!(old, new);
+        assert!(!release_session(&owner, old));
+        assert_eq!(owner.load(Ordering::SeqCst), new);
+        assert!(release_session(&owner, new));
+        assert_eq!(owner.load(Ordering::SeqCst), 0);
     }
 
     /// Size comes from the overlay, never from the widget's own (possibly

@@ -233,6 +233,12 @@ pub struct Options {
     /// Resume point in seconds. `None` for live streams and for a file that
     /// starts at the beginning.
     pub start: Option<f64>,
+    /// How far before `start`, in seconds, mpv's reader is sent to find it. An
+    /// HLS stream is read from the first keyframe at or after the place it is
+    /// sent to, up to ten seconds on in a copied picture; sent this much
+    /// earlier, mpv plays up to `start` unseen and opens there. No more than
+    /// the server has: `reachBack` in handover.ts.
+    pub reach_back: f64,
     /// `Authorization:` for the stream, when it goes to the Jellyfin server
     /// this token belongs to. See `player::http_auth_header`.
     pub auth_header: Option<String>,
@@ -242,6 +248,11 @@ pub struct Options {
     pub user_agent: Option<String>,
     /// `--name=value` strings from the Settings page.
     pub prefs: Vec<String>,
+    /// Open on a still frame, exactly at `start` (a core lining up behind the
+    /// one playing; see `player/handover.rs`).
+    pub paused: bool,
+    /// Open without sound.
+    pub muted: bool,
 }
 
 // ------------------------------------------------------------------- session
@@ -379,7 +390,19 @@ impl Session {
             }
             set("volume", &format!("{:.0}", opts.volume.clamp(0.0, 130.0)));
             if let Some(s) = opts.start {
-                set("start", &format!("+{:.1}", s));
+                // A core lining up has to land on the frame, and a reach back
+                // is reckoned from the exact place.
+                let decimals = if opts.paused || opts.reach_back > 0.0 { 3 } else { 1 };
+                set("start", &format!("+{s:.decimals$}"));
+                if opts.reach_back > 0.0 {
+                    set("hr-seek-demuxer-offset", &format!("{:.3}", opts.reach_back));
+                }
+            }
+            if opts.paused {
+                set("pause", "yes");
+            }
+            if opts.muted {
+                set("mute", "yes");
             }
             if let Some(log) = &log_file {
                 set("log-file", &log.to_string_lossy());
@@ -601,6 +624,39 @@ impl Session {
             let out = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
             libmpv2_sys::mpv_free(raw as *mut std::ffi::c_void);
             Some(out)
+        }
+    }
+
+    /// A number, or `None` when mpv has none to give right now.
+    pub fn get_f64(&self, name: &str) -> Option<f64> {
+        self.mpv.get_property::<f64>(name).ok().filter(|v| v.is_finite())
+    }
+
+    /// A flag; one mpv doesn't have right now reads as off.
+    pub fn get_flag(&self, name: &str) -> bool {
+        self.mpv.get_property::<bool>(name).unwrap_or(false)
+    }
+
+    /// A structured property (`track-list`, `demuxer-cache-state`) as JSON,
+    /// null when it isn't available.
+    pub fn get_node(&self, name: &str) -> Value {
+        let Ok(cname) = CString::new(name) else { return Value::Null };
+        let mut node = empty_node();
+        // SAFETY: the handle outlives the call, mpv fills the node, and its
+        // contents are freed here once converted.
+        unsafe {
+            let err = libmpv2_sys::mpv_get_property(
+                self.mpv.ctx.as_ptr(),
+                cname.as_ptr(),
+                libmpv2_sys::mpv_format_MPV_FORMAT_NODE,
+                &mut node as *mut libmpv2_sys::mpv_node as *mut c_void,
+            );
+            if err < 0 {
+                return Value::Null;
+            }
+            let value = node_to_json(&node);
+            libmpv2_sys::mpv_free_node_contents(&mut node);
+            value
         }
     }
 
@@ -976,6 +1032,7 @@ mod tests {
             user_agent: None,
             // No audio output in a test runner, and nothing to render into.
             prefs: vec!["--ao=null".into(), "--vo=null".into()],
+            ..Options::default()
         };
         let (session, mut rx) = Session::start(opts).expect("mpv core");
         for (id, prop) in [(1u64, "time-pos"), (4, "track-list"), (3, "duration")] {
@@ -1043,6 +1100,7 @@ mod tests {
             title: "A Title".into(),
             volume: 42.0,
             start: Some(30.0),
+            reach_back: 0.0,
             // Full of commas, which is the point: `http-header-fields` is a
             // list option and a plain assignment would split this into
             // malformed continuation lines.
@@ -1053,6 +1111,8 @@ mod tests {
                 "--hwdec=vaapi,nvdec".into(),
                 "--sub-font-size=44".into(),
             ],
+            paused: false,
+            muted: false,
         };
         let (session, _rx) = Session::start(opts).expect("mpv core");
         let read = |name: &str| -> String {
@@ -1081,6 +1141,8 @@ mod tests {
             ("ao", "null"),
             ("sub-font-size", "44.000000"),
             ("volume", "42.000000"),
+            ("pause", "no"),
+            ("mute", "no"),
             (
                 "http-header-fields",
                 "Authorization: MediaBrowser Token=\"abc\", Device=\"Linux\"",
@@ -1116,6 +1178,38 @@ mod tests {
             assert_eq!(read("load-scripts"), "no");
             assert_eq!(read("user-agent"), "VLC/3.0.20 LibVLC/3.0.20");
         }
+        let _ = session.command(json!(["quit"]));
+
+        // A core that lines up behind the one playing: still, silent, and
+        // opened on the frame rather than to the nearest tenth of a second.
+        let (session, _rx) = Session::start(Options {
+            start: Some(612.3456),
+            reach_back: 6.5,
+            paused: true,
+            muted: true,
+            prefs: vec!["--ao=null".into(), "--vo=null".into()],
+            ..Options::default()
+        })
+        .expect("mpv core");
+        assert_eq!(session.get_string("start").as_deref(), Some("+612.346"));
+        assert_eq!(session.get_f64("hr-seek-demuxer-offset"), Some(6.5));
+        assert!(session.get_flag("pause"));
+        assert!(session.get_flag("mute"));
+        let _ = session.command(json!(["quit"]));
+    }
+
+    #[test]
+    fn numbers_flags_and_structures_are_read_typed_and_absent_ones_are_not_errors() {
+        let (session, _rx) = quiet_session();
+        session.command(json!(["set_property", "volume", 12.5])).unwrap();
+        assert_eq!(session.get_f64("volume"), Some(12.5));
+        assert_eq!(session.get_f64("time-pos"), None, "nothing is open");
+        assert_eq!(session.get_f64("bad\u{0}name"), None);
+        assert!(session.get_flag("idle-active") || session.get_flag("core-idle"));
+        assert!(!session.get_flag("no-such-property"));
+        assert_eq!(session.get_node("track-list"), json!([]));
+        assert_eq!(session.get_node("no-such-property"), Value::Null);
+        assert_eq!(session.get_node("bad\u{0}name"), Value::Null);
         let _ = session.command(json!(["quit"]));
     }
 

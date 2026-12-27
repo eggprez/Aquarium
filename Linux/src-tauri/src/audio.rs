@@ -421,9 +421,12 @@ impl AudioPlayer {
             title: String::new(),
             volume: req.volume.unwrap_or(100.0).clamp(0.0, 130.0),
             start: None,
+            reach_back: 0.0,
             auth_header,
             user_agent: None,
             prefs,
+            paused: false,
+            muted: false,
         };
         let (session, rx) = mpv::Session::start(opts)?;
         let session = Arc::new(session);

@@ -1,6 +1,6 @@
 // src/main.ts: what the player bar's pills open. A card (Info, Audio,
-// Subtitles, Quality, More) is drawn in `#player-cards`, the band above the
-// bar that the backend clips the video off; a strip (Up Next, Channels,
+// Subtitles, Quality, More) is drawn in `#player-cards`, above the bar,
+// through a hole of its own shape the backend leaves in the video; a strip (Up Next, Channels,
 // Chapters, Picture, the delays) is drawn inside the bar itself.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emitEvent, flush, invokeCalls, onInvoke } from "../helpers/tauri";
@@ -150,15 +150,19 @@ describe("card and strip frames", () => {
     }
   });
 
-  it("opens one card at a time in the band above the bar, with its title and a Close, and cuts the picture off the band", async () => {
+  it("opens one card at a time above the bar, with its title and a Close, and cuts only the card's own shape out of the picture", async () => {
     await startPlaying();
-    // jsdom lays nothing out; give the band a height for the backend to cut.
+    let cardTop = 412.2;
+    // jsdom lays nothing out; give the card a place for the backend to cut.
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const height = this.id === "player-cards" ? 300.2 : 0;
-      return { left: 0, top: 0, right: 0, bottom: height, width: 0, height, x: 0, y: 0, toJSON() {} } as DOMRect;
+      // The strip the card sits in is as wide as the window; the card isn't.
+      const [left, top, width, height] = this.id === "player-cards" ? [0, 400, 1440, 324.2]
+        : this.classList.contains("pb-card") ? [900.4, cardTop, 340, 712 - cardTop] : [0, 0, 0, 0];
+      return { left, top, right: left + width, bottom: top + height, width, height, x: left, y: top, toJSON() {} } as DOMRect;
     });
     try {
-      const band = () => invokeCalls("player_set_card_band").map((c) => c.args.px);
+      const holes = () => invokeCalls("player_set_card_hole").map((c) => c.args.hole);
+      const hole = { x: 900, y: 412, w: 340, h: 300, radius: 0 };
       const c = openCard("pb-subs");
       // Outside the bar, which clips its content.
       expect(c.parentElement).toBe($("player-cards"));
@@ -170,27 +174,35 @@ describe("card and strip frames", () => {
       expect(c.getAttribute("aria-label")).toBe("Subtitles");
       expect(c.querySelector(".pb-card-head h4")!.textContent).toBe("Subtitles");
       expect(litPills()).toEqual(["pb-subs"]);
-      expect(band()).toEqual([301]);
+      expect(holes()).toEqual([hole]);
       openCard("pb-audio");
       expect(document.querySelectorAll(".pb-card")).toHaveLength(1);
       expect(card()!.dataset.card).toBe("audio");
       expect(litPills()).toEqual(["pb-audio"]);
-      // One card for another: the band stays cut.
-      expect(band()).toEqual([301]);
-      // The same pill again closes it: the picture comes back over the band
+      // One card for another in the same place: nothing to say.
+      expect(holes()).toEqual([hole]);
+      // The window made taller moves the card, and the hole with it.
+      cardTop = 462.2;
+      window.dispatchEvent(new Event("resize"));
+      const moved = { ...hole, y: 462, h: 250 };
+      expect(holes()).toEqual([hole, moved]);
+      cardTop = 412.2;
+      window.dispatchEvent(new Event("resize"));
+      expect(holes()).toEqual([hole, moved, hole]);
+      // The same pill again closes it: the picture comes back over the card
       // first, and the card is taken away once it has.
       click($("pb-audio"));
       expect(litPills()).toEqual([]);
-      expect(band()).toEqual([301, 0]);
+      expect(holes()).toEqual([hole, moved, hole, null]);
       await flush();
       expect(card()).toBeNull();
       expect($("player-cards").classList.contains("hidden")).toBe(true);
       openCard("pb-audio");
-      expect(band()).toEqual([301, 0, 301]);
+      expect(holes()).toEqual([hole, moved, hole, null, hole]);
       click(card()!.querySelector(".pb-card-close")!);
       await flush();
       expect(card()).toBeNull();
-      expect(band()).toEqual([301, 0, 301, 0]);
+      expect(holes()).toEqual([hole, moved, hole, null, hole, null]);
     } finally {
       rect.mockRestore();
     }

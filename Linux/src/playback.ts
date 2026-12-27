@@ -6,10 +6,13 @@ import {
   canHandOver,
   handOverLead,
   primeEncode,
+  reachBack,
   PRIMER_USER_AGENT,
   readyingVerdict,
+  standbyTarget,
   type MoveOutcome,
   type Picture,
+  type Primed,
 } from "./handover";
 import { heldReason, isHeldFor, isSignInRefused, itemForQueue, mayBeOutage, type Owned } from "./downloadQueue";
 import { inNotedVersion, inVersion, versionChoices, versionedQuality, versionUnasked } from "./downloadVersions";
@@ -980,14 +983,56 @@ export function carriedBitrate(np: NonNullable<typeof nowPlaying>, next: any): n
   return rungIndex(fit) > rungIndex(rung) ? rung : fit;
 }
 
+/** A stream made ready from here; `at` is null when it was cut over to before
+ *  its segments had all come. */
+type Encode = { at: { from: number; longest: number } | null };
+
+/**
+ * What the backend is asked to play for `src`, a server stream of `item`:
+ * `player_play`'s request, and the `play` of `player_hand_over`'s, built in
+ * one place so that a swap and a reload can't come to differ. `primed`: the
+ * stream was made ready from here, and this is its encode. The server
+ * files an encode by the User-Agent that asked for it, so mpv then asks with
+ * the one the priming used, or it is given an encode of its own beside the one
+ * made ready (handover.ts); and mpv is told how far back it may read, to open
+ * at the place rather than at the keyframe after it (`reachBack`).
+ */
+function playRequest(
+  item: any,
+  src: api.PlaybackSource,
+  how: { startSeconds: number | null; live: boolean; primed: Encode | null }
+): Record<string, unknown> {
+  const s = api.getSession();
+  if (!s) throw new Error("Not logged in");
+  return {
+    url: src.url,
+    ...(src.subtitles ? { subtitles: src.subtitles } : {}),
+    title: itemTitle(item),
+    start_seconds: how.startSeconds,
+    volume,
+    ...(how.primed ? { user_agent: PRIMER_USER_AGENT } : {}),
+    ...(how.primed?.at && how.startSeconds ? { reach_back: reachBack(how.startSeconds, how.primed.at) } : {}),
+    ctx: {
+      item_id: item.Id,
+      media_source_id: src.mediaSourceId,
+      play_session_id: src.playSessionId,
+      play_method: src.playMethod,
+      server_url: s.server,
+      user_id: s.userId,
+      device_id: s.deviceId,
+      is_local: false,
+      live: how.live,
+    },
+  };
+}
+
 export async function playItem(
   item: any,
   opts: StreamOptions = {},
   meta: StartMeta = {}
 ): Promise<void> {
   if (isBrowseWindow()) return callMain("playItem", item, opts, meta);
-  const s = api.getSession();
-  if (!s) throw new Error("Not logged in");
+  if (!api.getSession()) throw new Error("Not logged in");
   // The stream a hand-over readied for this very start (`loadReadied`).
   const ready = takeReadied(item.Id, opts.maxBitrate);
   // Anything else started while a quality move is being readied takes its
@@ -1065,7 +1110,7 @@ export async function playItem(
   if (nowPlaying === startedPlaying) nowPlaying.opts = { ...opts, maxBitrate, ...(audio ? { audio } : {}) };
   try {
     const src =
-      ready ||
+      ready?.src ||
       (!opts.live && !opts.audio && takePrefetched(item.Id, maxBitrate, startTicks)) ||
       (await api.resolvePlayback(item.Id, {
         maxBitrate,
@@ -1079,28 +1124,11 @@ export async function playItem(
     if (nowPlaying === startedPlaying) nowPlaying.source = src;
     invoke("ui_log", { msg: `playItem ${item.Id} method=${src.playMethod} startTicks=${startTicks} maxBitrate=${maxBitrate}` }).catch(() => {});
     await invoke("player_play", {
-      req: {
-        url: src.url,
-        ...(src.subtitles ? { subtitles: src.subtitles } : {}),
-        title: itemTitle(item),
-        start_seconds: startTicks > 0 ? startTicks / 10_000_000 : null,
-        volume,
-        // The server files an encode by the User-Agent that asked for it:
-        // mpv asks with the one the priming used, or it is given an encode
-        // of its own beside the one made ready (handover.ts).
-        ...(ready ? { user_agent: PRIMER_USER_AGENT } : {}),
-        ctx: {
-          item_id: item.Id,
-          media_source_id: src.mediaSourceId,
-          play_session_id: src.playSessionId,
-          play_method: src.playMethod,
-          server_url: s.server,
-          user_id: s.userId,
-          device_id: s.deviceId,
-          is_local: false,
-          live: !!opts.live,
-        },
-      },
+      req: playRequest(item, src, {
+        startSeconds: startTicks > 0 ? startTicks / 10_000_000 : null,
+        live: !!opts.live,
+        primed: ready,
+      }),
     });
     // `auto` marks a rung Auto opened at on its own, which is no ceiling for
     // its climb; `newTitle` a title that follows another (adaptive.ts).
@@ -2956,6 +2984,15 @@ export function handOverEnabled(): boolean {
   return api.getConfig()?.auto_hand_over !== false;
 }
 
+/**
+ * Whether a readied stream is swapped to in a second player rather than
+ * loaded into the one playing. On unless `"auto_two_players": false` is
+ * written into config.json (the backend reads the same key).
+ */
+export function twoPlayersEnabled(): boolean {
+  return api.getConfig()?.auto_two_players !== false;
+}
+
 /** A stream being made ready for a move, while the old one plays on. */
 interface Readying {
   /** What was playing when the move was asked for, and still must be. */
@@ -2967,15 +3004,24 @@ interface Readying {
   began: number;
   /** The new stream, once the server has been asked for it. */
   src: api.PlaybackSource | null;
-  /** Its segments are there (`primeEncode`), from `from` on. */
+  /** Its segments are there: `encode` is what `primeEncode` came to. */
   ready: boolean;
-  from: number | null;
+  encode: Extract<Primed, { from: number }> | null;
+  /** The second player on it (`ReadyingLook.standby`). */
+  standby: "none" | "liningUp" | "failed";
+  /** Out of time with the second player still lining up: it has been told to
+   *  stop, and the stream is loaded once it has. */
+  cutting: boolean;
+  /** Ended with the second player still lining up: what the move is called
+   *  if the swap turns out not to have been made. */
+  ending: MoveOutcome | null;
   /** The last look at the picture, for telling a jump from playing on. */
   lastPosition: number;
   lastAt: number;
   /** Decided, one way or another: nothing more is done about it. */
   over: boolean;
-  /** Decided by loading its stream: the encode is the one playing. */
+  /** Decided by loading or swapping to its stream: the encode is the one
+   *  playing. */
   loaded: boolean;
   settle: (outcome: MoveOutcome) => void;
   fail: (e: unknown) => void;
@@ -2983,9 +3029,14 @@ interface Readying {
 
 let readying: Readying | null = null;
 /** The stream a hand-over made ready, for the `playItem` that loads it. */
-let readied: { itemId: string; maxBitrate: number; src: api.PlaybackSource } | null = null;
+let readied: { itemId: string; maxBitrate: number; src: api.PlaybackSource; at: Encode["at"] } | null = null;
 /** How long the last readying took, in seconds, for `handOverLead`. */
 let lastLineUp: number | null = null;
+/** The readying whose `player_hand_over` has not answered yet. The backend
+ *  runs one at a time, and until it answers the swap may have been made. */
+let inBackend: Readying | null = null;
+/** How long the last second player took to line up, in seconds. */
+let lastStandbyLineUp: number | null = null;
 /** The picture at the last status tick; null with nothing playing. */
 let picture: Picture | null = null;
 /** Whether the stream playing has shown a moving picture since it opened:
@@ -3003,11 +3054,27 @@ function releaseStream(src: api.PlaybackSource | null): void {
   if (src?.playMethod === "Transcode") void api.stopEncode(src.playSessionId);
 }
 
-/** End a readying without loading its stream. */
-function endReadying(r: Readying, outcome: MoveOutcome): void {
+function cancelHandOver(): void {
+  invoke("player_hand_over_cancel").catch(() => {});
+}
+
+/**
+ * End a readying without loading its stream. With the second player lining up
+ * the backend is told to give up (unless it will see why for itself:
+ * `cancel`), and what came of the move is settled when it answers
+ * (`lineUp`). The swap may just have been made, and then the readied stream
+ * is the one playing; and a player still reading a stream whose encode is
+ * stopped would start another.
+ */
+function endReadying(r: Readying, outcome: MoveOutcome, cancel = true): void {
   if (r.over) return;
   r.over = true;
   if (readying === r) readying = null;
+  if (inBackend === r) {
+    r.ending = outcome;
+    if (cancel) cancelHandOver();
+    return;
+  }
   releaseStream(r.src);
   handOverLog(`${outcome} after ${Math.round((Date.now() - r.began) / 100) / 10} s; the stream playing stays`);
   r.settle(outcome);
@@ -3016,21 +3083,24 @@ function endReadying(r: Readying, outcome: MoveOutcome): void {
 /** Something else is being started: a readying gives way to it. */
 function overtakeReadying(): void {
   if (readying) endReadying(readying, "overtaken");
+  // Whoever asked for the move is told before the next stream starts, not
+  // when the backend answers. (Told once: a later word changes nothing.)
+  if (inBackend?.ending) inBackend.settle("overtaken");
 }
 
-/** The viewer paused or jumped: the move being readied is dropped. */
-function dropReadying(): void {
-  if (readying) endReadying(readying, "dropped");
+/** The viewer paused, jumped or stopped: the move being readied is dropped. */
+function dropReadying(cancel = true): void {
+  if (readying) endReadying(readying, "dropped", cancel);
 }
 
 /** The stream made ready for this start, if it is for this start. */
-function takeReadied(itemId: string, maxBitrate: number | undefined): api.PlaybackSource | null {
+function takeReadied(itemId: string, maxBitrate: number | undefined): typeof readied {
   const r = readied;
   readied = null;
   // It is handed over in the same breath as the start it is for
   // (`loadReadied`), so anything else found here is not for this start.
   if (r && (r.itemId !== itemId || r.maxBitrate !== maxBitrate)) releaseStream(r.src);
-  return r && r.itemId === itemId && r.maxBitrate === maxBitrate ? r.src : null;
+  return r && r.itemId === itemId && r.maxBitrate === maxBitrate ? r : null;
 }
 
 /** Load a readying's stream where the picture is now, and stop the old one
@@ -3044,7 +3114,7 @@ async function loadReadied(r: Readying, outcome: "made" | "cut"): Promise<void> 
     `${outcome === "made" ? "loading the readied stream" : "cutting over to it"} at ${Math.round(lastPosition)} s, ${Math.round((Date.now() - r.began) / 100) / 10} s after it was asked for`
   );
   // `playItem` takes it as its first act, before anything else can start.
-  readied = { itemId: r.np.item.Id, maxBitrate: r.maxBitrate, src: r.src };
+  readied = { itemId: r.np.item.Id, maxBitrate: r.maxBitrate, src: r.src, at: r.encode };
   try {
     await playItem(
       r.np.item,
@@ -3066,19 +3136,117 @@ function cutInstead(r: Readying): void {
   switchQuality(r.maxBitrate, r.meta).then(() => r.settle("cut"), r.fail);
 }
 
+/** What `player_hand_over` answers (player/handover.rs `HandOver`). */
+interface HandOverAnswer {
+  outcome: "made" | "failed" | "unavailable";
+  at?: number;
+  lined_up_ms?: number;
+  why?: string;
+}
+
+/** Answers after which the stream must not be loaded either: the viewer
+ *  paused or jumped, or what the move was for has stopped playing, and
+ *  loading would start it again. */
+const MOOT = new Set(["paused", "jumped", "cancelled", "gone", "nothing-playing", "another-title"]);
+
+/** Have the backend line a second player up on a readying's stream and swap
+ *  to it as the picture gets there. */
+async function lineUp(r: Readying, position: number): Promise<void> {
+  // The one before is still being wound down: asked again at the next tick.
+  if (inBackend || !r.src) return;
+  const from = r.encode?.from ?? 0;
+  const target = standbyTarget(position, r.encode?.opens ?? from, lastStandbyLineUp);
+  r.standby = "liningUp";
+  inBackend = r;
+  let answer: HandOverAnswer;
+  try {
+    answer = await invoke<HandOverAnswer>("player_hand_over", {
+      req: {
+        play: playRequest(r.np.item, r.src, { startSeconds: target, live: false, primed: { at: r.encode } }),
+        target,
+        floor: from,
+        eager: !r.climb,
+      },
+    });
+  } catch (e: any) {
+    answer = { outcome: "unavailable", why: String(e?.message ?? e) };
+  }
+  inBackend = null;
+  if (typeof answer.lined_up_ms === "number") lastStandbyLineUp = answer.lined_up_ms / 1000;
+  if (answer.outcome === "made") return swapped(r, answer.at);
+  r.standby = "failed";
+  if (r.over) {
+    releaseStream(r.src);
+    handOverLog(`${r.ending} with the second player ${answer.why}; the stream playing stays`);
+    r.settle(r.ending ?? "dropped");
+    return;
+  }
+  const why = answer.why ?? "";
+  if (r.cutting && why === "cancelled") return loadReadied(r, "cut");
+  if (MOOT.has(why)) return endReadying(r, "dropped");
+  handOverLog(`no swap (${why}); the readied stream will be loaded instead`);
+  if (r.cutting) return loadReadied(r, "cut");
+  if (picture) lookAtReadying(r, picture);
+}
+
+/**
+ * The backend has swapped to a readying's stream: everything `playItem` notes
+ * about a stream it starts is noted for this one. Called at the swap itself
+ * (`player-handover`) and again when the command answers, a second or so
+ * later, once the old player has gone; the first does it.
+ */
+function swapped(r: Readying, at: number | undefined): void {
+  if (r.loaded) return;
+  r.over = true;
+  r.loaded = true;
+  if (readying === r) readying = null;
+  // Something else has been started since, and is about to replace it, or
+  // playback has stopped. The backend reports the stream stopped then.
+  if (nowPlaying !== r.np || !picture) {
+    r.settle(r.ending ?? "overtaken");
+    return;
+  }
+  const np = r.np;
+  handOverLog(`swapped to ${r.maxBitrate}, ${Math.round((Date.now() - r.began) / 100) / 10} s after it was asked for`);
+  np.opts = {
+    ...np.opts,
+    maxBitrate: r.maxBitrate,
+    startSeconds: at ?? lastPosition,
+    audio: r.audio ?? transcodeAudio(np.item),
+  };
+  np.source = r.src ?? undefined;
+  // Whether this one shows a picture is watched afresh. Its tracks are not
+  // chosen afresh: the backend carried the choice over.
+  pictureWatch = null;
+  tracksApplied = true;
+  // The same title goes on: `handedOver` says there was no stop, so nothing
+  // that waits for a picture, or puts the player's mode back, has to.
+  document.dispatchEvent(
+    new CustomEvent("aquarium-player-started", {
+      detail: { inherited: !!r.meta.inherited, continuation: true, handedOver: true },
+    })
+  );
+  r.settle("made");
+}
+
 /** Decide about a readying with the picture as it is now. */
 function lookAtReadying(r: Readying, st: Picture): void {
   if (r.over) return;
   const t = Date.now();
   const verdict = readyingVerdict(
-    { climb: r.climb, ready: r.ready, from: r.from, forMs: t - r.began, lastPosition: r.lastPosition, sinceLastMs: t - r.lastAt },
+    { climb: r.climb, ready: r.ready, opens: r.encode?.opens ?? null, standby: r.standby, forMs: t - r.began, lastPosition: r.lastPosition, sinceLastMs: t - r.lastAt },
     st
   );
   r.lastPosition = st.position;
   r.lastAt = t;
-  if (verdict === "load") void loadReadied(r, "made");
+  if (verdict === "lineUp") void lineUp(r, st.position);
+  else if (verdict === "load") void loadReadied(r, "made");
   else if (verdict === "cut") {
-    if (r.src) void loadReadied(r, "cut");
+    if (inBackend === r) {
+      // Not under a swap that may be happening: once it has answered.
+      if (!r.cutting) cancelHandOver();
+      r.cutting = true;
+    } else if (r.src) void loadReadied(r, "cut");
     else cutInstead(r);
   } else if (verdict === "giveUp") endReadying(r, "givenUp");
   else if (verdict === "drop") endReadying(r, "dropped");
@@ -3125,7 +3293,7 @@ async function makeReady(r: Readying, place: number): Promise<void> {
     return;
   }
   r.ready = true;
-  r.from = primed.from;
+  r.encode = primed;
   lastLineUp = (Date.now() - r.began) / 1000;
   handOverLog(`ready in ${Math.round(lastLineUp * 10) / 10} s, from ${Math.round(primed.from)} s`);
   if (picture) lookAtReadying(r, picture);
@@ -3137,7 +3305,8 @@ async function makeReady(r: Readying, place: number): Promise<void> {
  * `switchQuality` does otherwise, or with the hand-over switched off.
  *
  * Handed over, the stream playing plays on while the new one is asked for a
- * little ahead of the picture and its encode started; the promise is settled
+ * little ahead of the picture, its encode started and a second player lined up
+ * on it (or, without one, the stream loaded); the promise is settled
  * only when the move has come to something, which can be most of a minute
  * later. `made` and `cut` mean the new stream has started (and announced
  * itself with `aquarium-player-started`); every other outcome means it has
@@ -3180,7 +3349,10 @@ export async function moveQuality(
       began: Date.now(),
       src: null,
       ready: false,
-      from: null,
+      encode: null,
+      standby: twoPlayersEnabled() ? "none" : "failed",
+      cutting: false,
+      ending: null,
       lastPosition: st.position,
       lastAt: Date.now(),
       over: false,
@@ -3512,9 +3684,17 @@ export async function registerPlayerBridge(): Promise<void> {
   setInterval(heartbeat, HEARTBEAT);
   // A stream has started: whether its picture is moving is watched afresh
   // (the ticks while it was being opened were the stream before's).
-  document.addEventListener("aquarium-player-started", () => {
+  // After a swap it never stopped.
+  document.addEventListener("aquarium-player-started", (ev) => {
+    if ((ev as CustomEvent).detail?.handedOver) return;
     pictureOf = null;
     pictureMoving = false;
+  });
+  // The swap itself, ahead of `player_hand_over`'s answer: what the bar says
+  // of the stream, and what the policy counts, change with the picture.
+  await listen("player-handover", (ev) => {
+    const p = ev.payload as any;
+    if (p?.phase === "made" && inBackend) swapped(inBackend, p.at);
   });
   await listen("player-status", (ev) => {
     const st = ev.payload as any;
@@ -3588,8 +3768,11 @@ export const playerCtl = {
   // Pause and a jump drop a move being readied at once, not at the next
   // status tick: loaded in between, the readied stream would start playing
   // over the pause, or where the picture was before the jump.
+  // With a second player lining up the backend is left to see the pause for
+  // itself: given up at the same moment, a picture it was holding would be let
+  // go again after the press.
   pauseToggle: () => {
-    dropReadying();
+    dropReadying(false);
     return invoke("player_pause_toggle");
   },
   /**
@@ -3600,7 +3783,10 @@ export const playerCtl = {
    * because the value is on its way to config.json either way.
    */
   setProp: (name: string, value: unknown) => mpvCommand(["set_property", name, value]),
-  stop: () => invoke("player_stop"),
+  stop: () => {
+    dropReadying();
+    return invoke("player_stop");
+  },
   seek: (seconds: number, absolute: boolean) => {
     dropReadying();
     return invoke("player_seek", { seconds, absolute });
