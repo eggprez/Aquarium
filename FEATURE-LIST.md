@@ -1669,63 +1669,18 @@ Whole job: **M** (about the size of the Apple work without the four
 platforms' layouts). Untested: all of it; the line numbers above are from
 reading the files at this commit.
 
-## Equalizer (2026-12-27)
+## Equalizer: built, then removed (2026-12-28)
 
-### An equalizer: ten bands to drag, presets, and parametric profiles
+**Wanted.** Nothing now. Scott had an equalizer built on 2026-12-27 (ten
+bands, presets, parametric profiles from text files, Music only) and
+scrapped it the next day.
 
-**Wanted.** An equalizer under Settings › Audio: parametric (peaks and
-shelves, each a frequency, a gain and a Q, with a preamp), with headphone
-corrections brought in as text files the way Poweramp takes them on
-Android, and a switch to keep it to music. Switched on, there is an
-equalizer to move at once, more useful than Apple's list of fixed presets
-(Scott, 2026-12-27).
+**Today.** Not in the app. Both commits (7f251fe, 765a6b3) are reverted on
+main. TestFlight 1.7.1 builds uploaded on 2026-12-27 still have it; the
+next upload does not. A device that used it keeps a small unused setting
+(`equalizer_state`), which nothing reads.
 
-**Today.** iPhone, iPad and Mac (2026-12-27).
-- `Core/Equalizer.swift`: profiles, the filter maths (Audio EQ Cookbook
-  biquads, as Equalizer APO and AutoEq use), the reader and writer for
-  Equalizer APO's text format (AutoEq's ParametricEQ.txt), and the store. Profiles stay on the device.
-- Music and audiobooks: `Music/EqualizerTap.swift` runs the filters over
-  each song through an audio tap on the player item. Works on files
-  (downloads, songs streamed as they are); a song the server converts as HLS
-  has no track to tap and plays without it.
-- Videos, with Music only off: AVPlayer cannot filter a stream, so
-  `EnginePolicy` sends them to mpv, which is given the curve as one
-  `firequalizer` filter (the FFmpeg shipped has no shelf filters). Picture
-  in Picture, AirPlay and SharePlay are AVPlayer's and play without it.
-- `Views/EqualizerSettingsView.swift`: the switch, Music only (on to begin
-  with), Import from File, Paste Profile, New Profile, the curve, the
-  band sliders and presets, the level, each filter editable, Export,
-  Delete. A sheet from the Audio tab on the Mac.
-- An advanced setting (Scott, 2026-12-27): on the Audio page in advanced
-  mode; in basic mode held off, whatever its own switch says, and greyed in
-  the Audio page's Advanced menu. Its own switch and profiles come back with
-  advanced mode.
-- Text files only (Scott, 2026-12-27): nothing fetched from a website, no
-  graphic-EQ files. A correction is imported as a file or pasted text;
-  other people's measurements are theirs, and App Review guideline 5.2.2
-  wants permission to use them.
-- No website is named anywhere in the app (Scott, 2026-12-27): no link, no
-  site in the notes or messages. `EqualizerTests.testNoWebsiteIsNamed`.
-- Something to move from the moment it is on (Scott, 2026-12-27): the
-  switch makes "My Equalizer", ten bands an octave apart (32 Hz to 16 kHz),
-  each a slider dragged by its knob (±12 dB, double-tap for zero; anywhere
-  else on a band the page scrolls, so passing over moves nothing) under the
-  curve, which follows. Presets (Flat, More/Less Bass, More/Less Treble,
-  Vocals Forward, Low Volume, Warm, Bright, Spoken Word) lie over the bands;
-  on a profile that is not the ten bands a preset is added beside it, never
-  over it. Reset to Flat. "Prevent distortion" (on for profiles made here)
-  keeps the preamp just low enough for the boosts; off, the preamp is set by
-  hand with the warning as before. Every band is still a filter whose
-  frequency, width and kind can be changed, and any profile's filters get
-  sliders, an imported correction's too. On the Mac the sheet comes up when
-  the switch goes on. Deleting the last profile while on leaves fresh bands.
-
-**To do.**
-- Hear it on real hardware: `AquariumUITests/iPhone/MANUAL.md`, Equalizer.
-- Apple TV: no page (the settings are compiled in and off). A television's
-  speakers are not what a headphone correction is for; add a page if wanted.
-- Linux: nothing built. mpv is the only player there, so it is the same
-  `af` string from the same maths, a settings page, and the profile reader
-  in TypeScript. **M**
-- Converted (HLS) songs are not equalized. Asking the server for those as a
-  progressive file instead would fix it and lose seeking in them.
+**To do.** Nothing. The whole feature, with its tests, is on the branch
+`equalizer` (765a6b3) if it is ever wanted again; what was learnt (no
+filtering of HLS on AVPlayer, video only through mpv) is in that branch's
+copy of this file.

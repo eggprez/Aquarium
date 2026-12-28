@@ -132,18 +132,10 @@ final class PhoneSettingsControlsTests: PhoneSettingsDriverCase {
              hides: [TestID.Settings.downloadsAudioLanguage, TestID.Downloads.transcodesAtOnce, TestID.Settings.libraryCopyKeep])
         held(TestID.Settings.libraryCopyKeep, true)
 
-        // The equalizer is advanced: off the Audio page, greyed in its menu.
-        backToSettingsList()
-        page("audio", keeps: TestID.Settings.audioLanguage, hides: [TestID.Settings.equalizer])
-        let equalizer = any(TestID.Settings.equalizer)
-        XCTAssertTrue(equalizer.waitForExistence(timeout: 10), "the equalizer is not in Audio's Advanced menu")
-        XCTAssertFalse(equalizer.isEnabled, "the equalizer can be opened in basic mode")
-        XCTAssertTrue(said(equalizer).contains("Off"), "held off in basic mode: \(said(equalizer))")
-
         // A page with nothing advanced has no menu.
         backToSettingsList()
-        openSettingsPage("subtitles")
-        XCTAssertFalse(any(TestID.Settings.advancedMenu("subtitles")).exists, "an Advanced menu with nothing in it")
+        openSettingsPage("audio")
+        XCTAssertFalse(any(TestID.Settings.advancedMenu("audio")).exists, "an Advanced menu with nothing in it")
 
         // Kept over a relaunch.
         relaunchKeepingState()

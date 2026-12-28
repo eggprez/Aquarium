@@ -51,7 +51,6 @@ extension PlayerModel {
         request.preference = prefs.playbackEngine
         request.framing = preferredFraming
         request.audioDelay = audioDelay
-        request.equalizes = Equalizer.shared.coversVideo
         request.decodesAV1 = EnginePolicy.decodesAV1InHardware
         #if !os(tvOS)
         // A Watch Together session is AVPlayer's for its length.
