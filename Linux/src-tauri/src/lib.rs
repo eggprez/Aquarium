@@ -47,7 +47,9 @@ pub(crate) fn debug_log_line(msg: &str) {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let _ = writeln!(f, "[{}] {}", ts, msg);
+        // In one write: `writeln!` makes several, and another thread's line can
+        // land between them.
+        let _ = f.write_all(format!("[{ts}] {msg}\n").as_bytes());
     }
 }
 
@@ -1669,6 +1671,30 @@ mod tests {
         assert!(ts.parse::<u64>().unwrap() > 1_700_000_000, "{line}");
         assert!(log.lines().any(|l| l.ends_with("] ui: clicked")));
         assert!(now_ms() > 1_700_000_000_000);
+    }
+
+    /// Regression: a line went out in pieces, and one from another thread could
+    /// land in the middle of it.
+    #[test]
+    fn lines_logged_at_once_stay_whole() {
+        let _s = sandbox();
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                s.spawn(move || (0..200).for_each(|i| debug_log_line(&format!("whole {t}-{i} end"))));
+            }
+        });
+        let log = crate::test_support::debug_log();
+        for t in 0..8 {
+            for i in 0..200 {
+                let want = format!("whole {t}-{i} end");
+                let whole = |l: &str| {
+                    l.strip_prefix('[')
+                        .and_then(|r| r.split_once("] "))
+                        .is_some_and(|(ts, msg)| ts.parse::<u64>().is_ok() && msg == want)
+                };
+                assert!(log.lines().any(whole), "{want} was broken up");
+            }
+        }
     }
 
     #[test]
