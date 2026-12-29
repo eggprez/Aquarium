@@ -84,6 +84,7 @@ import { renderHome } from "./views/home";
 import { openExactMatch, renderLibrary, renderSearch } from "./views/library";
 import { renderPerson } from "./views/person";
 import { startDesktopIntegration } from "./desktop";
+import { dailyUpdateCheck } from "./updates";
 import { renderFavorites } from "./views/favorites";
 import { renderItem } from "./views/item";
 import { renderLiveTv } from "./views/livetv";
@@ -573,7 +574,7 @@ function paintNav(views: any[] | null): void {
   // rather than a library grid each.
   const listening: Row[] = [];
   if (views?.some((v) => v.CollectionType === "music")) {
-    listening.push(["#/music/discover", "Listen Now", ICONS.music], ["#/music/library", "Library", ICONS.musicLibrary]);
+    listening.push(["#/music/discover", "Listen Now", ICONS.music], ["#/music/library", "Music", ICONS.musicLibrary]);
   }
   if (views?.some((v) => v.CollectionType === "books" || v.CollectionType === "audiobooks")) {
     listening.push(["#/books", "Audiobooks", ICONS.books]);
@@ -983,6 +984,8 @@ async function showShell(): Promise<void> {
   preloadLineup();
   // A launcher action or a search result this run was started for.
   startDesktopIntegration();
+  // Behind everything the first screen needs, and only if it was turned on.
+  window.setTimeout(() => void dailyUpdateCheck(), 10000);
 }
 
 function showLogin(): void {

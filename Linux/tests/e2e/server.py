@@ -218,7 +218,9 @@ CHECKS_JS = r"""
   await check("sidebar: lists the QA libraries", async () => {
     const labels = $$("#nav .nav-item").map(text);
     const has = ["Fixture Films", "Fixture Shows", "Movies"].filter((l) => labels.includes(l));
-    return { ok: has.length === 3, detail: JSON.stringify(labels) };
+    // The music library's own row is named for it, beside Listen Now.
+    const music = labels.includes("Music") && !labels.includes("Library");
+    return { ok: has.length === 3 && music, detail: JSON.stringify(labels) };
   });
 
   await check("library: Fixture Films from the sidebar shows its films", async () => {
@@ -506,6 +508,19 @@ CHECKS_JS = r"""
     rowNamed("Advanced mode").querySelector("input[role=switch]").click();
     const back = await until(() => $$("#content details.settings-advanced").length === 0, 6000);
     return { ok: on === 0 && !!held && heldRows > 0 && !!back, detail: `advanced to start=${was} held rows=${heldRows} restored=${!!back}` };
+  });
+
+  await check("settings: Check for Updates asks GitHub and shows its answer", async () => {
+    await openPane("general");
+    const r = await until(() => rowNamed("Updates"), 6000);
+    const b = r && button("Check for Updates", r);
+    if (!b) return { ok: false, detail: "no Check for Updates button" };
+    click(b);
+    // This binary isn't the installed package, so a newer release is only told
+    // of. Offline is an answer too: what's checked is that one arrives.
+    const said = () => text(r.querySelector(".sub"));
+    const ok = await until(() => /latest version|is available|Couldn't reach GitHub/.test(said()), 25000);
+    return { ok: !!ok && !button("Install", r), detail: said() };
   });
 
   await check("settings: Test audio sync plays the 24 fps clip with its card, and Stop Test ends it", async () => {

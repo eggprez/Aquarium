@@ -23,6 +23,7 @@ mod seerr;
 mod server;
 mod slots;
 mod theme;
+mod updates;
 #[cfg(test)]
 mod test_support;
 mod video_thread;
@@ -1077,6 +1078,29 @@ async fn open_web_link(url: String) -> Result<(), String> {
         .map_err(|e| format!("Couldn't open a browser: {e}"))
 }
 
+/// The latest release on GitHub, and whether it is newer than this one.
+#[tauri::command]
+async fn update_check() -> Result<Value, String> {
+    updates::check().await
+}
+
+/// Download and install the latest release (see `updates.rs`), telling the page
+/// how the download is going. Answers with the version installed.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<String, String> {
+    updates::install(move |done, total| {
+        let _ = app.emit("update-progress", json!({ "done": done, "total": total }));
+    })
+    .await
+}
+
+/// Close, and open the version that was just installed.
+#[tauri::command]
+fn update_restart(app: AppHandle) {
+    updates::restart_on_exit();
+    app.exit(0);
+}
+
 /// Show downloads in the file manager (Files on GNOME), selected.
 #[tauri::command]
 async fn downloads_reveal(item_ids: Vec<String>) -> Result<(), String> {
@@ -1515,6 +1539,9 @@ pub fn run() {
             open_route_window,
             close_route_windows,
             open_web_link,
+            update_check,
+            update_install,
+            update_restart,
             config_load,
             config_save,
             fetch_source,
@@ -1599,6 +1626,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 app.state::<player::Player>().stop_sync();
                 app.state::<audio::AudioPlayer>().stop_sync();
+                updates::exiting();
             }
         });
 }

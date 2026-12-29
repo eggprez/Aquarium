@@ -52,7 +52,7 @@ best-effort smoke run.
   scripted local Jellyfin. Tests that need a real session bus are `#[ignore]` and run with
   `AQUARIUM_TEST_REAL_DBUS=1 cargo test -- --ignored <name>`.
 - **portable-tests.** `src-tauri/portable-tests/` compiles config, discovery, download_extras,
-  downloads, jellyfin, prefs, progress, seerr, server and test_support from the app's own source files
+  downloads, jellyfin, prefs, progress, seerr, server, updates and test_support from the app's own source files
   (by `#[path]`), so their tests run on a Mac. On macOS `secret` and `idle` are in-memory doubles
   (`portable-tests/stubs.rs`); the real ones are tested on Linux.
 
@@ -936,6 +936,19 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     tools are one group of icons at the right of the title at every window width, each naming
     itself under the pointer; with something watched offline, Sync now carries a dot until it is
     sent.
+
+53. **Updating from GitHub (2026-12-29).** With an older version installed from its .deb than the
+    latest release: Settings › General › About › Check for Updates names the new version, Install
+    counts the download up and the desktop asks for the password. Close that prompt: the row says
+    so and offers Try Again, and `dpkg -s aquarium` still gives the old version. Try again with the
+    password: Restart Now appears; leave Settings and come back, and it is still there. It closes
+    the app and opens the new version, signed in. With "Check for updates daily" on, the next start
+    says a version is available once, about ten seconds in; off, nothing is sent to GitHub (`ss` or
+    the router's log). A build run from `target/release` offers the download page and no Install.
+
+54. **Now Playing's cover (2026-12-29).** With Now Playing open, resize the window to a few odd
+    sizes and press Next through songs from albums with different covers: no line of the last
+    cover stays at the right edge.
 
 ## Function inventory
 
@@ -3074,3 +3087,14 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | qualityButton, qualityOption, fillMenu `converts`, convertingRow, the logo without a filter | src/ui.ts, src/views/settings.ts, public/aquarium-logo.svg | tests/dom/transcode-locks.test.ts | DOM | tested |
 | the Quality card blurred, and live again when the server allows it | src/main.ts | tests/dom/main-panels.test.ts | DOM | tested |
 | toolButton, limitsButton (Parallel, Conversions, locked), syncButton, pauseButton | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Updating from GitHub releases (added 2026-12-29)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| version, latest, newer, installable, check_at, checksum_in, fetch, outcome, Busy | src-tauri/src/updates.rs | src-tauri/src/updates.rs (mod tests) | unit | tested |
+| latest and fetch against the real release | src-tauri/src/updates.rs | `the_real_latest_release_downloads_and_matches` (`#[ignore]`, needs the internet) | integration | run by name |
+| hand_to_apt, restart_on_exit, exiting, update_check, update_install, update_restart | src-tauri/src/updates.rs, lib.rs | — | needs a real desktop | manual checklist 53 |
+| updateRow, checkForUpdate, installUpdate, dailyUpdateCheck | src/updates.ts | tests/dom/updates.test.ts | DOM | tested |
+| the music library's row named Music | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| Now Playing's cover on its own layer | src/music.css | tests/unit/cover-layer.test.ts (the rule is there); manual checklist 54 (the picture) | unit, manual | tested |

@@ -28,6 +28,7 @@ import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
 import { clearsAbandoned, continueWatchingHides } from "../continueWatching";
 import { seerrSettingsBlock } from "./seerrSettings";
+import { AUTO_KEY, checkForUpdate, updateRow } from "../updates";
 
 // ---------- Panes ----------
 
@@ -706,6 +707,14 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
             el("div", { class: "sub" }, ["A lightweight Jellyfin client. Playback engine: mpv."]),
           ]),
         ]),
+        updateRow(row),
+        row(
+          "Check for updates daily",
+          "Asks GitHub once a day while Aquarium is in use, and tells you when there's a new version. Nothing installs by itself.",
+          toggle(cfg, AUTO_KEY, (on) => {
+            if (on) void checkForUpdate();
+          })
+        ),
         row(
           "mpv",
           `Running ${info.mpv ?? "libmpv2"}, linked in-process — no separate mpv install needed.`,

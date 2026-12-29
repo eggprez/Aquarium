@@ -87,7 +87,7 @@ describe("sidebar", () => {
       // regression: 56a1825 — Jellyfin's box sets get an entry of their own.
       "Collections #/lib/bs",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
       "Audiobooks #/books",
       "— Live",
       "Live TV #/livetv",
@@ -414,7 +414,7 @@ describe("going offline and coming back", () => {
       "Downloads #/downloads",
       "— Libraries",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
       "Audiobooks #/books",
     ]);
     up = true;
@@ -446,7 +446,7 @@ describe("going offline and coming back", () => {
       "— Libraries",
       "Films #/lib/m",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
     ]);
     location.hash = "#/lib/m";
     await settle();
