@@ -198,7 +198,9 @@ export function parseXmltv(text: string): {
 
   const names = new Map<string, string>();
   const icons = new Map<string, string>();
-  for (const c of Array.from(doc.getElementsByTagName("channel"))) {
+  // Fixed lists rather than live ones: a guide has tens of thousands of these,
+  // and walking a live list can cost a search of the document for each.
+  for (const c of doc.querySelectorAll("channel")) {
     const id = c.getAttribute("id");
     if (!id) continue;
     const n = c.querySelector("display-name")?.textContent?.trim();
@@ -208,7 +210,7 @@ export function parseXmltv(text: string): {
   }
 
   const programs = new Map<string, IptvProgram[]>();
-  for (const p of Array.from(doc.getElementsByTagName("programme"))) {
+  for (const p of doc.querySelectorAll("programme")) {
     const chan = p.getAttribute("channel");
     if (!chan) continue;
     const s = xmltvTime(p.getAttribute("start") ?? "");
