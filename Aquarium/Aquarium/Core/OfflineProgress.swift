@@ -280,7 +280,7 @@ enum OfflineProgress {
     /// believed to be there, one at a time, and a failure is left for the
     /// next beat or for the sync that follows the connection coming back.
     @MainActor
-    static func push(_ session: Session, paused: Bool) async {
+    static func push(_ session: Session, paused: Bool, quietly: Bool = false) async {
         let client = JellyfinClient.shared
         guard !pushing, client.isSignedIn, !client.isOffline,
               client.session?.accountKey == session.accountKey,
@@ -307,7 +307,7 @@ enum OfflineProgress {
         // threshold to the position it was sent, which need not be this
         // one, and `end` leaves the flag to `sync` to say in so many words.
         guard !record.played else { return }
-        DownloadManager.shared.markSynced(record.itemId, revision: record.progressRevision)
+        DownloadManager.shared.markSynced(record.itemId, revision: record.progressRevision, quietly: quietly)
     }
 
     /// Close a sitting: its one stopped report, if the server heard it start,

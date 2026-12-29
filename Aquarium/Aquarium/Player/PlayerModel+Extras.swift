@@ -274,10 +274,19 @@ extension PlayerModel {
         if isActive, let localRecordId {
             guard Date().timeIntervalSince(lastReportAt) >= Self.reportInterval else { return }
             lastReportAt = Date()
-            DownloadManager.shared.noteProgress(itemId: localRecordId, positionSeconds: position)
+            // Under a finger the player covers every screen that shows the
+            // place, and telling them cost the controls' fade its frames:
+            // see `DownloadManager.noteProgress`. A Mac's player is a window
+            // beside the Downloads page, whose bar should keep moving.
+            #if os(iOS)
+            let quietly = !isPaused
+            #else
+            let quietly = false
+            #endif
+            DownloadManager.shared.noteProgress(itemId: localRecordId, positionSeconds: position, quietly: quietly)
             if let localSession {
                 let paused = isPaused
-                Task { await OfflineProgress.push(localSession, paused: paused) }
+                Task { await OfflineProgress.push(localSession, paused: paused, quietly: quietly) }
             }
             return
         }

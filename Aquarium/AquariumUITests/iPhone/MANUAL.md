@@ -93,6 +93,16 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
 - **A stutter is in the log** (2026-12-19): after a fade that caught, save a
   diagnostic log. A `[…:fade]` line gives how long the main thread was late;
   no line means the delay was in drawing.
+- **No stutter as the controls fade on a download** (2026-12-28): play a
+  downloaded film or episode for two minutes, letting the controls hide and
+  tapping the picture to bring them back every few seconds. No fade
+  catches. Until now one in every ten or twenty did, on downloads only: the
+  place saved every ten seconds had every screen that reads the downloads
+  list redrawn, and a fade that fell on it lost frames [simulator: 43 ms
+  measured in a fade before, none after; the device by eye only]. Should
+  one still catch, save a diagnostic log and look for a `[…:fade]` line.
+  The Downloads page's bar for the title now moves at a pause or at the
+  end, not every ten seconds, on iPhone and iPad.
 - **Sound stays with the picture on a download** (2026-12-19): watch a
   transcoded download for half an hour, pausing and leaving the app now and
   then. Should the sound come away, note the time, close the player and save a

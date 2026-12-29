@@ -1520,7 +1520,11 @@ final class DownloadManager: NSObject {
     /// `toDisk: false` updates what the screens show without re-encoding
     /// meta.json — for the byte counts of a running transfer, which change
     /// constantly and mean nothing after a relaunch.
-    private func save(_ record: DownloadRecord, toDisk: Bool = true) {
+    ///
+    /// `quietly` puts the record in the list without telling the screens
+    /// that the list changed — see `noteProgress`. Whoever reads the list
+    /// next still gets it, and the revisions still move.
+    private func save(_ record: DownloadRecord, toDisk: Bool = true, quietly: Bool = false) {
         if toDisk {
             // Encoded here, written elsewhere: the write is a file created,
             // filled and renamed, and a draining music library asks for three
@@ -1534,7 +1538,9 @@ final class DownloadManager: NSObject {
         recordsRevision &+= 1
         if !record.isAudio { videoRevision &+= 1 }
         if let i = index(of: record.itemId) {
-            records[i] = record
+            // The stored list itself, past the observation the macro wraps
+            // `records` in.
+            if quietly, records[i].status == record.status { _records[i] = record } else { records[i] = record }
         } else {
             records.insert(record, at: 0)
             // Counted from the end, so that this — the common change — moves
@@ -5205,8 +5211,19 @@ final class DownloadManager: NSObject {
 
     /// Record where a downloaded file was left. Written locally and flagged for
     /// sync; OfflineProgress pushes it back when the server is reachable.
-    func noteProgress(itemId: String, positionSeconds: Double, played: Bool? = nil) {
+    ///
+    /// `quietly` is for the beat a playing video saves its place on, every
+    /// ten seconds. Each one was a new `records` for every screen that reads
+    /// the list: the page under the player, the tab bar's status line and
+    /// the player's own controls were all worked out again, two or three
+    /// frames late with a few hundred downloads, and a fade of the controls
+    /// that fell on the beat stuttered. Only a downloaded copy has the beat,
+    /// which is why a stream's controls never did (measured 2026-12-28). The
+    /// place is still saved and still on disk; the screens hear of it at the
+    /// next pause, at the end, or when the title becomes watched.
+    func noteProgress(itemId: String, positionSeconds: Double, played: Bool? = nil, quietly: Bool = false) {
         guard var rec = currentAccountsRecord(for: itemId) else { return }
+        let wasPlayed = rec.played
         rec.positionTicks = Int64(max(0, positionSeconds) * 10_000_000)
         let finished = rec.type == "AudioBook"
             ? BookProgress.isFinished(positionTicks: rec.positionTicks, runTimeTicks: rec.runTimeTicks)
@@ -5228,18 +5245,21 @@ final class DownloadManager: NSObject {
         rec.progressSynced = false
         rec.progressRevision += 1
         rec.progressChangedAt = Date()
-        save(rec)
+        save(rec, quietly: quietly && rec.played == wasPlayed)
     }
 
     /// `revision` is the one the sync read before it went to the server. If
     /// the record has moved on since — playback carried on during the await —
     /// it stays unsynced so the newer state goes next time.
-    func markSynced(_ itemId: String, revision: Int? = nil) {
+    ///
+    /// `quietly` as in `noteProgress`: the server's answer to a playing
+    /// video's beat comes a moment after the beat.
+    func markSynced(_ itemId: String, revision: Int? = nil, quietly: Bool = false) {
         guard var rec = record(for: itemId), holdsCurrentAccountsWatchState(rec) else { return }
         if let revision, rec.progressRevision != revision { return }
         rec.progressSynced = true
         rec.unplayedPending = false
-        save(rec)
+        save(rec, quietly: quietly)
     }
 
     /// What the signed-in account has waiting to go to the server. Not every
