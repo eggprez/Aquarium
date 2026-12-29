@@ -38,6 +38,7 @@ describe("iconSvg", () => {
   it("the Downloads view's pause and folder icons exist (regression: f0902f2 added them for Pause all and Show in Files)", () => {
     expect(iconSvg("pause")).toContain("<path");
     expect(iconSvg("folder")).toContain("<path");
+    for (const n of ["refresh", "sliders", "more"] as const) expect(iconSvg(n)).toContain("<path");
   });
 
   it.each([

@@ -31,6 +31,8 @@ mod secret;
 mod seerr;
 #[path = "../src/server.rs"]
 mod server;
+#[path = "../src/updates.rs"]
+mod updates;
 
 #[cfg(test)]
 #[path = "../src/test_support.rs"]

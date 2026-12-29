@@ -28,6 +28,7 @@ import {
   askAddToNextUp,
   itemActions,
   downloadLabel,
+  qualityButton,
   versionPages,
   emptyState,
   errorState,
@@ -323,13 +324,11 @@ function playButtons(item: any): HTMLElement {
       // second copy here drifted from it the moment either one changed.
       for (const q of QUALITY_CHOICES) {
         menu.append(
-          el("button", {
-            onClick: () => {
-              menu.remove();
-              // An explicit bitrate streams even when the item is downloaded.
-              playItem(item, { resume: true, maxBitrate: q.maxBitrate }, { stream: true });
-            },
-          }, [q.label])
+          qualityButton(q.label, q.maxBitrate !== undefined, () => {
+            menu.remove();
+            // An explicit bitrate streams even when the item is downloaded.
+            playItem(item, { resume: true, maxBitrate: q.maxBitrate }, { stream: true });
+          })
         );
       }
     })
@@ -351,16 +350,14 @@ function playButtons(item: any): HTMLElement {
       versionPages(menu, [item], ([it]) => {
         for (const q of api.downloadQualityChoices()) {
           menu.append(
-            el("button", {
-              onClick: async () => {
-                menu.remove();
-                try {
-                  await startDownload(it, q);
-                } catch (e: any) {
-                  toast(`Download failed to start: ${e.message ?? e}`, "error");
-                }
-              },
-            }, [downloadLabel(it, q)])
+            qualityButton(downloadLabel(it, q), !q.original, async () => {
+              menu.remove();
+              try {
+                await startDownload(it, q);
+              } catch (e: any) {
+                toast(`Download failed to start: ${e.message ?? e}`, "error");
+              }
+            })
           );
         }
       });
@@ -589,12 +586,10 @@ function episodeRow(ep: any): HTMLElement {
       versionPages(menu, [ep], ([it]) => {
         for (const q of api.downloadQualityChoices()) {
           menu.append(
-            el("button", {
-              onClick: () => {
-                menu.remove();
-                startDownload(it, q).catch((e) => toast(String(e), "error"));
-              },
-            }, [downloadLabel(it, q)])
+            qualityButton(downloadLabel(it, q), !q.original, () => {
+              menu.remove();
+              startDownload(it, q).catch((e) => toast(String(e), "error"));
+            })
           );
         }
       });
@@ -676,7 +671,7 @@ function seasonLabel(eps: any[], q: api.DownloadQuality): string {
     const e = api.estimateDownloadSize(ep, api.effectiveDownloadQuality(ep, q));
     return e == null ? sum : sum + e;
   }, 0);
-  return total > 0 ? `${q.label} · ${q.original ? "" : "~"}${api.bytesToText(total)}` : q.label;
+  return total > 0 && (q.original || api.canTranscode()) ? `${q.label} · ${q.original ? "" : "~"}${api.bytesToText(total)}` : q.label;
 }
 
 /**
@@ -710,8 +705,7 @@ export function startOverChoices(
   versionPages(menu, typeof items === "function" ? [] : items, (known) => {
     for (const q of api.downloadQualityChoices()) {
       menu.append(
-        el("button", {
-          onClick: async () => {
+        qualityButton(label(q, known), !q.original, async () => {
             menu.remove();
             try {
               const list = typeof items === "function" ? await items() : known;
@@ -724,8 +718,7 @@ export function startOverChoices(
             } catch (e: any) {
               toast(`Download failed to start: ${e.message ?? e}`, "error");
             }
-          },
-        }, [label(q, known)])
+        })
       );
     }
   });
@@ -748,8 +741,7 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
         for (const q of api.downloadQualityChoices()) {
           const label = seasonLabel(eps, q);
           menu.append(
-            el("button", {
-              onClick: async () => {
+            qualityButton(label, !q.original, async () => {
                 menu.remove();
                 try {
                   const { queued, skipped, cancelled } = await downloadSeason(eps, q);
@@ -766,8 +758,7 @@ function seasonDownloadBar(eps: any[]): HTMLElement {
                 } catch (e: any) {
                   toast(`Season download failed: ${e.message ?? e}`, "error");
                 }
-              },
-            }, [label])
+            })
           );
         }
       });
@@ -824,12 +815,10 @@ function seriesDownloadBar(item: any, seasons: any[]): HTMLElement {
       menu.append(el("div", { class: "menu-label" }, ["Download every episode as"]));
       for (const q of api.downloadQualityChoices()) {
         menu.append(
-          el("button", {
-            onClick: () => {
-              menu.remove();
-              void queueWholeSeries(q);
-            },
-          }, [q.label])
+          qualityButton(q.label, !q.original, () => {
+            menu.remove();
+            void queueWholeSeries(q);
+          })
         );
       }
     })

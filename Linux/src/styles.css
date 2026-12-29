@@ -891,10 +891,9 @@ body.browse-window #player-bar { display: none; }
 .row-wrap.can-prev:focus-within .row-nav.prev,
 .row-wrap.can-next:focus-within .row-nav.next,
 .row-nav:focus-visible { opacity: 1; }
-/* --thumb-scale is the grids' Bigger / Smaller (src/thumbSize.ts). */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(158px * var(--thumb-scale, 1)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
   gap: 18px 14px;
 }
 /* The library's name, count and controls stay under the top bar while the
@@ -913,19 +912,12 @@ body.browse-window #player-bar { display: none; }
 .lib-sticky .filter-bar { margin-bottom: 0; padding-bottom: 14px; }
 .lib-sticky .lib-head { margin-bottom: 10px; }
 .lib-sticky + .card-grid { margin-top: 4px; }
-/* Smaller, the size slider and Bigger, at the end of the filter bar. */
-.thumb-size { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.thumb-size input[type="range"] { width: 100px; accent-color: var(--accent); }
-.thumb-size .btn.icon { color: var(--text-dim); }
-.thumb-size .btn.icon[disabled] { opacity: 0.4; }
-
 /* Grid / List, and "3 Selected" before it while something is. */
 .lib-selected { margin-left: auto; }
 /* Their display would otherwise win over the hidden attribute. */
-.lib-selected[hidden], .thumb-size[hidden] { display: none; }
+.lib-selected[hidden] { display: none; }
 .lib-layout { display: inline-flex; gap: 2px; margin-left: auto; }
 .lib-selected:not([hidden]) + .lib-layout { margin-left: 0; }
-.lib-layout + .thumb-size { margin-left: 0; }
 .lib-layout .btn.icon { color: var(--text-dim); }
 .lib-layout .btn.icon[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 
@@ -997,7 +989,7 @@ button.lib-col:hover, .lib-col.sorted { color: var(--text); }
 }
 /* A select is as tall as the buttons it sits between (WebKitGTK adds padding
    of its own to one, and it stood 10px proud of the row). */
-.filter-bar select.control, .head-tools select.control { height: calc(1.4 * var(--fs-sm) + 14px); padding-block: 0; }
+.filter-bar select.control { height: calc(1.4 * var(--fs-sm) + 14px); padding-block: 0; }
 .filter-bar .btn.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 /* One definition for every select and text field in the app. The library sort
    dropdown, the downloads concurrency picker and the settings dropdowns used to
@@ -1311,6 +1303,17 @@ img.art.has-ph {
 .menu button.danger { color: var(--danger); }
 .menu-back { color: var(--text-dim); font-size: var(--fs-xs) !important; }
 .menu .menu-rule { height: 1px; background: var(--border); margin: 5px 8px; }
+/* A choice the server would have to convert for, on an account it won't
+   convert for: the choice blurred, the reason beside it sharp. */
+.no-transcode, .no-transcode:hover { cursor: not-allowed; background: transparent; }
+.no-transcode .nt-label { filter: blur(2px); opacity: 0.55; user-select: none; white-space: nowrap; }
+.nt-why { font-size: var(--fs-eyebrow); color: var(--text-dim); white-space: nowrap; }
+.menu button.no-transcode { justify-content: space-between; gap: 16px; }
+.menu button.no-transcode:hover { background: transparent; }
+.pb-card-row.no-transcode:disabled, .pb-card-row.no-transcode:hover { opacity: 1; cursor: not-allowed; background: transparent; }
+.settings-row.no-transcode .lbl,
+.settings-row.no-transcode .sub,
+.settings-row.no-transcode > :last-child:not(:first-child) { filter: blur(2px); opacity: 0.55; user-select: none; }
 /* Card menus float above clipping ancestors (posters, scrolling rows). */
 .menu-fixed { position: fixed; right: auto; bottom: auto; z-index: 90; }
 .menu .menu-label { font-size: var(--fs-eyebrow); text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); padding: 8px 12px 4px; }
@@ -1573,10 +1576,35 @@ img.art.has-ph {
   border: 1px solid var(--border);
   padding: 4px 10px; border-radius: 999px;
 }
-.dl-concurrency-wrap {
-  display: inline-flex; align-items: center; gap: 6px;
-  font-size: var(--fs-xs); color: var(--text-dim);
+/* The Downloads header: the title, and its tools as one group of icons that
+   keeps its place on the right at every width. */
+.section-head.dl-head { align-items: center; flex-wrap: nowrap; gap: 16px; }
+.dl-head .dl-title { flex: 1 1 auto; min-width: 0; }
+.dl-head .head-tools { flex-shrink: 0; justify-content: flex-end; }
+.dl-tools {
+  display: flex; align-items: center; gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
 }
+.dl-tools .menu-wrap { display: flex; }
+.dl-tool {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 34px;
+  border-radius: 9px;
+  font-size: 17px;
+  color: var(--text);
+}
+.dl-tool:hover { background: var(--bg-hover); }
+.dl-tool.primary { background: var(--accent-strong); color: #fff; }
+.dl-tool.waiting::after {
+  content: ""; position: absolute; top: 6px; right: 7px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warn-mark);
+}
+.dl-tools-rule { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
 /* A full-width band under the top bar, the way the Mac's sits against its
    content. The top bar floats, so the band is placed rather than laid out,
    and the page pads itself past it. */
@@ -1807,10 +1835,6 @@ img.art.has-ph {
   .pb-pill-label { display: none; }
   .pb-pill { padding: 0 9px; }
 }
-@media (max-width: 1720px) {
-  #player-bar.upnext .pb-pill-label { display: none; }
-  #player-bar.upnext .pb-pill { padding: 0 9px; }
-}
 
 /* ---------- Cards ---------- */
 /* Where a card is placed, above the bar. Only the card itself shows: the
@@ -1828,7 +1852,9 @@ img.art.has-ph {
   position: fixed;
   left: 0; right: 0;
   bottom: var(--player-h);
-  z-index: 100;
+  /* Over the toasts (200): one behind the picture would show through the
+     card's opening. */
+  z-index: 210;
   padding: 12px 0;
   display: flex;
   pointer-events: none;
@@ -1963,42 +1989,16 @@ img.art.has-ph {
 }
 .pb-info-grid .pb-info-label { color: var(--text-dim); }
 .pb-info-grid .pb-info-value { font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Player-bar panels (quality, speed/subtitle delay) overlay the bar itself —
-   the only place guaranteed not to be covered by the embedded X11 video. */
-.pb-panel {
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  background: var(--player-bg);
-  overflow-x: auto;
-}
-.pb-panel-label {
-  font-size: var(--fs-eyebrow);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--text-dim);
-  flex-shrink: 0;
-}
-.pb-panel-label:not(:first-child) { margin-left: 10px; }
-.pb-panel-note { color: var(--text-dim); font-size: var(--fs-sm); }
-.pb-panel-value {
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-  min-width: 46px;
+/* The two delays in the "…" card: less, the value, more, and back to none. */
+.pb-stepper { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px; }
+.pb-step-value {
+  min-width: 72px;
   text-align: center;
-  flex-shrink: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.pb-panel .btn { flex-shrink: 0; }
-.pb-panel .pb-panel-close { margin-left: auto; }
-/* Sliders inside a bar panel: the strip is one row high and holds several of
-   them, so each gets a fixed, deliberately small track. The panel scrolls
-   sideways when the window is too narrow for all of them. */
-.pb-panel .pb-range.pb-mini { width: 82px; flex-shrink: 0; }
-.pb-panel .pb-panel-value { min-width: 38px; }
+.pb-stepper .pb-chip:last-child { margin-left: auto; }
 
 /* Fullscreen: the bar snaps in and out of the bottom edge rather than sliding.
    It used to animate the transform over 0.2s, but the backend's re-clip of the
@@ -2038,8 +2038,6 @@ body.video-fs { background: #000; }
 body.video-fs #sidebar { background: #000; }
 body.video-fs #shell { visibility: hidden; }
 
-/* Given a height of its own rather than taking its content's: the frame preview
-   and the Up Next card both overlay this slot, and both need room to sit in. */
 #player-bar .pb-title {
   width: clamp(150px, 17vw, 260px);
   height: 56px;
@@ -2061,9 +2059,6 @@ body.video-fs #shell { visibility: hidden; }
 }
 @media (max-width: 1020px) {
   #player-bar .pb-title { display: none; }
-  /* Unless it's carrying the Up Next card, which for those twenty seconds is
-     the most useful thing in the bar. */
-  #player-bar.upnext .pb-title { display: flex; }
 }
 /* A third of the screen, or half of a small one. The pills do not shrink, and
    the full row needs 676px, so past this
@@ -2079,93 +2074,71 @@ body.video-fs #shell { visibility: hidden; }
   #pb-stop, #pb-info, #pb-fill, #pb-pip { display: none; }
 }
 
-/* ---------- Scrubber frame preview ---------- */
-/* The frame under the pointer, shown in the title slot. It belongs above the
-   scrubber, next to the pointer — but the embedded X11 video owns every pixel
-   above this bar, so a bubble tall enough to hold a thumbnail would be sliced
-   off at the bar's top edge. Inside the bar it is always fully visible, in
-   fullscreen as well as windowed. */
-.pb-preview {
-  position: absolute;
-  inset: 0;
+/* ---------- Floats: the scrubber's frame and the Up Next offer ---------- */
+/* Shown above the bar the way a pill's card is, through the same hole in the
+   video (`floating` in main.ts). One at a time: a menu, else the frame under
+   the pointer, else the offer. */
+.pb-float {
+  display: none;
+  flex-shrink: 0;
+  align-self: flex-end;
+  background: #1b1b26;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px #1b1b26;
+}
+.pb-float.shown { display: flex; }
+/* The frame follows the pointer and the hole follows the frame, a video frame
+   behind at times: the card's colour beside it, not the page underneath. */
+#player-cards.previewing { background: #1b1b26; }
+.pb-preview { flex-direction: column; width: 256px; padding: 7px 7px 0; pointer-events: none; }
+.pb-preview-img {
+  width: 240px; height: 135px;
+  align-self: center;
+  border-radius: 10px;
+  background: #000 no-repeat center;
+}
+.pb-preview-cap {
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: var(--player-bg);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.12s ease;
+  justify-content: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
 }
-.pb-preview.on { opacity: 1; }
-.pb-preview-img {
-  width: 104px; height: 56px;
-  border-radius: 5px;
-  flex-shrink: 0;
-  background: #000 no-repeat center;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
-}
-.pb-preview-time {
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
+.pb-preview-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pb-preview-chapter { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+.pb-preview-chapter:empty { display: none; }
+/* The frame says the time; the bubble in the bar would say it twice. */
+.pb-scrub.previewing .pb-tip { display: none; }
 
 /* ---------- Skip intro / credits ---------- */
 /* Takes no space at all until there's something to skip, so the bar's layout
    doesn't hold a gap open for a button that appears twice an episode. */
 .pb-skip { display: none; flex-shrink: 0; white-space: nowrap; }
 .pb-skip.on { display: inline-flex; }
-/* Credits sequences and the Up Next card overlap by design — the credits are
+/* Credits sequences and the Up Next offer overlap by design — the credits are
    exactly when the next episode is being offered. Two buttons that both mean
-   "move on" is one too many, and the card's Play is the better of them. */
+   "move on" is one too many, and the offer's Play is the better of them. */
 #player-bar.upnext .pb-skip { display: none; }
 
-/* ---------- Up Next ---------- */
-/* Over the picture is where this belongs and is exactly where it can't go, so
-   it takes the title slot instead — the same slot as the frame preview. Sharing
-   a slot rather than being inserted into the bar means the transport controls
-   and the scrubber never move when it appears, which matters when it appears
-   during the seconds you're most likely to be reaching for them.
-
-   The card itself is the Apple app's: a quiet caption with the countdown, the
-   episode's full name under it, and "Play now" / "Not now" as two labelled
-   buttons — plus, from the TV app, a frame of the episode on the left. */
-.pb-upnext {
-  position: absolute;
-  inset: 0;
-  display: none;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 6px 0 0;
-  /* Opaque: the steady two-line title is still underneath it in the slot. */
-  background: var(--player-bg);
-}
-.pb-upnext.on { display: flex; }
 /* An episode: the show and its number above the episode's own name. */
 .pb-title.kicker-first .pb-subtitle { order: -1; }
-/* Hold the slot at full width while the card is up — far wider than the plain
-   title slot ever gets. A countdown, a thumbnail, a show's name and two
-   buttons in 13px type need the room to be read from a couch. */
-#player-bar.upnext .pb-title { width: 520px; }
-/* The window can be dragged down to 900px; the card gives up width, then its
-   thumbnail, before anything else in the bar has to. */
-@media (max-width: 1400px) {
-  #player-bar.upnext .pb-title { width: 420px; }
-}
-@media (max-width: 1100px) {
-  #player-bar.upnext .pb-title { width: 330px; }
-  #player-bar .pb-upnext-thumb.on { display: none; }
-  /* The card's room comes out of the pills: they don't shrink, and ran under
-     the volume button and off the window. "…" stays while it fits; the rest
-     are back when the card goes. */
-  #player-bar.upnext .pb-pill:not(#pb-more) { display: none; }
-}
-@media (max-width: 760px) {
-  #player-bar.upnext .pb-title { width: 316px; }
-  #player-bar.upnext .pb-pills, #player-bar.upnext #pb-stop { display: none; }
-  /* With the pills gone nothing else holds the right-hand buttons right. */
-  #player-bar.upnext .pb-row > .pb-controls:first-child { margin-right: auto; }
+
+/* ---------- Up Next ---------- */
+/* The Apple app's card: a quiet caption with the countdown, the episode's full
+   name under it, "Play now" and "Not now" — plus, from the TV app, a frame of
+   the episode. It sits over the picture, whether the bar is up or not. */
+.pb-upnext {
+  width: 420px;
+  max-width: calc(100vw - 40px);
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  pointer-events: auto;
 }
 /* Skip Intro and Skip Credits take their room from the pills too, for the
    seconds they're up: the words first, then the two least missed. */
@@ -2182,25 +2155,18 @@ body.video-fs #shell { visibility: hidden; }
   #player-bar .pb-skip.on ~ .pb-pills > #pb-info,
   #player-bar .pb-skip.on ~ .pb-pills > #pb-fill { display: none; }
 }
-/* A third of the screen: the card, Play and the way out of the window. */
 @media (max-width: 680px) {
-  #player-bar.upnext #pb-back, #player-bar.upnext #pb-fwd,
-  #player-bar.upnext .pb-vol, #player-bar.upnext .pb-seek { display: none; }
-  #player-bar.upnext > .pb-row { grid-row: 1 / 3; }
-  #player-bar.upnext { grid-template-columns: auto minmax(0, 1fr) auto; }
-  #player-bar.upnext .pb-title { width: auto; }
   #player-bar .pb-skip.on ~ .pb-pills > #pb-quality,
   #player-bar .pb-skip.on ~ .pb-pills > #pb-audio { display: none; }
 }
 .pb-upnext-thumb {
   display: none;
-  width: 96px;
-  height: 54px;
-  border-radius: 7px;
+  width: 144px;
+  height: 81px;
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
   background: var(--bg-hover);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
 }
 .pb-upnext-thumb.on { display: block; }
 .pb-upnext-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -2220,46 +2186,22 @@ body.video-fs #shell { visibility: hidden; }
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.pb-upnext-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.pb-upnext-actions { display: flex; gap: 6px; margin-top: 7px; }
 .pb-upnext .btn { flex-shrink: 0; }
 
-/* ---------- Up next (the episode strip) ---------- */
-/* The season as a row of tiles inside the bar panel. It replaced mpv's OSD
-   menu, which drew the same list at subtitle size in the corner of the
-   picture. One row, because the bar is all the room there is; each tile is a
-   frame from the episode with its number and name, like the series page's
-   rows shrunk to the bar's height. The playing one is marked and the strip
-   opens scrolled to it, so what comes next is what you see first. */
-.pb-panel.pb-queue { gap: 12px; padding-right: 8px; }
-/* The heading is the show and season; a long show name mustn't eat the strip. */
-.pb-queue .pb-panel-label {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pb-queue-strip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-behavior: smooth;
-  scrollbar-width: none;
-  padding: 0 2px;
-}
-.pb-queue-strip::-webkit-scrollbar { display: none; }
+/* ---------- Up Next and Channels ---------- */
+/* The season, or the line-up, as rows in a card: a frame (or the logo) with
+   the number and name beside it. The playing one is marked, and the card opens
+   scrolled to it. */
+.pb-card.queue { width: 420px; }
+.pb-queue-list { display: flex; flex-direction: column; gap: 2px; }
 .pb-queue-tile {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-  width: 256px;
-  padding: 4px 10px 4px 4px;
-  border-radius: 9px;
+  gap: 12px;
+  width: 100%;
+  padding: 5px 10px 5px 5px;
+  border-radius: 12px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text);
@@ -2267,9 +2209,9 @@ body.video-fs #shell { visibility: hidden; }
   cursor: pointer;
   transition: background 0.12s, border-color 0.12s;
 }
-.pb-queue-tile:hover { background: var(--bg-hover); }
-.pb-queue-tile.playing { background: var(--bg-hover); border-color: var(--accent); }
-.pb-queue-tile:focus-visible { border-radius: 9px; }
+.pb-queue-tile:hover { background: rgba(255, 255, 255, 0.08); }
+.pb-queue-tile.playing { background: rgba(255, 255, 255, 0.08); border-color: var(--accent); }
+.pb-queue-tile:focus-visible { border-radius: 12px; }
 .pb-queue-thumb {
   position: relative;
   width: 92px;
@@ -2865,8 +2807,6 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
   font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.pb-chapter { display: inline-flex; gap: 6px; align-items: baseline; }
-.pb-chapter-time { font-variant-numeric: tabular-nums; opacity: 0.7; font-size: var(--fs-xs); }
 .pb-dur { cursor: pointer; border-radius: 4px; }
 .pb-dur:hover { color: var(--text); }
 .pb-queue-tile.queued .pb-queue-status { color: var(--accent); }
@@ -2886,7 +2826,6 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
 
 /* ---------- Player: Live TV channels ---------- */
 #player-bar:not(.live) #pb-channels { display: none; }
-.pb-ch-tile { width: 240px; }
 .pb-ch-logo {
   width: 72px; height: 44px; flex-shrink: 0;
   border-radius: 6px; overflow: hidden;
@@ -3134,8 +3073,7 @@ h1.page-title { font-size: var(--fs-2xl); margin-bottom: 20px; }
   /* Sorting on one line, finding and layout on the next, edge to edge. */
   .filter-bar select.control { max-width: 126px; text-overflow: ellipsis; }
   .lib-filter { flex: 1 1 160px; width: auto; min-width: 0; margin-left: 0; }
-  .lib-filter ~ .lib-layout, .lib-filter ~ .thumb-size { margin-left: 0; }
-  .thumb-size input[type="range"] { width: 76px; }
+  .lib-filter ~ .lib-layout { margin-left: 0; }
 
   .detail-inner { gap: 20px; }
   .detail-poster { width: 160px; }

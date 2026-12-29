@@ -3,7 +3,7 @@
  * programme lines under the channel's name, and channel up/down.
  *
  * Kept out of main.ts so the bar itself only has to call in: the panel fills a
- * `.pb-panel` it is handed, and the title lines are a pure function of what's
+ * card's body it is handed, and the title lines are a pure function of what's
  * playing and the schedule lineup.ts already holds.
  */
 import * as api from "./api";
@@ -105,39 +105,38 @@ export function stepChannel(dir: 1 | -1): boolean {
 }
 
 /**
- * Fill the Channels panel: the line-up as a strip of tiles — logo, number,
+ * Fill the Channels panel: the line-up as a list of rows — logo, number,
  * name, and what's on with how far through it is — scrolled so the playing
- * channel is in view. `close` shuts the panel.
+ * channel is in view. `close` shuts the card.
  */
-export function fillChannelsPanel(panel: HTMLElement, close: () => void): void {
-  panel.classList.add("pb-queue", "pb-channels");
-  const note = el("span", { class: "pb-panel-note" }, ["Loading channels…"]);
+export function fillChannelsPanel(body: HTMLElement, close: () => void): void {
+  const note = el("p", { class: "pb-card-note" }, ["Loading channels…"]);
   const cached = cachedLineup();
   if (cached?.length) draw(cached);
-  else panel.append(note);
+  else body.append(note);
 
   void loadLineup()
     .then(async (channels) => {
-      if (!panel.isConnected) return;
+      if (!body.isConnected) return;
       // The schedule first, so the tiles come up with their programmes.
       await nearSchedule().catch(() => {});
-      if (!panel.isConnected) return;
+      if (!body.isConnected) return;
       note.remove();
       if (!channels.length) {
-        panel.append(el("span", { class: "pb-panel-note" }, ["No channels"]));
+        body.append(el("p", { class: "pb-card-note" }, ["No channels"]));
         return;
       }
       draw(channels);
     })
     .catch((e) => {
-      if (!panel.isConnected) return;
+      if (!body.isConnected) return;
       note.textContent = `Couldn't load channels: ${e?.message ?? e}`;
     });
 
   function draw(channels: any[]): void {
-    panel.querySelector(".pb-queue-strip")?.remove();
+    body.querySelector(".pb-queue-list")?.remove();
     const current = getNowPlaying()?.item?.Id;
-    const strip = el("div", { class: "pb-queue-strip", role: "list" });
+    const list = el("div", { class: "pb-queue-list", role: "list" });
     let currentTile: HTMLElement | null = null;
     for (const ch of channels) {
       const playing = ch.Id === current;
@@ -167,22 +166,16 @@ export function fillChannelsPanel(panel: HTMLElement, close: () => void): void {
         ]),
       ]);
       if (playing) currentTile = tile;
-      strip.append(tile);
+      list.append(tile);
     }
-    // Before the close button, which toggleBarPanel appends after building.
-    const closeBtn = panel.querySelector(".pb-panel-close");
-    if (closeBtn) panel.insertBefore(strip, closeBtn);
-    else panel.append(strip);
-    strip.addEventListener("wheel", (ev: WheelEvent) => {
-      if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
-      ev.preventDefault();
-      strip.scrollLeft += ev.deltaY;
-    }, { passive: false });
+    body.append(list);
+    // Opened at the playing channel. A line-up that was already here is drawn
+    // before the card is on the page, and can only be scrolled once it is.
     if (currentTile) {
-      const t = currentTile as HTMLElement;
-      strip.style.scrollBehavior = "auto";
-      strip.scrollLeft = Math.max(0, t.offsetLeft - strip.offsetLeft - 4);
-      strip.style.scrollBehavior = "";
+      const row = currentTile as HTMLElement;
+      queueMicrotask(() => {
+        body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 6;
+      });
     }
   }
 }

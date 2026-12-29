@@ -427,6 +427,24 @@ describe("playItem", () => {
         expect(playbackInfos().at(-1)!.body.EnableDirectPlay).toBe(true);
       });
 
+      it("an account the server won't convert for opens the file itself, whatever was saved or asked for", async () => {
+        localStorage.setItem("aquarium.adaptive", "on");
+        const { api, pb } = await boot({ config: { default_bitrate: 5_000_000 } });
+        localStorage.setItem("aquarium.transcode-rights", JSON.stringify({ [`${api.getSession()!.server}|${api.getSession()!.userId}`]: false }));
+        mockServer();
+        expect(api.canTranscode()).toBe(false);
+        expect(pb.adaptiveWanted()).toBe(true);
+        expect(pb.isAdaptiveEnabled()).toBe(false);
+        expect(pb.defaultBitrate()).toBeUndefined();
+        await pb.playItem(movie("a"));
+        expect(playbackInfos().at(-1)!.body.EnableDirectPlay).toBe(true);
+        await pb.playItem(movie("b"), { maxBitrate: 10_000_000 });
+        expect(playbackInfos().at(-1)!.body.EnableDirectPlay).toBe(true);
+        expect(localStorage.getItem("aquarium.adaptive")).toBe("on");
+        expect(api.getConfig().default_bitrate).toBe(5_000_000);
+        localStorage.removeItem("aquarium.transcode-rights");
+      });
+
       it("holdQuality turns Auto off and saves the rung; null for the original", async () => {
         const { pb } = await boot();
         expect(pb.isAdaptiveEnabled()).toBe(true);

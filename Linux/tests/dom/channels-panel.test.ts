@@ -200,7 +200,7 @@ describe("stepChannel", () => {
 describe("fillChannelsPanel", () => {
   function panelEl(): HTMLElement {
     const p = document.createElement("div");
-    p.className = "pb-panel";
+    p.className = "pb-card-body";
     document.body.append(p);
     return p;
   }
@@ -214,12 +214,10 @@ describe("fillChannelsPanel", () => {
     ]);
     const p = panelEl();
     panelMod.fillChannelsPanel(p, () => {});
-    expect(p.classList.contains("pb-queue")).toBe(true);
-    expect(p.classList.contains("pb-channels")).toBe(true);
-    expect(p.querySelector(".pb-panel-note")!.textContent).toBe("Loading channels…");
+    expect(p.querySelector(".pb-card-note")!.textContent).toBe("Loading channels…");
     gate.resolve({ Items: [ch("1", { Name: "One" }), ch("2", { Name: "Two", ChannelNumber: undefined })] });
     await vi.waitFor(() => expect(p.querySelectorAll(".pb-ch-tile")).toHaveLength(2));
-    expect(p.querySelector(".pb-panel-note")).toBeNull();
+    expect(p.querySelector(".pb-card-note")).toBeNull();
     const [one, two] = [...p.querySelectorAll<HTMLElement>(".pb-ch-tile")];
     expect(one!.querySelector(".pb-ch-num")!.textContent).toBe("1");
     expect(one!.querySelector(".pb-queue-status")!.textContent).toBe("Show");
@@ -236,7 +234,7 @@ describe("fillChannelsPanel", () => {
     const p = panelEl();
     panelMod.fillChannelsPanel(p, () => {});
     expect(p.querySelectorAll(".pb-ch-tile")).toHaveLength(2);
-    expect(p.querySelector(".pb-panel-note")).toBeNull();
+    expect(p.querySelector(".pb-card-note")).toBeNull();
   });
 
   it("marks the playing channel and scrolls it into view", async () => {
@@ -250,22 +248,18 @@ describe("fillChannelsPanel", () => {
     expect(tiles[0]!.hasAttribute("aria-current")).toBe(false);
     expect(tiles[1]!.querySelector(".pb-queue-status")!.textContent).toBe("Watching");
     expect(tiles[1]!.querySelector(".pb-queue-status")!.classList.contains("live")).toBe(true);
-    const strip = p.querySelector<HTMLElement>(".pb-queue-strip")!;
-    expect(strip.style.scrollBehavior).toBe("");
+    // Scrolled so the playing one is the first in view.
+    tiles[1]!.getBoundingClientRect = () => ({ top: 300 }) as DOMRect;
+    await Promise.resolve();
+    expect(p.scrollTop).toBe(294);
   });
 
-  it("puts the strip before the close button, and redraws in place rather than adding a second strip", async () => {
+  it("redraws in place rather than adding a second list", async () => {
     await withSchedule([ch("1")], []);
     const p = panelEl();
-    const close = document.createElement("button");
-    close.className = "pb-panel-close";
-    p.append(close);
     panelMod.fillChannelsPanel(p, () => {});
-    await vi.waitFor(() => expect(p.querySelectorAll(".pb-queue-strip")).toHaveLength(1));
     await flush();
-    expect(p.querySelectorAll(".pb-queue-strip")).toHaveLength(1);
-    expect(p.lastElementChild).toBe(close);
-    expect(p.firstElementChild!.classList.contains("pb-queue-strip")).toBe(true);
+    expect(p.querySelectorAll(".pb-queue-list")).toHaveLength(1);
   });
 
   it("a tile click closes the panel and switches channel", async () => {
@@ -276,23 +270,6 @@ describe("fillChannelsPanel", () => {
     p.querySelectorAll<HTMLElement>(".pb-ch-tile")[1]!.click();
     expect(closed).toHaveBeenCalledTimes(1);
     expect(pb.playItem.mock.calls[0]![0].Id).toBe("2");
-  });
-
-  it("a vertical wheel scrolls the strip sideways; a sideways one is left alone", async () => {
-    await withSchedule([ch("1")], []);
-    const p = panelEl();
-    panelMod.fillChannelsPanel(p, () => {});
-    const strip = p.querySelector<HTMLElement>(".pb-queue-strip")!;
-    let left = 0;
-    Object.defineProperty(strip, "scrollLeft", { get: () => left, set: (v) => (left = v), configurable: true });
-    const down = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
-    strip.dispatchEvent(down);
-    expect(down.defaultPrevented).toBe(true);
-    expect(left).toBe(120);
-    const side = new WheelEvent("wheel", { deltaX: 50, deltaY: 10, cancelable: true });
-    strip.dispatchEvent(side);
-    expect(side.defaultPrevented).toBe(false);
-    expect(left).toBe(120);
   });
 
   it("says No channels for an empty line-up", async () => {

@@ -345,10 +345,10 @@ describe("pointer over the bar", () => {
     expect(revealed()).toBe(false);
   });
 
-  it("stays up while a strip is open in the bar", async () => {
+  it("stays up while the episode list is open", async () => {
     await fullscreen();
     click($("pb-episodes"));
-    expect(document.querySelector("#player-bar .pb-panel")).not.toBeNull();
+    expect(document.querySelector("#player-cards .pb-card[data-card=episodes]")).not.toBeNull();
     vi.advanceTimersByTime(6000);
     expect(revealed()).toBe(true);
     click($("pb-episodes"));
@@ -392,6 +392,16 @@ describe("controls that reveal the bar", () => {
     vi.advanceTimersByTime(2000);
     document.dispatchEvent(new CustomEvent("aquarium-player-input", { detail: { name: "aquarium-gesture", arg: "tap" } }));
     expect(revealed()).toBe(true);
+  });
+
+  it("the Up Next offer shows over the picture without bringing the bar back", async () => {
+    const shell = await fullscreen();
+    vi.advanceTimersByTime(5000);
+    expect(revealed()).toBe(false);
+    shell.status({ position: 1480 });
+    expect($("pb-upnext").classList.contains("shown")).toBe(true);
+    expect($("player-cards").classList.contains("hidden")).toBe(false);
+    expect(revealed()).toBe(false);
   });
 
   it("the timer does nothing once fullscreen is gone without it being cleared", async () => {

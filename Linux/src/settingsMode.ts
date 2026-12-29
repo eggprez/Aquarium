@@ -13,7 +13,7 @@
  */
 import * as api from "./api";
 import * as libraryCopy from "./libraryCopy";
-import { isAdaptiveEnabled, setAdaptiveEnabled } from "./playback";
+import { adaptiveWanted, setAdaptiveEnabled } from "./playback";
 
 export const MODE_KEY = "settings_advanced_mode";
 export const OWN_KEY = "settings_own_advanced";
@@ -95,7 +95,7 @@ export async function setAdvancedMode(on: boolean): Promise<void> {
   if (!on) {
     const own: Record<string, unknown> = {};
     for (const k of Object.keys(ADVANCED_CONFIG)) own[k] = cfg[k] ?? null;
-    own.__adaptive = isAdaptiveEnabled();
+    own.__adaptive = adaptiveWanted();
     own.__library_copy = libraryCopy.isEnabled();
     await api.saveConfig({ ...ADVANCED_CONFIG, [OWN_KEY]: own, [MODE_KEY]: false });
     setAdaptiveEnabled(true);

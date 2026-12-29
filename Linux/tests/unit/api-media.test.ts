@@ -6,7 +6,7 @@
 // without one, and stream and download URLs are authenticated by the backend
 // with an Authorization header (player.rs, downloads.rs).
 import { beforeEach, describe, expect, it } from "vitest";
-import { fresh, invokeCalls, jfCalls, onInvoke, parsePath, signIn } from "../helpers/api";
+import { capture, fresh, invokeCalls, jfCalls, mockJellyfin, onInvoke, parsePath, signIn } from "../helpers/api";
 
 beforeEach(fresh);
 
@@ -119,7 +119,7 @@ describe("logoUrl", () => {
   it("uses the item's own logo", async () => {
     const api = await signIn();
     expect(api.logoUrl({ Id: "m", ImageTags: { Logo: "l" } })).toBe(
-      `${SERVER}/Items/m/Images/Logo?maxWidth=640&tag=l&quality=90`
+      `${SERVER}/Items/m/Images/Logo?maxWidth=1080&tag=l&quality=90`
     );
     expect(api.logoUrl({ Id: "m", ImageTags: { Logo: "l" } }, 300)).toContain("maxWidth=300");
   });
@@ -127,7 +127,7 @@ describe("logoUrl", () => {
   it("gives an episode its series' wordmark through the Parent* tags", async () => {
     const api = await signIn();
     expect(api.logoUrl({ Id: "ep", ParentLogoItemId: "ser", ParentLogoImageTag: "pl" })).toBe(
-      `${SERVER}/Items/ser/Images/Logo?maxWidth=640&tag=pl&quality=90`
+      `${SERVER}/Items/ser/Images/Logo?maxWidth=1080&tag=pl&quality=90`
     );
   });
 
@@ -1013,5 +1013,63 @@ describe("commentary tracks are never the soundtrack picked by language", () => 
     const api = await signIn({ audio_lang: "eng" });
     expect(api.streamAudioIndex({ Id: "x" })).toBeNull();
     expect(api.preferredAudioIndex({ MediaStreams: [{ Index: 0, Type: "Video" }] }, ["eng"])).toBeNull();
+  });
+});
+
+describe("an account the server won't convert for", () => {
+  const answer = (policy: any) => mockJellyfin([[/\/Users\/Me$/, () => ({ Policy: policy })]]);
+  beforeEach(() => localStorage.removeItem("aquarium.transcode-rights"));
+
+  it("may until the server says otherwise, and the answer is kept for the next start", async () => {
+    let api = await signIn();
+    expect(api.canTranscode()).toBe(true);
+    answer({ EnableVideoPlaybackTranscoding: false });
+    const changed = capture("aquarium-transcode-changed");
+    expect(await api.refreshTranscodeRights()).toBe(false);
+    expect(api.canTranscode()).toBe(false);
+    expect(changed).toHaveLength(1);
+    fresh();
+    api = await signIn();
+    expect(api.canTranscode()).toBe(false);
+  });
+
+  it("is asked once in a while, on demand when forced, and only a new answer is announced", async () => {
+    const api = await signIn();
+    answer({ EnableVideoPlaybackTranscoding: true });
+    const changed = capture("aquarium-transcode-changed");
+    const asked = () => jfCalls().filter((c) => c.path === "/Users/Me").length;
+    await api.refreshTranscodeRights();
+    await api.refreshTranscodeRights();
+    expect(asked()).toBe(1);
+    await api.refreshTranscodeRights(true);
+    expect(asked()).toBe(2);
+    expect(changed).toHaveLength(0);
+  });
+
+  it("keeps the last answer when the server can't be asked, and a policy without the setting allows it", async () => {
+    const api = await signIn();
+    answer({ EnableVideoPlaybackTranscoding: false });
+    await api.refreshTranscodeRights(true);
+    onInvoke("jf_request", () => Promise.reject("no route"));
+    expect(await api.refreshTranscodeRights(true)).toBeNull();
+    expect(api.canTranscode()).toBe(false);
+    answer({});
+    expect(await api.refreshTranscodeRights(true)).toBe(true);
+    expect(api.canTranscode()).toBe(true);
+  });
+
+  it("downloads the original, and gets its saved quality back when the server allows it again", async () => {
+    const api = await signIn({ download_quality: "720p · 4.5 Mbps" });
+    const [orig] = api.DOWNLOAD_QUALITIES;
+    const q720 = api.DOWNLOAD_QUALITIES.find((q) => q.name === "720p")!;
+    answer({ EnableVideoPlaybackTranscoding: false });
+    await api.refreshTranscodeRights(true);
+    expect(api.defaultDownloadQuality()).toBe(orig);
+    expect(api.effectiveDownloadQuality({ MediaSources: [{ Size: 1 }] }, q720)).toBe(orig);
+    expect(api.getConfig().download_quality).toBe("720p · 4.5 Mbps");
+    expect(invokeCalls("config_save")).toHaveLength(0);
+    answer({ EnableVideoPlaybackTranscoding: true });
+    await api.refreshTranscodeRights(true);
+    expect(api.defaultDownloadQuality()).toBe(q720);
   });
 });

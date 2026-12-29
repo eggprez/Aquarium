@@ -6,7 +6,7 @@ import * as libraryCopy from "../libraryCopy";
 import * as settingsMode from "../settingsMode";
 import { cachedLineup, loadLineup, refreshNow as refreshLineup } from "../lineup";
 import { getMixPoints, presetName } from "../stations";
-import { el, clear, toast, openDialog, wordmark } from "../ui";
+import { el, clear, toast, openDialog, wordmark, qualityOption } from "../ui";
 import {
   isAdaptiveEnabled,
   setAdaptiveEnabled,
@@ -28,6 +28,7 @@ import { getThemePref, setThemePref, type ThemePref } from "../theme";
 import { openMixDialog } from "./music";
 import { clearsAbandoned, continueWatchingHides } from "../continueWatching";
 import { seerrSettingsBlock } from "./seerrSettings";
+import { AUTO_KEY, checkForUpdate, updateRow } from "../updates";
 
 // ---------- Panes ----------
 
@@ -98,6 +99,17 @@ export function row(label: string, explain: string, control: Node | null, extra:
     }
   }
   return el("div", { class: "settings-row" }, [el("div", {}, [lbl, sub, extra]), control]);
+}
+
+/** A row that only means something when the server converts: blurred and dead,
+ *  and saying so, for an account it won't convert for. */
+export function convertingRow(r: HTMLElement): HTMLElement {
+  if (api.canTranscode()) return r;
+  r.classList.add("no-transcode");
+  r.title = api.TRANSCODE_NOTE;
+  r.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select, button").forEach((c) => (c.disabled = true));
+  r.querySelector(".lbl")!.after(el("div", { class: "nt-why" }, [api.TRANSCODE_UNAVAILABLE]));
+  return r;
 }
 
 /** A sentence on its own at the foot of a block. */
@@ -474,7 +486,7 @@ function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
   const quality = el("select", {
     class: "control md",
     onChange: () => void api.saveConfig({ download_quality: quality.value }).catch(saveFailed),
-  }, api.DOWNLOAD_QUALITIES.map((q) => el("option", { value: q.label }, [q.label]))) as HTMLSelectElement;
+  }, api.DOWNLOAD_QUALITIES.map((q) => qualityOption(q.label, q.label, !q.original))) as HTMLSelectElement;
   quality.value = api.defaultDownloadQuality().label;
   return block("Downloads", [
     row(
@@ -487,19 +499,19 @@ function downloadsBlock(cfg: any, downloadsDir: string): HTMLElement {
       "With one conversion at a time on, this counts original-quality files, and a conversion runs beside them.",
       parallel
     ),
-    row(
+    convertingRow(row(
       "One conversion at a time",
       "The server converts one download at a time, in a slot of its own, so original-quality files never wait behind it.",
       toggle(cfg, "downloads_transcode_serial", changed)
-    ),
-    row(
+    )),
+    convertingRow(row(
       "Download audio language",
       "A converted download keeps one soundtrack: this one when the file has it. Original-quality files keep every soundtrack.",
       choice(cfg, "download_audio_lang", [
         ["", "Same as playback"],
         ...LANGUAGES.map(([code, name]) => [code, name] as [string, string]),
       ])
-    ),
+    )),
     row(
       "Only download on unmetered connections",
       "Downloads pause on a hotspot or any network marked metered, and carry on afterwards.",
@@ -695,6 +707,14 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
             el("div", { class: "sub" }, ["A lightweight Jellyfin client. Playback engine: mpv."]),
           ]),
         ]),
+        updateRow(row),
+        row(
+          "Check for updates daily",
+          "Asks GitHub once a day while Aquarium is in use, and tells you when there's a new version. Nothing installs by itself.",
+          toggle(cfg, AUTO_KEY, (on) => {
+            if (on) void checkForUpdate();
+          })
+        ),
         row(
           "mpv",
           `Running ${info.mpv ?? "libmpv2"}, linked in-process — no separate mpv install needed.`,
@@ -979,11 +999,11 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
   );
 
   // Only Auto measures anything: with a rung held there is nothing to decide.
-  const speedCheckRow = row(
+  const speedCheckRow = convertingRow(row(
     "Test connection speed before playing",
     "Starts at the quality your connection can carry instead of stepping down to it.",
     toggle({ speed_check: speedCheckEnabled() }, "speed_check")
-  );
+  ));
   const speedCheckInput = speedCheckRow.querySelector("input") as HTMLInputElement;
   const defaultQuality = el("select", {
     class: "control md",
@@ -994,11 +1014,11 @@ export async function renderSettings(root: HTMLElement, onLogout: () => void, pa
       speedCheckInput.disabled = v !== "auto";
     },
   }, [
-    el("option", { value: "auto" }, ["Auto"]),
+    qualityOption("auto", "Auto", true),
     ...QUALITY_CHOICES.map((q) =>
-      el("option", { value: q.maxBitrate === undefined ? "direct" : String(q.maxBitrate) }, [
-        q.maxBitrate === undefined ? "Direct (original)" : q.label,
-      ])
+      q.maxBitrate === undefined
+        ? qualityOption("direct", "Direct (original)", false)
+        : qualityOption(String(q.maxBitrate), q.label, true)
     ),
   ]) as HTMLSelectElement;
   defaultQuality.value = isAdaptiveEnabled() ? "auto" : defaultBitrate() === undefined ? "direct" : String(defaultBitrate());
