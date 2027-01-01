@@ -689,12 +689,14 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         let skip = app.button(TestID.Player.skipIntro)
         skip.waitToExist(30)
         showControls()
+        assertJustAboveScrubber(skip, "Skip Intro")
         let up = skip.frame
         XCTAssertTrue(app.element(TestID.Player.controls).waitToVanish(15), "controls never hid while playing")
         RunLoop.current.run(until: Date().addingTimeInterval(1))
         XCTAssertTrue(skip.exists, "Skip Intro went with the controls")
         XCTAssertEqual(skip.frame.minY, up.minY, accuracy: 1, "Skip Intro moved when the controls hid")
         XCTAssertEqual(skip.frame.minX, up.minX, accuracy: 1, "Skip Intro moved sideways when the controls hid")
+        attachScreenshot("Skip Intro with the controls away")
     }
 
     /// Regression R-B3: Skip Credits never appeared (the server was asked
@@ -707,6 +709,8 @@ final class PhonePlayerTests: PhonePlayerTestCase {
         let credits = app.button(TestID.Player.skipCredits)
         credits.waitToExist(90)
         assertOnScreen(credits, "Skip Credits")
+        showControls()
+        assertJustAboveScrubber(credits, "Skip Credits")
     }
 
     func testUpNextPillListsTheNextEpisode() throws {

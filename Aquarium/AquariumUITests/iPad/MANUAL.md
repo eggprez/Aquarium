@@ -893,3 +893,18 @@ has no show whose episodes have several versions. These need a real library.
 - [ ] Remove the chosen version's file from the server while its download
       waits, then let it start: "The … version is no longer on the server",
       and no other version comes down.
+
+## The slow-connection badge (2026-12-31)
+
+Shown over an original file picked by hand (Auto off). The suites slow the
+line with the switch proxy; a real one is for a person.
+
+- [ ] A big original over a real connection too slow for it: the orange
+      signal meter with a "!" comes up at the top left, no words, and goes
+      after about four seconds. The quality stays as it was.
+- [ ] However long the picture keeps stopping, the card "The connection can't
+      keep up with this quality" never joins it. Over a smaller quality
+      picked by hand, that card still comes up.
+- [ ] It doesn't come back while the line stays bad; after a good minute and
+      another bad spell, it does.
+- [ ] A big original on a good connection, a whole film: never shown.

@@ -31,7 +31,7 @@ final class PadPlayerLogicMetricsTests: PadUnitTestCase {
         XCTAssertEqual(PlayerMetrics.previewLift, 18)
     }
 
-    /// Skip intro and Up Next stand clear of the bottom band while the
+    /// The Up Next card stands clear of the bottom band while the
     /// controls are up, lower over a channel (whose band has no times row),
     /// and near the foot of the picture with the controls away.
     func testMomentOverlaysLiftClearOfTheControls() {

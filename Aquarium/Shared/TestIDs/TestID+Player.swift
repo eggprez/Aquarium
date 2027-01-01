@@ -263,6 +263,10 @@ extension TestID {
         static let noVideoDismiss = "player.overlay.noVideo.dismiss"
         /// The notice that the stream changed bitrate on its own.
         static let bitrateBadge = "player.overlay.bitrate"
+        /// The warning that the connection looks too slow for the original.
+        static let slowConnectionBadge = "player.overlay.slowConnection"
+        /// The worded card: "The connection can't keep up with this quality".
+        static let slowStreamNotice = "player.overlay.slowStream"
 
         // MARK: Error card
 

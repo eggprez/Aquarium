@@ -111,6 +111,23 @@ struct PlayerTransport: View {
         }
     }
 
+    /// The height of the scrubber's bar above the foot of the chrome, for
+    /// Skip Intro and Skip Credits. Nil where it says nothing about that:
+    /// below a fold, which is not in the chrome, and with the television's
+    /// panel down, when the band is shorter and the button away.
+    private var scrubberLift: @Sendable (GeometryProxy) -> CGFloat? {
+        let counts = part == .whole && !timelineOnly
+        return { proxy in
+            guard counts, let chrome = proxy.bounds(of: .named(PlayerChromeState.space)) else { return nil }
+            return chrome.maxY - proxy.size.height / 2
+        }
+    }
+
+    /// Skip Intro or Skip Credits is up at the far end of the heading's line.
+    private var skipShowing: Bool {
+        player.activeSegment != nil && !player.shouldShowUpNext && player.errorMessage == nil
+    }
+
     // MARK: - The television's band
 
     private var band: some View {
@@ -120,6 +137,7 @@ struct PlayerTransport: View {
             // it. Kept in the layout so the band doesn't jump down.
             if !timelineOnly {
                 heading
+                    .padding(.trailing, skipShowing ? PlayerMetrics.skipRoom : 0)
                     .opacity(chrome.scrub == nil ? 1 : 0)
                     .animation(.easeOut(duration: 0.2), value: chrome.scrub == nil)
             }
@@ -127,6 +145,9 @@ struct PlayerTransport: View {
                 LivePlayerTimeline(programme: schedule.now)
             } else {
                 PlayerTimeline(chrome: chrome, trickplay: trickplay, compact: compact, onInteract: onInteract)
+                    .onGeometryChange(for: CGFloat?.self, of: scrubberLift) { lift in
+                        if let lift { chrome.scrubberLift = lift }
+                    }
                 times
             }
             if !timelineOnly, let remoteHint {
@@ -524,6 +545,9 @@ struct PlayerTransport: View {
                 LivePlayerTimeline(programme: schedule.now)
             } else {
                 PlayerTimeline(chrome: chrome, trickplay: trickplay, compact: compact, onInteract: onInteract)
+                    .onGeometryChange(for: CGFloat?.self, of: scrubberLift) { lift in
+                        if let lift { chrome.scrubberLift = lift }
+                    }
                 times
             }
             // Only the pills stand level with the front screen's camera

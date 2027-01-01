@@ -43,6 +43,12 @@ final class PlayerChromeState {
     /// Where the scrubber is, while a finger is on the timeline — or, on a
     /// television, where a swipe has left it, waiting for a click.
     var scrub: Double?
+    /// How far the middle of the scrubber's bar is above the foot of the
+    /// chrome, measured by the transport: Skip Intro and Skip Credits sit
+    /// just above it, and stay there once the controls have gone.
+    var scrubberLift: CGFloat?
+    /// The space `scrubberLift` is measured in: the whole chrome.
+    nonisolated static let space = "playerChrome"
     /// Where the playhead was before the last scrub jumped it: Menu goes back
     /// there while the controls are up. The remote's; nothing else sets it.
     var returnPoint: Double?
@@ -413,6 +419,7 @@ struct PlayerChrome: View {
             }
 
         }
+        .coordinateSpace(.named(PlayerChromeState.space))
         .playerChromeScheme()
         .animation(.easeOut(duration: PlayerMetrics.chromeFade(reduceMotion: reduceMotion)), value: showsControls)
         .animation(chrome.skipTotal == 0 ? .easeOut(duration: 0.15) : nil, value: chrome.skipTotal)
@@ -544,8 +551,8 @@ struct PlayerChrome: View {
 
     /// The prompts you act on once and the cards that say what is happening:
     /// they come and go with their moment, not with the controls. Skip intro
-    /// and Up Next sit above the bottom band when it is up and at the foot of
-    /// the picture when it isn't.
+    /// sits just above the scrubber, there or not; Up Next above the bottom
+    /// band when it is up and at the foot of the picture when it isn't.
     /// On a television the prompts step aside for the panel and for a scrub
     /// waiting on its click, since a click is what they answer to. Elsewhere
     /// they step aside for an open card, which otherwise drew over Skip Intro
@@ -602,20 +609,27 @@ struct PlayerChrome: View {
                 Spacer()
                 if upNextShowing, let next = player.upNextTitle {
                     PlayerUpNextCard(title: next, next: player.upNextItem, compact: compact)
-                } else if player.activeSegment != nil, player.errorMessage == nil, promptsMayShow {
+                } else if player.activeSegment != nil, player.errorMessage == nil, promptsMayShow,
+                          chrome.scrub == nil {
+                    // Gone while a finger scrubs: the thumbnail rides where
+                    // it stands.
                     PlayerSkipSegmentButton(isOutro: player.activeSegment?.isOutro == true) {
                         skips += 1
                         player.skipSegment()
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: PlayerMetrics.television ? .trailing : .leading)
+            // The skip button at the scrubber's trailing end on everything
+            // (2026-12-31); the Up Next card leads, but on a television.
+            .frame(maxWidth: .infinity,
+                   alignment: PlayerMetrics.television || !upNextShowing ? .trailing : .leading)
             .padding(.horizontal, edge)
-            // Skip Intro and Skip Credits stay put whether the controls are
-            // up or not, at the height that clears them (2026-12-16); the
-            // Up Next card still rides above the controls.
-            .padding(.bottom, PlayerMetrics.overlayLift(controlsUp: showsControls || !upNextShowing,
-                                                         live: player.isLive))
+            // Skip Intro and Skip Credits sit just above the scrubber
+            // (2026-12-31) and stay put whether the controls are up or not
+            // (2026-12-16); the Up Next card rides above the controls.
+            .padding(.bottom, upNextShowing
+                     ? PlayerMetrics.overlayLift(controlsUp: showsControls, live: player.isLive)
+                     : PlayerMetrics.skipLift(scrubberLift: chrome.scrubberLift))
             .animation(.easeOut(duration: 0.2), value: player.activeSegment)
             .animation(.easeOut(duration: 0.2), value: player.shouldShowUpNext)
             .animation(.easeOut(duration: 0.25), value: showsControls)

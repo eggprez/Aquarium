@@ -48,7 +48,7 @@ enum RemoteDebugHook {
         registered = true
         PlayerModel.log.notice("remote hook listening")
         let center = CFNotificationCenterGetDarwinNotifyCenter()
-        let debug = ["debug.items", "debug.state", "debug.nearEnd", "debug.channel", "debug.audio.next", "debug.subs.next", "debug.subs.off", "debug.syncTest"] + PlayerModel.DelayRate.presets.map { "debug.syncTest.\($0.fps)" }
+        let debug = ["debug.items", "debug.state", "debug.nearEnd", "debug.channel", "debug.audio.next", "debug.subs.next", "debug.subs.off", "debug.notice.slow", "debug.syncTest"] + PlayerModel.DelayRate.presets.map { "debug.syncTest.\($0.fps)" }
             + (0..<16).map { "debug.play.\($0)" }
             + (PlayerTab.allCases.map(\.rawValue) + ["none"]).map { "debug.tab.\($0)" }
         for name in names + debug {
@@ -97,6 +97,9 @@ enum RemoteDebugHook {
             let options = player.subtitleOptions
             let i = options.firstIndex { $0.id == player.selectedSubtitleOption }
             if !options.isEmpty { player.selectSubtitles(options[i.map { ($0 + 1) % options.count } ?? 0]) }
+            return
+        case "aquarium.debug.notice.slow":
+            player.showSlowLineWarning()
             return
         case "aquarium.debug.state":
             let focused = target?.window?.windowScene?.focusSystem?.focusedItem

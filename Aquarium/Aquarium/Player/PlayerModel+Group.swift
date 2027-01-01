@@ -193,6 +193,7 @@ extension PlayerModel {
     private func groupSeek(to seconds: Double) {
         let target = duration > 0 ? min(max(0, seconds), duration - 0.5) : max(0, seconds)
         adaptive.noteSeek()
+        lineWatch.noteSeek()
         position = target
         if engine?.seek(to: target) == true {
             groupSeekLanding = true

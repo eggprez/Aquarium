@@ -21,8 +21,8 @@
 #                               answer requests whose first line contains `fail`
 #                               with that status; each one counts in `hits`
 #
-# Tools/run-tests.sh starts one for the iphone, ipad and mac suites and stops
-# it afterwards.
+# Tools/run-tests.sh starts one for the iphone, ipad, mac and tv suites and
+# stops it afterwards.
 # It keeps no files and writes nothing unless --verbose.
 import argparse, asyncio, json, os, sys, time
 from urllib.parse import urlsplit, parse_qsl

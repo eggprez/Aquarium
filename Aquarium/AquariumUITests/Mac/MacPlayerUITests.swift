@@ -450,7 +450,10 @@ final class MacPlayerUITests: MacUITestCase {
         let (film, api) = try playLongDirect(from: 33)
         _ = try api.macWaitForPlayback(of: film.id)
         focusPlayerWindow()
-        XCTAssertTrue(app.element(TestID.Player.skipIntro).waitForExistence(timeout: 20))
+        let skip = app.element(TestID.Player.skipIntro)
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        wakePlayerControls()
+        assertJustAboveScrubber(skip, "Skip Intro")
         app.typeKey("s", modifierFlags: [])
         XCTAssertTrue(try eventually(20) {
             (try api.macSessions().first { $0.nowPlayingId == film.id }?.positionSeconds ?? 0) >= 59

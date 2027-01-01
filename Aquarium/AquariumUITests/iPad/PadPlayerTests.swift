@@ -430,6 +430,8 @@ final class PadPlayerMomentsTests: PadPlayerTestCase {
         play(film.id)
         let skip = app.button(TestID.Player.skipIntro)
         XCTAssertTrue(skip.waitForExistence(timeout: 45), "Skip intro during the intro")
+        showControls()
+        assertJustAboveScrubber(skip, "Skip Intro")
         skip.padTap()
         showControls()
         XCTAssertTrue(waitUntil(15, "past the intro") { (self.elapsedSeconds() ?? 0) >= 59 })
@@ -455,7 +457,10 @@ final class PadPlayerMomentsTests: PadPlayerTestCase {
             return s > 1090 && s < 1170
         })
         app.button(TestID.Player.playPause).tap()
-        XCTAssertTrue(app.button(TestID.Player.skipCredits).waitForExistence(timeout: 30), "Skip credits in the credits")
+        let credits = app.button(TestID.Player.skipCredits)
+        XCTAssertTrue(credits.waitForExistence(timeout: 30), "Skip credits in the credits")
+        showControls()
+        assertJustAboveScrubber(credits, "Skip Credits")
         closePlayer()
     }
 

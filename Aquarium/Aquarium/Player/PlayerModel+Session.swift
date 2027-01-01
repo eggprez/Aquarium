@@ -502,7 +502,10 @@ extension PlayerModel {
         let now = Date()
         guard now.timeIntervalSince(lastLinkReadingAt) >= 1 else { return }
         lastLinkReadingAt = now
-        if let reading = engine.takeLinkReading() { throughput.add(reading, over: engine.linkReadingSpan) }
+        if let reading = engine.takeLinkReading() {
+            throughput.add(reading, over: engine.linkReadingSpan)
+            if lineWatch.isWatching { lineWatch.addReading(reading, over: engine.linkReadingSpan) }
+        }
     }
 
     // MARK: - Speed checks mid-stream
@@ -593,6 +596,7 @@ extension PlayerModel {
     func networkChanged() {
         throughput.reset()
         speedMemory = nil
+        lineWatchNetworkChanged()
         guard adaptsQuality, isActive, !isLocal, !isExternal, !isLive else { return }
         adaptive.noteNetworkChanged()
         Self.log.info("network changed mid-stream")

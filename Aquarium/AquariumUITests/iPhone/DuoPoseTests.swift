@@ -190,6 +190,28 @@ final class PhoneLayoutTests: PhoneUITestCase {
         attachScreenshot("title landscape (\(device.rawValue))")
     }
 
+    /// Skip Intro sits just above the scrubber on every phone, upright and
+    /// on its side (2026-12-31).
+    func testSkipIntroSitsJustAboveTheScrubber() throws {
+        let api = try self.api
+        let id = try Fixtures.require().item("film.long_direct").id
+        try api.setResume(id, seconds: 31)   // Intro 30–60
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        launchHome()
+        _ = try openFixture("film.long_direct")
+        playFromDetail()
+        let skip = app.button(TestID.Player.skipIntro)
+        skip.waitToExist(30)
+        showControls()
+        app.button(TestID.Player.playPause).tap()   // paused, the controls stay
+        for (turn, name) in [(UIDeviceOrientation.portrait, "upright"), (.landscapeLeft, "sideways")] {
+            XCUIDevice.shared.orientation = turn
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            assertOnScreen(skip, "Skip Intro (\(name))")
+            assertJustAboveScrubber(skip, "Skip Intro \(name) (\(device.rawValue))")
+        }
+    }
+
     /// Regression R-SE-skip (open on main): on the small phone the Skip Intro
     /// pill ran under a card.
     func testSkipIntroStepsAsideForCards() throws {

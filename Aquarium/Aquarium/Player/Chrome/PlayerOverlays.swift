@@ -308,6 +308,7 @@ struct PlayerSlowStreamNotice: View {
         .padding(14)
         .overlayBackdrop(RoundedRectangle(cornerRadius: PlayerOverlayText.corner, style: .continuous), opacity: 0.75)
         .playerOverlayScheme()
+        .testAnchor(TestID.Player.slowStreamNotice)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, PlayerMetrics.television ? 120 : 80)
     }
@@ -375,10 +376,14 @@ struct PlayerBitrateBadge: View {
                 BitrateBadge(notice: notice)
                     .id(notice.id)
                     .transition(.opacity.combined(with: .offset(y: -4)))
+            } else if player.slowLineWarning, player.isActive {
+                SlowConnectionBadge()
+                    .transition(.opacity.combined(with: .offset(y: -4)))
             }
             Spacer(minLength: 0)
         }
         .animation(.easeOut(duration: 0.25), value: player.bitrateNotice?.id)
+        .animation(.easeOut(duration: 0.25), value: player.slowLineWarning)
     }
 }
 
@@ -395,15 +400,7 @@ struct BitrateBadge: View {
 
     var body: some View {
         HStack(spacing: 6 * scale) {
-            HStack(alignment: .bottom, spacing: 2 * scale) {
-                ForEach(0..<Self.bars, id: \.self) { bar in
-                    RoundedRectangle(cornerRadius: 1 * scale)
-                        .fill(colour)
-                        .frame(width: 3 * scale, height: CGFloat(4 + bar * 3) * scale)
-                        .opacity(bar < (lit ?? Self.lit(at: 0, up: notice.isUp)) ? 1 : 0.25)
-                }
-            }
-            .frame(height: 13 * scale, alignment: .bottom)
+            SignalMeter(lit: lit ?? Self.lit(at: 0, up: notice.isUp), of: Self.bars, colour: colour, scale: scale)
             Text(notice.headline)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
@@ -432,6 +429,50 @@ struct BitrateBadge: View {
     /// going down.
     static func lit(at step: Int, up: Bool) -> Int {
         up ? 2 + step : bars - step
+    }
+}
+
+/// The bars both badges draw.
+struct SignalMeter: View {
+    let lit: Int
+    var of: Int = 4
+    let colour: Color
+    let scale: CGFloat
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 2 * scale) {
+            ForEach(0..<of, id: \.self) { bar in
+                RoundedRectangle(cornerRadius: 1 * scale)
+                    .fill(colour)
+                    .frame(width: 3 * scale, height: CGFloat(4 + bar * 3) * scale)
+                    .opacity(bar < lit ? 1 : 0.25)
+            }
+        }
+        .frame(height: 13 * scale, alignment: .bottom)
+    }
+}
+
+/// The connection looks too slow for the original, picked by hand: the
+/// meter with one bar left and a "!", and no words (Scott's pick of six,
+/// 2026-12-31). See `ConnectionWatch`.
+struct SlowConnectionBadge: View {
+    private var scale: CGFloat { PlayerMetrics.television ? 2 : 1 }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3 * scale) {
+            SignalMeter(lit: 1, colour: .orange, scale: scale)
+            Text(verbatim: "!")
+                .font(.system(size: 13 * scale, weight: .heavy, design: .rounded))
+                .foregroundStyle(.orange)
+                .frame(height: 13 * scale)
+        }
+        .padding(.horizontal, 9 * scale)
+        .padding(.vertical, 6 * scale)
+        .overlayBackdrop(Capsule(), opacity: 0.58)
+        .playerOverlayScheme()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Slow connection")
+        .accessibilityIdentifier(TestID.Player.slowConnectionBadge)
     }
 }
 

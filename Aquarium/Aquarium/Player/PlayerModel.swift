@@ -480,6 +480,14 @@ final class PlayerModel {
     /// What the line carries, from what the stream itself shows. See
     /// `ThroughputEstimator`.
     let throughput = ThroughputEstimator()
+    /// Watches the line under an original picked by hand, where Auto doesn't.
+    /// See `PlayerModel+ConnectionWatch`.
+    let lineWatch = ConnectionWatch()
+    @ObservationIgnored var lineWatchTask: Task<Void, Never>?
+    @ObservationIgnored var lineStalledSince: Date?
+    /// The slow-connection badge is up.
+    var slowLineWarning = false
+    @ObservationIgnored var slowLineDismissal: Task<Void, Never>?
     /// A speed check is timing the line mid-stream — see `maybeCheckSpeed`.
     @ObservationIgnored var speedCheckRunning = false
     /// When a wanted check started waiting for the engine to stop fetching.
@@ -923,6 +931,7 @@ final class PlayerModel {
         if isOpening {
             isOpening = false
             adaptive.noteOpened()
+            lineWatch.noteOpened()
             NowPlaying.shared.update(from: self)
         }
         isBuffering = false
@@ -976,6 +985,7 @@ final class PlayerModel {
         decoder = nil
         droppedFrames = 0
         endStall()
+        endLineWatch()
         streamIsStarved = false
         recentWaits = []
         softwareDecodeHandled = false
@@ -1045,6 +1055,7 @@ final class PlayerModel {
             return
         }
         adaptive.noteSeek()
+        lineWatch.noteSeek()
         position = target
         engine?.seek(to: target)
         refreshCues()

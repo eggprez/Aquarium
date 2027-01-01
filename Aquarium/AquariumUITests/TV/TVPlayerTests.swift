@@ -546,6 +546,7 @@ final class TVPlayerTests: TVPlayerTestCase {
         XCTAssertTrue(skip.exists, "Skip Intro went away with the bar up")
         XCTAssertEqual(skip.frame.minY, down.minY, accuracy: 2, "Skip Intro moved when the bar came up")
         XCTAssertEqual(skip.frame.minX, down.minX, accuracy: 2, "Skip Intro moved sideways when the bar came up")
+        assertJustAboveScrubber(skip, "Skip Intro")
     }
 
     func testSkipCreditsAppearsAtTheOutro() throws {
@@ -555,7 +556,12 @@ final class TVPlayerTests: TVPlayerTestCase {
         // the Outro segment (1100–1170).
         try play(film, from: 600)
         TVHook.debug("nearEnd")
-        app.element(TestID.Player.skipCredits).waitToExist(40)
+        let credits = app.element(TestID.Player.skipCredits)
+        credits.waitToExist(40)
+        // Pressed even if the bar is up, for its whole time on screen: about
+        // to go, it went between being found and being measured.
+        TVHook.remote("up")
+        assertJustAboveScrubber(credits, "Skip Credits")
     }
 
     func testUpNextCardPlaysTheNextEpisode() throws {

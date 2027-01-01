@@ -51,7 +51,9 @@ Simulator coverage is in `DuoPoseTests` (front screen; tent and laptop held by
 - **Book pose** (part open, upright): title page and player are not split
   [db310b3].
 - **Laptop pose** on the inner screen: player above, fold panel below,
-  chapter pills work [memory `duo-simulator-poses`].
+  chapter pills work [memory `duo-simulator-poses`]. In an intro, Skip intro
+  sits just above the scrubber, at its right-hand end, on the flat half
+  (2026-12-31).
 - **Tent**: the idle cover is landscape, keeps the app's appearance after a
   video [db310b3], and Browse leaves it.
 - **Hold-for-2× through a fold**: hold the picture, fold; playback returns to
@@ -1546,3 +1548,20 @@ phone and a real server show what the wait has come down to.
       asks for one byte of the first segment before the player opens, under
       the same User-Agent, so the stream's header file is not what starts
       the encode.
+
+## The slow-connection badge (2026-12-31)
+
+Shown over an original file picked by hand (Auto off). The suites slow the
+line with the switch proxy; a real one is for a person.
+
+- [ ] A big original over a real connection too slow for it: the orange
+      signal meter with a "!" comes up at the top left, no words, and goes
+      after about four seconds. The quality stays as it was.
+- [ ] However long the picture keeps stopping, the card "The connection can't
+      keep up with this quality" never joins it. Over a smaller quality
+      picked by hand, that card still comes up.
+- [ ] It doesn't come back while the line stays bad; after a good minute and
+      another bad spell, it does.
+- [ ] A big original on a good connection, a whole film: never shown.
+- [ ] The iPhone Duo half-folded and open: the badge is clear of the
+      camera and of the fold.

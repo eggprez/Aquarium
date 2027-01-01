@@ -44,6 +44,7 @@ extension PlayerModel {
         )
         maybeAdapt()
         maybeCheckSpeed()
+        sampleLineWatch(at: seconds)
         refreshNowPlayingAnchor()
     }
 
@@ -87,6 +88,7 @@ extension PlayerModel {
     /// ticks `AdaptiveQuality.sample` rides on stop with it.
     func noteBuffering(_ waiting: Bool) {
         noteStarvation(waiting)
+        noteLineStall(waiting)
         guard waiting else { endStall(); return }
         // The opening hold, a pause, or a stall already counted: none of
         // them is a new one.
@@ -319,9 +321,10 @@ extension PlayerModel {
     /// Whether to say the connection can't keep up, and offer less. Not
     /// while Auto is already bringing a stream in behind the picture: the
     /// offer is what is being done, and taken then it went a rung further
-    /// down, with a cut.
+    /// down, with a cut. Nor over the original picked by hand: there the
+    /// slow-connection badge says it, with no words (2027-01-01).
     var offersSmallerStream: Bool {
-        streamIsStarved && errorMessage == nil && handingOverFrom == nil
+        streamIsStarved && errorMessage == nil && handingOverFrom == nil && !playsOriginalByChoice
             && currentBitrate != Quality.choices.last?.maxBitrate
     }
 

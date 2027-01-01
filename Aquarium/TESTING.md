@@ -487,10 +487,11 @@ neither.
 - **Switch proxy.** The iPhone download-queue, on-device music and offline
   tests (`PhoneProxyTestCase`), the loading-width tests
   (`PhoneLoadingWidthTests`, `PadLoadingWidthTests`), the iPad's `PadDownloadLineTests` and the
-  Mac's `MacDownloadLineUITests` sign the app in through
+  Mac's `MacDownloadLineUITests`, and every platform's slow-connection badge
+  tests (`SlowConnectionProbe`) sign the app in through
   `Tools/qa-switch-proxy.py` (8177, switched by GETs on 8178: cut, slow,
   refuse; `SwitchProxy` in `AquariumUITests/Shared`), which `run-tests.sh`
-  starts and stops for `iphone`, `ipad` and `mac`; run by hand without it
+  starts and stops for `iphone`, `ipad`, `mac` and `tv`; run by hand without it
   they skip. There is one proxy for the whole Mac, so don't run two of those
   suites at once. The QA server and its 8098 proxy are never touched.
 - **Anchors.** `.testAnchor` elements only exist in test mode, and a view inside

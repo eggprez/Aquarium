@@ -2,15 +2,15 @@
 //
 //  The app is signed in through `Tools/qa-switch-proxy.py` (127.0.0.1:8177
 //  in front of the QA server, switched by GETs on 8178), which
-//  `Tools/run-tests.sh` starts and stops for the iphone, ipad and mac
-//  suites. The test's own REST calls still go straight to the QA server.
+//  `Tools/run-tests.sh` starts and stops for the iphone, ipad, mac
+//  and tv suites. The test's own REST calls still go straight to the QA server.
 //  One proxy serves the Mac, so suites that use it must not run at once.
 //
 //  And the one download every platform puts through it, page to page:
 //  `slowThenCutDownload`. A platform's own test gets to the Downloads page
 //  with the film asked for; what the page has to say is checked here.
 
-#if os(iOS) || os(macOS)
+#if !os(watchOS)
 import XCTest
 
 enum SwitchProxy {
@@ -75,6 +75,7 @@ extension XCTestCase {
     }
 }
 
+#if os(iOS) || os(macOS)
 extension AquariumUITestCase {
     /// What the converted film is asked for as, and what its pieces' request
     /// lines carry.
@@ -149,4 +150,5 @@ extension AquariumUITestCase {
         attachScreenshot("finished after the cut")
     }
 }
+#endif
 #endif

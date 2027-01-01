@@ -4,11 +4,11 @@
 //  top half and the bottom half is flat, under the hands. The chrome's half
 //  over the picture keeps the scrims, the title row and the centre cluster
 //  (`PlayerTransport.Part.aboveFold`), and this is what the flat half holds:
-//  on the left the prompts that come and go (Skip intro, Up Next), what is
+//  on the left the Up Next card when it is due, what is
 //  playing, what is queued, the chapters and the rest of the season,
 //  scrolling — or, on a channel, the TV guide; on the right play/pause and
 //  the skips (`PlayerTransport.Part.foldControls`); and along the foot, where
-//  the hands are, the transport's bottom band — the timeline, the times and
+//  the hands are, Skip intro just above the transport's bottom band — the timeline, the times and
 //  the pills (`PlayerTransport.Part.belowFold`). It keeps the chrome's
 //  clock: the whole of it fades with the controls over the picture and a
 //  touch anywhere on the flat half brings both back, so a film plays on
@@ -98,6 +98,19 @@ struct PlayerFoldPanel: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 28)
                 }
+            }
+
+            // Just above the scrubber at its trailing end, as over the picture.
+            if skipShowing {
+                PlayerSkipSegmentButton(isOutro: player.activeSegment?.isOutro == true) {
+                    skips += 1
+                    player.skipSegment()
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, PlayerMetrics.edge(compact: compact))
+                // The timeline's band reaches above its bar.
+                .padding(.bottom, PlayerMetrics.skipGap - PlayerMetrics.timelineBand / 2)
+                .zIndex(1)
             }
 
             PlayerTransport(chrome: chrome, trickplay: trickplay, schedule: schedule, artwork: artwork,
@@ -202,16 +215,17 @@ struct PlayerFoldPanel: View {
 
     // MARK: - Prompts
 
-    /// Skip intro and Up Next, moved down here from over the picture.
+    /// Skip Intro or Skip Credits is up, above the scrubber.
+    private var skipShowing: Bool {
+        player.activeSegment != nil && !player.shouldShowUpNext && player.errorMessage == nil
+            && !chrome.menuOpen && chrome.scrub == nil
+    }
+
+    /// Up Next, moved down here from over the picture.
     @ViewBuilder
     private var prompts: some View {
         if player.shouldShowUpNext, let next = player.upNextTitle, player.errorMessage == nil {
             PlayerUpNextCard(title: next, next: player.upNextItem, compact: compact)
-        } else if player.activeSegment != nil, player.errorMessage == nil {
-            PlayerSkipSegmentButton(isOutro: player.activeSegment?.isOutro == true) {
-                skips += 1
-                player.skipSegment()
-            }
         }
     }
 

@@ -34,7 +34,7 @@ import OSLog
 enum DebugLinkHook {
     private static var registered = false
     private static let names = ["openurl", "stop", "browse", "watchrelay", "channel", "channel.next", "channel.prev", "subs.next", "subs.off", "subs.state", "audio.next", "audio.state",
-        "quality.720", "quality.auto", "notice.up", "notice.down", "pause", "play", "slept",
+        "quality.720", "quality.auto", "notice.up", "notice.down", "notice.slow", "pause", "play", "slept",
     ]
 
     static func start() {
@@ -115,6 +115,8 @@ enum DebugLinkHook {
             PlayerModel.shared.showBitrateNotice(.init(isUp: true, headline: "1080p·16", detail: "debug"))
         case "aquarium.debug.notice.down":
             PlayerModel.shared.showBitrateNotice(.init(isUp: false, headline: "720p", detail: "debug"))
+        case "aquarium.debug.notice.slow":
+            PlayerModel.shared.showSlowLineWarning()
         case "aquarium.debug.subs.next":
             let player = PlayerModel.shared
             let options = player.subtitleOptions

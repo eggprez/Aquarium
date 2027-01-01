@@ -26,7 +26,8 @@ which sends ten even steps. A thumb doesn't.
       Settings interval) and shows the running "+30 s" total; clicking the
       centre pauses. Try on both the 2nd-gen (clickpad ring) and 1st-gen
       (glass touch) remotes.
-- [ ] Skip Intro sits at the same height with the bar up or down, and the
+- [ ] Skip Intro sits just above the scrubber, at the same height with the
+      bar up or down, a long title stopping short of it, and the
       quality signal meter (top left, 2026-12-16) is clear of overscan and
       readable from the couch.
 - [ ] Swipe down opens the panel on Info; a swipe up from the tabs puts it
@@ -662,3 +663,19 @@ decided.
       screen, not somebody's Home.
 - [ ] Two Apple TV users sharing one iCloud account: still told apart.
 - [ ] A box with one user: the update asks nothing.
+
+## The slow-connection badge (2026-12-31)
+
+Shown over an original file picked by hand (Auto off). The suites slow the
+line with the switch proxy; a real one is for a person.
+
+- [ ] A big original over a real connection too slow for it: the orange
+      signal meter with a "!" comes up at the top left, no words, and goes
+      after about four seconds. The quality stays as it was.
+- [ ] However long the picture keeps stopping, the card "The connection can't
+      keep up with this quality" never joins it. Over a smaller quality
+      picked by hand, that card still comes up.
+- [ ] It doesn't come back while the line stays bad; after a good minute and
+      another bad spell, it does.
+- [ ] A big original on a good connection, a whole film: never shown.
+- [ ] The badge reads from the sofa, on a bright picture and a dark one.

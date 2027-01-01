@@ -215,11 +215,28 @@ enum PlayerMetrics {
     static let bandTop: CGFloat = 180
     static let bandBottom: CGFloat = 56
 
-    /// How far above the foot of the picture the moment overlays (Skip
-    /// intro, Up Next) sit, with the controls up and with them away.
+    /// How far above the foot of the picture the Up Next card sits, with the
+    /// controls up and with them away. Skip Intro and Skip Credits keep to
+    /// the scrubber instead: see `skipLift`.
     static func overlayLift(controlsUp: Bool, live: Bool) -> CGFloat {
         if television { return controlsUp ? 330 : 90 }
         return controlsUp ? (live ? 110 : 148) : 24
+    }
+
+    /// How far the foot of Skip Intro and Skip Credits keeps from the middle
+    /// of the scrubber's bar, just under it: clear of the thumb, and no more.
+    static let skipGap: CGFloat = television ? 30 : 16
+
+    /// What the television's title leaves for Skip Intro or Skip Credits at
+    /// the other end of its line, while one is up.
+    static let skipRoom: CGFloat = 420
+
+    /// How far above the foot of the picture Skip Intro and Skip Credits
+    /// sit: just above the scrubber, whose bar's middle is `scrubberLift` up
+    /// (nil until it has been laid out).
+    static func skipLift(scrubberLift: CGFloat?) -> CGFloat {
+        guard let scrubberLift else { return overlayLift(controlsUp: true, live: false) }
+        return scrubberLift + skipGap
     }
 
     /// The skip badge's inset from the edge it went towards.

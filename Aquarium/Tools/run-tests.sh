@@ -255,10 +255,12 @@ do_mac() {
 
 do_tv() {
   reset_account tv
+  start_switch_proxy
   local udid
   udid=$(sim "Aquarium Test Apple TV" Apple-TV-4K-3rd-generation-4K $TV_RT) && boot "$udid"
   run Aquarium TV AppleTV "id=$udid" "${SIM_SIGN[@]}"
   xcrun simctl terminate "$udid" scottai.FellyJin 2>/dev/null
+  stop_switch_proxy
 }
 
 # The test watch, paired with its own test iPhone B; prints the watch's udid.

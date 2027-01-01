@@ -272,6 +272,7 @@ extension PlayerModel {
         shuffleSeries = nil
         errorMessage = nil
         clearStarvation()
+        endLineWatch()
         noVideoTrack = false
         noVideoDetail = nil
         // A stream that failed while a move was being announced, or before
@@ -405,6 +406,12 @@ extension PlayerModel {
             }
         }
 
+        // The original by choice is timed too, only to say when the line
+        // looks too slow for it.
+        let lineMeasured = await lineCheckedOpening(
+            for: item, fresh: !canHandOver && !sameSitting && !meta.followsFailure, inherited: meta.inherited)
+        guard generation == mine else { return }
+
         let handoverTarget = startSeconds + handoverLead
         let requestedStart = canHandOver ? handoverTarget : startSeconds
         let requestedTicks = Int64(requestedStart * 10_000_000)
@@ -520,6 +527,7 @@ extension PlayerModel {
                         top: Quality.autoTop(for: src.mediaSource), topNeed: Quality.autoTopNeed(for: src.mediaSource),
                         checks: checksSpeed,
                         chosen: qualityPinned, newTitle: followsAnother)
+                    beginLineWatch()
                     await loadExtras(for: item)
                     guard generation == mine else { return }
                     await reportStreamOpened(item, paused: isPaused, continuesViewing: continuesViewing, outgoing: outgoingReport)
@@ -614,6 +622,7 @@ extension PlayerModel {
                 url: src.url, startAt: opts.live ? 0 : resumeAt,
                 headers: client.authHeaders(for: src.url), paused: opensPaused,
                 live: opts.live, hints: hints, prepared: prepared, encoded: src.isTranscode)
+            beginLineWatch(measured: lineMeasured)
 
             if let previous, previous.isTranscode, previous.playSessionId != src.playSessionId {
                 await client.stopTranscode(playSessionId: previous.playSessionId)
@@ -830,6 +839,7 @@ extension PlayerModel {
         noVideoTrack = false
         noVideoDetail = nil
         clearBitrateNotice()
+        endLineWatch()
         item = nil
         source = nil
         options = .init()
@@ -925,6 +935,7 @@ extension PlayerModel {
         noVideoTrack = false
         noVideoDetail = nil
         clearBitrateNotice()
+        endLineWatch()
         item = nil
         source = nil
         options = StreamOptions(live: true)
@@ -1037,6 +1048,7 @@ extension PlayerModel {
         noVideoTrack = false
         noVideoDetail = nil
         clearBitrateNotice()
+        endLineWatch()
         item = nil
         fullItem = nil
         source = nil
@@ -1415,6 +1427,7 @@ extension PlayerModel {
             // What is playing plays on, and Auto goes up from there once it
             // has seen the line carry more.
             adaptive.takeOver()
+            endLineWatch()
             watchProgress()
         case .downloaded:
             #if !os(tvOS)
@@ -1435,6 +1448,9 @@ extension PlayerModel {
             prefs.defaultBitrate = bitrate
             if currentBitrate != bitrate {
                 await switchQuality(to: bitrate)
+            } else {
+                // Auto let go of the original it was holding.
+                beginLineWatch()
             }
         }
     }
