@@ -28,13 +28,17 @@ export function expectsPicture(item: any): boolean {
  * Names the video codec when there is a track, since that is what the server
  * needs changing.
  */
-export function noPictureDetail(tracks: any[]): string {
+export function noPictureDetail(tracks: any[], canTranscode = true): string {
   const video = (tracks ?? []).find((t) => t?.type === "video" && !t.albumart && !t.image);
   if (!video) {
     return "There is no video track in it: the source is sending sound only.";
   }
   const codec = String(video.codec ?? "").toUpperCase() || "its codec";
-  return `Its video (${codec}) couldn't be decoded on this computer. A transcode to H.264 from the server would play.`;
+  return `Its video (${codec}) couldn't be decoded on this computer. ${
+    canTranscode
+      ? "A transcode to H.264 from the server would play."
+      : "The server could convert it, but your account can't use transcoding there."
+  }`;
 }
 
 /**

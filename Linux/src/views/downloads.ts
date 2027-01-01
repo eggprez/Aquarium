@@ -1,6 +1,7 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import * as api from "../api";
+import type { IconName } from "../icons";
 import {
   playLocal,
   startLocalShuffle,
@@ -659,50 +660,61 @@ function groupActions(
   ].filter(Boolean) as MenuAction[];
 }
 
-/** How many queued downloads may run at once. */
-function concurrencySelector(): HTMLElement {
-  const current = getDownloadConcurrency();
-  const select = el("select", { class: "control", title: "How many queued downloads run at the same time" });
-  for (let n = 1; n <= MAX_DOWNLOAD_CONCURRENCY; n++) {
-    select.append(
-      el("option", { value: String(n), ...(n === current ? { selected: "selected" } : {}) }, [
-        n === 1 ? "1 at a time" : `${n} at a time`,
-      ])
-    );
-  }
-  select.addEventListener("change", () => {
-    const n = parseInt(select.value, 10);
-    setDownloadConcurrency(n);
-    toast(n === 1 ? "Downloading one at a time" : `Downloading up to ${n} at a time`, "ok");
-  });
-  return el("label", { class: "dl-concurrency-wrap" }, [
-    el("span", {}, ["Parallel"]),
-    select,
-  ]);
+/** One icon of the header's group. Its name is its tooltip and its label. */
+function toolButton(name: IconName, label: string, onClick: (btn: HTMLButtonElement) => void, title = label): HTMLButtonElement {
+  const btn = el("button", { class: "dl-tool", title, "aria-label": label }, [icon(name)]) as HTMLButtonElement;
+  btn.addEventListener("click", () => onClick(btn));
+  return btn;
 }
 
-/** Whether conversions run one at a time in a slot of their own, or share
- *  the parallel limit with original-quality files. */
-function conversionSelector(): HTMLElement {
-  const select = el("select", {
-    class: "control",
-    title: "One at a time: the server converts one download at a time, and original-quality files never wait behind it",
-  }, [
-    el("option", { value: "serial" }, ["1 at a time"]),
-    el("option", { value: "shared" }, ["Within the parallel limit"]),
-  ]) as HTMLSelectElement;
-  select.value = isTranscodeSerial() ? "serial" : "shared";
-  select.addEventListener("change", () => {
-    const on = select.value === "serial";
-    setTranscodeSerial(on).then(
-      () => toast(on ? "Converting one download at a time" : "Conversions share the parallel limit", "ok"),
-      () => toast("Couldn't save that setting", "error")
-    );
+/** How many queued downloads run at once, and whether conversions run one at a
+ *  time in a slot of their own or share that limit with original-quality files. */
+function limitsButton(): HTMLElement {
+  const times = (n: number): string => `${n} at a time`;
+  const SERIAL = times(1);
+  const SHARED = "Within the parallel limit";
+  const tick = (on: boolean): IconName | undefined => (on ? "check" : undefined);
+  const btn = toolButton("sliders", "Download limits", () => {
+    const parallel = getDownloadConcurrency();
+    const serial = isTranscodeSerial();
+    const setSerial = (on: boolean) =>
+      setTranscodeSerial(on).then(
+        () => toast(on ? "Converting one download at a time" : "Conversions share the parallel limit", "ok"),
+        () => toast("Couldn't save that setting", "error")
+      );
+    openActionMenu(btn, "Download limits", [
+      {
+        label: `Parallel: ${times(parallel)}`,
+        submenu: {
+          label: "Parallel downloads",
+          items: () =>
+            Array.from({ length: MAX_DOWNLOAD_CONCURRENCY }, (_, i) => i + 1).map((n) => ({
+              label: times(n),
+              icon: tick(n === parallel),
+              run: () => {
+                setDownloadConcurrency(n);
+                toast(n === 1 ? "Downloading one at a time" : `Downloading up to ${n} at a time`, "ok");
+              },
+            })),
+        },
+      },
+      {
+        label: `Conversions: ${serial ? SERIAL : SHARED.toLowerCase()}`,
+        // Nothing to choose for an account the server won't convert for.
+        converts: true,
+        submenu: {
+          // Original-quality files never wait behind a conversion.
+          label: "Conversions",
+          items: () => [
+            { label: SERIAL, icon: tick(serial), run: () => setSerial(true) },
+            { label: SHARED, icon: tick(!serial), run: () => setSerial(false) },
+          ],
+        },
+      },
+    ]);
   });
-  return el("label", { class: "dl-concurrency-wrap" }, [
-    el("span", {}, ["Conversions"]),
-    select,
-  ]);
+  btn.setAttribute("aria-haspopup", "menu");
+  return el("span", { class: "menu-wrap" }, [btn]);
 }
 
 // ---------- Tabs ----------
@@ -1271,16 +1283,32 @@ function pauseButton(hasQueue: boolean): HTMLElement | null {
   const paused = isDownloadsPaused();
   if (!paused && !hasQueue) return null;
   return el("button", {
-    class: `btn small${paused ? " primary" : ""}`,
+    class: `dl-tool${paused ? " primary" : ""}`,
+    "aria-label": paused ? "Resume all" : "Pause all",
     title: paused
-      ? "Carry on with every download"
-      : "Stop every download where it is; each picks up from there when resumed",
+      ? "Resume all: carry on with every download"
+      : "Pause all: stop every download where it is; each picks up from there when resumed",
     onClick: async () => {
       await setDownloadsPaused(!paused);
       toast(paused ? "Downloads resumed" : "Downloads paused", "ok");
       if (currentRoot) renderDownloads(currentRoot, { keepTab: true });
     },
-  }, [icon(paused ? "play" : "pause"), paused ? "Resume all" : "Pause all"]);
+  }, [icon(paused ? "play" : "pause")]);
+}
+
+/** Push what was watched offline to the server. A dot says some is waiting. */
+function syncButton(pending: number, root: HTMLElement): HTMLElement {
+  const btn = toolButton(
+    "refresh",
+    pending > 0 ? `Sync now, ${pending} waiting` : "Sync now",
+    async () => {
+      await syncOfflineProgress(true);
+      renderDownloads(root, { keepTab: true });
+    },
+    pending > 0 ? `Sync now: ${plural(pending, "watch state")} waiting to sync` : "Sync now: watch state is in sync"
+  );
+  btn.classList.toggle("waiting", pending > 0);
+  return btn;
 }
 
 /** The Manage menu: the bulk actions, each asking first where it deletes. */
@@ -1290,9 +1318,8 @@ function manageButton(
   errored: any[],
   root: HTMLElement
 ): HTMLElement {
-  const btn = el("button", { class: "btn small", title: "Manage Downloads", "aria-haspopup": "menu" }, [
-    "Manage",
-    icon("chevron-down"),
+  const btn = el("button", { class: "dl-tool", title: "Manage Downloads", "aria-label": "Manage Downloads", "aria-haspopup": "menu" }, [
+    icon("more"),
   ]);
   btn.addEventListener("click", () => {
     const watched = watchedDownloads(items);
@@ -1408,32 +1435,19 @@ export async function renderDownloads(
 
   clear(root);
   root.append(
-    el("div", { class: "section-head" }, [
+    el("div", { class: "section-head dl-head" }, [
       el("div", { class: "dl-title" }, [
         el("h1", { class: "page-title" }, ["Downloads"]),
         el("p", { class: "dl-storage" }, [storage.join(" · ")]),
       ]),
-      el("div", { class: "head-tools" }, [
-        el("button", {
-          class: "btn small",
-          title: "Show the downloads folder in Files",
-          onClick: showDownloadsFolder,
-        }, [icon("folder"), "Show in Files"]),
+      el("div", { class: "head-tools" }, [el("div", { class: "dl-tools", role: "group", "aria-label": "Downloads" }, [
         pauseButton(active.length + waiting.length > 0),
-        concurrencySelector(),
-        conversionSelector(),
-        el("span", { class: "sync-pill" }, [
-          pending > 0 ? `${pending} watch state(s) waiting to sync` : "Watch state in sync",
-        ]),
-        el("button", {
-          class: "btn small",
-          onClick: async () => {
-            await syncOfflineProgress(true);
-            renderDownloads(root, { keepTab: true });
-          },
-        }, ["Sync now"]),
+        toolButton("folder", "Show in Files", showDownloadsFolder, "Show the downloads folder in Files"),
+        syncButton(pending, root),
+        el("span", { class: "dl-tools-rule", "aria-hidden": "true" }),
+        limitsButton(),
         manageButton(items, waiting.length, errored.filter((d) => !d.unreadable), root),
-      ]),
+      ])]),
     ])
   );
 

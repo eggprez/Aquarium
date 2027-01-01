@@ -57,6 +57,10 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   keyring token; switch without a password, add one, or sign one out of this
   device from Settings → Accounts. Settings → Quick Connect approves a code
   shown by another device.
+- **Updates** — Settings → General → About checks this repository's releases,
+  downloads a newer package, compares it with the release's checksum and installs
+  it through the system's password prompt. A daily check can be turned on; until
+  then GitHub is only asked when you press the button.
 - **Up Next queue** — Play Next / Play Later on films, episodes and seasons.
   Queued titles play ahead of the series' next episode and lead the in-player
   Up next strip (Clear Up Next empties it). About 90 s before the end the next
@@ -123,7 +127,9 @@ query parameter, all of which Jellyfin 12 disables by default), and the
   - Names, overviews and artwork of downloaded items are refreshed from the
     server at most every six hours when the Downloads page opens; watched state
     is reconciled on every visit.
-  - **Manage** menu: Retry All Failed, Clear Queue, Delete Watched Downloads,
+  - The page's tools are one group of icons: pause or resume all, Show in
+    Files, Sync now (with a dot while watch state is waiting), the limits
+    (Parallel, Conversions) and the **Manage** menu: Retry All Failed, Clear Queue, Delete Watched Downloads,
     Delete All Downloads, each confirmed. Series and seasons offer Play Next
     (the next unwatched episode), Shuffle this season and **Show in Files**
     (FileManager1 `ShowItems`, or the folder via `xdg-open`). The Delete key
@@ -269,6 +275,6 @@ runtime relative to the executable; `$AQUARIUM_MPV_CONFIG` overrides it.
 Pushing a `v*` tag (e.g. `git tag v0.1.0 && git push --tags`) triggers a GitHub
 Actions build that publishes `aquarium.deb` to [Releases](https://github.com/eggprez/Aquarium/releases).
 
-Updating is `sudo apt install ./aquarium.deb` over the installed version — there is
-no self-update mechanism (the AppImage's embedded AppImageUpdate info went away
-with it).
+An installed app updates itself from there: Settings → General → About → Check for
+Updates (see `src-tauri/src/updates.rs`). Installing a downloaded package over the
+installed version with `sudo apt install ./aquarium.deb` does the same thing.

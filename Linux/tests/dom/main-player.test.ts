@@ -392,18 +392,22 @@ describe("chapters and the scrubber readout", () => {
     const img = $("pb-preview-img");
     // 750 s is thumbnail 75: sheet 0, column 5, row 7.
     scrubAt(0.5);
-    expect(box.classList.contains("on")).toBe(true);
+    expect(box.parentElement).toBe($("player-cards"));
+    expect(box.classList.contains("shown")).toBe(true);
+    expect(invokeCalls("player_set_card_hole").at(-1)!.args.hole).not.toBeNull();
     expect(text("pb-preview-time")).toBe("12:30");
     expect(img.style.backgroundImage).toBe("");
+    // Drawn as soon as its sheet is here, with the pointer at rest.
     await flush();
+    expect(img.style.backgroundImage).not.toBe("");
     scrubAt(0.5);
     expect(invokeCalls("jf_image")).toHaveLength(1);
     expect(invokeCalls("jf_image")[0]!.args.path).toBe("/Videos/ep-2/Trickplay/320/0.jpg?mediaSourceId=src-1");
     expect(img.style.backgroundImage).toBe('url("data:image/jpeg;base64,AAAA")');
-    expect(img.style.width).toBe("100px");
-    expect(img.style.height).toBe("56px");
-    expect(img.style.backgroundSize).toBe("1000px 560px");
-    expect(img.style.backgroundPosition).toBe("-500px -392px");
+    expect(img.style.width).toBe("240px");
+    expect(img.style.height).toBe("135px");
+    expect(img.style.backgroundSize).toBe("2400px 1350px");
+    expect(img.style.backgroundPosition).toBe("-1200px -945px");
     // A sheet that failed is not asked for again on every move.
     onInvoke("jf_image", () => Promise.reject(new Error("404")));
     scrubAt(0.9);
@@ -411,13 +415,27 @@ describe("chapters and the scrubber readout", () => {
     scrubAt(0.9);
     expect(invokeCalls("jf_image")).toHaveLength(2);
     mouseLeave(document.querySelector(".pb-scrub")!);
-    expect(box.classList.contains("on")).toBe(false);
+    await flush();
+    expect(box.classList.contains("shown")).toBe(false);
+    expect(invokeCalls("player_set_card_hole").at(-1)!.args.hole).toBeNull();
+    // A drag shows it too, until the thumb is let go.
+    const range = $("pb-range") as HTMLInputElement;
+    range.value = "500";
+    range.dispatchEvent(new Event("input"));
+    expect(box.classList.contains("shown")).toBe(true);
+    range.dispatchEvent(new Event("change"));
+    await flush();
+    expect(box.classList.contains("shown")).toBe(false);
+    // An open menu keeps its place.
+    click($("pb-subs"));
+    scrubAt(0.5);
+    expect(box.classList.contains("shown")).toBe(false);
   });
 
   it("shows no preview without trickplay", async () => {
     await playing({}, { duration: 1500 });
     scrubAt(0.5);
-    expect($("pb-preview").classList.contains("on")).toBe(false);
+    expect($("pb-preview").classList.contains("shown")).toBe(false);
   });
 });
 

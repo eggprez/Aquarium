@@ -471,7 +471,7 @@ describe("parseXmltv", () => {
     expect(r.programs.size).toBe(50);
     expect(r.programs.get("c49")).toHaveLength(200);
     expect(r.programs.get("c49")![199].Name).toBe("P199");
-  }, 60_000); // jsdom parses 10,000 programmes in about 3 s alone, far longer under a full parallel run
+  }, 60_000); // about 1 s alone; walking live lists took 16 s here and over 60 s on CI (2026-12-29)
 });
 
 describe("load", () => {

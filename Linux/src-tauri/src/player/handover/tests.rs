@@ -1,6 +1,6 @@
 use super::*;
 use crate::player::{Fate, Hold, PlayContext, Status};
-use crate::test_support::{capture_events, debug_log, sandbox, sign_in, wait_until, FakeServer, Resp};
+use crate::test_support::{capture_events, debug_log, sandbox, sign_in, wait_until, Body, FakeServer, Gate, Resp};
 
 // ---------- The decisions ----------
 
@@ -649,6 +649,29 @@ fn dry() -> Vec<String> {
     [quiet(), vec!["--cache=no".into(), "--demuxer-readahead-secs=0.1".into()]].concat()
 }
 
+/// A server whose line gives out: two seconds of a minute of silence, then
+/// nothing until the gate opens. mpv 0.37 (Ubuntu 24.04, CI) reads a second
+/// ahead whatever it is told, so [`dry`] alone never runs a playing stream out
+/// there. For a core told to play from the header (`--demuxer-lavf-probe-info=no`):
+/// newer FFmpeg otherwise reads past the two seconds before playing any.
+fn gives_out(gate: &Gate) -> FakeServer {
+    const RATE: u32 = 48_000 * 4;
+    let mut head = b"RIFF".to_vec();
+    head.extend((36 + RATE * 60).to_le_bytes());
+    head.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    head.extend(48_000u32.to_le_bytes());
+    head.extend(RATE.to_le_bytes());
+    head.extend(b"\x04\0\x20\0data");
+    head.extend((RATE * 60).to_le_bytes());
+    head.resize(head.len() + RATE as usize * 2, 0);
+    let gate = gate.clone();
+    FakeServer::start(move |_| Resp {
+        status: 200,
+        headers: vec![("Content-Type".into(), "audio/wav".into())],
+        body: Body::Gated { first: head.clone(), rest: vec![0; RATE as usize * 58], gate: gate.clone(), sized: true },
+    })
+}
+
 /// A step down whose old stream has run dry holds the picture where it is and
 /// swaps there. That pause is the player's own: nobody hears of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -658,7 +681,9 @@ async fn a_picture_run_dry_is_held_unannounced_and_swapped_where_it_stands() {
     let player = app.state::<Player>();
     let status = capture_events(app.handle(), "player-status");
     let stage = Arc::new(FakeStage::good());
-    playing(app.handle(), stage.clone(), &clip(), None, dry()).await;
+    let gate = Gate::new();
+    let server = gives_out(&gate);
+    playing(app.handle(), stage.clone(), &server.url, None, [quiet(), vec!["--demuxer-lavf-probe-info=no".into()]].concat()).await;
     let mut req = request(&clip());
     req.eager = true;
     req.target = 6.0;

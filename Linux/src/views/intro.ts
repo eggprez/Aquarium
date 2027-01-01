@@ -23,8 +23,8 @@ import {
   setDownloadConcurrency,
 } from "../playback";
 import { getThemePref, setThemePref, type ThemePref } from "../theme";
-import { el, clear, toast } from "../ui";
-import { choice, LANGUAGES, row, segmented, toggle } from "./settings";
+import { el, clear, qualityOption, toast } from "../ui";
+import { choice, convertingRow, LANGUAGES, row, segmented, toggle } from "./settings";
 import { seerrSettingsBlock } from "./seerrSettings";
 
 export type Step = "mode" | "quality" | "downloads" | "languages" | "appearance" | "livetv" | "seerr";
@@ -44,18 +44,6 @@ export function shouldShowIntro(cfg: any = api.getConfig()): boolean {
 /** What a skip leaves: a newcomer who never chose goes basic; anyone else as they were. */
 export function modeAfterSkip(newcomer: boolean, chose: boolean, advanced: boolean): boolean {
   return newcomer && !chose ? false : advanced;
-}
-
-/** What the account may transcode, from `/Users/Me` (null when it can't be read). */
-export async function transcodeRights(): Promise<boolean | null> {
-  try {
-    const me = await api.api("/Users/Me");
-    const p = me?.Policy;
-    if (!p) return null;
-    return p.EnableVideoPlaybackTranscoding !== false;
-  } catch {
-    return null;
-  }
 }
 
 const TRANSCODING_DOCS = "https://jellyfin.org/docs/general/post-install/transcoding/";
@@ -94,7 +82,7 @@ export function openIntro(opts: { newcomer: boolean }): Promise<void> {
   let index = 0;
   let rights: boolean | null | undefined;
   let repaint = (): void => {};
-  void transcodeRights().then((r) => {
+  void api.refreshTranscodeRights(true).then((r) => {
     rights = r;
     if (stepsFor(advanced)[index] === "quality") repaint();
   });
@@ -167,21 +155,21 @@ export function openIntro(opts: { newcomer: boolean }): Promise<void> {
               else holdQuality(q.value === "direct" ? undefined : parseInt(q.value, 10));
             },
           }, [
-            el("option", { value: "auto" }, ["Auto"]),
+            qualityOption("auto", "Auto", true),
             ...QUALITY_CHOICES.map((c) =>
-              el("option", { value: c.maxBitrate === undefined ? "direct" : String(c.maxBitrate) }, [
-                c.maxBitrate === undefined ? "Direct (original)" : c.label,
-              ])
+              c.maxBitrate === undefined
+                ? qualityOption("direct", "Direct (original)", false)
+                : qualityOption(String(c.maxBitrate), c.label, true)
             ),
           ]) as HTMLSelectElement;
           q.value = isAdaptiveEnabled() ? "auto" : defaultBitrate() === undefined ? "direct" : String(defaultBitrate());
           return [
             row("Streaming quality", "Auto adjusts to the connection; a rung holds every stream there.", q),
-            row(
+            convertingRow(row(
               "Test connection speed before playing",
               "Starts at the quality your connection can carry. The speed test may use more data.",
               toggle({ speed_check: cfg.speed_check !== false }, "speed_check")
-            ),
+            )),
             rightsLine,
           ];
         }
@@ -196,7 +184,7 @@ export function openIntro(opts: { newcomer: boolean }): Promise<void> {
           const quality = el("select", {
             class: "control md",
             onChange: () => void api.saveConfig({ download_quality: quality.value }).catch(() => {}),
-          }, api.DOWNLOAD_QUALITIES.map((d) => el("option", { value: d.label }, [d.label]))) as HTMLSelectElement;
+          }, api.DOWNLOAD_QUALITIES.map((d) => qualityOption(d.label, d.label, !d.original))) as HTMLSelectElement;
           quality.value = api.defaultDownloadQuality().label;
           const parallel = el("select", {
             class: "control md",

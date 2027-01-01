@@ -38,15 +38,19 @@ const TRACKS = [
   { id: 4, type: "sub", lang: "fre" },
 ];
 
+/** The offer of the next episode is what shows above the bar. */
+const offered = (): boolean =>
+  $("pb-upnext").classList.contains("shown") && !$("player-cards").classList.contains("hidden");
+
 describe("the Up Next card", () => {
   it("comes up over the closing stretch with the next episode, its frame and a countdown", async () => {
     const shell = await startPlaying({}, { position: 100, duration: 1500 });
-    const card = $("pb-upnext");
-    expect(card.classList.contains("on")).toBe(false);
+    expect($("pb-upnext").parentElement).toBe($("player-cards"));
+    expect(offered()).toBe(false);
     // The desktop's next button learns there is a next episode.
     expect(invokeCalls("player_set_next_available").at(-1)!.args).toEqual({ available: true });
     shell.status({ position: 1480 });
-    expect(card.classList.contains("on")).toBe(true);
+    expect(offered()).toBe(true);
     expect($("player-bar").classList.contains("upnext")).toBe(true);
     expect(text("pb-upnext-when")).toBe("Up next · in 20s");
     expect(text("pb-upnext-title")).toBe("Archer · Season 1: Episode 3 · The Third One");
@@ -62,7 +66,21 @@ describe("the Up Next card", () => {
     expect(thumb.querySelector(".ico")).not.toBeNull();
     // Gone once the file has run out.
     shell.status({ position: 1500 });
-    expect(card.classList.contains("on")).toBe(false);
+    await flush();
+    expect(offered()).toBe(false);
+  });
+
+  it("gives its place to a menu and takes it back, with one hole in the picture throughout", async () => {
+    await startPlaying({}, { position: 1480, duration: 1500 });
+    expect(offered()).toBe(true);
+    click($("pb-subs"));
+    expect($("pb-upnext").classList.contains("shown")).toBe(false);
+    expect(document.querySelectorAll("#player-cards .pb-card")).toHaveLength(1);
+    click($("pb-subs"));
+    await flush();
+    expect(offered()).toBe(true);
+    expect(document.querySelector("#player-cards .pb-card")).toBeNull();
+    expect(invokeCalls("player_set_card_hole").at(-1)!.args.hole).not.toBeNull();
   });
 
   it("only asks, without a countdown, when autoplay is off", async () => {
@@ -73,7 +91,7 @@ describe("the Up Next card", () => {
 
   it("does not appear for a film or the last episode", async () => {
     const shell = await startPlaying({}, { position: 1490, duration: 1500 }, MOVIE);
-    expect($("pb-upnext").classList.contains("on")).toBe(false);
+    expect(offered()).toBe(false);
     expect(invokeCalls("player_set_next_available").at(-1)!.args).toEqual({ available: false });
     shell.stop();
     await settle();
@@ -82,11 +100,12 @@ describe("the Up Next card", () => {
   it("Not now stops after this episode", async () => {
     const shell = await startPlaying({}, { position: 1480, duration: 1500 });
     click([...$("pb-upnext").querySelectorAll("button")].find((b) => b.textContent === "Not now")!);
-    expect($("pb-upnext").classList.contains("on")).toBe(false);
+    await flush();
+    expect(offered()).toBe(false);
     expect($("player-bar").classList.contains("upnext")).toBe(false);
     expect(shell.playback.isAutoplayCancelled()).toBe(true);
     shell.status({ position: 1485 });
-    expect($("pb-upnext").classList.contains("on")).toBe(false);
+    expect(offered()).toBe(false);
   });
 
   it("Play now starts the next episode, once, and says Starting meanwhile", async () => {
@@ -340,9 +359,6 @@ describe("playback keys", () => {
     expect(text("pb-state")).toBe("Audio delay -50 ms");
     // Any other Ctrl key is not the player's.
     expect(key("s", { ctrlKey: true }).defaultPrevented).toBe(false);
-    // And while something plays they are not the grids' poster size.
-    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).not.toBe("1.15");
-    expect(localStorage.getItem("aquarium.thumb-size")).toBeNull();
     expect(shell.api.getConfig().audio_delay).toBe(-0.05);
   });
 
@@ -527,7 +543,7 @@ describe("input relayed from the picture", () => {
     input("aquarium-ctl", "more");
     expect(document.querySelector("#player-cards .pb-card")!.getAttribute("data-card")).toBe("more");
     input("aquarium-ctl", "upnext");
-    expect(document.querySelector("#player-bar .pb-panel")!.getAttribute("data-panel")).toBe("episodes");
+    expect(document.querySelector("#player-cards .pb-card")!.getAttribute("data-card")).toBe("episodes");
     input("aquarium-ctl", "upnext");
     input("aquarium-ctl", "stop-after");
     expect(text("pb-state")).toBe("Stopping after this episode");

@@ -14,7 +14,6 @@ import {
   EPISODE,
   fakeTimers,
   MOVIE,
-  panel,
   propSets,
   sendTracks,
   settle,
@@ -27,25 +26,6 @@ afterEach(teardownShell);
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const texts = (root: ParentNode | null, sel: string): string[] => [...(root?.querySelectorAll(sel) ?? [])].map((n) => n.textContent ?? "");
-
-// ---------- Strips, inside the bar ----------
-
-function open(btn: string): HTMLElement {
-  click($(btn));
-  return panel()!;
-}
-
-function pick(label: string): void {
-  click(buttonNamed(label, panel()!));
-}
-
-function notes(): string[] {
-  return texts(panel(), ".pb-panel-note");
-}
-
-function primaries(): string[] {
-  return texts(panel(), "button.primary");
-}
 
 // ---------- Cards, in the band above the bar ----------
 
@@ -104,11 +84,11 @@ function pickChip(label: string): void {
   click(buttonNamed(label, card()!));
 }
 
-/** A strip reached through a row of the More card. */
+/** A card reached through a row of the More card. */
 function openFromMore(title: string): HTMLElement {
   openCard("pb-more");
   pickRow(title);
-  return panel()!;
+  return card()!;
 }
 
 /** The pills lit as open. */
@@ -208,42 +188,33 @@ describe("card and strip frames", () => {
     }
   });
 
-  it("opens a strip inside the bar, with its label and a Close, and never a card and a strip together", async () => {
+  it("opens the episodes as a card like any other, and nothing over the bar's own controls", async () => {
     await startPlaying();
-    const p = open("pb-episodes");
-    expect(p.parentElement).toBe($("player-bar"));
-    expect(p.dataset.panel).toBe("episodes");
-    expect(p.querySelector(".pb-panel-label")!.textContent).toBe("Up next");
+    const c = openCard("pb-episodes");
+    expect(c.parentElement).toBe($("player-cards"));
+    expect(c.dataset.card).toBe("episodes");
+    expect(c.querySelector("h4")!.textContent).toBe("Up Next");
     expect(litPills()).toEqual(["pb-episodes"]);
-    // A card closes the strip.
     openCard("pb-audio");
-    expect(panel()).toBeNull();
+    expect(document.querySelectorAll(".pb-card")).toHaveLength(1);
     expect(litPills()).toEqual(["pb-audio"]);
-    // And a strip the card.
-    open("pb-episodes");
-    expect(litPills()).toEqual(["pb-episodes"]);
+    // The bar holds its controls and no more, whatever is open.
+    expect($("player-bar").querySelector(".pb-queue-tile, .pb-float, .pb-card")).toBeNull();
+    openCard("pb-episodes");
+    click($("pb-episodes"));
     await flush();
     expect(card()).toBeNull();
-    expect(document.querySelectorAll(".pb-panel")).toHaveLength(1);
-    // The same pill again closes it.
-    click($("pb-episodes"));
-    expect(panel()).toBeNull();
-    open("pb-episodes");
-    click(panel()!.querySelector(".pb-panel-close")!);
-    expect(panel()).toBeNull();
     expect(litPills()).toEqual([]);
   });
 
-  it("lights the More pill for the strips its card leads to", async () => {
+  it("lights the More pill for the cards it leads to", async () => {
     await startPlaying();
     openCard("pb-more");
     expect(litPills()).toEqual(["pb-more"]);
     pickRow("Subtitle and audio delay");
-    expect(panel()).not.toBeNull();
+    expect(card()!.dataset.card).toBe("tune");
     expect(litPills()).toEqual(["pb-more"]);
-    await flush();
-    expect(card()).toBeNull();
-    click(panel()!.querySelector(".pb-panel-close")!);
+    click(card()!.querySelector(".pb-card-close")!);
     expect(litPills()).toEqual([]);
   });
 });
@@ -403,7 +374,7 @@ describe("the More card", () => {
       ["Change channel", "Page Up and Page Down step through them"],
     ]);
     pickRow("Change channel");
-    expect(panel()!.dataset.panel).toBe("channels");
+    expect(card()!.dataset.card).toBe("channels");
   });
 });
 
@@ -421,19 +392,12 @@ describe("speed and delays", () => {
     expect(chipsOn()).toEqual(["1.5×"]);
   });
 
-  it("sets speed, steps subtitle and audio delay, and keeps its readouts in step with mpv", async () => {
+  it("steps subtitle and audio delay, and keeps its readouts in step with mpv", async () => {
     const shell = await startPlaying();
     shell.status({ speed: 1, sub_delay: 0, audio_delay: 0 });
     const p = openFromMore("Subtitle and audio delay");
-    expect(p.dataset.panel).toBe("tune");
-    expect(p.classList.contains("pb-tune")).toBe(true);
-    expect(primaries()).toEqual(["Normal"]);
-    pick("1.5×");
-    expect(propSets("speed")).toEqual([1.5]);
-    shell.status({ speed: 1.5 });
-    expect(primaries()).toEqual(["1.5×"]);
-
-    const values = () => [...p.querySelectorAll(".pb-panel-value")].map((v) => v.textContent);
+    expect(p.dataset.card).toBe("tune");
+    const values = () => [...p.querySelectorAll(".pb-step-value")].map((v) => v.textContent);
     expect(values()).toEqual(["0.0s", "0 ms"]);
     const minus = [...p.querySelectorAll("button")].filter((b) => b.textContent === "−");
     const plus = [...p.querySelectorAll("button")].filter((b) => b.textContent === "+");
@@ -517,15 +481,16 @@ describe("chapters", () => {
   it("lists the chapters from the start, lights the one playing, and jumps to one", async () => {
     const shell = await startPlaying({}, { position: 400, duration: 1500, chapters: [{ time: 300, title: "Middle" }, { time: 900, title: "" }] });
     const p = openFromMore("Chapters");
-    expect(p.dataset.panel).toBe("chapters");
-    const buttons = [...p.querySelectorAll<HTMLButtonElement>("button.pb-chapter")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["0:00Chapter 1", "5:00Middle", "15:00Chapter 3"]);
-    expect(primaries()).toEqual(["5:00Middle"]);
+    expect(p.dataset.card).toBe("chapters");
+    expect(rows()).toEqual([["Chapter 1", "0:00"], ["Middle", "5:00"], ["Chapter 3", "15:00"]]);
+    const playing = () => texts(p, ".pb-card-row.selected .pb-card-title");
+    expect(playing()).toEqual(["Middle"]);
     // Half a second early still counts as in it.
     shell.status({ position: 899.6 });
-    expect(primaries()).toEqual(["15:00Chapter 3"]);
-    click(buttons[0]!);
-    expect(panel()).toBeNull();
+    expect(playing()).toEqual(["Chapter 3"]);
+    pickRow("Chapter 1");
+    await flush();
+    expect(card()).toBeNull();
     expect(invokeCalls("player_seek").at(-1)!.args).toEqual({ seconds: 0, absolute: true });
   });
 });
@@ -710,7 +675,6 @@ describe("stream info", () => {
     emitEvent("player-status", { active: false, requested_stop: true });
     await settle();
     void shell;
-    expect(document.querySelector(".pb-panel")).toBeNull();
     expect(card()).toBeNull();
   });
 
@@ -916,14 +880,13 @@ describe("quality", () => {
   });
 });
 
-describe("Up next strip", () => {
+describe("the Up Next list", () => {
   it("shows the season with the playing episode marked, what follows it, and what was watched", async () => {
     await startPlaying();
-    const p = open("pb-episodes");
-    expect(p.classList.contains("pb-queue")).toBe(true);
-    expect(notes()).toEqual(["Loading episodes…"]);
+    const p = openCard("pb-episodes");
+    expect(cardNotes()).toEqual(["Loading episodes…"]);
     await settle();
-    expect(p.querySelector(".pb-panel-label")!.textContent).toBe("Archer · Season 1");
+    expect(p.querySelector("h4")!.textContent).toBe("Archer · Season 1");
     const tiles = [...p.querySelectorAll<HTMLButtonElement>(".pb-queue-tile")];
     expect(tiles.map((t) => t.title)).toEqual(["1. The First One", "2. The Second One", "3. The Third One", ""]);
     expect(tiles.map((t) => t.querySelector(".pb-queue-status")!.textContent)).toEqual(["Watched", "Playing", "Up next", ""]);
@@ -935,10 +898,11 @@ describe("Up next strip", () => {
     expect(tiles[2]!.querySelector(".pb-queue-status")!.classList.contains("live")).toBe(true);
     // The playing tile closes the panel; another starts that episode.
     click(tiles[1]!);
-    expect(panel()).toBeNull();
-    open("pb-episodes");
+    await flush();
+    expect(card()).toBeNull();
+    openCard("pb-episodes");
     await settle();
-    click(panel()!.querySelectorAll<HTMLButtonElement>(".pb-queue-tile")[2]!);
+    click(card()!.querySelectorAll<HTMLButtonElement>(".pb-queue-tile")[2]!);
     await settle();
     expect(invokeCalls("player_play").at(-1)!.args.req.ctx.item_id).toBe("ep-3");
   });
@@ -946,39 +910,24 @@ describe("Up next strip", () => {
   it("shows minutes for an unwatched episode that is not next", async () => {
     const shell = await startPlaying({}, {}, EP1);
     void shell;
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    const tiles = [...panel()!.querySelectorAll(".pb-queue-tile")];
+    const tiles = [...card()!.querySelectorAll(".pb-queue-tile")];
     expect(tiles.map((t) => t.querySelector(".pb-queue-status")!.textContent)).toEqual(["Playing", "Up next", "22 min", ""]);
-  });
-
-  it("scrolls the strip sideways on a vertical wheel, and leaves a sideways one alone", async () => {
-    await startPlaying();
-    open("pb-episodes");
-    await settle();
-    const strip = panel()!.querySelector<HTMLElement>(".pb-queue-strip")!;
-    strip.scrollLeft = 0;
-    const down = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
-    strip.dispatchEvent(down);
-    expect(down.defaultPrevented).toBe(true);
-    expect(strip.scrollLeft).toBe(120);
-    const side = new WheelEvent("wheel", { deltaX: 50, deltaY: 10, cancelable: true });
-    strip.dispatchEvent(side);
-    expect(side.defaultPrevented).toBe(false);
   });
 
   it("says so for something that is not an episode, or a season with nothing else", async () => {
     const shell = await startPlaying({}, {}, MOVIE);
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    expect(notes()).toEqual(["Not playing an episode"]);
+    expect(cardNotes()).toEqual(["Not playing an episode"]);
     click($("pb-episodes"));
     await shell.play({ ...EPISODE, SeasonId: "season-1" });
     const empty = await startPlaying({ episodes: [] });
     void empty;
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    expect(notes()).toEqual(["No other episodes in this season"]);
+    expect(cardNotes()).toEqual(["No other episodes in this season"]);
   });
 
   it("says the queue needs the server while offline", async () => {
@@ -986,17 +935,17 @@ describe("Up next strip", () => {
     const shell = await startPlaying({ ping: () => up, episodes: () => Promise.reject(new Error("x")) });
     up = false;
     await shell.api.checkOnline();
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    expect(notes()).toEqual(["Offline — the queue needs the server"]);
+    expect(cardNotes()).toEqual(["Offline — the queue needs the server"]);
   });
 
   it("leads with titles queued by hand, which play, come off on right-click, and clear together", async () => {
     const shell = await startPlaying();
     await shell.playback.queueNext([{ Id: "q-1", Type: "Movie", Name: "Heat" }, { Id: "q-2", Type: "Episode", SeriesName: "Other", Name: "Pilot" }]);
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    const tiles = () => [...panel()!.querySelectorAll<HTMLButtonElement>(".pb-queue-tile")];
+    const tiles = () => [...card()!.querySelectorAll<HTMLButtonElement>(".pb-queue-tile")];
     expect(tiles().slice(0, 2).map((t) => t.querySelector(".pb-queue-name")!.textContent)).toEqual(["Heat", "Other · Pilot"]);
     expect(tiles().slice(0, 2).map((t) => t.querySelector(".pb-queue-status")!.textContent)).toEqual(["Up next · queued", "Queued"]);
     // With a queue, the series' next episode is no longer "Up next".
@@ -1014,29 +963,30 @@ describe("Up next strip", () => {
     expect(invokeCalls("player_play").at(-1)!.args.req.ctx.item_id).toBe("q-1");
 
     await shell.playback.queueNext([{ Id: "q-3", Type: "Movie", Name: "Ronin" }]);
-    open("pb-episodes");
-    pick("Clear Up Next");
+    openCard("pb-episodes");
+    pickRow("Clear Up Next");
     expect(shell.playback.getUserQueue()).toEqual([]);
     expect(toasts()).toContain("Up Next cleared");
-    expect(panel()).toBeNull();
+    await flush();
+    expect(card()).toBeNull();
   });
 
   it("shows just the queue for something that is not an episode", async () => {
     const shell = await startPlaying({}, {}, MOVIE);
     await shell.playback.queueNext([{ Id: "q-1", Type: "Movie", Name: "Ronin" }]);
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    expect(notes()).toEqual([]);
-    expect(panel()!.querySelectorAll(".pb-queue-strip .pb-queue-tile.queued")).toHaveLength(1);
+    expect(cardNotes()).toEqual([]);
+    expect(card()!.querySelectorAll(".pb-queue-list .pb-queue-tile.queued")).toHaveLength(1);
   });
 
   it("toasts a queued title or an episode that would not start", async () => {
     const shell = await startPlaying();
     await shell.playback.queueNext([{ Id: "q-1", Type: "Movie", Name: "Heat" }]);
     onInvoke("player_play", () => Promise.reject(new Error("mpv gone")));
-    open("pb-episodes");
+    openCard("pb-episodes");
     await settle();
-    click(panel()!.querySelector<HTMLButtonElement>(".pb-queue-tile.queued")!);
+    click(card()!.querySelector<HTMLButtonElement>(".pb-queue-tile.queued")!);
     await settle();
     expect(toasts().some((t) => t.includes("mpv gone"))).toBe(true);
   });
@@ -1044,20 +994,52 @@ describe("Up next strip", () => {
   it("draws nothing into a panel that was closed while the season loaded", async () => {
     let release: (v: any) => void = () => {};
     await startPlaying({ episodes: () => new Promise((r) => (release = r)) });
-    const p = open("pb-episodes");
+    const p = openCard("pb-episodes");
     click($("pb-episodes"));
     release(EP3 ? [EP1, EPISODE] : []);
     await settle();
-    expect(p.querySelector(".pb-queue-strip")).toBeNull();
+    expect(p.querySelector(".pb-queue-list")).toBeNull();
   });
 });
 
 describe("channels", () => {
-  it("opens the line-up inside the bar while a channel plays", async () => {
+  it("opens the line-up as a card while a channel plays", async () => {
     const shell = await bootPlayer();
     await shell.playChannel(CHANNEL);
-    const p = open("pb-channels");
-    expect(p.dataset.panel).toBe("channels");
-    expect(p.classList.contains("pb-channels")).toBe(true);
+    const p = openCard("pb-channels");
+    expect(p.dataset.card).toBe("channels");
+    expect(p.querySelector("h4")!.textContent).toBe("Channels");
+  });
+});
+
+describe("an account the server won't convert for", () => {
+  const me = (may: boolean) => [/\/Users\/Me$/, () => ({ Policy: { EnableVideoPlaybackTranscoding: may } })] as [RegExp, any];
+
+  it("blurs Auto and every rung in the Quality card, says why, and plays the file", async () => {
+    const shell = await startPlaying({ routes: [me(false)] });
+    expect(shell.api.canTranscode()).toBe(false);
+    openCard("pb-quality");
+    const locked = [...card()!.querySelectorAll<HTMLButtonElement>(".pb-card-row.no-transcode")];
+    expect(locked).toHaveLength(shell.playback.QUALITY_CHOICES.length); // Auto, and every rung but Direct
+    for (const r of locked) {
+      expect(r.disabled).toBe(true);
+      expect(r.querySelector(".nt-label")).not.toBeNull();
+      expect(r.querySelector(".pb-card-detail")!.textContent).toBe("Transcode Not Available");
+    }
+    expect(row("Direct (original)").disabled).toBe(false);
+    expect(ticked()).toEqual(["Direct (original)"]);
+    expect(cardNotes()[0]).toContain("can't use transcoding");
+  });
+
+  it("offers them again, in the open card, the moment the server will", async () => {
+    let may = false;
+    const shell = await startPlaying({ routes: [[/\/Users\/Me$/, () => ({ Policy: { EnableVideoPlaybackTranscoding: may } })]] });
+    openCard("pb-quality");
+    expect(row("Auto").disabled).toBe(true);
+    may = true;
+    await shell.api.refreshTranscodeRights(true);
+    expect(card()!.dataset.card).toBe("quality");
+    expect(row("Auto").disabled).toBe(false);
+    expect(card()!.querySelector(".no-transcode")).toBeNull();
   });
 });

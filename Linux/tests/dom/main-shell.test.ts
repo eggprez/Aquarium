@@ -87,7 +87,7 @@ describe("sidebar", () => {
       // regression: 56a1825 — Jellyfin's box sets get an entry of their own.
       "Collections #/lib/bs",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
       "Audiobooks #/books",
       "— Live",
       "Live TV #/livetv",
@@ -414,7 +414,7 @@ describe("going offline and coming back", () => {
       "Downloads #/downloads",
       "— Libraries",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
       "Audiobooks #/books",
     ]);
     up = true;
@@ -446,7 +446,7 @@ describe("going offline and coming back", () => {
       "— Libraries",
       "Films #/lib/m",
       "Listen Now #/music/discover",
-      "Library #/music/library",
+      "Music #/music/library",
     ]);
     location.hash = "#/lib/m";
     await settle();
@@ -818,33 +818,17 @@ describe("search", () => {
   });
 });
 
-describe("the grids' poster size on the keyboard (the Mac's ⌘= / ⌘− / ⌘0)", () => {
-  it("Ctrl+= and Ctrl+− step it, Ctrl+0 puts it back, and the sheet lists them", async () => {
-    localStorage.removeItem("aquarium.thumb-size");
-    await bootShell();
-    const size = (): string => document.documentElement.style.getPropertyValue("--thumb-scale");
-    expect(key("=", { ctrlKey: true }).defaultPrevented).toBe(true);
-    expect(size()).toBe("1.15");
-    key("+", { ctrlKey: true });
-    expect(size()).toBe("1.3");
-    key("-", { ctrlKey: true });
-    expect(size()).toBe("1.15");
-    key("0", { ctrlKey: true });
-    expect(size()).toBe("1");
-    // Not while typing in a field.
-    const input = $("search-input") as HTMLInputElement;
-    expect(key("=", { ctrlKey: true }, input).defaultPrevented).toBe(false);
-    expect(size()).toBe("1");
-    key("?");
-    const rows = [...document.querySelectorAll(".dialog .shortcut-row")].map((r) => r.textContent ?? "");
-    expect(rows.some((r) => r.includes("Bigger / smaller posters in grids"))).toBe(true);
-    expect(rows.some((r) => r.includes("Select every title in a library"))).toBe(true);
-  });
-
-  it("puts the saved size on the page at start", async () => {
+describe("the poster size, which is not a choice any more", () => {
+  it("leaves Ctrl+= / Ctrl+− / Ctrl+0 alone with nothing playing, and off the shortcut sheet", async () => {
+    // A size saved by an older version changes nothing.
     localStorage.setItem("aquarium.thumb-size", "0.75");
     await bootShell();
-    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).toBe("0.75");
+    for (const k of ["=", "+", "-", "0"]) expect(key(k, { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(document.documentElement.style.getPropertyValue("--thumb-scale")).toBe("");
+    key("?");
+    const rows = [...document.querySelectorAll(".dialog .shortcut-row")].map((r) => r.textContent ?? "");
+    expect(rows.some((r) => r.includes("posters in grids"))).toBe(false);
+    expect(rows.some((r) => r.includes("Select every title in a library"))).toBe(true);
     localStorage.removeItem("aquarium.thumb-size");
   });
 });
@@ -1040,14 +1024,6 @@ describe("a narrow (tiled) window", () => {
     // On by the 480px minimum, off again by the 686px of a half tile.
     expect(Number(m![1])).toBeGreaterThanOrEqual(480);
     expect(Number(m![1])).toBeLessThan(686);
-  });
-
-  it("makes room for the Up Next card by putting the pills away", () => {
-    const { readFileSync } = require("node:fs") as typeof import("node:fs");
-    const { resolve } = require("node:path") as typeof import("node:path");
-    const css = readFileSync(resolve(__dirname, "../../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    // How they fit is measured in the real engine (tests/e2e/server.py).
-    expect(css).toMatch(/@media\s*\(max-width:\s*1100px\)\s*\{[^@]*?#player-bar\.upnext \.pb-pill:not\(#pb-more\)\s*\{\s*display:\s*none/);
   });
 
   it("still names every row and the account control in their tooltips", async () => {

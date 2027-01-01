@@ -26,6 +26,9 @@ const STAR_PATH = "m12 3.7 2.55 5.17 5.7.83-4.13 4.02.98 5.68L12 16.72l-5.1 2.68
 const PATHS = {
   // ---- Actions ----
   play: `<path ${SOLID} d="M8 5.9a.8.8 0 0 1 1.22-.68l9.1 5.4a.8.8 0 0 1 0 1.38l-9.1 5.4A.8.8 0 0 1 8 16.72z"/>`,
+  refresh: `<path ${STROKE} d="M19.5 12a7.5 7.5 0 0 1-13.6 4.3M4.5 12a7.5 7.5 0 0 1 13.6-4.3"/><path ${STROKE} d="M18.6 3.9v4h-4M5.4 20.1v-4h4"/>`,
+  sliders: `<path ${STROKE} d="M4 8h8.2M16.8 8H20M4 16h3.2M11.8 16H20"/><circle ${STROKE} cx="14.5" cy="8" r="2.3"/><circle ${STROKE} cx="9.5" cy="16" r="2.3"/>`,
+  more: `<path ${STROKE} stroke-width="2.6" d="M6 12h.01M12 12h.01M18 12h.01"/>`,
   download: `<path ${STROKE} d="M12 3.5v10m0 0 3.8-3.8M12 13.5 8.2 9.7"/><path ${STROKE} d="M4.5 16.5v2a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2"/>`,
   check: `<path ${STROKE} stroke-width="2.2" d="m5 12.4 4.8 4.8L19 7"/>`,
   star: `<path ${SOLID} d="${STAR_PATH}"/>`,

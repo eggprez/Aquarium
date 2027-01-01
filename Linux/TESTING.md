@@ -52,7 +52,7 @@ best-effort smoke run.
   scripted local Jellyfin. Tests that need a real session bus are `#[ignore]` and run with
   `AQUARIUM_TEST_REAL_DBUS=1 cargo test -- --ignored <name>`.
 - **portable-tests.** `src-tauri/portable-tests/` compiles config, discovery, download_extras,
-  downloads, jellyfin, prefs, progress, seerr, server and test_support from the app's own source files
+  downloads, jellyfin, prefs, progress, seerr, server, updates and test_support from the app's own source files
   (by `#[path]`), so their tests run on a Mac. On macOS `secret` and `idle` are in-memory doubles
   (`portable-tests/stubs.rs`); the real ones are tested on Linux.
 
@@ -588,8 +588,8 @@ read times (`server.rs`) are pinned by a Rust test. What is different on purpose
 - [ ] (2026-12-06) Download audio language and one conversion at a time. Settings → Storage →
   Download audio language Japanese, Audio language English: a 720p download of an episode with
   English and Japanese tracks plays in Japanese from the file, even for a show last watched in
-  English; with it back on "Same as playback" the next one is English. Downloads page → Parallel
-  1 at a time, Conversions 1 at a time: queue a 720p episode and an original-quality film, and both
+  English; with it back on "Same as playback" the next one is English. Downloads page → the
+  sliders icon → Parallel 1 at a time, Conversions 1 at a time: queue a 720p episode and an original-quality film, and both
   download at once; a second 720p episode waits ("Waiting for the transcode ahead of it") until
   the first finishes. Conversions "Within the parallel limit": only one of them runs.
 - [ ] (2026-12-06) Settings that match the Apple app. Settings → Video → Streaming quality set to
@@ -788,13 +788,11 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
 
 34. **Parity batch 3 (2026-12-17).** In a library with a few screens of films, scroll down: the
     name, count and filter bar stay just under the top bar with nothing showing through, and the
-    first row of posters is not hidden under them at the top. Smaller / the slider / Bigger at the
-    end of the filter bar resize the posters in every grid (also search, favourites, a person's
-    page, downloads), down to about ten across and up to about four at 1150 px; the ends grey out.
-    With nothing playing, Ctrl+= / Ctrl+− / Ctrl+0 do the same and move the slider; while a film
-    plays they stay the audio delay. Quit and start again: the size is kept.
+    first row of posters is not hidden under them at the top. There is no poster-size control
+    anywhere, and with nothing playing Ctrl+= / Ctrl+− / Ctrl+0 do nothing; while a film plays
+    they are the audio delay.
 
-35. **Parity batch 4 (2026-12-17).** In a library, the list button beside the poster size turns
+35. **Parity batch 4 (2026-12-17).** In a library, the list button turns
     the grid into rows (small poster, title, star for a favourite, year, runtime, rating, score,
     a tick or a progress bar); the column headings stay under the top bar and line up with the
     rows. Click Year: the list re-sorts by release, newest first, and the sort menu follows; click
@@ -924,6 +922,33 @@ alone; end it with `kill <pid>`, never MPRIS Quit. Look in `~/.local/share/aquar
     second one open): both go and the process exits. Sign out with a second window open: it
     closes. Change the theme in the main window's Settings, then click into the second
     window: nothing is lost from either's settings (config.json keeps both windows' keys).
+
+52. **Player floats and transcoding permission (2026-12-25).** On Wayland, play a film with scrub
+    images: moving along the scrubber shows the frame in a card above it, following the pointer
+    and stopping at the window's edges, and dragging the thumb does too; the bar itself never
+    changes. Near the end of an episode "Up next" is a card above the bar, in the window and in
+    fullscreen with the bar hidden, and its buttons take a click; opening a menu takes its place
+    and closing it brings it back. Episodes, channels, chapters and the delays open as cards like
+    Audio and Subtitles. On a 2x screen the logo in the sidebar is sharp. In Jellyfin, turn off
+    "Allow video playback that requires transcoding" for the account and open the Quality card:
+    every choice but the original is blurred with "Transcode Not Available", as they are in the
+    Download menus and Settings; turn it on again and the saved choices are back. On Downloads the
+    tools are one group of icons at the right of the title at every window width, each naming
+    itself under the pointer; with something watched offline, Sync now carries a dot until it is
+    sent.
+
+53. **Updating from GitHub (2026-12-29).** With an older version installed from its .deb than the
+    latest release: Settings › General › About › Check for Updates names the new version, Install
+    counts the download up and the desktop asks for the password. Close that prompt: the row says
+    so and offers Try Again, and `dpkg -s aquarium` still gives the old version. Try again with the
+    password: Restart Now appears; leave Settings and come back, and it is still there. It closes
+    the app and opens the new version, signed in. With "Check for updates daily" on, the next start
+    says a version is available once, about ten seconds in; off, nothing is sent to GitHub (`ss` or
+    the router's log). A build run from `target/release` offers the download page and no Install.
+
+54. **Now Playing's cover (2026-12-29).** With Now Playing open, resize the window to a few odd
+    sizes and press Next through songs from albums with different covers: no line of the last
+    cover stays at the right edge.
 
 ## Function inventory
 
@@ -2861,9 +2886,8 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 
 | Function | Source | Test file | Kind | Status |
 |---|---|---|---|---|
-| thumbSize, setThumbSize, applyThumbSize, bigger, smaller, actualSize, canGrow, canShrink | src/thumbSize.ts | tests/unit/thumbSize.test.ts | unit | tested |
-| thumbSizeControl, the `.lib-sticky` header | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (the sticky offset itself: manual item 34; checked in a static mock at 1150 px) |
-| Ctrl+= / Ctrl+− / Ctrl+0 in shellShortcut, applyThumbSize at boot | src/main.ts | tests/dom/main-shell.test.ts; tests/dom/main-controls.test.ts (not while playing) | DOM | tested |
+| the `.lib-sticky` header, no poster size | src/views/library.ts | tests/dom/views-library.test.ts | DOM | tested (the sticky offset itself: manual item 34; checked in a static mock at 1150 px) |
+| Ctrl+= / Ctrl+− / Ctrl+0 do nothing with nothing playing | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
 | `photo` icon | src/icons.ts | tests/unit/icons.test.ts | unit | tested |
 
 
@@ -3044,8 +3068,33 @@ One row per function, method, Tauri command and constant with logic. Kind: `unit
 | Settings Advanced mode, Test audio sync | src/views/settings.ts, settingsMode.ts, main.ts | tests/e2e/server.py | e2e | tested |
 | Open in New Window, browse window | src/windows.ts, main.ts, src-tauri/src/lib.rs | tests/e2e/server.py | e2e | tested |
 | tiled windows: page widths, poster shape, Play in view, rail names, music tabs | src/styles.css, music.css, settings.css | tests/e2e/server.py ("tiled:") | e2e | tested at 720x890, 720x430, 1440x430, 480x430 |
-| tiled windows: player bar overlaps (film, episode, Skip, Up Next) and the card after a resize | src/styles.css, src/main.ts placeCard | tests/e2e/server.py ("tiled:"); tests/dom/main-panels.test.ts | e2e, dom | tested at 19 widths |
+| tiled windows: player bar overlaps (film, episode, Skip, Up Next), the scrub image above the bar, and the card after a resize | src/styles.css, src/main.ts placeFloat | tests/e2e/server.py ("tiled:"); tests/dom/main-panels.test.ts | e2e, dom | tested at 19 widths |
 | test_resize_window | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
 | test_auto_move | src-tauri/src/lib.rs | tests/e2e/server.py | e2e | test hook |
 | real films: library posters, detail metadata and images, search, play, seek, resume point | src/views/library.ts, item.ts, playback.ts, ui.ts | tests/e2e/server.py (Open Movies) | e2e | tested |
-| startDownload, setDownloadsPaused, restoreDownloadQueue, playLocal, the Downloads page's row and card | src/playback.ts, src/views/downloads.ts, item.ts, src-tauri/src/downloads.rs | tests/e2e/downloads.py | e2e | written, not run |
+| startDownload, setDownloadsPaused, restoreDownloadQueue, playLocal, the Downloads page's row and card | src/playback.ts, src/views/downloads.ts, item.ts, src-tauri/src/downloads.rs | tests/e2e/downloads.py | e2e | tested (2026-12-25, 14 checks) |
+
+
+### Player floats and transcoding permission (added 2026-12-25)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| showScrubPreview, hideScrubPreview, floating, syncCardHole, placeFloat | src/main.ts | tests/dom/main-player.test.ts; tests/e2e/server.py ("tiled:") | DOM, e2e | tested |
+| offerUpNext, syncUpNext over the picture, in fullscreen, and giving way to a menu | src/main.ts | tests/dom/main-controls.test.ts; tests/dom/main-fullscreen.test.ts | DOM | tested |
+| toggleEpisodePanel, toggleDelayCard, chapters and channels as cards | src/main.ts, src/channels-panel.ts | tests/dom/main-panels.test.ts; tests/dom/channels-panel.test.ts | DOM | tested |
+| canTranscode, refreshTranscodeRights, download defaults | src/api.ts | tests/unit/api-media.test.ts | unit | tested |
+| playItem, isAdaptiveEnabled, defaultBitrate without the permission | src/playback.ts | tests/unit/playback-start.test.ts | unit | tested |
+| qualityButton, qualityOption, fillMenu `converts`, convertingRow, the logo without a filter | src/ui.ts, src/views/settings.ts, public/aquarium-logo.svg | tests/dom/transcode-locks.test.ts | DOM | tested |
+| the Quality card blurred, and live again when the server allows it | src/main.ts | tests/dom/main-panels.test.ts | DOM | tested |
+| toolButton, limitsButton (Parallel, Conversions, locked), syncButton, pauseButton | src/views/downloads.ts | tests/dom/views-downloads.test.ts | DOM | tested |
+
+### Updating from GitHub releases (added 2026-12-29)
+
+| Function | Source | Test file | Kind | Status |
+|---|---|---|---|---|
+| version, latest, newer, installable, check_at, checksum_in, fetch, outcome, Busy | src-tauri/src/updates.rs | src-tauri/src/updates.rs (mod tests) | unit | tested |
+| latest and fetch against the real release | src-tauri/src/updates.rs | `the_real_latest_release_downloads_and_matches` (`#[ignore]`, needs the internet) | integration | run by name |
+| hand_to_apt, restart_on_exit, exiting, update_check, update_install, update_restart | src-tauri/src/updates.rs, lib.rs | — | needs a real desktop | manual checklist 53 |
+| updateRow, checkForUpdate, installUpdate, dailyUpdateCheck | src/updates.ts | tests/dom/updates.test.ts | DOM | tested |
+| the music library's row named Music | src/main.ts | tests/dom/main-shell.test.ts | DOM | tested |
+| Now Playing's cover on its own layer | src/music.css | tests/unit/cover-layer.test.ts (the rule is there); manual checklist 54 (the picture) | unit, manual | tested |

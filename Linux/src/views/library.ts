@@ -14,7 +14,6 @@ import { getCached, setCached, itemSignature } from "../cache";
 import * as m from "../musicApi";
 import { shelf, musicCard, songList } from "./musicCommon";
 import { seerrItemHooks, seerrSearchSection } from "./requests";
-import * as thumbs from "../thumbSize";
 import { attachSelection } from "../selection";
 import * as listView from "../libraryList";
 
@@ -67,44 +66,6 @@ function savePrefs(libId: string, prefs: LibPrefs): void {
   } catch {
     // Quota exceeded — settings just won't survive a restart.
   }
-}
-
-/**
- * Smaller, a slider and Bigger: the grid's poster size, as the Mac app's
- * library toolbar has it. The same value as Ctrl+− / Ctrl+= / Ctrl+0, so the
- * keys move the slider too.
- */
-export function thumbSizeControl(): HTMLElement {
-  const smaller = el("button", { class: "btn icon small", title: "Smaller (Ctrl+−)", "aria-label": "Smaller" }, [icon("photo", 12)]) as HTMLButtonElement;
-  const bigger = el("button", { class: "btn icon small", title: "Bigger (Ctrl+=)", "aria-label": "Bigger" }, [icon("photo", 18)]) as HTMLButtonElement;
-  const slider = el("input", {
-    type: "range",
-    min: String(thumbs.THUMB_MIN),
-    max: String(thumbs.THUMB_MAX),
-    step: "0.05",
-    title: "Thumbnail size",
-    "aria-label": "Thumbnail size",
-  }) as HTMLInputElement;
-  const wrap = el("div", { class: "thumb-size" }, [smaller, slider, bigger]);
-  const sync = (v: number = thumbs.thumbSize()): void => {
-    slider.value = String(v);
-    smaller.disabled = !thumbs.canShrink(v);
-    bigger.disabled = !thumbs.canGrow(v);
-  };
-  smaller.addEventListener("click", () => sync(thumbs.smaller()));
-  bigger.addEventListener("click", () => sync(thumbs.bigger()));
-  slider.addEventListener("input", () => sync(thumbs.setThumbSize(Number(slider.value))));
-  // Keys pressed elsewhere; the listener goes with the control.
-  const onChange = (ev: Event): void => {
-    if (!wrap.isConnected) {
-      document.removeEventListener(thumbs.THUMB_EVENT, onChange);
-      return;
-    }
-    sync((ev as CustomEvent).detail);
-  };
-  document.addEventListener(thumbs.THUMB_EVENT, onChange);
-  sync();
-  return wrap;
 }
 
 /** A filter that reads as on/off at a glance, rather than a checkbox. */
@@ -253,13 +214,11 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
     savePrefs(libId, prefs);
     void loadPage(true);
   });
-  // Grid or list, the Mac's View ▸ as Icons / as List. Poster size only
-  // means something in the grid.
+  // Grid or list, the Mac's View ▸ as Icons / as List.
   let layout = listView.libraryLayout();
-  const sizeCtl = thumbSizeControl();
   const layoutCtl = listView.layoutSwitch(layout, (next) => setLayout(next));
   // "3 Selected" goes in front of the switch once the grid exists (below).
-  bar.append(genreSel, filter, layoutCtl, sizeCtl);
+  bar.append(genreSel, filter, layoutCtl);
   const listHead = el("div", { class: "lib-list-head-wrap" });
   sticky.append(bar, listHead);
 
@@ -279,7 +238,6 @@ export async function renderLibrary(root: HTMLElement, libId: string): Promise<v
 
   function applyLayout(): void {
     grid.className = layout === "list" ? "lib-list" : "card-grid";
-    sizeCtl.hidden = layout === "list";
     paintListHead();
   }
 
