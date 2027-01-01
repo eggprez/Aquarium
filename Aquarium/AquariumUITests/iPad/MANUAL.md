@@ -875,6 +875,17 @@ long 1080p title:
       stream, `stall at …` with the grace that held it off, `stall not
       counted: …`, and `auto move: down to … sized by …`.
 
+## An HDR film under Auto keeps one colour (2027-01-01)
+
+- [ ] On an HDR iPad, play a 4K HDR or Dolby Vision film under Auto through
+      the throttling proxy. At its top it is HDR. Slow the line until Auto
+      steps down, then lift it: the step back to the top is SDR (the
+      server's conversion), and the colour does not change again for that
+      film. Stop and start the film, or pick a quality by hand: HDR is
+      back. Note whether losing HDR for the rest of a film is acceptable on
+      the iPad, or whether the rule should be the Apple TV's alone. Unit
+      tests only (`AutoKeepsSDRTests`); never watched on an iPad.
+
 ## Which version to download (2026-12-24)
 
 FX Versions (three files) is a film and under a minute long; the QA server

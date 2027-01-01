@@ -355,10 +355,77 @@ final class MPVEngine: @unchecked Sendable {
             return (Int64(digits) ?? 0) * unit
         }
 
+        /// Seconds of the stream the cache is to hold ahead whatever the
+        /// stream weighs, and the most it may grow to for that; nought
+        /// leaves it at `demuxerMaxBytes`. The size in bytes is the limit
+        /// that counts (mpv reads ahead until it is full), and 150 MiB of
+        /// an 87 Mbps film is fourteen seconds: under the ten the Auto
+        /// rules call low whenever the picture gets busy, on a stream with
+        /// nothing wrong with it (2026-12-31).
+        var holdSeconds: Double = 0
+        var mostBytes: Int64 = 0
+
         /// iPhone and iPad.
         static let handheld = Tuning(demuxerMaxBytes: "64MiB", readaheadSeconds: 60)
         /// Mac and Apple TV.
-        static let plugged = Tuning(demuxerMaxBytes: "150MiB", readaheadSeconds: 20)
+        static let plugged = Tuning(demuxerMaxBytes: "150MiB", readaheadSeconds: 20,
+                                    holdSeconds: 30, mostBytes: 400 << 20)
+
+        /// A bigger size for a cache of `current` bytes that `heldBytes`
+        /// ahead of the picture nearly fill and that come to only
+        /// `heldSeconds` of it; nil to leave it. Whole mebibytes, a tenth
+        /// over for a busier stretch, and never a small step.
+        func grown(from current: Int64, heldBytes: Int64, heldSeconds: Double) -> Int64? {
+            guard holdSeconds > 0, current < mostBytes, heldSeconds >= Self.measuredOver,
+                  heldSeconds < holdSeconds, Double(heldBytes) >= Double(current) * Self.nearlyFull else { return nil }
+            let aSecond = Double(heldBytes) / heldSeconds
+            let wanted = Int64((aSecond * holdSeconds * 1.1 / Double(1 << 20)).rounded(.up)) << 20
+            let size = min(mostBytes, wanted)
+            return size >= current + (16 << 20) ? size : nil
+        }
+
+        /// How many seconds a cache of `bytes` holds of a stream that
+        /// `heldBytes` are `heldSeconds` of; nil for too little to say.
+        static func holds(_ bytes: Int64, heldBytes: Int64, heldSeconds: Double) -> Double? {
+            guard heldSeconds >= measuredOver, heldBytes > 0, bytes > 0 else { return nil }
+            return Double(bytes) * heldSeconds / Double(heldBytes)
+        }
+
+        /// The least read-ahead a stream's weight is told from.
+        static let measuredOver: Double = 3
+        /// The share of the cache that is the cache stopping the reading,
+        /// not the line: see `takeLinkReading`.
+        static let nearlyFull = 0.75
+    }
+
+    /// The cache's size where it has been grown for the stream playing
+    /// (`Tuning.grown`); nought is the tuning's own. Back to that with every
+    /// stream opened.
+    private var cacheBytes: Int64 = 0
+    /// The old stream of a hand-over has been told to stop reading ahead.
+    private var cacheHeldBack = false
+    private var cacheSize: Int64 { cacheBytes > 0 ? cacheBytes : tuning.demuxerMaxByteCount }
+    /// How many seconds of the stream playing the cache can hold, once
+    /// enough of it is in hand to tell; nil until then.
+    private(set) var runwayCap: Double?
+
+    /// The cache sized to the stream: once a second, from `takeLinkReading`.
+    private func tendCache(held: Int64?, ahead: Double) {
+        guard let held, !cacheHeldBack else { return }
+        if let size = tuning.grown(from: cacheSize, heldBytes: held, heldSeconds: ahead) {
+            Self.log.notice("cache: \(held >> 20) MiB is \(ahead, format: .fixed(precision: 1)) s of this stream; \(self.cacheSize >> 20) MiB grown to \(size >> 20)")
+            cacheBytes = size
+            setString("demuxer-max-bytes", "\(size >> 20)MiB")
+        }
+        if let holds = Tuning.holds(cacheSize, heldBytes: held, heldSeconds: ahead) { runwayCap = holds }
+    }
+
+    /// A new stream on this handle: the cache is the tuning's again.
+    private func resetCache() {
+        if cacheBytes > 0 { setString("demuxer-max-bytes", tuning.demuxerMaxBytes) }
+        cacheBytes = 0
+        cacheHeldBack = false
+        runwayCap = nil
     }
 
     /// Create the handle and point it at `layer`. Returns nil if libmpv
@@ -721,6 +788,7 @@ final class MPVEngine: @unchecked Sendable {
         }
         // Per-file options go after the index (-1: not placed in a playlist)
         // and lapse with the file.
+        resetCache()
         var args = ["loadfile", cut?.file.path ?? request.url.absoluteString, "replace", "-1"]
         var perFile: [String] = []
         if request.loop { perFile.append("loop-file=inf") }
@@ -917,7 +985,25 @@ final class MPVEngine: @unchecked Sendable {
         for name in Self.carriedOver {
             if let value = getString(name) { standby.set(name, value) }
         }
-        standby.open(request, at: target)
+        // From a playlist that begins at the place, like any stream the
+        // server makes as it is played (`load`): one encoder start, not two.
+        var cut: PlaylistFromPlace.Cut?
+        var placed = request
+        placed.startAt = target
+        if !placeDistrusted, PlaylistFromPlace.applies(placed) {
+            cut = await PlaylistFromPlace.make(request.url, headers: request.headers, at: target)
+            guard stillMine(), request.isAbandoned?() != true else {
+                cut?.remove()
+                standby.discard()
+                return .failed
+            }
+            if let cut {
+                Self.log.notice("hand-over: opening from a playlist that begins at \(cut.begins, format: .fixed(precision: 1)) for \(target, format: .fixed(precision: 1))")
+            } else {
+                Self.log.notice("hand-over: no playlist cut to \(target, format: .fixed(precision: 1)); opening the stream whole")
+            }
+        }
+        standby.open(request, at: target, cut: cut)
 
         // The line is the new stream's: the old one plays on from what it
         // holds. Only for a step down — a climb is made on a line with room
@@ -925,7 +1011,10 @@ final class MPVEngine: @unchecked Sendable {
         // reads ahead until `demuxer-max-bytes` is full, whatever
         // `demuxer-readahead-secs` says, so that is the limit that stops
         // it. What it already holds is kept.
-        if request.eager { setString("demuxer-max-bytes", "64KiB") }
+        if request.eager {
+            cacheHeldBack = true
+            setString("demuxer-max-bytes", "64KiB")
+        }
         // About to run dry, it is paused rather than left to: dry, mpv reads
         // on whatever the limit — a third of a 4 Mbps line, with the new
         // stream waiting on the rest — and starts again on every few frames
@@ -939,7 +1028,10 @@ final class MPVEngine: @unchecked Sendable {
             if !made {
                 standby.discard()
                 if handle == old {
-                    if request.eager { setString("demuxer-max-bytes", tuning.demuxerMaxBytes) }
+                    if request.eager {
+                        cacheHeldBack = false
+                        setString("demuxer-max-bytes", "\(cacheSize >> 20)MiB")
+                    }
                     if held, !viewerPaused { setFlag("pause", false) }
                 }
             }
@@ -983,6 +1075,17 @@ final class MPVEngine: @unchecked Sendable {
             // hold to be started there: less once the first place has been
             // missed, when every second waited is a second stood still.
             let settled = standby.restarts >= settledAfter
+            // A cut stream that came up well before its cut: the server
+            // took no notice of where the segments belong in the film.
+            // Opened whole instead, here and from now on (as `load` does).
+            if settled, let cut = standby.cut, let came = standby.double("time-pos"), came < cut.begins - 10 {
+                Self.log.error("hand-over: a stream cut to \(cut.begins, format: .fixed(precision: 1)) came up at \(came, format: .fixed(precision: 1)); opening it whole")
+                placeDistrusted = true
+                settledAfter = standby.restarts + 1
+                parkedAt = max(target, now.isFinite ? now + 1 : target)
+                standby.open(request, at: parkedAt)
+                continue
+            }
             let reaches = standby.double("demuxer-cache-time") ?? 0
             let all = standby.hasAllItWillRead
             let margin = request.eager ? (missed || held ? Self.handoverLateAhead : Self.handoverEagerAhead) : Self.handoverClimbAhead
@@ -1032,6 +1135,7 @@ final class MPVEngine: @unchecked Sendable {
             if standing {
                 guard await change(to: standby, from: old, paused: viewerPaused, standing: true, isFile: isFile, stillMine: stillMine) else { return .failed }
                 made = true
+                lastRequest = request
                 Self.log.info("hand-over: changed with the picture run dry at \(now, format: .fixed(precision: 2), privacy: .public)")
                 return .made
             }
@@ -1040,6 +1144,7 @@ final class MPVEngine: @unchecked Sendable {
             if left <= Self.startLead {
                 guard await change(to: standby, from: old, paused: false, isFile: isFile, stillMine: stillMine) else { return .failed }
                 made = true
+                lastRequest = request
                 return .made
             }
             // Fine steps only for the last of it.
@@ -1102,7 +1207,24 @@ final class MPVEngine: @unchecked Sendable {
         CATransaction.commit()
         CATransaction.flush()
 
-        guard let new = standby.release() else { return }
+        // Its playlist, where it was opened from one cut to the place: the
+        // film's times are mpv's still, and only the length is short.
+        let cut = standby.takeCut()
+        guard let new = standby.release() else {
+            cut?.remove()
+            return
+        }
+        let begins = cut?.begins ?? 0
+        if let cut {
+            PlaylistFromPlace.removeAll(except: cut.file)
+        } else if placeFile != nil {
+            PlaylistFromPlace.removeAll()
+        }
+        placeFile = cut?.file
+        // The new handle's cache is the tuning's, whatever the old one grew to.
+        cacheBytes = 0
+        cacheHeldBack = false
+        runwayCap = nil
         streamCount &+= 1
         pendingLoad = nil
         queue.sync {
@@ -1116,10 +1238,11 @@ final class MPVEngine: @unchecked Sendable {
             lastDuration = 0
             lastTracks = []
             betweenStreams = false
-            placeBeginsOnQueue = 0
+            placeBeginsOnQueue = begins
+            // Checked as it was lined up (`handOver`).
             placeUnchecked = false
         }
-        placeBegins = 0
+        placeBegins = begins
         overlay = standby.layer
         listen()
         queue.async { [weak self] in self?.drain() }
@@ -1470,8 +1593,14 @@ final class MPVEngine: @unchecked Sendable {
     /// and bytes are coming in. While mpv is still opening a playlist there
     /// is no cache to ask, and no reading.
     func takeLinkReading() -> Double? {
-        guard isFetching, let speed = getInt("cache-speed"), speed > 0 else { return nil }
         let ahead = getDouble("demuxer-cache-duration")
+        let held = handle.flatMap { MPVCache.read($0).forwardBytes }
+        tendCache(held: held, ahead: ahead)
+        guard isFetching, let speed = getInt("cache-speed"), speed > 0 else { return nil }
+        // A cache full by its bytes is read at the pace the picture plays,
+        // however few seconds that is: fourteen of an 87 Mbps film, which
+        // passed for a line carrying no more than the film (2026-12-31).
+        if let held, Double(held) >= Double(cacheSize) * Tuning.nearlyFull { return nil }
         if ahead < Double(readaheadSeconds) * 0.75 { return Double(speed) * 8 }
         // With the cache on, what stops mpv reading ahead is the cache's
         // size in bytes, not those seconds: a 15.6 Mbps file sits at 77 s,
@@ -1480,8 +1609,7 @@ final class MPVEngine: @unchecked Sendable {
         // the picture (2026-12-11). Well short of full it is reading flat
         // out. Only for a file: a playlist is never near full, and fills
         // at the pace of the server's encoder.
-        guard loadedIsFile, let handle, let held = MPVCache.read(handle).forwardBytes,
-              Double(held) < Double(tuning.demuxerMaxByteCount) * 0.75 else { return nil }
+        guard loadedIsFile, held != nil else { return nil }
         return Double(speed) * 8
     }
 

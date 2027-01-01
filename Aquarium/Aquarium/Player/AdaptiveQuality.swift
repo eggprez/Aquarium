@@ -36,6 +36,10 @@ final class AdaptiveQuality {
         /// The connection speed a stall step-down was sized by, for the
         /// next episode to remember.
         var throughput: Double? = nil
+        /// Which of its figures a step down was sized by, for the log: the
+        /// engine's readings, what the read-ahead's fall showed (and the
+        /// lumps that was read from), what came in while a picture stood.
+        var sizing: String = ""
     }
 
     /// Quality.choices runs best-first: index 0 is direct play, the last entry
@@ -98,6 +102,11 @@ final class AdaptiveQuality {
     private var freshReading: Double?
     /// A stall this soon after moving up means the rung is out of reach.
     private let upshiftProbation: TimeInterval = 90
+    /// A top that takes more than its rung and gives ground this soon after
+    /// it was opened is out of reach too, for the title: the grace a pick
+    /// is given can hold the step down off for a minute and a half, so the
+    /// probation's ninety seconds would miss it.
+    private let heavyTopTrial: TimeInterval = 180
     /// How long a rung that failed that way is held off: longer each time.
     /// The climb is the one move nobody needs: three in one film were given
     /// up on the way, each with the line carrying two streams for most of a
@@ -112,6 +121,18 @@ final class AdaptiveQuality {
     private var holds = 0
     /// The best rung the climb may reach until `until`.
     private var hold: (index: Int, until: Date)?
+    /// The climb last decided: the rung it left and the rung it asked for.
+    /// Until its stream is off probation (or never came), the rung it left
+    /// is the one known to play on this line, and is where a climb that
+    /// fails goes back to.
+    private var climb: (from: Int, to: Int)?
+    /// A top that takes more than its rung (`topNeed`) and failed when it
+    /// was climbed to: left alone for the rest of the title. A file of 87
+    /// Mbps was tried again ten minutes after the first climb to it was
+    /// given up, on one short speed check, and the picture stood for half
+    /// a minute (an Apple TV, 2026-12-31). The rungs under it are a fifth
+    /// of its size, so nothing they show says it would go better later.
+    private var topGivenUp = false
 
     // The early step down: a read-ahead running out with the picture still
     // moving. Down by `drainBy` or more over at least `drainSettle`, less
@@ -131,6 +152,22 @@ final class AdaptiveQuality {
     // carrying the stream's own rate held one at four seconds for a minute,
     // and the next dip was a stall. One climbing back up isn't stuck.
     private let lowRunway: Double = 10
+    /// Where the engine's read-ahead is a size in bytes, the seconds it can
+    /// hold of the stream playing (`PlaybackEngine.runwayCap`): "low" and
+    /// "healthy" are then no more than these shares of that. A 64 MiB cache
+    /// holds six seconds of an 87 Mbps film; full, it is neither low nor
+    /// short of healthy, and by the plain figures it was both for good.
+    private var runwayCap: Double?
+    private let lowShare = 0.6
+    private let healthyShare = 0.75
+    private var lowFloor: Double { runwayCap.map { min(lowRunway, $0 * lowShare) } ?? lowRunway }
+    private var healthyFloor: Double { runwayCap.map { min(healthyRunway, $0 * healthyShare) } ?? healthyRunway }
+    /// The read-ahead reaching to within this of the film's end is the end
+    /// in hand, not a read-ahead running down: there is nothing more to
+    /// fetch, and no time to line another stream up. A heavy film stepped
+    /// down "Connection slowed" fourteen seconds from its end with the last
+    /// of it already fetched (2027-01-01).
+    private let endSlack: Double = 8
     private let drainBy: Double = 2
     private let drainSettle: TimeInterval = 5
     /// Longer for an engine whose new stream takes longer to line up: mpv's
@@ -175,6 +212,34 @@ final class AdaptiveQuality {
     private let longTrailSpan: TimeInterval = 20
     private let longTrailSettle: TimeInterval = 15
     private let fallShowedFor: TimeInterval = 60
+    /// Where the read-ahead stood just after each of the last few lumps: a
+    /// stream arrives a segment at a time, and the read-ahead counts a
+    /// segment only when it is whole. Between two lumps it falls a second
+    /// a second however much of the next is already in, so on a line
+    /// carrying two thirds of a heavy film (six-second segments of 60 MB,
+    /// two fetched side by side) it fell for seventeen seconds as if
+    /// nothing were arriving, and the step down was sized at a twentieth
+    /// of the film: 4K to 480p on a steady 55 Mbps (2027-01-01). What the
+    /// line is short by is the fall from one lump to the next. See
+    /// `fallBetweenLumps`.
+    private var lumps: [(at: Date, runway: Double)] = []
+    private let lumpRise: Double = 2.5
+    private let lumpsKept = 3
+    /// A lump this many times later than the last ones were apart is not
+    /// coming like them: the line has changed, and the fall since is read
+    /// as it stands.
+    private let lumpOverdue = 1.5
+    /// Whether `drainShowed` was read from lump to lump. Read that way it
+    /// is what came in over the last two lumps, a quarter of a minute of
+    /// the line, and the engine's own reading does not size the step
+    /// beside it. mpv fetches the next segment beside the one it is
+    /// reading and counts only the one, and its readings begin with under
+    /// fifteen seconds in hand: the three it had by the step read 22 Mbps
+    /// and then 13 on a line bringing in 55 from lump to lump, and 4K
+    /// went to 1080p and to 720p where 1440p played (2027-01-01). A line
+    /// that goes after the last lump makes the next one overdue
+    /// (`lumpOverdue`), and the fall is then read as it stands.
+    private var drainReadBetweenLumps = false
     private let lowStuck: TimeInterval = 20
     /// A read-ahead falls a second a second at most, twice that at double
     /// speed, give or take a segment's worth of rounding: past this it was
@@ -191,6 +256,8 @@ final class AdaptiveQuality {
     /// fall, went one rung down to a stream still twice what the line
     /// carried, and stalled again there (2026-12-10).
     private var drainShowed: Double?
+    /// How `drainShowed` was worked out, for `Decision.sizing`.
+    private var drainNote = ""
     private var drainFrom: Double = 0
     private var lowSince: Date?
     private var lowFrom: Double = 0
@@ -492,7 +559,14 @@ final class AdaptiveQuality {
         if !inherited {
             resetChecks()
             lastSwitchWasClimb = false
+            climb = nil
         }
+        // Another title has a top of its own. And a top that takes only its
+        // rung is not the one that was given up: an HDR title kept to the
+        // server's SDR from here on (`PlayerModel.keepsSDR`) has its top
+        // made by the server at the rung's bitrate, where the one given up
+        // was the file's own picture at the file's weight.
+        if newTitle || topNeed == nil { topGivenUp = false }
         streamStartedAt = clock()
         // A climb is on probation from when its stream is on screen: lined
         // up over a pause, that can be minutes after it was decided.
@@ -528,10 +602,20 @@ final class AdaptiveQuality {
         ceiling = 0
         manualUntil = .distantPast
         lastUpshiftAt = nil
+        climb = nil
         lastSwitchWasClimb = false
         steppedDownTo = false
         lastDecisionWasDrop = false
         judgesOpening = false
+    }
+
+    /// The top of the stream playing takes its rung from now, and no more:
+    /// Auto took over an HDR title on the server's SDR conversion, and its
+    /// top will be made by the server too (`PlayerModel.keepsSDR`). The
+    /// next stream says so itself, in `begin`.
+    func topTakesItsRung() {
+        topNeed = nil
+        topGivenUp = false
     }
 
     func reset() {
@@ -542,6 +626,7 @@ final class AdaptiveQuality {
         top = 0
         topNeed = nil
         lastUpshiftAt = nil
+        climb = nil
         manualUntil = .distantPast
         steppedDownTo = false
         lastDecisionWasDrop = false
@@ -630,6 +715,8 @@ final class AdaptiveQuality {
         pendingDecision = nil
         drainSince = nil
         drainShowed = nil
+        drainReadBetweenLumps = false
+        lumps = []
         lowSince = nil
         climbTarget = nil
         downTarget = nil
@@ -640,6 +727,7 @@ final class AdaptiveQuality {
         nextCheckAt = .distantPast
         hold = nil
         holds = 0
+        topGivenUp = false
     }
 
     /// A bitrate that isn't one of ours — a rung from an older build, one
@@ -866,9 +954,16 @@ final class AdaptiveQuality {
     /// `throughput` is what the line is carrying (`ThroughputEstimator`) and
     /// `needed` what the stream playing takes; with both, a read-ahead that
     /// keeps running down is caught before it runs out.
+    ///
+    /// `runwayCap` is how much of this stream the engine's read-ahead can
+    /// hold, where that is known to be a limit (`lowFloor`); `duration` the
+    /// film's length, for telling its end in hand from a read-ahead running
+    /// down (`endSlack`).
     func sample(position: Double, buffered: Double, paused: Bool, buffering: Bool, droppedFrames: Int?,
-                throughput: Double? = nil, needed: Double? = nil, throughputIsFresh: Bool = true) {
+                throughput: Double? = nil, needed: Double? = nil, throughputIsFresh: Bool = true,
+                runwayCap: Double? = nil, duration: Double? = nil) {
         let now = clock()
+        self.runwayCap = runwayCap.flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
         isPaused = paused
         isBuffering = buffering
 
@@ -918,13 +1013,14 @@ final class AdaptiveQuality {
 
         freshReading = throughputIsFresh ? throughput : nil
         let runway = buffered - position
-        noteRunway(runway, at: now, throughput: throughput, needed: needed,
+        let endInHand = duration.map { $0 > 0 && buffered >= $0 - endSlack } ?? false
+        noteRunway(runway, at: now, throughput: throughput, needed: endInHand ? nil : needed,
                    blind: throughput == nil || !throughputIsFresh)
 
         // Health, for the climb back. Paused doesn't count: a buffer that fills
         // while nothing is playing says nothing about whether it can be kept
         // full.
-        let healthy = !isPaused && !isBuffering && runway >= healthyRunway
+        let healthy = !isPaused && !isBuffering && (runway >= healthyFloor || endInHand)
         guard healthy else {
             healthySince = nil
             return
@@ -945,6 +1041,7 @@ final class AdaptiveQuality {
             lowSince = nil
             trail = []
             longTrail = []
+            lumps = []
             return
         }
         // Gone faster than it can be played: not a line falling behind but
@@ -959,12 +1056,22 @@ final class AdaptiveQuality {
             lowSince = nil
             trail = []
             longTrail = []
+            lumps = []
+        }
+        // A lump: up by seconds between two samples. Where it stood once
+        // the lump was all in, which can take a sample more.
+        if let last = trail.last, runway - last.runway >= lumpRise {
+            lumps.append((now, runway))
+            if lumps.count > lumpsKept { lumps.removeFirst(lumps.count - lumpsKept) }
+        } else if let newest = lumps.indices.last, now.timeIntervalSince(lumps[newest].at) <= drainBy,
+                  runway > lumps[newest].runway {
+            lumps[newest].runway = runway
         }
         trail.append((now, runway))
         longTrail.append((now, runway))
         longTrail.removeAll { now.timeIntervalSince($0.at) > longTrailSpan }
         trail.removeAll { now.timeIntervalSince($0.at) > trailSpan }
-        if runway < lowRunway {
+        if runway < lowFloor {
             // Climbing back off the floor is not stuck on it: watch afresh.
             if lowSince == nil || runway > lowFrom + drainBy {
                 lowSince = now
@@ -1010,9 +1117,12 @@ final class AdaptiveQuality {
         // of a few seconds in a good line falls just as steeply, and the
         // readings are what tell the two apart.
         let rate = blind ? max(falling ?? 0, fell / elapsed) : fell / elapsed
+        // What the line is short by, for sizing: the fall itself, or where
+        // the stream arrives in lumps the fall from one to the next.
+        let short = fallBetweenLumps(at: now) ?? rate
         // A steady fall says what the line is carrying whether or not the
         // engine does: kept a while, for sizing a step a stall then asks for.
-        if blind { fallShowed = (now, needed * max(1 - rate, 0.05)) }
+        if blind { fallShowed = (now, needed * max(1 - short, 0.05)) }
         guard !settling else { return }
         if !blind, let throughput, throughput < needed * drainDeficit {
             // The line's own readings say it is short. Fresh ones: a
@@ -1040,14 +1150,41 @@ final class AdaptiveQuality {
             emptyRate = max(rate, (first.runway - runway) / span)
         }
         let emptyIn = runway / emptyRate
-        guard emptyIn < handOverRunway || runway < lowRunway else { return }
+        guard emptyIn < handOverRunway || runway < lowFloor else { return }
         drainSince = nil
         stallTimes = []
         // The fall is itself a reading of the line: a read-ahead losing
         // `fell` seconds in `elapsed` is being filled at that much less
         // than the stream takes.
-        drainShowed = needed * max(1 - rate, 0.05)
+        drainShowed = needed * max(1 - short, 0.05)
+        drainReadBetweenLumps = fallBetweenLumps(at: now) != nil
+        drainNote = lumps.isEmpty || short == rate
+            ? String(format: "fell %.2f s/s over %.0f s", rate, elapsed)
+            : String(format: "fell %.2f s/s between lumps ", short)
+                + lumps.map { String(format: "%.0f s at %.0f s ago", $0.runway, now.timeIntervalSince($0.at)) }
+                    .joined(separator: ", ")
+                + String(format: "; %.2f s/s since the last", rate)
         queueStepDown(reason: .drain)
+    }
+
+    /// The engine's reading as it sizes a step the read-ahead's fall asked
+    /// for: left out where the fall was read from lump to lump. See
+    /// `drainReadBetweenLumps`.
+    private func readingAgainstLumps(_ reading: Double?) -> Double? {
+        lastReason == .drain && drainReadBetweenLumps ? nil : reading
+    }
+
+    /// How fast the read-ahead is falling from one lump to the next, in
+    /// seconds a second, over the last few lumps: nil where the stream has
+    /// not been arriving in lumps, or the next is overdue. Never under
+    /// nothing: a read-ahead gaining from lump to lump is short by none.
+    private func fallBetweenLumps(at now: Date) -> Double? {
+        guard lumps.count >= 2, let first = lumps.first, let last = lumps.last else { return nil }
+        let span = last.at.timeIntervalSince(first.at)
+        guard span >= drainSettle else { return nil }
+        let apart = span / Double(lumps.count - 1)
+        guard now.timeIntervalSince(last.at) <= apart * lumpOverdue + drainBy else { return nil }
+        return max((first.runway - last.runway) / span, 0)
     }
 
     // MARK: - Speed checks
@@ -1079,6 +1216,7 @@ final class AdaptiveQuality {
     private var bestAllowed: Int {
         var best = max(ceiling, top, powerCap ?? 0)
         if let hold, clock() < hold.until { best = max(best, hold.index) }
+        if topGivenUp { best = max(best, min(top + 1, lowest)) }
         return best
     }
 
@@ -1107,12 +1245,20 @@ final class AdaptiveQuality {
     /// the stream step straight down to what it can. `measured` is what the
     /// check itself read, where `bitsPerSecond` was held below it by slower
     /// readings from earlier.
+    ///
+    /// `sustained` marks a figure the longer test download stood behind
+    /// (`wantsSustainedCheck`): without it nothing climbs to a top that
+    /// takes more than its rung, only to the rung under it.
     @discardableResult
     func noteCheck(_ bitsPerSecond: Double, currentBitrate: Int?, free: Bool = false,
-                   afterNetworkChange: Bool = false, measured: Double? = nil) -> Bool {
+                   afterNetworkChange: Bool = false, measured: Double? = nil, sustained: Bool = false) -> Bool {
         let index = effectiveIndex(currentBitrate)
         let goal = target(for: bitsPerSecond)
-        let climb = target(for: bitsPerSecond, climbing: true)
+        var climb = target(for: bitsPerSecond, climbing: true)
+        // A top that takes more than its rung only on the longer test's
+        // figure: anything else climbs as far as the rung under it.
+        let heldUnderTop = climb == top && topNeed != nil && !sustained
+        if heldUnderTop { climb = min(top + 1, lowest) }
         if climb < index, rungIndex(currentBitrate) > untouched, afterNetworkChange || !settling {
             climbTarget = climb
             failedChecks = 0
@@ -1131,7 +1277,9 @@ final class AdaptiveQuality {
         // no: ask again soon, so the climb comes when that spell is
         // forgotten and not a long wait after it. Room for a climb, with its
         // share: a reading short of that would be refused every time.
-        if let measured, target(for: measured, climbing: true) < index {
+        // (Not where the room was for a top the longer test has yet to
+        // stand behind: that is no room, and waits longer each time.)
+        if let measured, !heldUnderTop, target(for: measured, climbing: true) < index {
             nextCheckAt = clock().addingTimeInterval(checkBackoff[0])
             return false
         }
@@ -1142,11 +1290,54 @@ final class AdaptiveQuality {
         return false
     }
 
+    /// Whether a check that read `bitsPerSecond` should be followed by the
+    /// longer one before it is believed: it would climb to a top that takes
+    /// more than its rung. The short check reads for a second and a half,
+    /// and a line that does 170 Mbps for that long was twice taken for one
+    /// that holds an 87 Mbps film (2026-12-31).
+    func wantsSustainedCheck(_ bitsPerSecond: Double, currentBitrate: Int?) -> Bool {
+        topNeed != nil && top < effectiveIndex(currentBitrate) && rungIndex(currentBitrate) > untouched
+            && target(for: bitsPerSecond, climbing: true) == top
+    }
+
+    /// The longer test's answer, asked for by `wantsSustainedCheck`: the
+    /// lowest the line fell to over its seconds, and no more than the short
+    /// check read. With room for the top and a climb's share it climbs
+    /// there. Short of that the top is held off like a climb that failed,
+    /// ten minutes and longer each time, so a line that cannot carry it is
+    /// not timed for it every few minutes: each such test is a hundred
+    /// megabytes and more. The rung under the top is still climbed to.
+    @discardableResult
+    func noteSustainedCheck(_ bitsPerSecond: Double, currentBitrate: Int?) -> Bool {
+        let carriesTop = target(for: bitsPerSecond, climbing: true) == top
+        let moved = noteCheck(bitsPerSecond, currentBitrate: currentBitrate, sustained: true)
+        if !carriesTop, topNeed != nil { holdClimb(at: min(top + 1, lowest)) }
+        return moved
+    }
+
+    /// A climb to the rung at `failed` did not hold, or could not be made.
+    /// The climb is held to the rung under it, longer each time, and a top
+    /// that takes more than its rung is given up for the title.
+    private func climbFailed(at failed: Int) {
+        holdClimb(at: min(failed + 1, lowest))
+        if failed <= top, topNeed != nil { topGivenUp = true }
+    }
+
     /// The player couldn't line up the stream a climb asked for before its
     /// hand-over gave up, and stayed where it was: the line fell as the
-    /// climb began. Held off like a climb that stalled.
+    /// climb began, or the stream did not arrive fast enough to be taken.
+    /// Held off like a climb that stalled: at the rung under the one tried,
+    /// so a rung between that and the one playing may still be tried. (It
+    /// was held at the rung playing, and a climb of three rungs that could
+    /// not be lined up left even one rung up out of reach for the hold.)
     func noteClimbFailed(currentBitrate: Int?) {
-        holdClimb(at: effectiveIndex(currentBitrate))
+        let playing = effectiveIndex(currentBitrate)
+        if let tried = climb?.to, tried < playing {
+            climbFailed(at: tried)
+        } else {
+            holdClimb(at: playing)
+        }
+        climb = nil
         lastUpshiftAt = nil
         lastSwitchWasClimb = false
     }
@@ -1185,7 +1376,20 @@ final class AdaptiveQuality {
         if let measured, measured > 0 {
             next = max(next, rungIndex(Quality.fitting(measured, source: nil)))
         }
+        // The file itself failing, and a top that is the same picture at the
+        // same weight: not there.
+        if topNeed != nil, index < top {
+            next = max(next, top + 1)
+            topGivenUp = true
+        }
         next = min(next, lowest)
+        // The stream a climb just put up: back to the rung it left, and
+        // from a top that takes more than its rung, whatever was measured.
+        if let from = probationFrom(index) {
+            next = index == top && topNeed != nil ? from : max(next, from)
+            climbFailed(at: index)
+        }
+        climb = nil
         lastUpshiftAt = nil
         lastSwitchAt = clock()
         lastSwitchWasClimb = false
@@ -1206,7 +1410,16 @@ final class AdaptiveQuality {
 
     func noteClimbAbandoned() {
         lastUpshiftAt = nil
+        climb = nil
         lastSwitchWasClimb = false
+    }
+
+    /// The rung the stream at `index` was climbed to from, while that climb
+    /// is on probation: the one rung known to play on this line.
+    private func probationFrom(_ index: Int) -> Int? {
+        guard let up = lastUpshiftAt, clock().timeIntervalSince(up) < upshiftProbation,
+              let climb, climb.from > index else { return nil }
+        return min(climb.from, lowest)
     }
 
     private func holdClimb(at index: Int) {
@@ -1280,6 +1493,7 @@ final class AdaptiveQuality {
                 lastSwitchWasClimb = false
                 lastDecisionWasDrop = true
                 lastUpshiftAt = nil
+                climb = nil
                 let label = Quality.choices[cap].label
                 return Decision(
                     bitrate: Quality.choices[cap].maxBitrate,
@@ -1316,9 +1530,25 @@ final class AdaptiveQuality {
             }
             var next = index + 1
             var sizedBy: Double?
+            var sizing = ""
+            // A stall straight after climbing means that rung is beyond
+            // this connection, and the rung the climb left is the one known
+            // to play on it: back there, and not to the rung between. From
+            // a top that takes more than its rung, back there whatever the
+            // stall showed: sized by what trickled in while that picture
+            // stood, a climb from 1440p that froze went to 720p, and the
+            // next to 480p, on a line that had carried 1440p for a quarter
+            // of an hour (2026-12-31). Any other rung is still sized by the
+            // reading, which is of the line: one that lurched from 40 Mbps
+            // to 2 as the climb was made does not carry the rung it left.
+            let failedFrom = probationFrom(index)
+            if let failedFrom { next = max(next, failedFrom) }
+            let backWhateverShowed = failedFrom != nil && index == top && topNeed != nil
             if let checked = downTarget {
                 downTarget = nil
                 next = max(next, checked)
+            } else if backWhateverShowed {
+                // Nothing to size it by.
             } else if let showed = openingShowed {
                 // A judged opening is sized by what it showed arriving and
                 // nothing else: there is no older figure about this stream.
@@ -1326,24 +1556,43 @@ final class AdaptiveQuality {
                 if fit > next { next = fit }
                 sizedBy = showed
             } else if !lastReasonWasDrop,
-                      let speed = [measured(), lastReason == .drain ? drainShowed : nil,
+                      let speed = [readingAgainstLumps(measured()), lastReason == .drain ? drainShowed : nil,
                                    lastReason == .stall ? waitShowed : nil, recentFall].compactMap({ $0 }).min() {
                 let fit = rungIndex(Quality.fitting(speed, source: nil))
                 if fit > next { next = fit }
                 sizedBy = speed
+                func kbps(_ name: String, _ value: Double?) -> String? { value.map { "\(name) \(Int($0 / 1000)) kbps" } }
+                sizing = [kbps(readingAgainstLumps(measured()) == nil ? "readings, left out," : "readings", measured()),
+                          lastReason == .drain ? kbps("the fall", drainShowed).map { "\($0) (\(drainNote))" } : nil,
+                          lastReason == .stall ? kbps("the wait", waitShowed) : nil,
+                          kbps("an earlier fall", recentFall)].compactMap { $0 }.joined(separator: "; ")
             }
             drainShowed = nil
             openingShowed = nil
             waitReadings = []
-            next = min(next, lowest)
-            // A stall straight after climbing means that rung is beyond this
-            // connection. Hold the climb here, longer each time, so the
-            // policy doesn't spend the evening rediscovering it every five
-            // minutes — but not for good: a line that lurched once may not
-            // lurch again.
-            if let up = lastUpshiftAt, clock().timeIntervalSince(up) < upshiftProbation {
-                holdClimb(at: next)
+            if topNeed != nil, lastReason != .drops {
+                if index < top {
+                    // The file itself, which the line did not carry, and a
+                    // top that is the same picture at the same weight: a
+                    // step down to it is no step down.
+                    next = max(next, top + 1)
+                    topGivenUp = true
+                } else if index == top, clock().timeIntervalSince(streamStartedAt) < heavyTopTrial {
+                    // Given ground from so soon after it was opened.
+                    topGivenUp = true
+                }
             }
+            next = min(next, lowest)
+            // And the climb is held under the rung that failed, longer each
+            // time, so the policy doesn't spend the evening rediscovering
+            // it every five minutes — but not for good: a line that lurched
+            // once may not lurch again. Under the rung that failed, not at
+            // the rung dropped to: held there, a drop sized three rungs
+            // down kept the two between out of reach as well.
+            if let up = lastUpshiftAt, clock().timeIntervalSince(up) < upshiftProbation {
+                climbFailed(at: index)
+            }
+            climb = nil
             lastUpshiftAt = nil
             lastSwitchAt = clock()
             lastSwitchWasClimb = false
@@ -1375,7 +1624,8 @@ final class AdaptiveQuality {
                 message: message,
                 isDrop: true,
                 reason: reason,
-                throughput: sizedBy
+                throughput: sizedBy,
+                sizing: sizing
             )
         }
 
@@ -1390,7 +1640,14 @@ final class AdaptiveQuality {
             // Every rung from here up is the original, so climb straight to
             // the best of them the line allows rather than one at a time.
             if next <= untouched { next = bestAllowed }
-            if checked == nil, !carries(next, measured()) { next += 1 }
+            // Blind, a top that takes more than its rung is climbed to only
+            // on a reading that carries it with a climb's share to spare.
+            // No reading is no climb there: the rung under it is as far as
+            // blind goes.
+            if checked == nil, next == top, let need = topNeed {
+                let reading = [measured(), freshReading].compactMap { $0 }.min()
+                if reading.map({ $0 * Self.climbShare * SpeedCheck.headroom < Double(need) }) ?? true { next += 1 }
+            }
             guard next < index, next >= bestAllowed, next >= 0,
                   checked != nil || !settling else { return nil }
             // Blind is for when there is nothing to go by. A fresh reading
@@ -1406,6 +1663,7 @@ final class AdaptiveQuality {
                 return nil
             }
             lastUpshiftAt = clock()
+            climb = (index, next)
             lastSwitchAt = clock()
             lastSwitchWasClimb = true
             lastDecisionWasDrop = false

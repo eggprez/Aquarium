@@ -834,6 +834,73 @@ final class JellyfinClient {
         return answer
     }
 
+    /// The longer test (`SpeedCheck.sustainedRead`): the same download, again
+    /// and again for eight seconds, and the slowest of them. Nil when the
+    /// first says nothing.
+    func measureSustainedThroughput() async -> Double? {
+        guard identityProblem == nil, let base = prefs.session?.server,
+              let url = URL(string: base + "/Playback/BitrateTest?size=\(SpeedCheck.sustainedBytes)") else { return nil }
+        let clock = ContinuousClock()
+        let began = clock.now
+        var pieces: [Double] = []
+        var total = 0
+        while SpeedCheck.wantsAnotherPiece(seconds: (clock.now - began) / .seconds(1), bytes: total) {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 5
+            req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
+            let counter = ThroughputCounter()
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+            cfg.waitsForConnectivity = false
+            let session = URLSession(configuration: cfg, delegate: counter, delegateQueue: nil)
+            session.dataTask(with: req).resume()
+            while (clock.now - began) / .seconds(1) < SpeedCheck.sustainedRead {
+                try? await Task.sleep(for: .milliseconds(100))
+                if counter.reading.done { break }
+            }
+            session.invalidateAndCancel()
+            let reading = counter.reading
+            guard let rate = SpeedCheck.pieceRate(bytes: reading.bytes, seconds: reading.seconds) else { break }
+            pieces.append(rate)
+            total += reading.bytes
+        }
+        return SpeedCheck.sustained(pieces)
+    }
+
+    /// Hand the server a log to keep with its own (`POST /ClientLog/Document`,
+    /// plain text, under a million bytes), and say what it filed it as:
+    /// `upload_Aquarium_<version>_<time>_<id>.log` in its log folder. A server
+    /// with "Apps May Upload Logs" off answers 403.
+    ///
+    /// Its own request, not `request`: the body isn't JSON, and a log that
+    /// can't be sent is no evidence about the server. It doesn't count towards
+    /// offline, and a 401 here signs nobody out.
+    func uploadClientLog(_ text: String) async throws -> String {
+        guard identityProblem == nil, let base = prefs.session?.server,
+              let url = URL(string: base + "/ClientLog/Document") else { throw APIError.notConfigured }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
+        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.httpBody = Data(text.utf8)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await perform(req, patient: false)
+        } catch {
+            if Self.isCancellation(error) { throw CancellationError() }
+            throw APIError.offline("Can't reach \(base)")
+        }
+        guard let http = response as? HTTPURLResponse else { throw APIError.message("Malformed response") }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.server(status: http.statusCode, path: "/ClientLog/Document")
+        }
+        struct Filed: Decodable { let FileName: String? }
+        return (try? decoder.decode(Filed.self, from: data))?.FileName ?? ""
+    }
+
     private func perform(_ req: URLRequest, patient: Bool) async throws -> (Data, URLResponse) {
         let session = patient ? patientSession : urlSession
         let handle = TaskHandle()
@@ -2183,6 +2250,10 @@ final class JellyfinClient {
     /// subtitle means none, which is Jellyfin's own spelling of off.
     /// `mediaSourceId` is the version they are counted in, and the server
     /// ignores them without it — see `PlaybackInfoBody.MediaSourceId`.
+    ///
+    /// `sdrOnly` asks for an SDR picture whatever the file is: an HDR one is
+    /// converted by the server and never copied. See
+    /// `DeviceProfile.sdrOnlyCondition`.
     func resolvePlayback(
         itemId: String,
         maxBitrate: Int? = nil,
@@ -2194,6 +2265,7 @@ final class JellyfinClient {
         subtitleStreamIndex: Int? = nil,
         mediaSourceId: String? = nil,
         copiesUpTo: Int? = nil,
+        sdrOnly: Bool = false,
         audio: Bool = false,
         engine: PlaybackEngineKind = .platformDefault
     ) async throws -> PlaybackSource {
@@ -2219,14 +2291,16 @@ final class JellyfinClient {
                 profile = DeviceProfile.buildMPV(
                     forceTranscode: forceTranscode,
                     maxBitrate: maxBitrate,
-                    stereoOnly: prefs.stereoDownmix
+                    stereoOnly: prefs.stereoDownmix,
+                    sdrOnly: sdrOnly
                 )
             case .apple:
                 profile = DeviceProfile.build(
                     forceTranscode: forceTranscode,
                     maxBitrate: maxBitrate,
                     stereoOnly: prefs.stereoDownmix,
-                    subtitlesInManifest: (subtitleStreamIndex ?? -1) >= 0
+                    subtitlesInManifest: (subtitleStreamIndex ?? -1) >= 0,
+                    sdrOnly: sdrOnly
                 )
             }
         }
@@ -2363,6 +2437,7 @@ final class JellyfinClient {
                 subtitleStreamIndex: subtitleStreamIndex,
                 mediaSourceId: mediaSourceId,
                 copiesUpTo: copiesUpTo,
+                sdrOnly: sdrOnly,
                 audio: audio,
                 engine: engine
             ), escalated.isTranscode {

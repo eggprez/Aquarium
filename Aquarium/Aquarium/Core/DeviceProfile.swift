@@ -442,7 +442,7 @@ struct DeviceProfile: Encodable, Sendable {
     ///
     /// The same shape as the Linux client's profile, which plays through the
     /// same library.
-    static func buildMPV(forceTranscode: Bool, maxBitrate: Int?, stereoOnly: Bool) -> DeviceProfile {
+    static func buildMPV(forceTranscode: Bool, maxBitrate: Int?, stereoOnly: Bool, sdrOnly: Bool = false) -> DeviceProfile {
         let channels = stereoOnly ? "2" : "8"
         let sizeConditions: [ProfileCondition] = {
             guard let cap = Quality.cap(for: maxBitrate) else { return [] }
@@ -453,6 +453,7 @@ struct DeviceProfile: Encodable, Sendable {
                       Value: String(cap.height), IsRequired: false),
             ]
         }()
+        let conditions = (sdrOnly ? [sdrOnlyCondition] : []) + sizeConditions
         let subtitles: [SubtitleProfile] =
             ["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "sub", "pgssub", "dvdsub", "dvbsub"]
                 .map { SubtitleProfile(Format: $0, Method: "Embed") }
@@ -500,17 +501,29 @@ struct DeviceProfile: Encodable, Sendable {
             // Only the size a chosen quality asks for. What the Apple TV can
             // decode is no longer the server's question: mpv decodes in
             // hardware what VideoToolbox takes and in software the rest.
-            CodecProfiles: sizeConditions.isEmpty ? [] : [
-                .init(type: "Video", Codec: "h264", Conditions: sizeConditions),
-                .init(type: "Video", Codec: "hevc", Conditions: sizeConditions),
+            //
+            // And, with `sdrOnly`, an SDR picture: see `sdrOnlyCondition`.
+            CodecProfiles: conditions.isEmpty ? [] : [
+                .init(type: "Video", Codec: "h264", Conditions: conditions),
+                .init(type: "Video", Codec: "hevc", Conditions: conditions),
             ],
             SubtitleProfiles: subtitles
         )
     }
 
+    /// "An SDR picture, please", on both codecs a stream is made in. The
+    /// server will not copy an HDR picture into a stream asked for like
+    /// this: it converts it (tone-maps it) instead, whatever the bitrate
+    /// allows, and writes `hevc-rangetype=SDR` into the stream's address.
+    /// Asked for by Auto once an HDR title has been shown as the server's
+    /// conversion, so the colour does not change a second time on the way
+    /// back up. See `PlayerModel.keepsSDR`.
+    static let sdrOnlyCondition = ProfileCondition(
+        Condition: "EqualsAny", Property: "VideoRangeType", Value: "SDR", IsRequired: false)
+
     static func build(
         forceTranscode: Bool, maxBitrate: Int?, stereoOnly: Bool,
-        subtitlesInManifest: Bool = false
+        subtitlesInManifest: Bool = false, sdrOnly: Bool = false
     ) -> DeviceProfile {
         let ceiling = maxBitrate ?? 200_000_000
         let transcodeAudio = stereoOnly ? "aac" : "aac,ac3,eac3"
@@ -616,7 +629,7 @@ struct DeviceProfile: Encodable, Sendable {
                           IsRequired: false),
                     .init(Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: false),
                     .init(Condition: "LessThanEqual", Property: "VideoLevel", Value: "52", IsRequired: false),
-                ] + sizeConditions),
+                ] + (sdrOnly ? [sdrOnlyCondition] : []) + sizeConditions),
                 // HEVC by bit depth alone.
                 //
                 // There was an `EqualsAny VideoProfile main|main 10` here, and
@@ -647,7 +660,7 @@ struct DeviceProfile: Encodable, Sendable {
                 .init(type: "Video", Codec: "hevc", Conditions: [
                     .init(Condition: "LessThanEqual", Property: "VideoBitDepth",
                           Value: decodesHEVC10 ? "10" : "8", IsRequired: false),
-                ] + (playsDolbyVision ? [] : [
+                ] + (sdrOnly ? [sdrOnlyCondition] : playsDolbyVision ? [] : [
                     .init(Condition: "EqualsAny", Property: "VideoRangeType",
                           Value: rangesWithoutDolbyVision, IsRequired: false),
                 ]) + sizeConditions),

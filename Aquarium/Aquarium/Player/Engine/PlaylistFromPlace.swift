@@ -63,7 +63,7 @@ enum PlaylistFromPlace {
                      session: URLSession = session) async -> Cut? {
         do {
             var (text, base) = try await fetch(url, headers: headers, session: session)
-            if let variant = onlyVariant(of: text) {
+            if let variant = variant(of: text) {
                 guard let next = URL(string: variant, relativeTo: base)?.absoluteURL else { return nil }
                 (text, base) = try await fetch(next, headers: headers, session: session)
             }
@@ -126,22 +126,52 @@ enum PlaylistFromPlace {
         return (text, response.url ?? url)
     }
 
-    /// The one stream a master playlist offers; nil for a playlist of
-    /// segments, and for a master with a choice in it or with sound or
-    /// subtitles of its own, which going straight to the segments would lose.
-    static func onlyVariant(of text: String) -> String? {
-        var variants: [String] = []
-        var variantNext = false
+    /// The stream a master playlist offers: its one stream, or the first
+    /// where the rest are the same stream offered again. Nil for a playlist
+    /// of segments, and for a master with a real choice in it or with sound
+    /// or subtitles of its own, which going straight to the segments would
+    /// lose.
+    ///
+    /// Jellyfin lists the stream that was asked for first, and after a copy
+    /// of an HDR picture the same size and rate again as SDR encodes, HEVC
+    /// and H.264, for a player that can't show the first. mpv can, and of
+    /// streams at one rate takes the first; but it reads the start of all
+    /// three to find that out, and with more than one listed no playlist
+    /// was cut, so a 4K HDR film's copy was started at the top and again at
+    /// the place every time it was opened (2026-12-31).
+    static func variant(of text: String) -> String? {
+        var variants: [(uri: String, rate: String?, size: String?)] = []
+        var info: String?
         for raw in text.split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("#EXT-X-MEDIA:") { return nil }
-            if line.hasPrefix("#EXT-X-STREAM-INF") { variantNext = true; continue }
-            if !line.hasPrefix("#"), !line.isEmpty, variantNext {
-                variants.append(line)
-                variantNext = false
+            if line.hasPrefix("#EXT-X-STREAM-INF:") { info = String(line.dropFirst(18)); continue }
+            if !line.hasPrefix("#"), !line.isEmpty, let attributes = info {
+                variants.append((line, attribute("BANDWIDTH", of: attributes), attribute("RESOLUTION", of: attributes)))
+                info = nil
             }
         }
-        return variants.count == 1 ? variants[0] : nil
+        guard let first = variants.first else { return nil }
+        if variants.count == 1 { return first.uri }
+        guard first.rate != nil, first.size != nil,
+              variants.allSatisfy({ $0.rate == first.rate && $0.size == first.size }) else { return nil }
+        return first.uri
+    }
+
+    /// The value of `name` in a tag's attribute list; quoted values hold
+    /// commas of their own.
+    static func attribute(_ name: String, of attributes: String) -> String? {
+        var quoted = false
+        var parts: [String] = [""]
+        for character in attributes {
+            if character == "\"" { quoted.toggle() }
+            if character == ",", !quoted { parts.append("") } else { parts[parts.count - 1].append(character) }
+        }
+        for part in parts {
+            let pair = part.trimmingCharacters(in: .whitespaces)
+            if pair.hasPrefix(name + "=") { return String(pair.dropFirst(name.count + 1)) }
+        }
+        return nil
     }
 
     /// The playlist from the segment holding `seconds` on, every address

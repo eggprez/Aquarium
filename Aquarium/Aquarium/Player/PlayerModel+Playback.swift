@@ -163,6 +163,7 @@ extension PlayerModel {
         if self.item?.Id != item.Id {
             engineOverride = nil
             returnsToMPV = false
+            sdrTitleId = nil
         }
 
         // A rung asked for by hand on the way in holds for the sitting; any
@@ -170,6 +171,7 @@ extension PlayerModel {
         // track, a recovery) and the next episode keep what there was.
         if !meta.inherited, self.item?.Id != item.Id || !isActive {
             qualityPinned = options.bitrateIsChosen
+            sdrTitleId = nil
         }
 
         // Under Auto, a title that came without its media sources (a card in
@@ -437,6 +439,7 @@ extension PlayerModel {
                             asked.subtitleStreamIndex, item: item, sourceId: asked.mediaSourceId, engine: kind, live: asked.live),
                         mediaSourceId: trackSourceId,
                         copiesUpTo: autoTopCeiling(for: item, options: asked),
+                        sdrOnly: keepsSDR(for: item, options: asked),
                         engine: kind
                     )
                 }
@@ -524,7 +527,8 @@ extension PlayerModel {
                     adaptive.begin(
                         inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
                         untouched: Quality.untouchedRung(for: src.mediaSource),
-                        top: Quality.autoTop(for: src.mediaSource), topNeed: Quality.autoTopNeed(for: src.mediaSource),
+                        top: Quality.autoTop(for: src.mediaSource),
+                        topNeed: noteSDRKept(for: item, options: opts) ? nil : Quality.autoTopNeed(for: src.mediaSource),
                         checks: checksSpeed,
                         chosen: qualityPinned, newTitle: followsAnother)
                     beginLineWatch()
@@ -637,7 +641,8 @@ extension PlayerModel {
             adaptive.begin(
                 inherited: meta.inherited, ceiling: requestedBitrate, powerCap: powerCapBitrate,
                 untouched: Quality.untouchedRung(for: src.mediaSource),
-                top: Quality.autoTop(for: src.mediaSource), topNeed: Quality.autoTopNeed(for: src.mediaSource),
+                top: Quality.autoTop(for: src.mediaSource),
+                topNeed: noteSDRKept(for: item, options: opts) ? nil : Quality.autoTopNeed(for: src.mediaSource),
                 checks: checksSpeed,
                 chosen: qualityPinned, newTitle: followsAnother,
                 // Not once the picture is already up: these awaits can
@@ -1258,7 +1263,7 @@ extension PlayerModel {
     func maybeAdapt() {
         guard adaptsQuality, !isLocal, !isExternal, isActive else { return }
         guard let decision = adaptive.decide(currentBitrate: currentBitrate, measured: knownThroughput) else { return }
-        Self.log.notice("auto move: \(decision.isDrop ? "down" : "up", privacy: .public) to \(Quality.label(for: decision.bitrate), privacy: .public) from \(Quality.label(for: self.currentBitrate), privacy: .public), sized by \(decision.throughput.map { "\(Int($0 / 1000)) kbps" } ?? "nothing", privacy: .public), \(decision.reason, privacy: .public), \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
+        Self.log.notice("auto move: \(decision.isDrop ? "down" : "up", privacy: .public) to \(Quality.label(for: decision.bitrate), privacy: .public) from \(Quality.label(for: self.currentBitrate), privacy: .public), sized by \(decision.throughput.map { "\(Int($0 / 1000)) kbps" } ?? "nothing", privacy: .public)\(decision.sizing.isEmpty ? "" : " [\(decision.sizing)]", privacy: .public), \(decision.reason, privacy: .public), \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
         // What the stall showed of the connection, for the next episode.
         if let speed = decision.throughput, let item {
             speedMemory = SpeedMemory(item: item, bitsPerSecond: speed, interface: client.lastInterface)
@@ -1300,8 +1305,53 @@ extension PlayerModel {
     /// rung under the top, is a cap that means what it says.
     func autoTopCeiling(for item: BaseItem, options opts: StreamOptions) -> Int? {
         guard adaptsQuality, !opts.live, !opts.forceFullEncode, let bitrate = opts.maxBitrate else { return nil }
+        // An HDR title kept to SDR: its top is the server's conversion at
+        // the rung's own bitrate, and the file's picture is not asked for.
+        guard !keepsSDR(for: item, options: opts) else { return nil }
         let source = Self.version(of: item, opts.mediaSourceId) ?? item.MediaSources?.first
         return bitrate == Quality.autoTop(for: source) ? Quality.autoTopCeiling(for: source) : nil
+    }
+
+    /// Whether Auto asks the server for an SDR picture of this title
+    /// whatever rung it asks for: an HDR title it has already shown as the
+    /// server's SDR conversion (`sdrTitleId`), or is about to, with a rung
+    /// the file's own picture does not fit under or a full re-encode.
+    ///
+    /// The file's HDR picture and the server's conversion of it are two
+    /// different pictures. At Auto's top the server copies the file's, and
+    /// the device shows the HDR itself (the Apple TV converts it for the
+    /// screen its own way); at every rung under that the server converts
+    /// it to SDR, and the two do not match. Going down is a change of
+    /// colour that cannot be helped. Going back up was another, and the
+    /// next step down a third. So once the conversion has been shown, the
+    /// title stays on it: the top is then the server's conversion at the
+    /// rung's bitrate (a real 36 Mbps 4K picture for a 4K film), and the
+    /// colour changes once in a film at most.
+    ///
+    /// Never a rung picked by hand, a live channel, or an SDR file.
+    func keepsSDR(for item: BaseItem, options opts: StreamOptions) -> Bool {
+        Self.keepsSDR(auto: adaptsQuality, live: opts.live, held: sdrTitleId == item.Id, bitrate: opts.maxBitrate,
+                      fullEncode: opts.forceFullEncode, source: Self.version(of: item, opts.mediaSourceId))
+    }
+
+    /// The rule of `keepsSDR(for:options:)`, with nothing of the player in it.
+    nonisolated static func keepsSDR(auto: Bool, live: Bool, held: Bool, bitrate: Int?, fullEncode: Bool = false,
+                                     source: MediaSource?) -> Bool {
+        guard auto, !live, bitrate != nil, Quality.isHDR(source) else { return false }
+        return held || fullEncode || Quality.autoConverts(bitrate, source: source)
+    }
+
+    /// The stream that just opened, as `keepsSDR` reads it: where it is the
+    /// server's SDR conversion of an HDR title, the title is kept to SDR
+    /// from here. Said once, when it begins.
+    @discardableResult
+    func noteSDRKept(for item: BaseItem, options opts: StreamOptions) -> Bool {
+        guard keepsSDR(for: item, options: opts) else { return false }
+        if sdrTitleId != item.Id {
+            sdrTitleId = item.Id
+            Self.log.notice("auto: an HDR title on the server's SDR conversion (\(Quality.label(for: opts.maxBitrate), privacy: .public)), kept to SDR for the rest of it")
+        }
+        return true
     }
 
     /// The rung `next` opens at when it follows the title playing: under
@@ -1413,6 +1463,8 @@ extension PlayerModel {
             }
         }
         qualityPinned = false
+        // A quality picked by hand is a new say on the picture, HDR or not.
+        sdrTitleId = nil
         switch selection {
         case .auto:
             prefs.adaptiveQuality = true
@@ -1428,6 +1480,9 @@ extension PlayerModel {
             // has seen the line carry more.
             adaptive.takeOver()
             endLineWatch()
+            // Taken over on the server's SDR conversion of an HDR title:
+            // kept there, and its top is the server's from now.
+            if let item, noteSDRKept(for: item, options: options) { adaptive.topTakesItsRung() }
             watchProgress()
         case .downloaded:
             #if !os(tvOS)

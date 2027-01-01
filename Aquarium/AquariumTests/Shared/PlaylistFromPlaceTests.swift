@@ -110,11 +110,48 @@ final class PlaylistFromPlaceTests: XCTestCase {
     }
 
     func testAMasterWithAChoiceOrItsOwnSoundIsNotFollowed() {
-        XCTAssertEqual(PlaylistFromPlace.onlyVariant(of: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?k=1\n"), "main.m3u8?k=1")
-        XCTAssertNil(PlaylistFromPlace.onlyVariant(of: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb.m3u8\n"))
-        XCTAssertNil(PlaylistFromPlace.onlyVariant(
+        XCTAssertEqual(PlaylistFromPlace.variant(of: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?k=1\n"), "main.m3u8?k=1")
+        XCTAssertNil(PlaylistFromPlace.variant(of: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb.m3u8\n"))
+        XCTAssertNil(PlaylistFromPlace.variant(
             of: "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",URI=\"s.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8\n"))
-        XCTAssertNil(PlaylistFromPlace.onlyVariant(of: playlist(segments: 3)), "already the segments")
+        XCTAssertNil(PlaylistFromPlace.variant(of: playlist(segments: 3)), "already the segments")
+    }
+
+    /// What a Jellyfin server lists for a copy of a 4K HDR film: the copy,
+    /// then the same size and rate as SDR encodes for players that need them.
+    private let hdrCopyMaster = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=79756076,AVERAGE-BANDWIDTH=79756076,VIDEO-RANGE=PQ,CODECS="hvc1.2.4.L183.B0,mp4a.40.2",RESOLUTION=3840x2160,FRAME-RATE=23.976
+        main.m3u8?VideoCodec=hevc,h264&VideoBitrate=79372076
+        #EXT-X-STREAM-INF:BANDWIDTH=79756076,AVERAGE-BANDWIDTH=79756076,VIDEO-RANGE=SDR,CODECS="hvc1.1.4.L120.B0,mp4a.40.2",RESOLUTION=3840x2160,FRAME-RATE=23.976
+        main.m3u8?VideoCodec=hevc&VideoBitrate=79372076&AllowVideoStreamCopy=false
+        #EXT-X-STREAM-INF:BANDWIDTH=79756076,AVERAGE-BANDWIDTH=79756076,VIDEO-RANGE=SDR,CODECS="avc1.424029,mp4a.40.2",RESOLUTION=3840x2160,FRAME-RATE=23.976
+        main.m3u8?VideoCodec=h264&VideoBitrate=79372076&AllowVideoStreamCopy=false
+
+        """
+
+    func testTheSameStreamOfferedAgainIsFollowedToTheFirst() {
+        // With three listed no playlist was cut, and the 4K copy was started
+        // twice by the server every time it was opened (2026-12-31).
+        XCTAssertEqual(PlaylistFromPlace.variant(of: hdrCopyMaster), "main.m3u8?VideoCodec=hevc,h264&VideoBitrate=79372076")
+    }
+
+    func testStreamsOfDifferentSizeOrRateAreAChoice() {
+        let smaller = hdrCopyMaster.replacingOccurrences(
+            of: "VIDEO-RANGE=SDR,CODECS=\"avc1.424029,mp4a.40.2\",RESOLUTION=3840x2160",
+            with: "VIDEO-RANGE=SDR,CODECS=\"avc1.424029,mp4a.40.2\",RESOLUTION=1920x1080")
+        XCTAssertNil(PlaylistFromPlace.variant(of: smaller))
+        XCTAssertNil(PlaylistFromPlace.variant(
+            of: "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1x1\na.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1x1\nb.m3u8\n"), "no rate given: not known to be the same")
+    }
+
+    func testAnAttributeIsReadPastTheCommasInAQuotedOne() {
+        let attributes = "BANDWIDTH=79756076,CODECS=\"hvc1.2.4.L183.B0,mp4a.40.2\",RESOLUTION=3840x2160,FRAME-RATE=23.976"
+        XCTAssertEqual(PlaylistFromPlace.attribute("BANDWIDTH", of: attributes), "79756076")
+        XCTAssertEqual(PlaylistFromPlace.attribute("RESOLUTION", of: attributes), "3840x2160")
+        XCTAssertNil(PlaylistFromPlace.attribute("VIDEO-RANGE", of: attributes))
+        // AVERAGE-BANDWIDTH is not BANDWIDTH.
+        XCTAssertNil(PlaylistFromPlace.attribute("BANDWIDTH", of: "AVERAGE-BANDWIDTH=5,RESOLUTION=1x1"))
     }
 
     // MARK: - Fetched and written

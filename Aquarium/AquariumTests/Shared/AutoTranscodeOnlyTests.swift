@@ -220,7 +220,9 @@ final class AutoTranscodeOnlyTests: XCTestCase {
         playHealthy(policy, advance, position, for: 80)
         XCTAssertFalse(policy.noteCheck(50_000_000, currentBitrate: 10_000_000), "50 Mbps doesn't carry 41.5 with room")
         playHealthy(policy, advance, position, for: 400)
-        XCTAssertTrue(policy.noteCheck(100_000_000, currentBitrate: 10_000_000))
+        // And then only on the longer test (`AutoHeavyTopTests`).
+        XCTAssertFalse(policy.noteCheck(100_000_000, currentBitrate: 10_000_000))
+        XCTAssertTrue(policy.noteSustainedCheck(100_000_000, currentBitrate: 10_000_000))
         XCTAssertEqual(policy.decide(currentBitrate: 10_000_000)?.bitrate, 16_000_000)
     }
 }

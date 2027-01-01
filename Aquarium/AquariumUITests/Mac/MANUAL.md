@@ -783,3 +783,30 @@ line with the switch proxy; a real one is for a person.
 - [ ] It doesn't come back while the line stays bad; after a good minute and
       another bad spell, it does.
 - [ ] A big original on a good connection, a whole film: never shown.
+
+## A heavy film on mpv (2027-01-01)
+
+The mpv player's read-ahead now grows with what the film weighs, to 400 MiB
+at most (it was 150 whatever played). Not run on the Mac at all: the change
+was built for the Apple TV and seen only in its simulator.
+
+- [ ] Play a file of 60 Mbps or more that the Mac plays on mpv (an MKV
+      remux), under Auto and as Original, for ten minutes with a few skips:
+      it plays as before, and Activity Monitor shows the app's memory up by
+      no more than about 250 MB on the old figure.
+
+## An HDR film under Auto keeps one colour (2027-01-01)
+
+Once Auto has shown an HDR film as the server's SDR version (a step down,
+or an opening below the film's own picture), it asks for SDR for the rest of
+that film, its top step included. Built for the Apple TV; on a Mac with an
+HDR display that means the rest of that film is SDR even back at 4K. Unit
+tests only on the Mac side (`AutoKeepsSDRTests`); never run on a Mac.
+
+- [ ] On an HDR display, play a 4K HDR film under Auto through the
+      throttling proxy. At its top it is HDR. Slow the line until Auto
+      steps down, then lift it: the step back to the top is SDR, and the
+      colour does not change again. Stop and start the film, or pick a
+      quality by hand: HDR is back.
+- [ ] Note whether losing HDR for the rest of the film is acceptable on the
+      Mac, or whether the rule should be the Apple TV's alone.

@@ -35,6 +35,7 @@ final class MPVStandby: @unchecked Sendable {
     private let queue = DispatchQueue(label: "aquarium.mpv.standby", qos: .userInitiated)
     /// On `queue`.
     private var closed = false
+    private var usualUserAgent: String?
     private var restartCount = 0
     private var failure: String?
     private var over = false
@@ -66,17 +67,37 @@ final class MPVStandby: @unchecked Sendable {
 
     deinit { discard() }
 
+    /// The playlist it was opened from, where that was one cut to the place
+    /// (`PlaylistFromPlace`): the engine that takes the handle takes this
+    /// too, and a standby that is not wanted removes it.
+    private(set) var cut: PlaylistFromPlace.Cut?
+
     /// Open `request` paused at `seconds`, so its first frame is the one the
-    /// change is made on.
-    func open(_ request: EngineLoadRequest, at seconds: Double) {
+    /// change is made on. From `cut`, its playlist from that place on, where
+    /// there is one: opened whole, the server starts the stream at the top
+    /// of the film for mpv's first read and again at the place, and the
+    /// hand-over waits out both (six seconds of the ten a climb to a 4K
+    /// copy took to line up, 2026-12-31). Set as `MPVEngine.open` sets them.
+    func open(_ request: EngineLoadRequest, at seconds: Double, cut: PlaylistFromPlace.Cut? = nil) {
         guard let handle else { return }
+        if let old = self.cut, old.file != cut?.file { old.remove() }
+        self.cut = cut
+        MPVEngine.run(handle, ["change-list", "http-header-fields", "clr", ""])
         for (name, value) in request.headers.sorted(by: { $0.key < $1.key }) {
             MPVEngine.run(handle, ["change-list", "http-header-fields", "append", "\(name): \(value)"])
+        }
+        mpv_set_property_string(handle, "rebase-start-time", cut == nil ? "yes" : "no")
+        MPVEngine.run(handle, ["change-list", "demuxer-lavf-o", "remove", "protocol_whitelist"])
+        if usualUserAgent == nil { usualUserAgent = string("user-agent") }
+        mpv_set_property_string(handle, "user-agent", cut != nil ? EncodePrimer.userAgent : usualUserAgent ?? "libmpv")
+        if cut != nil {
+            MPVEngine.run(handle, ["change-list", "demuxer-lavf-o", "append",
+                                   "protocol_whitelist=file,crypto,data,http,https,tcp,tls,httpproxy"])
         }
         mpv_set_property_string(handle, "start", String(format: "%.3f", seconds))
         mpv_set_property_string(handle, "audio-channels", MPVEngine.audioChannels(stereoOnly: request.stereoOnly))
         setFlag("pause", true)
-        var args = ["loadfile", request.url.absoluteString, "replace", "-1"]
+        var args = ["loadfile", cut?.file.path ?? request.url.absoluteString, "replace", "-1"]
         var perFile: [String] = []
         if let audio = request.audioTrack { perFile.append("aid=\(audio)") }
         if let subtitle = request.subtitleTrack { perFile.append("sid=\(subtitle)") }
@@ -138,6 +159,12 @@ final class MPVStandby: @unchecked Sendable {
     /// with its read-ahead full: more seconds are not coming.
     var hasAllItWillRead: Bool { string("demuxer-cache-idle") == "yes" }
 
+    /// The cut playlist goes to the engine with the handle.
+    func takeCut() -> PlaylistFromPlace.Cut? {
+        defer { cut = nil }
+        return cut
+    }
+
     /// Stop listening and give the handle up to the engine, which owns it
     /// from here. The layer stays where it is: it is the engine's too.
     func release() -> OpaquePointer? {
@@ -152,6 +179,8 @@ final class MPVStandby: @unchecked Sendable {
     /// off the main thread — destroying one waits on its output and its
     /// network reads.
     func discard() {
+        cut?.remove()
+        cut = nil
         guard let h = release() else { return }
         let layer = self.layer
         if Thread.isMainThread {

@@ -406,6 +406,12 @@ protocol PlaybackEngine: AnyObject {
     /// `ThroughputEstimator.add`. Nil is a reading of about the time since
     /// the one before.
     var linkReadingSpan: TimeInterval? { get }
+    /// How many seconds of the stream playing the engine's read-ahead can
+    /// hold, where that is a size in bytes and so depends on what the
+    /// stream weighs; nil where it is not, or not yet known. The Auto
+    /// rules that call a read-ahead low or healthy are scaled by it
+    /// (`AdaptiveQuality.sample`).
+    var runwayCap: Double? { get }
     /// The rate the stream's own bytes came in at since the last call, in
     /// bits per second, for a stream that has shown no picture yet or whose
     /// picture has stopped; nil when none arrived, and on the first call.
@@ -430,6 +436,7 @@ protocol PlaybackEngine: AnyObject {
 extension PlaybackEngine {
     func takeOpeningReading() -> Double? { takeLinkReading() }
     var linkReadingSpan: TimeInterval? { nil }
+    var runwayCap: Double? { nil }
     var linkReadingLags: Bool { false }
 
     /// Select the audio track the file numbers `streamIndex`, as Jellyfin

@@ -40,6 +40,7 @@ final class SettingsCopyTests: XCTestCase {
         all += MixPoints.Dial.allCases.map { ("mixDial \($0.rawValue)", C.mixDial($0)) }
         #if os(tvOS)
         all += PlayerModel.DelayRate.presets.map { ("audioDelay \($0.fps)", C.audioDelay($0)) }
+        all += [("sendLog", C.sendLog), ("sentLog", C.sentLog)]
         #else
         all += [("playbackEngineChoice", C.playbackEngineChoice), ("batterySaver", C.batterySaver),
                 ("diagnosticLog", C.diagnosticLog)]

@@ -55,6 +55,42 @@ enum SpeedCheck {
         asked < longerBytes && done && seconds < shortRead && bytes * 2 >= asked
     }
 
+    // MARK: The longer test
+
+    /// Before a climb to a top that takes more than its rung (`Quality.autoTopNeed`),
+    /// the line is timed for this long, one download after another, and
+    /// counted on for no more than its slowest. The short check reads for a
+    /// second and a half, and a line that manages 170 Mbps for that long
+    /// was taken three times in one film for a line that holds an 87 Mbps
+    /// stream, which it did for twenty seconds each time (2026-12-31).
+    static let sustainedRead: TimeInterval = 8
+    /// One download of the longer test: the most Jellyfin sends.
+    static let sustainedBytes = 100_000_000
+    /// And no more than this of them, on a line so fast that `sustainedRead`
+    /// would be gigabytes.
+    static let sustainedMost = 600_000_000
+
+    /// Whether the longer test goes on to another download.
+    static func wantsAnotherPiece(seconds: Double, bytes: Int) -> Bool {
+        seconds < sustainedRead && bytes < sustainedMost
+    }
+
+    /// Bits per second of one download of the longer test, start to finish:
+    /// an average, so a second in which nothing came counts against it as a
+    /// median would not let it. Nil for too little to say: a megabyte is
+    /// asked of it, and no length of time — on a wired network a hundred
+    /// megabytes are in within a tenth of a second, which is an answer
+    /// (taken for none, the test said nothing on the fastest lines there are).
+    static func pieceRate(bytes: Int, seconds: Double) -> Double? {
+        guard bytes >= 1_000_000, seconds > 0 else { return nil }
+        return Double(bytes) * 8 / max(seconds, 0.01)
+    }
+
+    /// What the longer test found: the slowest of its downloads.
+    static func sustained(_ pieces: [Double]) -> Double? {
+        pieces.min()
+    }
+
     /// A piece of the test download: when it came, in seconds after the
     /// first, and how big it was.
     struct Chunk: Sendable, Equatable {

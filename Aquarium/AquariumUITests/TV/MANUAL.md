@@ -637,8 +637,130 @@ place. Not yet watched on a real box.
       film's and the bar's length is the whole film's.
 - [ ] Skip back past the place it was resumed at, and forward to near the
       end: both play.
-- [ ] A change of quality under Auto (the hand-over) is unchanged: its new
-      stream is still opened whole behind the old one.
+- [ ] A change of quality under Auto (the hand-over): since 2027-01-01 its
+      new stream is opened from a cut playlist too (see "A heavy 4K film
+      under Auto" below).
+
+## A heavy 4K film under Auto (2027-01-01)
+
+From a real evening (2026-12-31): an 87 Mbps 4K HDR remux, Auto. Its top is
+the server's copy of the film's own picture, 87 Mbps whatever the "36 Mbps ·
+4K" label says. Auto climbed to it three times on a speed check that read
+the line for a second and a half, the picture froze within about twenty
+seconds each time, and each step down went further than the last (1440p,
+720p, 480p). Why the copy stopped arriving on that Apple TV is not known:
+the server's own log shows it sending at ten times real time throughout,
+and the box kept no log. The rules below are unit-tested
+(`AutoHeavyTopTests`, `AutoKeepsSDRTests`, `AutoLumpyArrivalTests`) and were
+run in the simulator against QA Show S01E22; none has been watched on a real
+Apple TV. Use a 4K HDR remux of 60 Mbps or
+more on the real server.
+
+- [ ] Auto, open the film. If the top plays cleanly for three minutes, note
+      it and go on. If it freezes: the step down is to 1440p (one move, not
+      two), and 4K is not tried again for the rest of the film, however long
+      it is left. Stop and start the film again: 4K may be tried once more.
+- [ ] Pick 720p by hand, then Auto. Within about three minutes it climbs;
+      note each step and the time. A climb to 4K should come only after a
+      pause of about eight seconds more than a climb to another step takes
+      (the longer speed test; the TV's log says "held over the longer
+      test"). If that climb then freezes, it goes back to the step it came
+      from, not lower, and 4K is closed for the film.
+- [ ] The colour (changed 2027-01-01, asked for after that evening). The
+      film opens at 4K as the server's copy of its HDR picture, which the TV
+      app turns to SDR itself. The first time Auto steps down, the picture
+      becomes the server's SDR version, and from then on every step is the
+      server's, 4K included: the colour changes once in the film and not
+      again. Watch a step down and the climb back, and note whether the
+      colour at 1440p and at the returned 4K match. The TV's log says
+      "kept to SDR for the rest of it" at the step down.
+- [ ] After that step down, the climb back to 4K: the server's dashboard
+      shows the video transcoding at about 36 Mbps, not direct-streamed at
+      87, and the climb comes after an ordinary speed check (no
+      eight-second pause). Note whether the real server keeps up with a 4K
+      conversion (its transcode speed stays above 1×, no buffering): the
+      QA server converts with VideoToolbox, the real one with CUDA, and
+      only the first has been run.
+- [ ] Stop that film and start it again, and separately pick Original or
+      "36 Mbps · 4K" by hand and then Auto: each begins with the HDR copy
+      once more. Another episode also begins with its own copy.
+- [ ] How far a step down goes on a line that is only a little short. With
+      the 4K copy playing, hold the line to about two thirds of the film's
+      bitrate (55 Mbps for an 87 Mbps film is close enough): the step is to
+      1440p, not to 720p or 480p. The log's "auto move: down" line names
+      what sized it ("between lumps"). On the evening of 2026-12-31 the
+      steps went to 720p and 480p; whether this was the cause there is not
+      known.
+- [ ] Original picked by hand, then Auto, on a line that cannot carry the
+      file: the step down is to 1440p or lower, never to "4K" (the same
+      weight again).
+- [ ] Any change of quality under Auto, part-way into a film: the new picture
+      takes over as before with no stop. Afterwards the time and the bar's
+      length are the film's, a skip back 30 minutes plays (one reload), and
+      a skip forward plays.
+- [ ] Resume the 4K film from the middle at Auto's top: the picture should
+      come in a few seconds (one server start; it was two).
+
+- [ ] Memory. The app now keeps up to 400 MiB of a heavy film read ahead
+      (it was 150). Play the 4K film at Auto's top for twenty minutes, skip
+      about, open the Quality tab and the Up Next card: the app must not be
+      closed by the system. On the oldest box to hand as well, if there is
+      one (an Apple TV HD or a first 4K has less memory).
+- [ ] The last minute of the 4K film at Auto's top: no step down and no
+      "Connection slowed" as it ends.
+- [ ] The 4K film at Auto's top through a busy stretch (fast cuts, grain):
+      it should no longer step down to 1440p a couple of minutes in on a
+      wired or good network, which is what the night of 2026-12-31 began
+      with.
+
+Not covered by anything automatic: the longer speed test against a real
+server and line (its arithmetic is unit-tested, the download is not), the
+hand-over from a cut playlist (two live players and a server), and the
+cache growing in mpv itself (its sizes are unit-tested; seen once in the
+simulator).
+
+## Send Log to Server (2027-01-01)
+
+Settings › About › Send Log to Server hands the app's log since it opened to
+the Jellyfin server (`POST /ClientLog/Document`), which files it in its own
+log folder as `upload_Aquarium_<version>_<time>_<id>.log`. Built so that the
+next freeze on a real Apple TV leaves something to read: the box has no
+share sheet and kept nothing on 2026-12-31. The text, the key scrub, the
+size cut and the wording of each failure are unit-tested
+(`DiagnosticLogTests`), and the row is pressed against the QA server by
+`TVSettingsTests.testAboutSendsTheLogToTheServer`. None of it has run on a
+real Apple TV or against the real server.
+
+- [ ] On the real Apple TV, signed in to the real server: press the row. It
+      says "Sent", the time and a size, and a row under it names the file.
+      In the server's Dashboard › Logs the file is there and opens: it
+      begins "Aquarium diagnostic log", says `System: tvOS` and the box's
+      model (`AppleTV…`, not `arm64`), and has the app's lines under "Log
+      since launch".
+- [ ] Play a film under Auto for a few minutes, step the quality by hand
+      once, go back to Settings with the film stopped and send. The log has
+      the player's lines: "auto: on, at …", "auto move: …", and for a
+      freeze "stall at …" followed every two seconds by "stalled N s at …:
+      … kbps arriving, … kbps needed, … s read ahead". Those last lines are
+      the ones wanted for the 2026-12-31 freeze.
+- [ ] Whether the lines survive. The log is what this launch of the app has
+      logged and the system still holds. Leave the Apple TV asleep
+      overnight after a film and send in the morning: note whether last
+      night's player lines are still in it. If they are not, the advice is
+      "send before the TV sleeps", and a log kept by the app itself is the
+      next thing to build.
+- [ ] Search the sent file for `ApiKey=` and `Token=`: every value reads
+      `<removed>`.
+- [ ] Turn "Apps May Upload Logs" off (the app's Server Dashboard on a
+      phone, or Jellyfin's own Dashboard) and press the row: "Not sent",
+      and under it "Log uploads are turned off on the server". Nobody is
+      signed out. Turn it back on.
+- [ ] With the server stopped: "Not sent", "The server couldn't be
+      reached", and the app does not drop to its offline screen because of
+      the press.
+- [ ] The server deletes the file with its own old logs (three days on the
+      real server as set on 2027-01-01): a log wanted for longer has to be
+      copied off the server.
 
 ## Apple TV users (2026-12-27)
 

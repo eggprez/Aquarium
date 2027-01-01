@@ -245,6 +245,51 @@ final class TVSettingsTests: TVTestCase {
         XCTAssertFalse(app.element(TestID.Settings.aboutVersion).label.contains("1.0.0"), "the version read is the bundle's")
     }
 
+    /// An Apple TV has nowhere to share a file to, so its diagnostic log
+    /// goes to the Jellyfin server, which files it with its own logs. The
+    /// row says it went and what the server called it, and the server has
+    /// it: the log of this Apple TV, with no sign-in key in it.
+    func testAboutSendsTheLogToTheServer() throws {
+        openSettings()
+        openPage("about")
+        let send = app.element(TestID.Settings.aboutSendLog)
+        send.waitToExist(10)
+        XCTAssertTrue(send.label.contains("Send Log to Server"), send.label)
+        XCTAssertFalse(app.element(TestID.Settings.aboutSentLog).exists, "nothing is sent until it is asked for")
+
+        choose(TestID.Settings.aboutSendLog)
+        let sent = app.element(TestID.Settings.aboutSentLog)
+        sent.waitToExist(30)
+        waitUntil("the row to say it was sent", timeout: 10) { send.label.contains("Sent ") }
+        XCTAssertFalse(app.element(TestID.Settings.aboutLogNotSent).exists)
+        assertFocusPresent("About, after sending the log")
+        let label = sent.label
+        let named = try XCTUnwrap(label.range(of: #"upload_Aquarium_[A-Za-z0-9._-]+\.log"#, options: .regularExpression),
+                                  "the row doesn't name the server's file: \(label)")
+        let name = String(label[named])
+
+        // The row under the button can be selected, and the panel then says
+        // what the file is.
+        Remote.press(.down)
+        let title = app.element(TestID.TVSettings.panelTitle)
+        waitUntil("the panel to describe the sent log", timeout: 5) { title.label == "Saved on the server as" }
+
+        // What the server filed. Its log folder is the QA folder's; a server
+        // kept somewhere else is not looked into.
+        let logs = QA.folder.appendingPathComponent("jf/log", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: logs.path) else { return }
+        let file = logs.appendingPathComponent(name)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.hasPrefix("Aquarium diagnostic log, saved "), String(text.prefix(80)))
+        XCTAssertTrue(text.contains("System: tvOS "))
+        XCTAssertTrue(text.contains("Signed in: yes"))
+        XCTAssertTrue(text.contains("== Log since launch ("))
+        XCTAssertFalse(text.contains("== Downloads"), "an Apple TV has no downloads to list")
+        XCTAssertNil(text.range(of: #"(?i)(api_?key|token)"?\s*(=|%3D|:)\s*"?[0-9a-f]{16}"#, options: .regularExpression),
+                     "a sign-in key is in the log")
+    }
+
     /// Hide TV shows takes the baseline episode out of Continue Watching
     /// and leaves the film; Hide movies as well takes the row off Home.
     func testHideContinueWatchingSplitsMoviesFromShows() throws {

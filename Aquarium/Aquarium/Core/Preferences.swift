@@ -112,6 +112,25 @@ enum Quality {
         return ceiling > autoTop(for: source) ? ceiling : nil
     }
 
+    /// Whether a file's picture is HDR of any kind: HDR10, HLG, Dolby Vision.
+    /// The finer reading where the server gives one, else its plain
+    /// `SDR` / `HDR`. A file that says neither is taken for SDR.
+    static func isHDR(_ source: MediaSource?) -> Bool {
+        guard let video = source?.streams.first(where: { $0.type == "Video" }) else { return false }
+        if let type = video.VideoRangeType?.uppercased(), !type.isEmpty, type != "UNKNOWN" { return type != "SDR" }
+        return video.VideoRange?.uppercased() == "HDR"
+    }
+
+    /// Whether Auto asking for `bitrate` of this file is given a picture the
+    /// server made, and not the file's own: a rung under Auto's top and
+    /// under every rung that leaves the file as it is (`untouchedRung`).
+    /// For an HDR file that picture is the server's SDR conversion, which is
+    /// where `PlayerModel.keepsSDR` starts.
+    static func autoConverts(_ bitrate: Int?, source: MediaSource?) -> Bool {
+        guard let bitrate else { return false }
+        return rungIndex(bitrate) > max(rungIndex(autoTop(for: source)), untouchedRung(for: source))
+    }
+
     /// The rung Auto opens at on a line of `bitsPerSecond`: what `fitting`
     /// says, as Auto may have it, and the rung below the top where the top
     /// takes more than the line carries.

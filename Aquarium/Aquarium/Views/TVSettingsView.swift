@@ -755,8 +755,55 @@ private struct AboutSettingsPage: View {
                 SettingInfo("Playback engine", value: "mpv", notes: [Copy.playbackEngine])
                     .accessibilityIdentifier(TestID.Settings.aboutEngine)
             }
+            SendLogRows()
         }
         .testAnchor(TestID.Settings.pageRoot(SettingsPage.about.rawValue))
+    }
+}
+
+/// About → Diagnostics: the log, sent to the server (`DiagnosticLog.send`).
+/// The row says how it went, and a row under it what the server filed it as
+/// or why it didn't go: the panel on the left is only rewritten when the
+/// selector moves, so what changes after a press has to be in the rows.
+private struct SendLogRows: View {
+    @State private var sending = false
+    @State private var outcome: DiagnosticLog.Sent?
+
+    var body: some View {
+        SettingGroup("Diagnostics", page: .about) {
+            SettingButton(Copy.sendLog.name ?? "", value: Self.status(sending: sending, outcome: outcome),
+                          notes: [Copy.sendLog]) {
+                guard !sending else { return }
+                sending = true
+                Task {
+                    outcome = await DiagnosticLog.send()
+                    sending = false
+                }
+            }
+            .accessibilityIdentifier(TestID.Settings.aboutSendLog)
+            switch outcome {
+            case .sent(let name, _, _):
+                SettingInfo(Copy.sentLog.name ?? "", value: name,
+                            notes: [SettingNote(text: name), Copy.sentLog])
+                    .accessibilityIdentifier(TestID.Settings.aboutSentLog)
+            case .failed(let why):
+                SettingInfo("Not sent", value: why, notes: [SettingNote(text: why + "."), Copy.sendLog])
+                    .accessibilityIdentifier(TestID.Settings.aboutLogNotSent)
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    /// What the button's row says beside its name.
+    static func status(sending: Bool, outcome: DiagnosticLog.Sent?) -> String? {
+        if sending { return "Sending…" }
+        switch outcome {
+        case .sent(_, let bytes, let at):
+            return "Sent \(at.formatted(date: .omitted, time: .shortened)) · \(Format.bytes(Int64(bytes)))"
+        case .failed: return "Not sent"
+        case nil: return nil
+        }
     }
 }
 

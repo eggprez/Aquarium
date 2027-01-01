@@ -14,7 +14,8 @@
 //  `aquarium.debug.tab.<tab>` opens the panel at that tab, and
 //  `aquarium.debug.audio.next`, `.subs.next` and `.subs.off` do what the
 //  panel's cards do — the focus engine takes nothing but real presses, so the
-//  cards themselves can't be clicked from here.
+//  cards themselves can't be clicked from here. `aquarium.debug.quality.auto`,
+//  `.original`, `.720` and `.1440` pick that quality as the Quality tab does.
 //
 //  Only the player's own view is reached this way. A panel's buttons belong to
 //  the focus engine, which takes nothing but real presses.
@@ -49,6 +50,7 @@ enum RemoteDebugHook {
         PlayerModel.log.notice("remote hook listening")
         let center = CFNotificationCenterGetDarwinNotifyCenter()
         let debug = ["debug.items", "debug.state", "debug.nearEnd", "debug.channel", "debug.audio.next", "debug.subs.next", "debug.subs.off", "debug.notice.slow", "debug.syncTest"] + PlayerModel.DelayRate.presets.map { "debug.syncTest.\($0.fps)" }
+            + ["auto", "original", "720", "1440"].map { "debug.quality.\($0)" }
             + (0..<16).map { "debug.play.\($0)" }
             + (PlayerTab.allCases.map(\.rawValue) + ["none"]).map { "debug.tab.\($0)" }
         for name in names + debug {
@@ -128,6 +130,20 @@ enum RemoteDebugHook {
             return
         case "aquarium.debug.nearEnd":
             player.seek(to: max(0, player.duration - 75))
+            return
+        // A quality picked as the menu picks it: no remote press reaches the
+        // menu's rows from here.
+        case "aquarium.debug.quality.auto":
+            Task { await player.chooseQuality(.auto) }
+            return
+        case "aquarium.debug.quality.original":
+            Task { await player.chooseQuality(.stream(nil)) }
+            return
+        case "aquarium.debug.quality.720":
+            Task { await player.chooseQuality(.stream(5_000_000)) }
+            return
+        case "aquarium.debug.quality.1440":
+            Task { await player.chooseQuality(.stream(20_000_000)) }
             return
         case "aquarium.debug.subs.off":
             player.selectSubtitles(nil)

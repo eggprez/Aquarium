@@ -473,10 +473,11 @@ final class AdaptiveQualityTests: XCTestCase {
         advance(6)
         policy.noteStall()
         // Twenty-two seconds after the switch, deep in the 45-second
-        // cooldown: the climb failing, not a new stream settling.
+        // cooldown: the climb failing, not a new stream settling. Back to
+        // the rung it left (`AutoHeavyTopTests`).
         let decision = policy.decide(currentBitrate: 20_000_000)
         XCTAssertEqual(decision?.isDrop, true)
-        XCTAssertEqual(decision?.bitrate, 16_000_000)
+        XCTAssertEqual(decision?.bitrate, 5_000_000)
     }
 
     func testStallsJustAfterAStepDownStillWaitOutTheCooldown() {
@@ -512,12 +513,18 @@ final class AdaptiveQualityTests: XCTestCase {
         policy.noteStall()
         advance(5)
         policy.noteStall()
-        XCTAssertEqual(policy.decide(currentBitrate: 20_000_000)?.bitrate, 16_000_000)
+        XCTAssertEqual(policy.decide(currentBitrate: 20_000_000)?.bitrate, 5_000_000)
+        policy.begin(inherited: true, ceiling: 5_000_000, powerCap: nil, checks: true)
+        policy.noteOpened()
+        playHealthy(policy, advance, position, for: 200)
+        // Held under 1440p, the rung that failed: 1080p is still there.
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
+        XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.bitrate, 16_000_000)
         policy.begin(inherited: true, ceiling: 16_000_000, powerCap: nil, checks: true)
         policy.noteOpened()
         playHealthy(policy, advance, position, for: 200)
         XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "held at 1080p for now")
-        playHealthy(policy, advance, position, for: 410)
+        playHealthy(policy, advance, position, for: 210)
         XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "ten minutes on, it may look again")
     }
 
@@ -529,9 +536,15 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.isDrop, false)
         policy.noteClimbFailed(currentBitrate: 5_000_000)
         playHealthy(policy, advance, position, for: 200)
-        XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 5_000_000), "held at 720p for now")
-        playHealthy(policy, advance, position, for: 410)
-        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 5_000_000))
+        // Held under the 1440p it could not line up, not at 720p.
+        XCTAssertTrue(policy.noteCheck(40_000_000, currentBitrate: 5_000_000))
+        XCTAssertEqual(policy.decide(currentBitrate: 5_000_000)?.bitrate, 16_000_000)
+        policy.begin(inherited: true, ceiling: 16_000_000, powerCap: nil, checks: true)
+        policy.noteOpened()
+        playHealthy(policy, advance, position, for: 200)
+        XCTAssertFalse(policy.wantsSpeedCheck(currentBitrate: 16_000_000), "held at 1080p for now")
+        playHealthy(policy, advance, position, for: 210)
+        XCTAssertTrue(policy.wantsSpeedCheck(currentBitrate: 16_000_000))
     }
 
     func testAStepDownStartsTheCheckWaitsOver() {

@@ -247,6 +247,14 @@ final class PlayerModel {
     /// is left as it was, so the next title opens the way it always would.
     /// See `qualitySelection` and `adaptsQuality`.
     var qualityPinned = false
+    /// The HDR title Auto has shown as the server's SDR conversion, by its
+    /// id. Auto keeps that title to SDR from then on: every rung it asks
+    /// for, its top included, is the server's conversion, so the colour
+    /// changes once in a film and not again on each climb back to the
+    /// file's own HDR picture (an Apple TV went 4K HDR, 1440p SDR, 4K HDR,
+    /// 720p SDR in one sitting, 2026-12-31). Another title, a fresh start
+    /// and a quality picked by hand clear it. See `keepsSDR`.
+    var sdrTitleId: String?
     /// The title whose stream failed near its end and was reopened reading
     /// only a little way ahead. See `recoverFromMissingTail`.
     var tailRetryItemId: String?

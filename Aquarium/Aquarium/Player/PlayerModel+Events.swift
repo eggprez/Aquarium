@@ -40,7 +40,8 @@ extension PlayerModel {
             // and a read-ahead running down on purpose is not a line
             // falling behind.
             throughput: throughput.estimate, needed: handingOverFrom == nil ? neededBitrate : nil,
-            throughputIsFresh: throughput.isFresh(within: AdaptiveQuality.vetoReadingFresh)
+            throughputIsFresh: throughput.isFresh(within: AdaptiveQuality.vetoReadingFresh),
+            runwayCap: engine?.runwayCap, duration: isLive ? nil : duration
         )
         maybeAdapt()
         maybeCheckSpeed()
@@ -139,6 +140,13 @@ extension PlayerModel {
                 }
                 if Int(stalledFor) % 2 == 0 {
                     let arriving = self.lookAtWait(needed: self.neededBitrate)
+                    // For the diagnostic log: whether a frozen stream is
+                    // still arriving, and how fast, is the one thing that
+                    // says which end the freeze is at. The first half minute
+                    // of a stall; after that it has said what it can.
+                    if stalledFor <= 30 {
+                        Self.log.notice("stalled \(Int(stalledFor)) s at \(Quality.label(for: self.currentBitrate), privacy: .public): \(arriving.map { "\(Int($0 / 1000)) kbps" } ?? "nothing read", privacy: .public) arriving, \(self.neededBitrate.map { "\(Int($0 / 1000)) kbps" } ?? "an unknown rate", privacy: .public) needed, \(self.buffered - self.position, format: .fixed(precision: 1), privacy: .public) s read ahead")
+                    }
                     if early, self.judgeEarlyStall(after: stalledFor, arriving: arriving) { return }
                 }
                 if self.adaptive.noteStillStalled(for: stalledFor) {

@@ -1423,6 +1423,15 @@ never under 2.6 Mbps. They apply to iPhone, iPad and Mac alike.
 - [ ] The longer speed check. On a line faster than about 45 Mbps with
       Speed check on, a heavy 4K title opens at its top; the `player` log
       shows a figure above 43 Mbps, which one 8 MB read could not show.
+- [ ] An HDR film keeps one colour (2027-01-01). On an HDR phone, play a
+      4K HDR or Dolby Vision film under Auto through the throttling proxy.
+      At its top it is HDR. Slow the line until Auto steps down, then lift
+      it: the step back to the top is SDR (the server's conversion), and
+      the colour does not change again for that film. Stop and start the
+      film, or pick a quality by hand: HDR is back. Note whether losing
+      HDR for the rest of a film is acceptable on the phone, or whether
+      the rule should be the Apple TV's alone. Unit tests only
+      (`AutoKeepsSDRTests`); never watched on a phone.
 - [ ] A slow server start (AVPlayer). On an unthrottled line, play a 4K title
       whose encode takes the QA server several seconds to start (or put
       the proxy's start delay in front of it), with the `player` log open:

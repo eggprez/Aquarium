@@ -572,6 +572,25 @@ extension PlayerModel {
             // down after a network change by what it carries now.
             let figure = afterNetworkChange
                 ? measured : self.throughput.climbable(measured, troubledAt: self.adaptive.troubledAt)
+            // A top that takes more than its rung is climbed to only on what
+            // the line holds over the longer test.
+            if !afterNetworkChange, self.adaptive.wantsSustainedCheck(figure, currentBitrate: self.currentBitrate) {
+                self.speedCheckRunning = true
+                let held = await self.client.measureSustainedThroughput()
+                self.speedCheckRunning = false
+                guard self.generation == mine, self.isActive, self.adaptsQuality else { return }
+                if let held {
+                    self.throughput.addCheck(held)
+                    if held < measured, let item = self.item {
+                        self.speedMemory = SpeedMemory(item: item, bitsPerSecond: held, interface: self.client.lastInterface)
+                    }
+                    let moved = self.adaptive.noteSustainedCheck(min(held, figure), currentBitrate: self.currentBitrate)
+                    Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, and \(Int(held / 1000)) kbps held over the longer test; \(moved ? "moving" : "staying", privacy: .public)")
+                    if moved { self.maybeAdapt() }
+                    return
+                }
+                Self.log.info("speed check mid-stream: the longer test gave no answer")
+            }
             let moved = self.adaptive.noteCheck(
                 figure, currentBitrate: self.currentBitrate, afterNetworkChange: afterNetworkChange, measured: measured)
             Self.log.info("speed check mid-stream: \(Int(measured / 1000)) kbps, \(moved ? "moving" : "staying", privacy: .public)")

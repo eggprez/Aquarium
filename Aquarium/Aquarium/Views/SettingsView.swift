@@ -3080,6 +3080,14 @@ enum SettingsCopy {
         name: "Playback engine",
         text: "mpv plays the original file whatever its format, so the server rarely has to convert one."
     )
+    static let sendLog = SettingNote(
+        name: "Send Log to Server",
+        text: "Sends what Aquarium has logged since it opened to your Jellyfin server, which files it with its own logs. Send it right after a problem, before closing Aquarium. It goes nowhere else, and sign-in keys are left out."
+    )
+    static let sentLog = SettingNote(
+        name: "Saved on the server as",
+        text: "The file in your Jellyfin server's log folder. The server's Dashboard lists it under Logs, and deletes it when it clears out its own old logs."
+    )
     #else
     static let playbackEngine = SettingNote(
         name: "Playback engine",

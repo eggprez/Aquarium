@@ -218,6 +218,10 @@ extension TestID {
         static let aboutSaveLog = "settings.about.saveLog"
         static let aboutSaveLogBusy = "settings.about.saveLogBusy"
         static let aboutShareLog = "settings.about.shareLog"
+        /// Apple TV: the log goes to the server, there being no share sheet.
+        static let aboutSendLog = "settings.about.sendLog"
+        static let aboutSentLog = "settings.about.sentLog"
+        static let aboutLogNotSent = "settings.about.logNotSent"
     }
 
     // MARK: - TVSettings
