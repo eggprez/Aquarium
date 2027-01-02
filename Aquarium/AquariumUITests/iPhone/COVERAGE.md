@@ -429,6 +429,7 @@ the other four on the standard phone).
 | Play a song, mini player, server hears it, Next label | testPlayingASongShowsTheMiniPlayerAndReportsIt | UI, layout | pass (17, SE, Pro Max, Duo) (R-db310b3-a11y) |
 | Mini player play/pause | testMiniPlayerPlayPause | UI | pass (17) |
 | Now Playing controls, next, shuffle, repeat, close | testNowPlayingControls | UI, layout | pass (17, SE, Pro Max, Duo) |
+| Now Playing's "…" menu: Go to Artist and Go to Album put the player away and show the page | testNowPlayingMenuPagesPutThePlayerAway | UI | pass 2026-12-27 (17) |
 | Queue | testQueueListsWhatComesNext | UI | pass (17) |
 | Next while paused | testNextWhilePausedStaysPaused; `MusicPlayerPlaybackTests` (next, twice, previous, Play while opening) | UI, unit | pass (17) |
 | Next on the last song | testNextOnTheLastSongStops | UI | pass (17) (R-f72bd13a) |

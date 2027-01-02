@@ -170,6 +170,26 @@ final class PhoneMusicTests: PhoneMusicTestCase {
         XCTAssertTrue(app.element(TestID.NowPlaying.root).waitToVanish(10))
     }
 
+    /// Go to Artist and Go to Album in the player's "…" menu put the player
+    /// away, so the page they open is the one on screen, whichever tab the
+    /// player was opened over.
+    func testNowPlayingMenuPagesPutThePlayerAway() throws {
+        try standardOnly()
+        launchHome()
+        let album = try openAlbum("FX Formats")
+        playSong(tracks(album)[0])
+        tab("Home")
+        for (item, page) in [(TestID.Music.menuGoToArtist, TestID.Music.artist), (TestID.Music.menuGoToAlbum, TestID.Music.album)] {
+            openNowPlaying()
+            any(TestID.NowPlaying.more).tapNow(10)
+            any(item).tapNow(10)
+            XCTAssertTrue(app.element(TestID.NowPlaying.root).waitToVanish(10), "\(item) left the player up")
+            app.element(page).waitToExist(20)
+            attachScreenshot("after \(item)")
+        }
+        app.element(TestID.MiniPlayer.root).waitToExist(10)
+    }
+
     /// Skipping while paused changes the song and leaves it paused.
     func testNextWhilePausedStaysPaused() throws {
         try standardOnly()

@@ -60,6 +60,21 @@ final class PadNowPlayingTests: PadMusicMoreTestCase {
         attachScreenshot("back on the first song")
     }
 
+    /// Go to Artist and Go to Album in the player's "…" menu put the player
+    /// away, so the page they open is the one on screen.
+    func testMenuPagesPutThePlayerAway() throws {
+        _ = try playTrack(0, of: "FX Formats")
+        for (item, label, page) in [(TestID.Music.menuGoToArtist, "Go to Artist", TestID.Music.artist),
+                                    (TestID.Music.menuGoToAlbum, "Go to Album", TestID.Music.album)] {
+            openNowPlaying()
+            app.element(TestID.NowPlaying.more).padTap()
+            tapMenuRow(item, beginning: label)
+            XCTAssertTrue(app.element(TestID.NowPlaying.root).waitToVanish(10), "\(label) left the player up")
+            app.element(page).waitToExist(20)
+            attachScreenshot("after \(label)")
+        }
+    }
+
     /// On the last song Next is off. Repeat (all) turns it on and Up Next
     /// says the queue starts over; Repeat again (one) and again (off) leave
     /// nothing after the song.

@@ -104,6 +104,25 @@ final class MacMusicUITests: MacUITestCase {
         XCTAssertTrue(eventually(10) { !app.element(TestID.NowPlaying.root).exists }, "Escape did not close Now Playing")
     }
 
+    /// Go to Artist and Go to Album in the player's "…" menu put the player
+    /// away, so the page they open is the one on screen.
+    func testNowPlayingMenuPagesPutThePlayerAway() throws {
+        let album = try openAlbum("FX Formats")
+        playTrack(album.tracks[0].id)
+        let bar = app.element(TestID.MiniPlayer.title)
+        for (item, title, page) in [(TestID.Music.menuGoToArtist, "Go to Artist", TestID.Music.artist),
+                                    (TestID.Music.menuGoToAlbum, "Go to Album", TestID.Music.album)] {
+            bar.waitToExist(20)
+            app.activate(); bar.click()
+            app.element(TestID.NowPlaying.root).waitToExist(15)
+            app.element(TestID.NowPlaying.more).tapWhenReady()
+            menuChoice(item, title: title).click()
+            XCTAssertTrue(eventually(10) { !app.element(TestID.NowPlaying.root).exists }, "\(title) left the player up")
+            app.element(page).waitToExist(20)
+        }
+        app.element(TestID.MiniPlayer.playPause).tapWhenReady()
+    }
+
     /// The Music menu: disabled with nothing playing; Next and the shortcut
     /// for it move the queue on; Now Playing opens; Stop takes the bar away.
     func testMusicMenu() throws {
