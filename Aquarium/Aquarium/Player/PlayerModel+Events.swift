@@ -274,7 +274,13 @@ extension PlayerModel {
     /// have caught only the start of what was arriving.
     @discardableResult
     func judgeOpening(after seconds: TimeInterval, arriving: Double?) -> Bool {
-        guard adaptive.noteOpeningReading(arriving, for: seconds, needed: openingNeed) else { return false }
+        let waited = adaptive.waitsForNearlyReady
+        guard adaptive.noteOpeningReading(arriving, for: seconds, needed: openingNeed) else {
+            if !waited, adaptive.waitsForNearlyReady {
+                Self.log.notice("no picture \(Int(seconds)) s into the opening with \(Int((arriving ?? 0) / 1000)) kbps arriving, \(Int((self.openingNeed ?? 0) / 1000)) needed; nearly ready, waiting a little longer")
+            }
+            return false
+        }
         Self.log.notice("no picture \(Int(seconds)) s into the opening with \(Int((arriving ?? 0) / 1000)) kbps arriving; reopening at what that carries")
         maybeAdapt()
         return true
@@ -510,7 +516,20 @@ extension PlayerModel {
         Task { await reopenStalledLive() }
     }
 
-    func handleReachedEnd() {
+    /// Whether an end reported at `position` is a stream cut off rather than
+    /// a title finished: well short of the length of something streamed.
+    /// Never when the viewer `asked` for the end: credits that run to the
+    /// last second are skipped from minutes away, and taken for a stream
+    /// cut off, the skip reopened it where it was, then a quality lower,
+    /// and only a third press went on (2027-01-01).
+    nonisolated static func endsEarly(asked: Bool, streamed: Bool, position: Double, duration: Double) -> Bool {
+        !asked && streamed && duration > 0 && position < duration - earlyEndMargin
+    }
+
+    /// The title is over: what follows it, or the player closed. `asked` is
+    /// the viewer skipping to the end, as distinct from the engine getting
+    /// there — see `endsEarly`.
+    func handleReachedEnd(asked: Bool = false) {
         // A live stream has no end to reach. Getting this for one means the
         // playlist stopped — reopen it rather than drop back to the guide.
         if isLive, isActive {
@@ -525,7 +544,7 @@ extension PlayerModel {
         // at the playhead instead, within the usual recovery budget. (A tail
         // inside `missingTailSlack` ends through `recoverFromMissingTail`,
         // well inside this margin, so the two don't chase each other.)
-        if !isLocal, !isExternal, duration > 0, position < duration - Self.earlyEndMargin {
+        if Self.endsEarly(asked: asked, streamed: !isLocal && !isExternal, position: position, duration: duration) {
             Self.log.notice("stream ended at \(self.position, format: .fixed(precision: 1)) of \(self.duration, format: .fixed(precision: 1)); reopening there")
             if recoverFromStreamFailure() { return }
         }

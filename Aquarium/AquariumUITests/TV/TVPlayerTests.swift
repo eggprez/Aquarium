@@ -564,6 +564,24 @@ final class TVPlayerTests: TVPlayerTestCase {
         assertJustAboveScrubber(credits, "Skip Credits")
     }
 
+    func testSkipCreditsGoesToTheNextEpisodeAtOnePress() throws {
+        // Scott, 2027-01-01: three presses to leave an episode. Credits over
+        // thirty seconds long are what broke, which no fixture has: that is
+        // PauseRulesTests.testSkippingLongCreditsEndsTheTitleAtTheFirstPress.
+        // Here the button itself: 660 s, credits from 630 to the end.
+        let fx = try Fixtures.require()
+        let e1 = try fx.episode("show.long", season: 1, episode: 1)
+        let e2 = try fx.episode("show.long", season: 1, episode: 2)
+        // From 75 s before the end: a resume point past nine tenths would be
+        // taken by the server for an episode watched.
+        try play(e1, from: 300)
+        TVHook.debug("nearEnd")
+        let credits = app.element(TestID.Player.skipCredits)
+        credits.waitToExist(75)
+        Remote.select()
+        XCTAssertNotNil(try api().tvWaitForPlayback(of: e2, timeout: 25), "Skip Credits didn't start the next episode")
+    }
+
     func testUpNextCardPlaysTheNextEpisode() throws {
         let fx = try Fixtures.require()
         let e3 = try fx.episode("show.short", season: 1, episode: 3)

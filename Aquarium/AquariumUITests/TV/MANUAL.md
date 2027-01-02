@@ -801,3 +801,20 @@ line with the switch proxy; a real one is for a person.
       another bad spell, it does.
 - [ ] A big original on a good connection, a whole film: never shown.
 - [ ] The badge reads from the sofa, on a bright picture and a dark one.
+
+## Closing the player and coming back (2027-01-01)
+
+Scott, on his Apple TV: a second of the old picture as the next title opened.
+
+- [ ] Play a 4K title, press Menu to close it, open a different one at once:
+      black and the loading card until the new picture, never the old one.
+- [ ] The same, reopening the title just closed: no frame from before it.
+- [ ] Pause an episode for over ten minutes and resume, twice. In the
+      server's log no encode starts again after it was stopped.
+- [ ] The same with a 4K HDR episode on the usual connection: it comes back
+      in 4K and in the same colours, in well under the 26 seconds it took on
+      2027-01-01. A log sent after it may say "nearly ready, waiting a little
+      longer"; "reopening at what that carries" straight after that means the
+      wait was not enough.
+- [ ] Skip Credits on a streamed episode whose credits run a few minutes to
+      the very end: the next episode at the first press, at full quality.

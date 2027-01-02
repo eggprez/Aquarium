@@ -232,12 +232,34 @@ final class StaleReadAheadTests: XCTestCase {
                        "5,083 seconds 'in hand' had the opening watchdog restart the sound on every slow change")
         XCTAssertTrue(player.isOpening)
     }
+
+    /// The stream before is read until the new one's playlist is in. Its
+    /// encode stopped before that is started again by the next segment asked
+    /// for, and runs on beside the new one (real server, 2027-01-01).
+    func testTheEncodeBeforeIsStoppedOnlyOnceThePlayerHasLetGoOfIt() async {
+        func stops() -> Int {
+            StubURLProtocol.requests.filter { $0.httpMethod == "DELETE" && $0.url?.path == "/Videos/ActiveEncodings" }.count
+        }
+        StubURLProtocol.stub("/Videos/ActiveEncodings", status: 204)
+        let engine = RecordingEngine()
+        engine.isHoldingOn = true
+        let stopping = player.stopTranscode("before", onceLetGoBy: engine)
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(stops(), 0, "stopped while it was still being read")
+        engine.isHoldingOn = false
+        await stopping.value
+        XCTAssertEqual(stops(), 1)
+    }
 }
 
 @MainActor
 private final class RecordingEngine: PlaybackEngine {
     private(set) var loaded: [EngineLoadRequest] = []
     func load(_ request: EngineLoadRequest) { loaded.append(request) }
+    var isHoldingOn = false
+    func outgoingLetGo() async {
+        while isHoldingOn { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 
     func takeLinkReading() -> Double? { nil }
     func takeOpeningReading() -> Double? { nil }

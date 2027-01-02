@@ -137,7 +137,7 @@ extension PlayerModel {
     /// How far short of its length a stream may report its end before that
     /// is read as the engine running out of segments rather than the film
     /// finishing — see `handleReachedEnd`.
-    static let earlyEndMargin: TimeInterval = 30
+    nonisolated static let earlyEndMargin: TimeInterval = 30
 
     /// The stream failed while paused: hold it for play. True when it is a
     /// stream play can reopen.

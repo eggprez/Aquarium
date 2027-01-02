@@ -352,7 +352,29 @@ final class AdaptiveQuality {
     // first of a burst may have caught only its start, and reads low. The
     // best of the run says whether the line carries the stream; the middle
     // one sizes the reopen.
+    //
+    // A line between the two, which carries the stream at its own rate but
+    // without that headroom, has the picture nearly there: the first segment
+    // takes it no longer than it plays for, and has been coming in since
+    // before the judging. The stream to reopen at is a new conversion with
+    // no picture for `newStreamTakes`. So the opening is given that long
+    // more, and given up only if it is still dark then. A 4K HDR stream
+    // resumed after two hours paused was dropped at 8 s with 24 Mbps
+    // arriving for a film of 17; it was ready 3 s later, and the 1080p SDR
+    // one in its place showed its first picture at 24 s (2027-01-01).
+    // Under the stream's own rate there is no such wait: that picture would
+    // stop as soon as it had started.
     private(set) var judgesOpening = false
+    /// What a stream reopened at another rung takes to show a picture:
+    /// 5.5 to 7.5 s on a real server.
+    private let newStreamTakes: TimeInterval = 6
+    /// While a nearly ready opening is being waited for: how far into the
+    /// opening the wait ends, and what the line showed when it began.
+    private var nearlyReady: (until: TimeInterval, showed: Double)?
+    var waitsForNearlyReady: Bool { nearlyReady != nil }
+    /// Off where no stream would be reopened, and the reading itself is
+    /// what is wanted (`ConnectionWatch`).
+    var weighsNewStream = true
     private let openingJudgedAfter: TimeInterval = 8
     private let openingReadingsNeeded = 2
     // And through its first seconds of picture. An engine can show its
@@ -367,7 +389,9 @@ final class AdaptiveQuality {
     // `earlyStallJudgedAfter` and the same run of looks saying the line does
     // not carry the stream, it is reopened once at the rung that rate fits
     // (`noteEarlyStallReading`); with no reading, one long stall counts at
-    // its usual `longStall`. A seek ends it, and nothing else earns it: a
+    // its usual `longStall`. So it does on a line that carries the stream at
+    // its own rate: the next segment is sooner than a new stream would be.
+    // A seek ends it, and nothing else earns it: a
     // rung picked by hand, a stream a speed check fitted and the policy's
     // own moves keep their grace.
     private var openedJudged = false
@@ -682,6 +706,7 @@ final class AdaptiveQuality {
         // Its first seconds of picture still are (`openedJudged`).
         openedJudged = judgesOpening
         judgesOpening = false
+        nearlyReady = nil
         openingReadings = []
         openingShowed = nil
         waitReadings = []
@@ -706,6 +731,7 @@ final class AdaptiveQuality {
         floorNoted = false
         slowOpeningNoted = false
         judgesOpening = false
+        nearlyReady = nil
         openedJudged = false
         openingReadings = []
         openingShowed = nil
@@ -888,6 +914,8 @@ final class AdaptiveQuality {
     /// can't even start.
     func noteSlowOpening(for seconds: TimeInterval) -> Bool {
         guard seconds >= slowOpening, !slowOpeningNoted else { return false }
+        // Slow to start, and nearly there now.
+        if let nearlyReady, seconds < nearlyReady.until { return false }
         slowOpeningNoted = true
         judgesOpening = false
         urgentDown = true
@@ -903,8 +931,29 @@ final class AdaptiveQuality {
     /// asks for is one the policy stepped down to, and is watched as such.
     /// See `judgesOpening` for the rule.
     func noteOpeningReading(_ arriving: Double?, for seconds: TimeInterval, needed: Double?) -> Bool {
-        guard judgesOpening, readsTooSmall(arriving, ready: seconds >= openingJudgedAfter, needed: needed)
-        else { return false }
+        guard judgesOpening else { return false }
+        let tooSmall = readsTooSmall(arriving, ready: seconds >= openingJudgedAfter, needed: needed)
+        if let waited = nearlyReady {
+            if carriesWithHeadroom(needed) {
+                // It picked up, and is an opening the line carries.
+                nearlyReady = nil
+                openingShowed = nil
+                return false
+            }
+            // Still dark when a new stream would have shown its picture:
+            // given up whatever arrives now, sized by what was seen.
+            guard seconds >= waited.until else { return false }
+            openingShowed = openingShowed ?? waited.showed
+        } else {
+            guard tooSmall else { return false }
+            if weighsNewStream, let showed = openingShowed, carriesAtItsOwnRate(needed) {
+                nearlyReady = (seconds + newStreamTakes, showed)
+                openingShowed = nil
+                return false
+            }
+        }
+        nearlyReady = nil
+        openingReadings = []
         judgesOpening = false
         urgentDown = true
         queueStepDown(reason: .stall)
@@ -919,6 +968,12 @@ final class AdaptiveQuality {
     func noteEarlyStallReading(_ arriving: Double?, for seconds: TimeInterval, needed: Double?) -> Bool {
         guard isEarlyStall(startedAt: clock().addingTimeInterval(-seconds)),
               readsTooSmall(arriving, ready: seconds >= earlyStallJudgedAfter, needed: needed) else { return false }
+        if weighsNewStream, carriesAtItsOwnRate(needed) {
+            // Left to `longStall`.
+            openingShowed = nil
+            return false
+        }
+        openingReadings = []
         openedJudged = false
         stallSince = nil
         stallTimes = []
@@ -943,8 +998,19 @@ final class AdaptiveQuality {
               let needed, needed > 0, let best = openingReadings.max(),
               best * SpeedCheck.headroom < needed else { return false }
         openingShowed = openingReadings.sorted()[openingReadings.count / 2]
-        openingReadings = []
         return true
+    }
+
+    /// Whether the run of looks shows the line bringing the stream in as
+    /// fast as it plays, and whether with the usual headroom besides.
+    private func carriesAtItsOwnRate(_ needed: Double?) -> Bool {
+        guard let needed, needed > 0, let best = openingReadings.max() else { return false }
+        return best >= needed
+    }
+
+    private func carriesWithHeadroom(_ needed: Double?) -> Bool {
+        guard let needed, needed > 0, let best = openingReadings.max() else { return false }
+        return best * SpeedCheck.headroom >= needed
     }
 
     /// One sample of the player's state, taken on every time tick. `paused`

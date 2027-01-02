@@ -49,6 +49,8 @@ final class ConnectionWatch {
         end()
         isWatching = true
         policy.handOverRunway = handOverRunway
+        // Nothing is reopened here: too little arriving is said at once.
+        policy.weighsNewStream = false
         policy.begin(inherited: false, ceiling: nil, powerCap: nil, checks: true, chosen: false, judged: opening)
     }
 
