@@ -40,4 +40,58 @@ final class PauseRulesTests: XCTestCase {
         // stream back and forth.
         XCTAssertGreaterThan(PlayerModel.earlyEndMargin, PlayerModel.missingTailSlack)
     }
+
+    // MARK: Skip Credits is not a stream cut off (2027-01-01)
+
+    func testAnEndWellShortOfTheLengthIsAStreamCutOff() {
+        XCTAssertTrue(PlayerModel.endsEarly(asked: false, streamed: true, position: 1665, duration: 1840))
+        XCTAssertFalse(PlayerModel.endsEarly(asked: false, streamed: true, position: 1839, duration: 1840))
+        XCTAssertFalse(PlayerModel.endsEarly(asked: false, streamed: false, position: 1665, duration: 1840))
+    }
+
+    func testAnEndTheViewerAskedForIsTheEnd() {
+        XCTAssertFalse(PlayerModel.endsEarly(asked: true, streamed: true, position: 1665, duration: 1840))
+    }
+
+    /// Credits from 1653 s to the last of 1840: one press leaves the title,
+    /// and none of it is counted as the stream failing.
+    @MainActor
+    func testSkippingLongCreditsEndsTheTitleAtTheFirstPress() async throws {
+        let player = PlayerModel.shared
+        try XCTSkipIf(player.isActive, "something is playing in the host app")
+        let (cancelled, recoveries) = (player.autoplayCancelled, player.streamRecoveries)
+        defer { (player.autoplayCancelled, player.streamRecoveries) = (cancelled, recoveries) }
+        var item = BaseItem()
+        item.Id = "long-credits"
+        player.item = item
+        player.isActive = true
+        // Nothing follows, so the end closes the player.
+        player.autoplayCancelled = true
+        player.streamRecoveries = 0
+        player.duration = 1840
+        player.position = 1665
+        player.segments = [MediaSegment(type: "Outro", start: 1653.5, end: 1839.97)]
+        player.refreshCues()
+        XCTAssertNotNil(player.activeSegment)
+        player.skipSegment()
+        for _ in 0..<40 where player.isActive { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(player.streamRecoveries, 0, "the skip was taken for a stream cut off")
+        XCTAssertFalse(player.isActive, "the title went on after Skip Credits")
+        if player.isActive { await player.finish(userRequested: true) }
+    }
+
+    #if canImport(Libmpv)
+    /// A Metal layer keeps its last frame: the next opening gets another.
+    @MainActor
+    func testAClosedPlayerLeavesNoLayerWithItsPictureOn() async throws {
+        let player = PlayerModel.shared
+        try XCTSkipIf(player.isActive, "something is playing in the host app")
+        guard player.makeEngine(.mpv) != nil else { throw XCTSkip("no mpv here") }
+        let used = player.mpvLayer
+        player.isActive = true
+        await player.finish(userRequested: true)
+        XCTAssertFalse(player.mpvLayer === used, "the next title would open over this one's last frame")
+        XCTAssertTrue(player.pictureIsStale)
+    }
+    #endif
 }

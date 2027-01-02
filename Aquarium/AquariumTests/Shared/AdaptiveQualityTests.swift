@@ -1234,8 +1234,87 @@ final class AdaptiveQualityTests: XCTestCase {
         // Just short of carrying the 10 Mbps a 1080p stream takes here.
         let policy = judgedOpening()
         _ = policy.noteOpeningReading(14_000_000, for: 6, needed: 10_000_000)
-        XCTAssertTrue(policy.noteOpeningReading(14_200_000, for: 8, needed: 10_000_000))
+        XCTAssertFalse(policy.noteOpeningReading(14_200_000, for: 8, needed: 10_000_000), "nearly ready")
+        XCTAssertTrue(policy.noteOpeningReading(14_100_000, for: 14, needed: 10_000_000))
         XCTAssertEqual(policy.decide(currentBitrate: 16_000_000)?.bitrate, 5_000_000)
+    }
+
+    // MARK: An opening that is nearly ready (2027-01-02)
+
+    /// Auto's 4K copy of a 17.5 Mbps film, with 24 Mbps arriving: the
+    /// resume after two hours paused (2027-01-01).
+    private func nearlyReadyOpening() -> AdaptiveQuality {
+        let policy = AdaptiveQuality()
+        policy.begin(inherited: false, ceiling: 36_000_000, powerCap: nil, top: 36_000_000, chosen: false, judged: true)
+        XCTAssertFalse(policy.noteOpeningReading(22_000_000, for: 6, needed: 19_000_000))
+        XCTAssertFalse(policy.noteOpeningReading(23_849_000, for: 8, needed: 19_000_000))
+        XCTAssertTrue(policy.waitsForNearlyReady)
+        XCTAssertNil(policy.decide(currentBitrate: 36_000_000))
+        return policy
+    }
+
+    func testAnOpeningNearlyReadyIsWaitedForAndKept() {
+        let policy = nearlyReadyOpening()
+        XCTAssertFalse(policy.noteOpeningReading(23_000_000, for: 10, needed: 19_000_000))
+        // Its picture, three seconds after it used to be given up.
+        policy.noteOpened()
+        XCTAssertFalse(policy.waitsForNearlyReady)
+        XCTAssertNil(policy.decide(currentBitrate: 36_000_000))
+    }
+
+    func testTheWaitIsNoLongerThanANewStreamTakes() {
+        // Whether the bytes go on arriving or stop.
+        for arriving in [23_000_000, nil] as [Double?] {
+            let policy = nearlyReadyOpening()
+            XCTAssertFalse(policy.noteOpeningReading(arriving, for: 10, needed: 19_000_000))
+            XCTAssertFalse(policy.noteOpeningReading(arriving, for: 12, needed: 19_000_000))
+            XCTAssertTrue(policy.noteOpeningReading(arriving, for: 14, needed: 19_000_000))
+            let decision = policy.decide(currentBitrate: 36_000_000)
+            XCTAssertEqual(decision?.isDrop, true)
+            XCTAssertEqual(decision?.throughput ?? 0, 23_000_000, accuracy: 1_000_000, "sized by what arrived")
+            XCTAssertFalse(policy.noteOpeningReading(arriving, for: 16, needed: 19_000_000), "asked twice")
+        }
+    }
+
+    func testALineThatPicksUpInTheWaitIsAnOpeningTheLineCarries() {
+        let policy = nearlyReadyOpening()
+        XCTAssertFalse(policy.noteOpeningReading(60_000_000, for: 10, needed: 19_000_000))
+        XCTAssertFalse(policy.waitsForNearlyReady)
+        XCTAssertFalse(policy.noteOpeningReading(60_000_000, for: 14, needed: 19_000_000))
+        XCTAssertNil(policy.decide(currentBitrate: 36_000_000))
+    }
+
+    /// Under the film's own rate the picture would stop as it started.
+    func testALineUnderTheStreamsOwnRateIsNotWaitedFor() {
+        let policy = judgedOpening()
+        _ = policy.noteOpeningReading(18_000_000, for: 6, needed: 19_000_000)
+        XCTAssertTrue(policy.noteOpeningReading(18_500_000, for: 8, needed: 19_000_000))
+        XCTAssertFalse(policy.waitsForNearlyReady)
+    }
+
+    /// A server slow to start whose bytes come just before the limit on a
+    /// slow opening.
+    func testTheSlowOpeningLimitLeavesANearlyReadyOneItsWait() {
+        let policy = judgedOpening()
+        XCTAssertFalse(policy.noteOpeningReading(23_000_000, for: 22, needed: 19_000_000))
+        XCTAssertFalse(policy.noteOpeningReading(23_000_000, for: 24, needed: 19_000_000))
+        XCTAssertFalse(policy.noteSlowOpening(for: 26))
+        XCTAssertTrue(policy.noteSlowOpening(for: 30))
+    }
+
+    /// And the picture, once shown, is not given up at the first short stall
+    /// for the same reading: the next segment is sooner than a new stream.
+    func testAnEarlyStallOnALineAtTheStreamsOwnRateIsLeftToTheLongStall() {
+        let (policy, advance) = firstPicture()
+        advance(1)
+        policy.noteStall()
+        for seconds in stride(from: 2.0, through: 6, by: 2) {
+            advance(2)
+            XCTAssertFalse(policy.noteEarlyStallReading(20_000_000, for: seconds, needed: 16_000_000))
+            XCTAssertNil(policy.decide(currentBitrate: 16_000_000))
+        }
+        advance(2)
+        XCTAssertTrue(policy.noteStillStalled(for: 8))
     }
 
     func testAnOpeningTheLineCarriesIsLeftToOpen() {

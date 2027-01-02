@@ -298,8 +298,12 @@ extension PlayerModel {
         let climbingFrom = (options: self.options, bitrate: self.currentBitrate, tracksApplied: self.tracksApplied)
 
         if !canHandOver {
+            let showedNothing = isOpening
             quiesceOutgoingStream()
             coverOutgoingPicture(forNewTitle: self.item?.Id != item.Id)
+            // An opening given up on has no picture to leave up, and read on
+            // it takes the line from the stream replacing it.
+            if showedNothing, engine.capabilities.contains(.playsOnWhileReloading) { engine.stop() }
             // Whatever the engine says between now and the load is about the
             // file before, and would be taken for the new one's first frame.
             awaitingLoad = true
@@ -629,7 +633,7 @@ extension PlayerModel {
             beginLineWatch(measured: lineMeasured)
 
             if let previous, previous.isTranscode, previous.playSessionId != src.playSessionId {
-                await client.stopTranscode(playSessionId: previous.playSessionId)
+                stopTranscode(previous.playSessionId, onceLetGoBy: engine)
             }
             if let stale = previous?.mediaSource.LiveStreamId, !stale.isEmpty,
                stale != src.mediaSource.LiveStreamId {
@@ -1176,6 +1180,18 @@ extension PlayerModel {
         isPaused = true
         outgoingQuiesced = true
         isOpening = false
+    }
+
+    /// Stop the encode of the stream just replaced, once the engine is no
+    /// longer reading it: stopped sooner, the server starts it again for the
+    /// next segment asked for, and that encode outlives the player — three
+    /// of them on a real server (2027-01-01).
+    @discardableResult
+    func stopTranscode(_ playSessionId: String, onceLetGoBy engine: any PlaybackEngine) -> Task<Void, Never> {
+        Task {
+            await engine.outgoingLetGo()
+            await client.stopTranscode(playSessionId: playSessionId)
+        }
     }
 
     func releaseOutgoingServerStream() {

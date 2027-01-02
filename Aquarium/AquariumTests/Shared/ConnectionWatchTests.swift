@@ -104,6 +104,11 @@ final class ConnectionWatchTests: XCTestCase {
         let watch = watching(opening: true)
         XCTAssertFalse(watch.noteStillOpening(for: 6, arriving: 4_000_000, needed: file))
         XCTAssertTrue(watch.noteStillOpening(for: 8, arriving: 4_000_000, needed: file))
+        // A line just over the film's own rate is warned of as soon: no
+        // stream is reopened here, so there is nothing to wait for.
+        let near = watching(opening: true)
+        XCTAssertFalse(near.noteStillOpening(for: 6, arriving: file * 1.1, needed: file))
+        XCTAssertTrue(near.noteStillOpening(for: 8, arriving: file * 1.1, needed: file))
     }
 
     func testAServerSlowToStartDoesNot() {

@@ -379,9 +379,11 @@ final class PlayerModel {
 
     #if canImport(Libmpv)
     /// The surface mpv draws into, hosted by `VideoSurface` while the mpv
-    /// engine is the one playing. One for the life of the app; the handle
-    /// drawing into it is made per stream.
-    let mpvLayer = MPVMetalLayer()
+    /// engine is the one playing. Made new each time the handle drawing into
+    /// it is destroyed: a Metal layer keeps the last frame presented, and the
+    /// next title's first frame is reported before it is drawn, so a player
+    /// closed and opened again showed the old picture as its cover came off.
+    private(set) var mpvLayer = MPVMetalLayer()
     #if os(iOS)
     /// The surface mpv draws into for Picture in Picture's sake, and which
     /// of the two it is drawing into — what `VideoSurface` hosts. See
@@ -815,6 +817,7 @@ final class PlayerModel {
         mpvEngine.shutdown()
         engineEventsTasks[ObjectIdentifier(mpvEngine)] = nil
         self.mpvEngine = nil
+        mpvLayer = MPVMetalLayer()
         Self.log.info("mpv engine destroyed")
         #if os(tvOS)
         engine = nil
@@ -1128,6 +1131,10 @@ final class PlayerModel {
         #endif
         // Nothing of mpv runs while the app browses.
         tearDownMPV()
+        #if os(iOS) && canImport(Libmpv)
+        // The Picture in Picture layer keeps its last frame as well.
+        mpvSampleLayer.forgetPicture()
+        #endif
         engineOverride = nil
         returnsToMPV = false
         cancelSleepTimer()
@@ -1264,7 +1271,7 @@ final class PlayerModel {
     func skipSegment() {
         guard let segment = activeSegment else { return }
         guard segment.end < duration - Self.segmentTailSlack else {
-            handleReachedEnd()
+            handleReachedEnd(asked: true)
             return
         }
         seek(to: segment.end)

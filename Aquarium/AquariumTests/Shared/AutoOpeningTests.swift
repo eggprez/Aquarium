@@ -228,6 +228,22 @@ final class AutoOpeningTests: XCTestCase {
         XCTAssertFalse(player.adaptive.judgesOpening)
     }
 
+    /// 20 Mbps arriving for a 16 Mbps stream: nearly ready, so nothing is
+    /// asked of the server until a new stream would have been quicker.
+    func testAnOpeningNearlyReadyIsReopenedOnlyOnceItsWaitIsOver() async throws {
+        try XCTSkipIf(player.powerCapBitrate != nil, "this machine is holding streams down")
+        let film = opening(judged: true)
+        for seconds in stride(from: 6.0, through: 12, by: 2) {
+            XCTAssertFalse(player.judgeOpening(after: seconds, arriving: 20_000_000))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(streamAsks(film.Id), 0)
+        XCTAssertTrue(player.judgeOpening(after: 14, arriving: 20_000_000))
+        let deadline = Date().addingTimeInterval(5)
+        while streamAsks(film.Id) == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(askedCeiling(for: film.Id), 10_000_000)
+    }
+
     func testAnOpeningThatIsNotAutosOwnIsLeftToOpen() async throws {
         let film = opening(judged: false)
         XCTAssertFalse(player.judgeOpening(after: 8, arriving: 3_000_000))

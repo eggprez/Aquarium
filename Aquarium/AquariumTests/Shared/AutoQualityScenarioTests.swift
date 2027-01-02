@@ -256,6 +256,26 @@ final class AutoQualityScenarioTests: XCTestCase {
         }
     }
 
+    /// A line that carries the top at its own rate, short of the headroom:
+    /// the picture is nearly there, and is waited for rather than swapped
+    /// for a new stream's wait.
+    func testAnOpeningNearlyReadyIsNotReopened() {
+        for engine in engines {
+            let report = run("opens at the top on 22 Mbps", { _ in 22 * self.mbps }, engine: engine, checks: false,
+                             seconds: 120)
+            XCTAssertEqual(report.shown.first?.bitrate, 16_000_000, report.description)
+            XCTAssertEqual(report.downs, 0, report.description)
+            XCTAssertEqual(report.stalls, 0, report.description)
+            // Barely over the stream's rate it is shown too, and a
+            // read-ahead that stays thin is stepped down from later, behind
+            // the picture.
+            let barely = run("opens at the top on 17 Mbps", { _ in 17 * self.mbps }, engine: engine, checks: false,
+                             seconds: 120)
+            XCTAssertEqual(barely.shown.first?.bitrate, 16_000_000, barely.description)
+            XCTAssertEqual(barely.stalls, 0, barely.description)
+        }
+    }
+
     /// With the speed check on the rung was fitted to the line, and that
     /// opening is not judged over again.
     func testAnOpeningTheSpeedCheckFittedIsLeftAlone() {

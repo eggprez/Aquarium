@@ -204,6 +204,11 @@ final class MPVSampleBufferLayer: AVSampleBufferDisplayLayer, @unchecked Sendabl
         CMTimebaseSetRate(clock, rate: 0)
         CMTimebaseSetTime(clock, time: .zero)
     }
+
+    /// Take the last frame off the screen: the player has closed.
+    func forgetPicture() {
+        sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+    }
 }
 #endif
 
@@ -298,6 +303,9 @@ final class MPVEngine: @unchecked Sendable {
     /// Counts loads and stops, so a playlist that arrives after the stream
     /// it was for has been replaced is dropped. Main thread.
     private var loadTicket = 0
+    /// The last load's wait for its cut playlist, while the stream before it
+    /// is still being read: see `outgoingLetGo`.
+    private var fetchingCut: Task<Void, Never>?
     /// A playlist is being fetched and the stream before is playing on: what
     /// that one says is not the new stream's news. On `queue`.
     private var betweenStreams = false
@@ -610,6 +618,7 @@ final class MPVEngine: @unchecked Sendable {
     func shutdown() {
         guard let h = handle else { return }
         pendingLoad = nil
+        fetchingCut?.cancel()
         streamCount &+= 1
         loadTicket &+= 1
         if placeFile != nil { PlaylistFromPlace.removeAll() }
@@ -716,7 +725,7 @@ final class MPVEngine: @unchecked Sendable {
         // meanwhile, as it does through the load itself.
         let mine = loadTicket
         queue.sync { betweenStreams = true }
-        Task { @MainActor [weak self] in
+        fetchingCut = Task { @MainActor [weak self] in
             let cut = await PlaylistFromPlace.make(request.url, headers: request.headers, at: request.startAt)
             guard let self, self.loadTicket == mine, self.handle != nil else {
                 cut?.remove()
@@ -728,6 +737,8 @@ final class MPVEngine: @unchecked Sendable {
             self.open(request, cut: cut)
         }
     }
+
+    func outgoingLetGo() async { await fetchingCut?.value }
 
     /// Give mpv the stream: the whole of it, or `cut`, its playlist from the
     /// place on.

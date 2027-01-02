@@ -330,6 +330,10 @@ protocol PlaybackEngine: AnyObject {
 
     /// Open a stream, replacing whatever is playing.
     func load(_ request: EngineLoadRequest)
+    /// Returns once the last `load` has replaced the stream before it, which
+    /// an engine may go on reading while it gets the new one ready. At once
+    /// from an engine that doesn't.
+    func outgoingLetGo() async
     /// Stop and let go of the stream.
     func stop()
     /// Silence the stream while its replacement is asked for: nothing more
@@ -475,4 +479,8 @@ enum StreamEnd {
         guard position >= 0, duration > 0 else { return false }
         return duration - position > max(15, duration * 0.01)
     }
+}
+
+extension PlaybackEngine {
+    func outgoingLetGo() async {}
 }
